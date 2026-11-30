@@ -32,6 +32,7 @@ import { pictureOrAbort, readFrame } from '../../recording/has-picture.js';
 import { runStep, soundLevels, figuresPath, filmFigures } from './export-steps.js';
 import { exportKey, unfinishedExport, forgetUnfinished, passFromParts } from './export-parts.js';
 import { cutsOf, startingCuts, soundChoices, docForCut, MAX_CUTS, SHORT_SECONDS } from './cuts.js';
+import { familiesIn, loadFamilies } from './fonts.js';
 import { EXPORT_PRESETS, FIT_SIZES, MEGABYTE, bitrateWords, encodeToFit, fitPlan, megabytes, parseMegabytes, presetById, presetFrame, presetBytes, presetWarnings, presetDoc, projectFrame } from '@rutba/studio/presets';
 
 /** Each destination by name, as the Export box's cards show them. */
@@ -350,6 +351,8 @@ async function recordProject(doc, media, { quality, range, preset, relayout, fit
  */
 export async function exportProject(doc, media, shell, target, { format, ...options }) {
   const started = performance.now();
+  // The faces the titles and captions name, loaded before the first frame is drawn (S37).
+  await loadFamilies(familiesIn(doc));
   if (format?.fast) {
     let out;
     // Whether a second go may help: not for a cancel, nor for a stall a second go would meet again.

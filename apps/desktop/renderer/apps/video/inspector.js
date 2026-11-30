@@ -37,6 +37,7 @@ import { transitionName } from './timeline.js';
 import { hasSpokenLines } from './spoken.js';
 import { actionLines, actionsText } from './actions-log.js';
 import { voiceTracks, setVoice, soundOnLane } from './cuts.js';
+import { TEXT_FONTS, fontHere, canvasMeasure } from './fonts.js';
 
 const COLOURS = ['#ffffff', '#111111', '#ffc107', '#e2445c', '#2bb673', '#3b82f6', '#c2408f'];
 
@@ -712,6 +713,7 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
         <section className="vd-insp-section">
           <h3>{t('common.words')}</h3>
           <textarea className="rw-input vd-text" dir="auto" rows={3} value={clip.text || ''} onChange={(e) => set(t('video.inspector.typing'), { text: e.target.value }, `text-${clip.id}`)} />
+          <FontRow clip={clip} set={set} />
           <Row label={t('common.size')}>
             <Slider value={clip.sizeFrac || 0.04} min={0.015} max={0.14} step={0.002} onChange={(x) => set(t('common.size'), { sizeFrac: x }, `size-${clip.id}`)} format={(x) => `${Math.round(x * 1000) / 10}%`} />
           </Row>
@@ -1113,6 +1115,28 @@ function MarkedText({ clip, set }) {
 }
 
 /** A caption's words and look (S17): typed or pasted, revealed one of five ways, split into a caption a line. */
+/**
+ * The face a title's or a caption's words are written in (S37): the usual
+ * one, or one of the faces offered, Urdu's Nastaliq among them. A face this
+ * computer lacks is still kept, and the properties say so.
+ */
+function FontRow({ clip, set }) {
+  const family = String(clip.fontFamily || '');
+  const here = React.useMemo(() => fontHere(family, canvasMeasure()), [family]);
+  const list = family && !TEXT_FONTS.includes(family) ? [...TEXT_FONTS, family] : TEXT_FONTS;
+  return (
+    <>
+      <Row label={t('common.font')}>
+        <Select value={family} className="vd-text-font" onChange={(e) => set(t('common.font'), { fontFamily: e.target.value || undefined })}>
+          <option value="">{t('video.inspector.films-usual-face')}</option>
+          {list.map((f) => <option key={f} value={f} style={{ fontFamily: `"${f}"` }}>{f}</option>)}
+        </Select>
+      </Row>
+      {here ? null : <div className="vd-warn vd-text-font-missing">{t('video.inspector.font-not-computer', { font: family })}</div>}
+    </>
+  );
+}
+
 function CaptionProps({ doc, clip, set, edit }) {
   const reveals = { type: t('video.inspector.typewriter'), word: t('video.inspector.word-by-word'), line: t('video.inspector.line-by-line'), karaoke: t('video.inspector.karaoke'), all: t('video.inspector.all-at-once') };
   const positions = { bottom: t('common.bottom'), middle: t('common.middle') };
@@ -1123,6 +1147,7 @@ function CaptionProps({ doc, clip, set, edit }) {
     <section className="vd-insp-section vd-caption-props">
       <h3>{t('common.words')}</h3>
       <textarea className="rw-input vd-text vd-caption-text" dir="auto" rows={4} value={clip.text || ''} onChange={(e) => { const words = e.target.value; edit(t('video.inspector.typing'), (d) => setCaptionText(d, clip.id, words), `text-${clip.id}`); }} />
+      <FontRow clip={clip} set={set} />
       <Row label={t('pictures.reveal')}>
         <Select value={clip.reveal || 'type'} className="vd-caption-reveal" onChange={(e) => set(t('pictures.reveal'), { reveal: e.target.value })}>
           {CAPTION_REVEALS.map((k) => <option key={k} value={k}>{reveals[k]}</option>)}

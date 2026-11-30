@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10168,
+"count": 10170,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -8479,10 +8479,12 @@
   "video.inspector.faster-slower-voice": {"english":"Faster or slower, the voice stays as it was; off, it rises and falls with the speed","space":{"short":54,"medium":108,"complete":162},"source":"6f7b671d9d52","was":"video.inspector.faster-or-slower-the-voice-stays"},
   "video.inspector.fill-the-frame": {"english":"Fill the frame","space":{"short":14,"medium":28,"complete":56},"source":"08e852ebefc7","was":"video.inspector.fill-the-frame"},
   "video.inspector.fill-whole": {"english":"Fill the whole frame","space":{"short":12,"medium":24,"complete":48},"source":"76e55486a93e","was":"video.inspector.fill-the-whole-frame"},
+  "video.inspector.films-usual-face": {"english":"The film's usual face","space":{"short":19,"medium":38,"complete":57},"source":"2a9267adad6b"},
   "video.inspector.fit-inside-black": {"english":"Fit inside (black bars)","space":{"short":20,"medium":40,"complete":80},"source":"e5b92c714843","was":"video.inspector.fit-inside-black-bars"},
   "video.inspector.fit-inside-blurred": {"english":"Fit inside (blurred fill)","space":{"short":20,"medium":40,"complete":80},"source":"8d0a39f944b8","was":"video.inspector.fit-inside-blurred-fill"},
   "video.inspector.focus-across": {"english":"Focus across","space":{"short":12,"medium":24,"complete":36},"source":"be636991472d"},
   "video.inspector.focus-down": {"english":"Focus down","space":{"short":15,"medium":30,"complete":45},"source":"29f158921182"},
+  "video.inspector.font-not-computer": {"english":"{font} is not on this computer, so the words are drawn in another face until it is.","space":{"short":60,"medium":111,"complete":167},"source":"26497d1f9f62"},
   "video.inspector.for-seconds-s": {"english":"for {seconds} s","space":{"short":18,"medium":28,"complete":56},"source":"10397b6a9387","was":"video.inspector.for-seconds-s"},
   "video.inspector.from-the-clicks": {"english":"From the clicks","space":{"short":15,"medium":30,"complete":45},"source":"af862966fa0c"},
   "video.inspector.from-the-source": {"english":"From the source","space":{"short":15,"medium":30,"complete":60},"source":"81519979cbb6","was":"video.inspector.from-the-source"},

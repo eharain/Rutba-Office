@@ -118,6 +118,18 @@ export function fontCss(weight, sizePx, family = '') {
     return `${weight || 600} ${sizePx}px ${name ? `"${name}", ` : ''}${FONT_STACK}`;
 }
 
+/**
+ * Whether a face is a Nastaliq one, Urdu's own style (S37): its letters climb
+ * and fall far further than a Latin face's, so its lines stand further apart.
+ */
+export const isNastaliq = (family) => /nasta(?:liq|leeq)/i.test(String(family || ''));
+
+/** Lines in a Nastaliq face: nearly twice its size apart, or they touch. */
+const NASTALIQ_GAP = 1.9;
+
+/** The space from one line to the next, by the size, for a face: `gap`, or more for a Nastaliq face. */
+export const lineGapOf = (family, gap) => (isNastaliq(family) ? Math.max(gap, NASTALIQ_GAP) : gap);
+
 /** A text layer's lines: its words split where they break, one line at least. */
 const textLines = (text) => String(text ?? '').split(/\r?\n/);
 
@@ -936,6 +948,8 @@ export function applyLayerPatches(plan, patches) {
                 sizeScale: patch.sizeScale,
                 position: patch.position,
                 style: patch.style,
+                // Its own face (S37), the stack after it for any letter the face lacks.
+                fontFamily: typeof patch.fontFamily === 'string' ? patch.fontFamily.replace(/["\\]/g, '').trim().slice(0, 80) : '',
                 visible: patch.visible !== false,
                 timing: patch.timing || null,
                 enter: patch.enter || { kind: 'none', seconds: 0 },
@@ -1870,11 +1884,14 @@ function paintCaption(ctx, plan, layer, time) {
     // resolves to exactly the values this painter always used.
     const scale = Number(layer.sizeScale) > 0 ? Number(layer.sizeScale) : 1;
     const size = scale === 1 ? bodySize : Math.max(10, Math.round(bodySize * scale));
-    const lh = scale === 1 ? lineHeight : Math.round(size * 1.34);
+    // Its own face (S37): Urdu in Nastaliq, its lines further apart.
+    const family = String(layer.fontFamily || '');
+    const stack = family ? `"${family}", ${FONT_STACK}` : FONT_STACK;
+    const lh = scale === 1 && !isNastaliq(family) ? lineHeight : Math.round(size * lineGapOf(family, 1.34));
     // How many lines fit in the caption band at THIS size. The band itself is
     // not re-measured: it is what the photos were fitted around at compile
     // time, and one line's size must not move the stage under every photo.
-    const maxLines = scale === 1
+    const maxLines = lh === lineHeight
         ? maxVisibleLines
         : Math.max(1, Math.floor((plan.captionBandH - margin - pad * 2) / lh));
     const position = layer.position || opts.textPosition;
@@ -1888,14 +1905,14 @@ function paintCaption(ctx, plan, layer, time) {
     const ownText = layer.text !== undefined && layer.text !== null && layer.text !== plan.text;
     // Its own words OR its own size means its own wrap — the plan's lines were
     // laid out at the plan's font.
-    if (ownText || size !== bodySize) {
+    if (ownText || size !== bodySize || family) {
         text = ownText ? String(layer.text) : plan.text;
         // Wrapping is far too slow to redo per frame; the layout is cached on
         // the layer, keyed so an edited text, a resized frame or a changed
         // caption size re-wraps.
-        const key = `${plan.textWidth}|${size}|${text}`;
+        const key = `${plan.textWidth}|${size}|${family}|${text}`;
         if (layer._layoutKey !== key) {
-            ctx.font = `500 ${size}px ${FONT_STACK}`;
+            ctx.font = `500 ${size}px ${stack}`;
             layer._lines = layoutLines(ctx, text, plan.textWidth);
             layer._layoutKey = key;
         }
@@ -1937,7 +1954,7 @@ function paintCaption(ctx, plan, layer, time) {
     const typing = reveal !== 'all' && !karaoke && n < totalChars && local > lead;
     if (n <= 0 && !typing && !karaoke) return;
 
-    ctx.font = `500 ${size}px ${FONT_STACK}`;
+    ctx.font = `500 ${size}px ${stack}`;
     ctx.textBaseline = 'top';
     ctx.textAlign = rtl ? 'right' : 'left';
     if (rtl) ctx.direction = 'rtl';
@@ -2126,7 +2143,7 @@ function paintText(ctx, plan, layer, time) {
     const size = layer.sizePx || 24;
     const all = textLines(layer.text);
     const lines = textLines(text);
-    const step = Math.round(size * LINE_GAP);
+    const step = Math.round(size * lineGapOf(layer.fontFamily, LINE_GAP));
     const lift = layer.baseline === 'bottom' ? (all.length - 1) * step : layer.baseline === 'middle' ? ((all.length - 1) * step) / 2 : 0;
     const top = layer.y - lift;
 
@@ -3170,7 +3187,7 @@ export function layerBounds(ctx, plan, layer) {
         ctx.restore();
         const w = widest * fitScale(plan, layer, widest);
         const size = layer.sizePx || 24;
-        const step = Math.round(size * LINE_GAP);
+        const step = Math.round(size * lineGapOf(layer.fontFamily, LINE_GAP));
         const extra = (lines.length - 1) * step;
         const lift = layer.baseline === 'bottom' ? extra : layer.baseline === 'middle' ? extra / 2 : 0;
         const x0 = layer.align === 'center' ? layer.x - w / 2 : layer.align === 'right' ? layer.x - w : layer.x;

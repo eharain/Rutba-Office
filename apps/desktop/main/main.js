@@ -83,7 +83,7 @@ import { addonsForRun } from './addons-wiring.js';
 import { loadEngine } from './engine-host.js';
 import { PRONUNCIATIONS_KEY } from '@rutba/office-shell/speech-text';
 import { createLanguageWords, builtInInUse, codeLabels } from '@rutba/office-shell/electron/language-packs';
-import { createFontFinder, fontFiles, systemFontDirs, readFacesOfFile, fontsNeeded, needsOf, fontPackFaces, windowFonts, fontSlots } from '@rutba/office-shell/electron/language-fonts';
+import { createFontFinder, fontFiles, systemFontDirs, readFacesOfFile, fontsNeeded, needsOf, fontPackFaces, windowFonts, windowFaces, fontSlots } from '@rutba/office-shell/electron/language-fonts';
 import { facesOf } from '@rutba/pdf/truetype';
 import { createFirstLanguages } from './first-languages.js';
 import { useLanguageWords, languagePacksInUse, speakAs } from '@rutba/office-shell/electron/words';
@@ -443,8 +443,11 @@ createShell({
       return add;
     };
     const fontsForWindow = (tag) => {
-      const list = windowFonts(tag, { packFaces: packFacesNow(), urlOf: (f) => addonFileUrl(f.pack, f.rel), systemFirst: stores.settings.get(FIRST_FACES_KEY, {}) || {} });
-      return list.length ? { faces: list.filter((f) => f.url).map(({ family, url }) => ({ family, url })), ...fontSlots(list) } : null;
+      const urlOf = (f) => addonFileUrl(f.pack, f.rel);
+      const list = windowFonts(tag, { packFaces: packFacesNow(), urlOf, systemFirst: stores.settings.get(FIRST_FACES_KEY, {}) || {} });
+      // Every installed pack's faces are loaded, so a face named by a title or a caption draws in any window (S37).
+      const faces = windowFaces(list, packFacesNow(), urlOf);
+      return list.length || faces.length ? { faces, ...fontSlots(list) } : null;
     };
     useLanguageWords({ ...languageWords, fontsFor: fontsForWindow });
     // The language the windows will ask for, made while the first one is got ready (about a tenth of a second each).

@@ -238,6 +238,28 @@ export function windowFonts(tag, { packFaces = [], urlOf, systemFirst = {} }) {
   return out;
 }
 
+/**
+ * The pack faces a window loads: its language's, then every other installed
+ * pack's (S37). Loading a face only names it; the slots alone put a face in a
+ * window's own words, so another script's face is drawn only where something
+ * asks for it by name, as a Video caption in Nastaliq does in a window in
+ * English.
+ * @param {{ family: string, url: string|null }[]} list  the window's own, from windowFonts
+ * @param {object[]} packFaces  every installed pack's faces
+ * @param {(face: object) => string} urlOf
+ * @returns {{ family: string, url: string }[]}
+ */
+export function windowFaces(list, packFaces = [], urlOf) {
+  const seen = new Set();
+  const out = [];
+  for (const f of [...(list || []), ...(packFaces || []).map((p) => ({ family: p.family, url: urlOf(p) }))]) {
+    if (!f?.url || seen.has(f.url)) continue;
+    seen.add(f.url);
+    out.push({ family: f.family, url: f.url });
+  }
+  return out;
+}
+
 /** The two font slots theme.css leaves for packs, each with its trailing comma, or '' when empty. */
 export function fontSlots(fonts) {
   const list = (first) => [...new Set((fonts || []).filter((f) => Boolean(f.first) === first).map((f) => quoted(f.family)))];

@@ -65,6 +65,7 @@ import MonitorView, { openMonitorLink } from './monitor.js';
 import { STARTERS, starterByKey, buildStarter, markStandIns } from '@rutba/studio/starters';
 import { STARTER_NAMES, STARTER_LINES, STARTER_ICONS, STARTER_WORDS, STARTER_MENU, standInPicture } from './starters.js';
 import VideoPlayer, { playsInPlayer, lockedFilmSays } from './player.js';
+import { familiesIn, loadFamilies } from './fonts.js';
 
 /** The timeline's share of the editor's height when nothing else is chosen: the preview has the larger part. */
 export const TIMELINE_SHARE = 0.36;
@@ -276,6 +277,20 @@ function VideoEditor({ app, shell, boot }) {
     if (kind === 'sound' && playback.current) restartRef.current?.(timeRef.current);
   }), [media]);
   useEffect(() => () => media.dispose(), [media]);
+
+  // The faces the titles and captions name, loaded so the canvas draws them,
+  // and the plan made again when they are, so captions wrap in them (S37).
+  const familiesKey = useMemo(() => familiesIn(doc).join('\n'), [doc]);
+  useEffect(() => {
+    if (!familiesKey) return undefined;
+    let live = true;
+    loadFamilies(familiesKey.split('\n')).then((loaded) => {
+      if (!live || !loaded.length) return;
+      setMediaVersion((v) => v + 1);
+      setPaintTick((v) => v + 1);
+    });
+    return () => { live = false; };
+  }, [familiesKey]);
 
   /* ── the document, its history, its plan ───────────────────────────── */
 
