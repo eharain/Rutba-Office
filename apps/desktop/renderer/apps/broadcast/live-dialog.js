@@ -26,11 +26,11 @@ export const platformName = (id, platforms) => (id === 'custom' ? t('broadcast.l
  * the address and key come from the platform.
  */
 const keyHelp = (platform) => ({
-  youtube: { line: t('broadcast.live-dialog.tube-studio-choose'), link: t('broadcast.live-dialog.open-tube-studio'), url: 'https://studio.youtube.com/' },
+  youtube: { line: t('broadcast.live-dialog.tube-studio-choose-create'), note: t('broadcast.live-dialog.first-time-tube'), link: t('broadcast.live-dialog.open-tube-studio'), url: 'https://studio.youtube.com/' },
   facebook: { line: t('broadcast.live-dialog.facebook-choose-go'), link: t('broadcast.live-dialog.open-facebook-live'), url: 'https://www.facebook.com/live/create' },
   twitch: { line: t('broadcast.live-dialog.twitch-creator-dashboard'), link: t('broadcast.live-dialog.open-creator-dashboard'), url: 'https://dashboard.twitch.tv/settings/stream' },
   tiktok: { line: t('broadcast.live-dialog.server-address-stream-key') },
-  instagram: { line: t('broadcast.live-dialog.instagram-com-choose'), link: t('broadcast.live-dialog.open-instagram'), url: 'https://www.instagram.com/' },
+  instagram: { line: t('broadcast.live-dialog.instagram-com-choose-add'), note: t('broadcast.live-dialog.instagram-gives-new'), link: t('broadcast.live-dialog.open-instagram'), url: 'https://www.instagram.com/' },
   linkedin: { line: t('broadcast.live-dialog.linked-live-studio'), link: t('broadcast.live-dialog.open-live-studio'), url: 'https://www.linkedin.com/video/golive/manage/' },
   x: { line: t('broadcast.live-dialog.x-live-studio'), link: t('broadcast.live-dialog.open-live-studio'), url: 'https://studio.x.com/live' },
   kick: { line: t('broadcast.live-dialog.kick-creator-dashboard'), link: t('broadcast.live-dialog.open-kick-dashboard'), url: 'https://dashboard.kick.com/stream' },
@@ -44,7 +44,7 @@ export function Logo({ platform, platforms, size = 30, muted = false }) {
 }
 
 /** Add a stream, or Change one: choose the platform, one line on where the key is, the key, and the rest out of the way. */
-function StreamForm({ shell, toast, platforms, editing, focusKey, onDone, onCancel, onSaved }) {
+export function StreamForm({ shell, toast, platforms, editing, focusKey, onDone, onCancel, onSaved }) {
   const fresh = !editing;
   const [platform, setPlatform] = useState(editing?.platform || 'youtube');
   const known = platforms?.[platform];
@@ -78,14 +78,17 @@ function StreamForm({ shell, toast, platforms, editing, focusKey, onDone, onCanc
   const save = async () => {
     setBusy(true);
     try {
-      const list = await shell.live.saveDestination({
+      const address = url.trim() || (fixed ? known.url : undefined);
+      let list = await shell.live.saveDestination({
         id: editing?.id,
         platform,
         name: name.trim() || undefined,
-        url: url.trim() || (fixed ? known.url : undefined),
-        shape,
+        url: address,
+        shape: shape === 'both' ? 'wide' : shape,
         key: key.trim() || undefined,
       });
+      // Both: the wide one takes this key; the tall one is added beside it, waiting for a key of its own.
+      if (shape === 'both') list = await shell.live.saveDestination({ platform, name: t('broadcast.live-dialog.name-tall', { name: name.trim() || label }), url: address, shape: 'tall' });
       onSaved?.(editing?.id || null, list);
       onDone();
     } catch (err) {
@@ -119,6 +122,7 @@ function StreamForm({ shell, toast, platforms, editing, focusKey, onDone, onCanc
         {help.line}
         {help.url ? <>{' '}<a href={help.url} onClick={(e) => { e.preventDefault(); shell.shell.openExternal({ url: help.url }).catch(() => {}); }}>{help.link}</a></> : null}
       </p>
+      {help.note ? <p className="lv-note" role="note"><Icon name="info" size={14} />{help.note}</p> : null}
       {!fixed ? (
         <label className="lv-field">
           <span>{t('broadcast.live-dialog.server-address')}</span>
@@ -148,8 +152,9 @@ function StreamForm({ shell, toast, platforms, editing, focusKey, onDone, onCanc
         <span className="lv-seg" role="radiogroup" aria-label={t('common.shape')}>
           <button type="button" role="radio" aria-checked={shape === 'wide'} className={shape === 'wide' ? 'on' : ''} data-shape="wide" onClick={() => setShape('wide')}>{t('common.wide')}</button>
           <button type="button" role="radio" aria-checked={shape === 'tall'} className={shape === 'tall' ? 'on' : ''} data-shape="tall" onClick={() => setShape('tall')}>{t('common.tall')}</button>
+          {fresh ? <button type="button" role="radio" aria-checked={shape === 'both'} className={shape === 'both' ? 'on' : ''} data-shape="both" onClick={() => setShape('both')}>{t('mail.archive.both')}</button> : null}
         </span>
-        <small className="lv-small">{t('broadcast.live-dialog.wide-tall-one')}</small>
+        <small className="lv-small">{shape === 'both' ? t('broadcast.live-dialog.adds-two-streams') : fresh ? t('broadcast.live-dialog.wide-tall-stream') : ''}</small>
       </div>
       {fixed ? (
         more ? (
@@ -219,7 +224,7 @@ export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, sta
               <span className="lv-who">
                 <b>{d.name}</b>
                 <small className={d.hasKey ? '' : 'wn'}>{d.hasKey
-                  ? `${platformName(d.platform, platforms)} · ${d.shape === 'tall' ? t('common.tall') : t('common.wide')}`
+                  ? `${platformName(d.platform, platforms)} · ${d.shape === 'tall' ? t('common.tall') : t('common.wide')}${d.platform === 'instagram' ? ` · ${t('broadcast.live-dialog.new-key-each')}` : ''}`
                   : `${d.shape === 'tall' ? t('common.tall') : t('common.wide')} · ${t('broadcast.live-dialog.needs-a-key')}`}</small>
               </span>
               {d.hasKey ? null : <Button label={t('common.add-key')} className="lv-addkey" onClick={() => setScreen({ editing: d, focusKey: true })} />}
@@ -264,6 +269,8 @@ export const LIVE_CSS = `
 .lv-pt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-weight: 600; }
 .lv-help { margin: 12px 0 10px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
 .lv-help a { color: var(--accent); }
+.lv-note { display: flex; align-items: flex-start; gap: 6px; margin: -4px 0 10px; padding: 6px 8px; border-radius: 6px; background: var(--sunken); font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.lv-note svg { flex: none; margin-top: 2px; }
 .lv-url, .lv-keyfield, .lv-name { height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; box-sizing: border-box; width: 100%; font: inherit; background: var(--surface); color: var(--ink); }
 .lv-keyfield { flex: 1; min-width: 0; width: auto; }
 .lv-paste, .lv-addkey, .lv-add-stream { border: 1px solid var(--line) !important; }

@@ -33,6 +33,7 @@ function screens() {
           "export { MadeRow, madeSummary, recordingsMenu, pointerAtRisk, PointerNote } from './apps/desktop/renderer/studio/record-extras.js';",
           "export { Prompter, PrompterDialog, prompterOf } from './apps/desktop/renderer/studio/prompter.js';",
           "export { normaliseStudio } from '@rutba/studio/compositor';",
+          "export { StreamForm } from './apps/desktop/renderer/apps/broadcast/live-dialog.js';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
         resolveDir: root,
@@ -390,4 +391,34 @@ test('point 17: before recording for another window, the pointer is warned of, w
   assert.match(w, /const patch = \{ kind: 'screen', ref: screen\.id, name: screen\.name, was: '', crop: null,/);
   // The message once recording has started stays, for a case this misses.
   assert.match(w, /if \(!pt\?\.tracking\) toast\(t\('studio\.window\.pointer-not-written'\)/);
+});
+
+const live = (file) => fs.readFileSync(path.join(root, 'apps', 'desktop', 'renderer', 'apps', 'broadcast', file), 'utf8');
+const PLATFORMS = { youtube: { name: 'YouTube', url: 'rtmp://a.rtmp.youtube.com/live2' }, instagram: { name: 'Instagram' } };
+
+test('point 18: what YouTube and Instagram ask beyond the steps is a note of its own', async () => {
+  const { StreamForm } = await screens();
+  const html = renderToStaticMarkup(React.createElement(StreamForm, { shell: {}, platforms: PLATFORMS, editing: null }));
+  assert.match(html, /class="lv-note" role="note"/);
+  assert.match(textOf(html), /The first time, YouTube can take up to 24 hours to allow live streaming\. Ask for it a day ahead\./);
+  const help = textOf(html.match(/<p class="lv-help">[\s\S]*?<\/p>/)[0]);
+  assert.doesNotMatch(help, /24 hours/, 'the steps no longer carry the wait');
+  const insta = renderToStaticMarkup(React.createElement(StreamForm, { shell: {}, platforms: PLATFORMS, editing: { id: 'd1', platform: 'instagram', name: 'Mine', shape: 'tall', hasKey: true } }));
+  assert.match(textOf(insta), /Instagram gives a new key each time\. Paste the new one here before each broadcast\./);
+  // And on its row in My streams.
+  assert.match(live('live-dialog.js'), /d\.platform === 'instagram' \? ` · \$\{t\('broadcast\.live-dialog\.new-key-each'\)\}` : ''/);
+});
+
+test('point 19: Both adds a wide and a tall stream for one platform', async () => {
+  const { StreamForm } = await screens();
+  const add = renderToStaticMarkup(React.createElement(StreamForm, { shell: {}, platforms: PLATFORMS, editing: null }));
+  assert.match(add, /data-shape="both"/);
+  assert.match(textOf(add), /For a wide and a tall stream on this platform, choose Both\./);
+  // A stream already made is one shape.
+  const change = renderToStaticMarkup(React.createElement(StreamForm, { shell: {}, platforms: PLATFORMS, editing: { id: 'd1', platform: 'youtube', name: 'Mine', shape: 'wide', hasKey: true } }));
+  assert.doesNotMatch(change, /data-shape="both"/);
+  const src = live('live-dialog.js');
+  assert.match(src, /shape: shape === 'both' \? 'wide' : shape,\s*key: key\.trim\(\) \|\| undefined,/);
+  // The tall one is saved with no key, so My streams shows it as needing one.
+  assert.match(src, /if \(shape === 'both'\) list = await shell\.live\.saveDestination\(\{ platform, name: t\('broadcast\.live-dialog\.name-tall', \{ name: name\.trim\(\) \|\| label \}\), url: address, shape: 'tall' \}\);/);
 });
