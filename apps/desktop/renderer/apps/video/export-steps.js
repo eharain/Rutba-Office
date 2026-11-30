@@ -47,6 +47,9 @@ export const STEP_MS = Object.freeze({
   sound: 180000,
   mix: 300000,
   keep: 300000,
+  // A render run's still and spoken line, each (S15, S33): a line of a minute is said in seconds.
+  still: 120000,
+  speak: 120000,
 });
 
 /**
@@ -68,6 +71,8 @@ export function stepWhat(name) {
     sound: 'sound decoder',
     mix: 'sound mixer',
     keep: 'file mover',
+    still: 'still painter',
+    speak: 'speech engine',
   }[name] || name;
 }
 
@@ -183,4 +188,19 @@ export function coverFile({ cover, film, project }) {
   if (cover.to) return cover.to;
   const kind = cover.kind === 'png' ? 'png' : 'jpg';
   return `${String(film || project).replace(/\.[^.\\/]+$/, '')}.cover.${kind}`;
+}
+
+/**
+ * The added voice a spoken line asks for (S33): by its id, or its id or
+ * name in any case; the first voice when the line names none. A name no
+ * voice has is bad input, said with the voices there are.
+ */
+export function pickVoice(voices, asked) {
+  const list = Array.isArray(voices) ? voices.filter((v) => v && v.id) : [];
+  if (!list.length) throw Object.assign(new Error('No voice is added to Office: add one in Voices and languages, then run this again.'), { code: 'FAILED' });
+  if (!asked) return list[0];
+  const want = String(asked).trim().toLowerCase();
+  const found = list.find((v) => v.id === asked) || list.find((v) => String(v.id).toLowerCase() === want || String(v.name || '').toLowerCase() === want);
+  if (found) return found;
+  throw Object.assign(new Error(`There is no voice "${asked}". The voices added are: ${list.map((v) => v.id).join(', ')}.`), { code: 'BAD_INPUT' });
 }

@@ -650,7 +650,13 @@ createShell({
       stores.settings.set('updates.automatic', false);
       const choice = stores.settings.get(APPS_CHOICE_KEY, null) || {};
       if (!chosenApps(choice).includes('video')) stores.settings.set(APPS_CHOICE_KEY, { ...choice, off: (choice.off || []).filter((k) => k !== 'video'), on: [...new Set([...(choice.on || []), 'video'])] });
-      startRender({ windows, jobFile: RENDER_JOB, exit: (code) => electron.exit(code) });
+      startRender({
+        windows,
+        jobFile: RENDER_JOB,
+        exit: (code) => electron.exit(code),
+        // The person's pronunciation list, handed in by the command: the voices say the words as Office does (S32, S33).
+        onJob: (job) => { if (Array.isArray(job.pronunciations)) stores.settings.set(PRONUNCIATIONS_KEY, job.pronunciations); },
+      });
       return undefined;
     }
 

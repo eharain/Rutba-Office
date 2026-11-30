@@ -221,16 +221,17 @@ export async function renderStills(doc, media, shell, { stills, quality = 'high'
     const ctx = canvas.getContext('2d');
     const made = [];
     for (const [i, { at, file, kind }] of stills.entries()) {
-      onStep?.('still', { at: i + 1, of: stills.length });
-      const when = Math.max(0, Math.min(Number(at), Math.max(0, plan.duration - 1 / (plan.fps || 30))));
-      await framesAt(plan, readers, videos, when);
-      paintFrame(ctx, plan, when);
-      const type = kind === 'jpg' ? 'image/jpeg' : 'image/png';
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, 0.92));
-      if (!blob) throw new Error(`The frame at ${at} seconds could not be made into a picture.`);
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      await shell.fs.write({ path: file, bytes });
-      made.push({ at: when, file, size: bytes.length, width: plan.W, height: plan.H });
+      await runStep('still', async () => {
+        const when = Math.max(0, Math.min(Number(at), Math.max(0, plan.duration - 1 / (plan.fps || 30))));
+        await framesAt(plan, readers, videos, when);
+        paintFrame(ctx, plan, when);
+        const type = kind === 'jpg' ? 'image/jpeg' : 'image/png';
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, 0.92));
+        if (!blob) throw new Error(`The frame at ${at} seconds could not be made into a picture.`);
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        await shell.fs.write({ path: file, bytes });
+        made.push({ at: when, file, size: bytes.length, width: plan.W, height: plan.H });
+      }, { onStep, detail: { at: i + 1, of: stills.length } });
     }
     return made;
   } finally {

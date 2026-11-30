@@ -1,6 +1,7 @@
-// A render run's job, done in Video's hidden window (S15, S27, S39):
+// A render run's job, done in Video's hidden window (S15, S27, S33, S39):
 // the project read, then the film, the stills and the cover it asks for,
-// each made as Export makes it. Nothing is shown and nothing is asked: the
+// each made as Export makes it, and the lines it asks to be spoken, each a
+// wav as Video's Spoken lines make them. Nothing is shown and nothing is asked: the
 // window says how it goes one JSON line at a time on its console, which the
 // main process passes on to whoever started the run (main/render-run.js),
 // and ends with a line { event: 'end', code, exit, step, reason }.
@@ -13,7 +14,9 @@ import { readRvid } from '@rutba/studio/rvid';
 import { settleTakes } from '@rutba/studio/recorder';
 import { isIntro, composeIntro } from '@rutba/studio/intro';
 import { exportProject, exportFormat, renderStills, writeBesideFilm } from './export.js';
-import { exportEnding, EXPORT_CODES, stillFiles, coverFile } from './export-steps.js';
+import { wavBytes } from '@rutba/studio/effects';
+import { makeLine } from '../../spoken/voices.js';
+import { exportEnding, runStep, EXPORT_CODES, stillFiles, coverFile, pickVoice } from './export-steps.js';
 
 export const RENDER_MARK = 'rutba-render ';
 
@@ -41,10 +44,31 @@ async function readProject(shell, media, file) {
 }
 
 /**
- * Do the job. `say` takes each line; answers the ending, also said last.
- * `extra` runs work that needs no project (the spoken lines, S33).
+ * Each line spoken with an added voice into a wav of its own (S33): the
+ * voice the line names, or the first. The pronunciation list the run was
+ * handed is applied where the words reach the voice (main/engine-host.js).
  */
-export async function runRenderJob({ shell, media, job, say = (o) => sayLine(o), extra = null }) {
+async function speakLines(shell, { lines, dir }, { say, onStep }) {
+  const voices = shell.speech?.voices ? await shell.speech.voices().catch(() => []) : [];
+  // Every voice is checked before the first line is said: a name no voice has ends the run at once.
+  const chosen = lines.map((line) => pickVoice(voices, line.voice));
+  const sep = /\\/.test(dir) ? '\\' : '/';
+  const folder = String(dir).replace(/[\\/]+$/, '');
+  for (const [i, line] of lines.entries()) {
+    const voice = chosen[i];
+    const file = `${folder}${sep}${line.name}.wav`;
+    const made = await runStep('speak', async () => {
+      const sound = await makeLine(shell, { text: line.text, voice: voice.id, speed: Number(line.speed) > 0 ? Number(line.speed) : 1, language: voice.language || null });
+      const bytes = wavBytes(sound.samples, sound.rate);
+      await shell.fs.write({ path: file, bytes });
+      return { seconds: sound.seconds, bytes: bytes.length, rate: sound.rate };
+    }, { onStep, detail: { at: i + 1, of: lines.length } });
+    say({ event: 'wrote', kind: 'line', file, voice: voice.id, seconds: Math.round(made.seconds * 1000) / 1000, bytes: made.bytes, rate: made.rate });
+  }
+}
+
+/** Do the job. `say` takes each line; answers the ending, also said last. */
+export async function runRenderJob({ shell, media, job, say = (o) => sayLine(o) }) {
   let step = null;
   const onStep = (name, detail) => {
     step = name;
@@ -96,7 +120,7 @@ export async function runRenderJob({ shell, media, job, say = (o) => sayLine(o),
         for (const [i, m] of made.entries()) say({ event: 'wrote', kind: stills[i].what, file: m.file, at: m.at, bytes: m.size, width: m.width, height: m.height });
       }
     }
-    if (job.speak && extra) await extra({ say, onStep });
+    if (job.speak) await speakLines(shell, job.speak, { say, onStep });
     ending = exportEnding(null, step);
   } catch (err) {
     ending = exportEnding(err, step);

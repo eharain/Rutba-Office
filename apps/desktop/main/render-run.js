@@ -57,9 +57,11 @@ export function readRenderJob(file, { read = (p) => fs.readFileSync(p, 'utf8'), 
   if (job.cover && !(Number.isFinite(Number(job.cover.at)) && Number(job.cover.at) >= 0)) throw bad('The cover is asked for at no time.');
   if (job.speak) {
     if (!Array.isArray(job.speak.lines) || !job.speak.lines.length) throw bad('There are no lines to speak.');
+    if (job.speak.lines.some((l) => !l || typeof l.text !== 'string' || !l.text.trim() || typeof l.name !== 'string' || !l.name || /[\\/:*?"<>|]/.test(l.name))) throw bad('Each line to speak needs its words and a name that can be a file\'s.');
     if (!whole(job.speak.dir)) throw bad('The spoken lines name no folder, or not by a whole path.');
   }
   if (!job.export && !job.frames && !job.cover && !job.speak) throw bad('The job asks for nothing: an export, frames, a cover or spoken lines.');
+  if (job.pronunciations !== undefined && !Array.isArray(job.pronunciations)) throw bad('The pronunciation list is not a list.');
   return job;
 }
 
@@ -87,7 +89,7 @@ function writeOut(s) {
  * written out, and the process ended with the code its last line gives.
  * `windows` is the shell's; `exit(code)` ends the run.
  */
-export function startRender({ windows, jobFile, write = writeOut, exit }) {
+export function startRender({ windows, jobFile, write = writeOut, exit, onJob = null }) {
   const say = (o) => write(`${JSON.stringify(o)}\n`);
   let ended = false;
   const end = (code) => {
@@ -105,6 +107,8 @@ export function startRender({ windows, jobFile, write = writeOut, exit }) {
     return;
   }
   say({ event: 'start', pid: process.pid, job: jobFile });
+  // What the run's profile is to hold before the window asks for it: the pronunciation list (S32).
+  onJob?.(job);
   const win = windows.open({ app: 'video', query: { render: JSON.stringify(job) } });
   const contents = win?.webContents;
   if (!contents) {

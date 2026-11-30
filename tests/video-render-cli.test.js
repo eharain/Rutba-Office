@@ -10,9 +10,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { parseArgs, readSpeakList, foldersFor, eventOf, EXIT } from '../tools/video-render-job.mjs';
+import { parseArgs, readSpeakList, readPronunciations, foldersFor, eventOf, EXIT } from '../tools/video-render-job.mjs';
+import { pronunciationsToText } from '@rutba/office-shell/speech-text';
 import { renderJobFrom, readRenderJob, renderLine, startRender, RENDER_MARK } from '../apps/desktop/main/render-run.js';
-import { soundLevels, filmFigures, figuresPath, stillFiles, stillStamp, coverFile, EXIT_CODES } from '../apps/desktop/renderer/apps/video/export-steps.js';
+import { soundLevels, filmFigures, figuresPath, stillFiles, stillStamp, coverFile, pickVoice, EXIT_CODES } from '../apps/desktop/renderer/apps/video/export-steps.js';
 
 const here = path.join(os.tmpdir(), 'films here');
 
@@ -175,5 +176,56 @@ test('the Video window runs a render job when it is opened with one, and nothing
   assert.match(main, /appendSwitch\('mute-audio'\)/);
   assert.match(main, /dialog\.showErrorBox = told;/);
   assert.match(main, /startsQuiet: \(argv\) => Boolean\(RENDER_JOB\)/);
-  assert.match(main, /startRender\(\{ windows, jobFile: RENDER_JOB[^\n]*\n\s*return undefined;/);
+  assert.match(main, /startRender\(\{\s*windows,\s*jobFile: RENDER_JOB,[\s\S]{0,400}?\}\);\s*return undefined;/);
+});
+
+test('spoken lines: a voice each or one for all, a speed, and the pronunciation list handed in (S33, S32)', () => {
+  const { job } = parseArgs(['--speak', 'lines.json', '--out-dir', 'voice', '--voice', 'en-GB-a', '--pronunciations', 'words.txt'], here);
+  assert.equal(job.speak.voice, 'en-GB-a');
+  assert.equal(job.speak.pronunciationsFile, path.resolve(here, 'words.txt'));
+  assert.throws(() => parseArgs(['a.rvid', '--export', 'a.mp4', '--voice', 'x'], here), /for --speak/);
+  const lines = readSpeakList('x', () => JSON.stringify([{ text: 'One.' }, { text: 'Two.', voice: 'ur-a', speed: 1.25 }]), { voice: 'en-GB-a' });
+  assert.deepEqual(lines, [{ text: 'One.', voice: 'en-GB-a', name: 'line-001' }, { text: 'Two.', voice: 'ur-a', name: 'line-002', speed: 1.25 }]);
+  assert.throws(() => readSpeakList('x', () => JSON.stringify([{ text: 'a', speed: 9 }])), /0\.75 to 2/);
+  // The list as Voices and languages exports it, or as JSON.
+  const text = pronunciationsToText([{ word: 'Rutba', say: 'Root ba', matchCase: true }, { word: 'GIF', say: 'jiff' }]);
+  assert.deepEqual(readPronunciations('w.txt', () => `\uFEFF${text}`), [{ word: 'Rutba', say: 'Root ba', matchCase: true }, { word: 'GIF', say: 'jiff', matchCase: false }]);
+  assert.deepEqual(readPronunciations('w.json', () => ' [{"word":"SQL","say":"sequel"}]'), [{ word: 'SQL', say: 'sequel', matchCase: false }]);
+  assert.throws(() => readPronunciations('w.json', () => '[nope'), (err) => err.code === 'BAD_INPUT');
+  assert.throws(() => readPronunciations('gone.txt', () => { throw new Error('no such file'); }), /could not be read/);
+});
+
+test('the main process gives the run\'s profile the pronunciation list before the window speaks', async () => {
+  const lines = [{ text: 'Hello.', name: 'line-001', voice: null }];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-speak-'));
+  const jobFile = path.join(dir, 'job.json');
+  const list = [{ word: 'Rutba', say: 'Root ba', matchCase: false }];
+  fs.writeFileSync(jobFile, JSON.stringify({ speak: { lines, dir }, pronunciations: list }));
+  const order = [];
+  const contents = new EventEmitter();
+  const windows = { open: () => { order.push('window'); return { webContents: contents }; } };
+  let exit = null;
+  const done = new Promise((resolve) => startRender({ windows, jobFile, write: () => {}, onJob: (job) => order.push(['job', job.pronunciations]), exit: (c) => { exit = c; resolve(); } }));
+  contents.emit('console-message', { message: `${RENDER_MARK}{"event":"end","code":"DONE","exit":0}` });
+  await done;
+  assert.deepEqual(order, [['job', list], 'window']);
+  assert.equal(exit, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.throws(() => readRenderJob('j', { read: () => JSON.stringify({ speak: { lines: [{ text: 'a', name: 'a/b' }], dir } }) }), /name that can be/);
+  const main = fs.readFileSync(new URL('../apps/desktop/main/main.js', import.meta.url), 'utf8');
+  assert.match(main, /onJob: \(job\) => \{ if \(Array\.isArray\(job\.pronunciations\)\) stores\.settings\.set\(PRONUNCIATIONS_KEY, job\.pronunciations\); \}/);
+});
+
+test('a line names a voice by its id or name; none named is the first; a name no voice has is bad input', () => {
+  const voices = [{ id: 'en-GB-a', name: 'Amy (British)', language: 'en' }, { id: 'ur-PK-b', name: 'Bilal', language: 'ur' }];
+  assert.equal(pickVoice(voices, null).id, 'en-GB-a');
+  assert.equal(pickVoice(voices, 'ur-PK-b').id, 'ur-PK-b');
+  assert.equal(pickVoice(voices, 'bilal').id, 'ur-PK-b');
+  assert.equal(pickVoice(voices, 'EN-gb-A').id, 'en-GB-a');
+  assert.throws(() => pickVoice(voices, 'Zed'), (err) => err.code === 'BAD_INPUT' && /en-GB-a, ur-PK-b/.test(err.message));
+  assert.throws(() => pickVoice([], null), /No voice is added/);
+  const job = fs.readFileSync(new URL('../apps/desktop/renderer/apps/video/render-job.js', import.meta.url), 'utf8');
+  // Each line a wav of its own, made as Video's Spoken lines make one, under the speech step's deadline.
+  assert.match(job, /runStep\('speak'[\s\S]{0,200}makeLine\(shell, \{ text: line\.text, voice: voice\.id/);
+  assert.match(job, /wavBytes\(sound\.samples, sound\.rate\)/);
 });

@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { EXIT, USAGE, parseArgs, readSpeakList, foldersFor, eventOf, bad } from './video-render-job.mjs';
+import { EXIT, USAGE, parseArgs, readSpeakList, readPronunciations, foldersFor, eventOf, bad } from './video-render-job.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, '..', 'apps', 'desktop');
@@ -66,7 +66,12 @@ async function main() {
     if (job.project && !fs.existsSync(job.project)) throw bad(`There is no project at ${job.project}.`);
     if (job.speak) {
       if (!fs.existsSync(job.speak.file)) throw bad(`There is no list of lines at ${job.speak.file}.`);
-      job.speak.lines = readSpeakList(job.speak.file);
+      job.speak.lines = readSpeakList(job.speak.file, undefined, { voice: job.speak.voice });
+      // The person's pronunciation list, as exported from Voices and languages: this run's profile is new and has none (S32).
+      if (job.speak.pronunciationsFile) {
+        if (!fs.existsSync(job.speak.pronunciationsFile)) throw bad(`There is no pronunciation list at ${job.speak.pronunciationsFile}.`);
+        job.pronunciations = readPronunciations(job.speak.pronunciationsFile);
+      }
     }
     if (run.office) {
       if (!fs.existsSync(run.office)) throw bad(`There is no Rutba Office at ${run.office}.`);

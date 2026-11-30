@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { cleanPronunciations, pronunciationsFromText } from '@rutba/office-shell/speech-text';
 
 export const EXIT = Object.freeze({ DONE: 0, FAILED: 1, BAD_INPUT: 2, STALLED: 3, NO_ENCODER: 4, NO_PICTURE: 5, CANCELLED: 6 });
 
@@ -21,6 +22,8 @@ What to make (one or more):
 
 Options:
   --out-dir <folder>         where stills and spoken lines go (made if it is not there)
+  --voice <id or name>       the voice for lines that name none (else the first voice added)
+  --pronunciations <file>    the pronunciation list, as Voices and languages exports it (.txt)
   --format png|jpg           the stills' kind (png); --cover-to <file> names the cover
   --preset <id>              project, youtube, compact, small, social-wide, social-square, vertical, email
   --quality high|medium|low  for the project's own size (high)
@@ -50,7 +53,7 @@ const seconds = (v, what) => {
 export function parseArgs(argv, cwd = process.cwd()) {
   const opts = { verbose: false, help: false };
   const loose = [];
-  const takes = new Set(['--export', '--frames', '--cover', '--cover-to', '--speak', '--out-dir', '--format', '--preset', '--quality', '--from', '--to', '--office', '--quiet-limit']);
+  const takes = new Set(['--export', '--frames', '--cover', '--cover-to', '--speak', '--out-dir', '--format', '--preset', '--quality', '--from', '--to', '--office', '--quiet-limit', '--voice', '--pronunciations']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const eq = /^(--[a-z-]+)=(.*)$/.exec(a);
@@ -97,6 +100,10 @@ export function parseArgs(argv, cwd = process.cwd()) {
   if (opts.speak) {
     if (!outDir) throw bad('--speak needs --out-dir, the folder the wav files go in.');
     job.speak = { file: whole(opts.speak), dir: outDir };
+    if (opts.voice) job.speak.voice = opts.voice;
+    if (opts.pronunciations) job.speak.pronunciationsFile = whole(opts.pronunciations);
+  } else if (opts.voice || opts.pronunciations) {
+    throw bad('--voice and --pronunciations are for --speak.');
   }
   if (!job.export && !job.frames && !job.cover && !job.speak) throw bad('Nothing to make: give --export, --frames, --cover or --speak. Run with --help to see how.');
   if ((job.export || job.frames || job.cover) && !job.project) throw bad('Name the project (.rvid) to render.');
@@ -112,14 +119,14 @@ export function parseArgs(argv, cwd = process.cwd()) {
  * The lines to speak, read and checked (S33): a JSON list of
  * { text, voice?, name? }, or { lines: [...], voice? } with a voice for all.
  */
-export function readSpeakList(file, read = (p) => fs.readFileSync(p, 'utf8')) {
+export function readSpeakList(file, read = (p) => fs.readFileSync(p, 'utf8'), { voice: given = null } = {}) {
   let list;
   try {
     list = JSON.parse(read(file).replace(/^\uFEFF/, ''));
   } catch (err) {
     throw bad(`The lines to speak could not be read from ${file}: ${err.message}`);
   }
-  const voice = Array.isArray(list) ? null : list?.voice || null;
+  const voice = (Array.isArray(list) ? null : list?.voice) || given || null;
   const lines = Array.isArray(list) ? list : list?.lines;
   if (!Array.isArray(lines) || !lines.length) throw bad(`${file} holds no lines: a list of { "text": "...", "voice": "..." }.`);
   const names = new Set();
@@ -130,8 +137,36 @@ export function readSpeakList(file, read = (p) => fs.readFileSync(p, 'utf8')) {
     if (/[\\/:*?"<>|]/.test(name)) throw bad(`Line ${i + 1}'s name "${name}" cannot be a file's name.`);
     if (names.has(name.toLowerCase())) throw bad(`Two lines are named "${name}".`);
     names.add(name.toLowerCase());
-    return { text: line.text, voice: line.voice || voice || null, name };
+    const speed = line.speed === undefined ? null : Number(line.speed);
+    // The speeds Video's Spoken lines offer go from 0.75 to 2.
+    if (speed !== null && !(speed >= 0.75 && speed <= 2)) throw bad(`Line ${i + 1}'s speed is ${line.speed}: it goes from 0.75 to 2.`);
+    return { text: line.text, voice: line.voice || voice || null, name, ...(speed !== null ? { speed } : {}) };
   });
+}
+
+/**
+ * The pronunciation list (S32) from a file: the plain text Voices and
+ * languages exports, or a JSON list of { word, say, matchCase }.
+ */
+export function readPronunciations(file, read = (p) => fs.readFileSync(p, 'utf8')) {
+  let text;
+  try {
+    text = read(file);
+  } catch (err) {
+    throw bad(`The pronunciation list could not be read from ${file}: ${err.message}`);
+  }
+  const s = String(text).replace(/^\uFEFF/, '');
+  let list;
+  if (/^\s*\[/.test(s)) {
+    try {
+      list = JSON.parse(s);
+    } catch (err) {
+      throw bad(`The pronunciation list in ${file} is not a list: ${err.message}`);
+    }
+  } else {
+    list = pronunciationsFromText(s);
+  }
+  return cleanPronunciations(list);
 }
 
 /** Folders the job writes into, made before Office starts. */

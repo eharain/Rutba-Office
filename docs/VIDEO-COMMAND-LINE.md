@@ -28,6 +28,7 @@ Other options:
 - `--preset project|youtube|compact|small|social-wide|social-square|vertical|email`: the destination, as on the Export box's cards. `project` (the default) is the project's own frame.
 - `--quality high|medium|low`: for the project's own frame (default `high`).
 - `--from <s> --to <s>`: only that stretch of the project.
+- `--voice <id or name>`, `--pronunciations <file>`: for `--speak` (see "Spoken lines").
 - `--quiet-limit <s>`: end the run as stalled when Office says nothing this long (default 360).
 - `--verbose`: pass Office's own messages on, on the error stream.
 
@@ -121,9 +122,24 @@ default, a voice:
 ```
 
 Or `{ "voice": "...", "lines": [ ... ] }` for one voice for all of them.
+`--voice <id or name>` gives the voice for lines that name none; with
+neither, the first voice added is used. A voice is named by its id or its
+name, in any case; a name no voice has ends the run at once (exit 2) with
+the voices there are. A line may give a `speed` from 0.75 to 2.
+
 Each line is written to `<out-dir>/<name>.wav`, `name` being `line-001`,
-`line-002` and so on unless the line gives one. The pronunciation list in
-Settings, Speech is used, as it is when Office reads aloud.
+`line-002` and so on unless the line gives one, and said as a
+`{"event":"wrote","kind":"line","file":"...","voice":"...","seconds":2.4}` line.
+
+The voices are the ones added in Voices and languages. A built copy finds
+them where it always does; the source tree finds them in the folder named
+by `RUTBA_ADDONS_DIR`.
+
+The pronunciation list: the run's profile is new, so it has none of its
+own. Export the list from Voices and languages (Pronunciation, Export) and
+hand it in with `--pronunciations words.txt`. The voices then say each word
+on it as Office does when it reads aloud. A JSON list of
+`{ "word": "...", "say": "...", "matchCase": true }` is taken too.
 
 ## Two at once
 
