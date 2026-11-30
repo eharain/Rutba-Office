@@ -344,6 +344,33 @@ function paintAdjust(ctx, plan, layer) {
     ctx.drawImage(surface, x, y, w, h);
 }
 
+/**
+ * A look on one clip (S14): the clip's own pixels in `r`, on the surface it
+ * was just painted on, adjusted in place. A raw write, so the clip's alpha
+ * (its shape, its edges, its fade) is kept exactly; at less than full
+ * strength each colour goes only that far from the clip's own.
+ */
+function paintAdjustOn(g, plan, look, r, strength) {
+    let img;
+    try {
+        img = g.getImageData(r.x, r.y, r.w, r.h);
+    } catch {
+        return;
+    }
+    const before = strength < 1 ? img.data.slice() : null;
+    const adjusted = applyAdjustment(img.data, r.w, r.h, look.adjust);
+    if (adjusted !== img.data) img.data.set(adjusted);
+    if (before) {
+        const d = img.data;
+        for (let i = 0; i < d.length; i += 4) {
+            d[i] = before[i] + (d[i] - before[i]) * strength;
+            d[i + 1] = before[i + 1] + (d[i + 1] - before[i + 1]) * strength;
+            d[i + 2] = before[i + 2] + (d[i + 2] - before[i + 2]) * strength;
+        }
+    }
+    g.putImageData(img, r.x, r.y);
+}
+
 /** The region. Absent fractions mean the whole frame, which is the common case. */
 function adjustBounds(ctx, plan, layer) {
     if (layer.fw == null && layer.fh == null) return { x: 0, y: 0, w: plan.W, h: plan.H };
@@ -374,6 +401,8 @@ function compileAdjust(patch, cx) {
         opacity: patch.opacity == null ? 1 : patch.opacity,
         blend: patch.blend || null,
         mask: patch.mask || null,
+        // On one clip (S14): the id of the clip whose own pixels it colours, painted with it.
+        on: typeof patch.on === 'string' && patch.on ? patch.on : null,
         // An adjustment layer never rotates: it reads an axis-aligned rectangle
         // of the canvas, and a rotated read is a different, much slower thing.
         rot: 0,
@@ -384,6 +413,7 @@ function compileAdjust(patch, cx) {
 
 export const ADJUST = registerLayerType('adjust', {
     paint: paintAdjust,
+    paintOn: paintAdjustOn,
     compile: compileAdjust,
     bounds: adjustBounds,
 });

@@ -210,7 +210,7 @@ test('in the window: the library\'s ring and box, the properties of each and the
   const win = read('apps/desktop/renderer/apps/video/index.js');
   assert.match(win, /toSource=\{pointOnPicture\}/);
   assert.match(win, /frameToSourcePoint\(p, \{ \.\.\.layer, keys: null \}/);
-  assert.match(read('apps/desktop/renderer/apps/video/stage.js'), /layer\.type === 'highlight'\) return resizeCentred/);
+  assert.match(read('apps/desktop/renderer/apps/video/stage.js'), /layer\.type === 'highlight'( \|\| layer\.type === 'adjust')?\) return resizeCentred/);
   const host = read('packages/studio/src/host.js');
   assert.match(host, /from '\.\/highlight\.js'/);
   const pkg = JSON.parse(read('packages/studio/package.json'));

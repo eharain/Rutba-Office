@@ -5,7 +5,9 @@
 // picked there: a clip, a still, a title, a shape, an icon, word art, a
 // paragraph, a chart, a QR code. What lies over all of the frame and is seen
 // through (an adjustment, the shade, a progress bar, the fades) is picked on
-// the timeline, so a click on the frame finds what is under it.
+// the timeline, so a click on the frame finds what is under it. A look in a
+// box of its own (S14) stands somewhere, so it is picked on the frame, moved
+// and resized there; a look over the whole frame or on one clip is not.
 //
 // Two are picked on the frame though the engine gives them no box:
 //
@@ -21,7 +23,10 @@
 import { layerBounds, withLayerStateAt } from '@rutba/studio/host';
 
 /** The kinds that stand in a box of their own on the frame, which the grips on the preview move and resize. */
-export const BOXED_KINDS = ['textblock', 'chart', 'qr', 'highlight'];
+export const BOXED_KINDS = ['textblock', 'chart', 'qr', 'highlight', 'adjust'];
+
+/** A look that colours inside a box of its own (S14), not the whole frame nor one clip. */
+export const lookInBox = (l) => l?.type === 'adjust' && l.fw != null && !l.on;
 
 /** The kinds of clip that are picked on the frame. */
 const PICTURE = new Set(['video', 'image', 'text', 'shape', 'icon', 'wordart', ...BOXED_KINDS, 'outro']);
@@ -46,7 +51,7 @@ const showing = (l, time) => {
 
 /** What can be picked at `time`: drawn, showing, on screen at the playhead, and not locked (an introduction's background and screen, or a locked lane). */
 export function liveLayers(plan, time, isLocked = () => false) {
-  return plan.layers.filter((l) => PICTURE.has(l.type) && !l.locked && !isLocked(l.id) && showing(l, time));
+  return plan.layers.filter((l) => PICTURE.has(l.type) && (l.type !== 'adjust' || lookInBox(l)) && !l.locked && !isLocked(l.id) && showing(l, time));
 }
 
 /** Where a layer stands on the frame, in frame pixels: the engine's own measure, and the whole frame for an end card. */

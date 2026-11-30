@@ -26,6 +26,7 @@ import { PITCH_STEPS } from '@rutba/studio/stretch';
 import { WORDART_PRESETS, CHART_KINDS, ADJUST_PRESETS } from '@rutba/studio/host';
 import { dataToText, textToData } from '@rutba/studio/chart-data';
 import { WORDART_NAMES } from './library-words.js';
+import { lookInBox } from './stage-pick.js';
 import { KIND_ICONS, BOXED_KINDS, OVERLAY_KINDS, CHART_NAMES, ADJUST_NAMES, LIST_NAMES, HIGHLIGHT_NAMES, HIGHLIGHT_DRAW_NAMES, layerLabel } from './layer-names.js';
 import { insetRect, cornerOf } from '@rutba/studio/recorder';
 import { pointerOf, applyAutoZoom, updateZoom, setZooms } from '@rutba/studio/pointer';
@@ -150,7 +151,7 @@ function PlacementProps({ clip, set, aspect }) {
               <Percent className="vd-fh" min={2} max={200} value={clip.fh} onChange={(v) => set(t('common.resize'), { fh: v }, `fh-${clip.id}`)} />
             </Row>
           ) : null}
-          {clip.type === 'qr' || clip.type === 'highlight' ? null : <Row label={t('common.angle')}>
+          {clip.type === 'qr' || clip.type === 'highlight' || clip.type === 'adjust' ? null : <Row label={t('common.angle')}>
             <Unit unit="°">
               <input
                 className="rw-input vd-num vd-rot"
@@ -447,6 +448,35 @@ function InsetProps({ clip, set, aspect = 9 / 16 }) {
       </Row>
       <Button icon="maximize" label={t('video.inspector.fill-whole')} className="vd-inset-full" onClick={() => set(t('video.inspector.fill-whole'), { fx: undefined, fy: undefined, fw: undefined, fh: undefined, insetShape: undefined, flipX: false })} />
     </section>
+  );
+}
+
+/**
+ * Where a look colours (S14): everything under it, inside a box of its own,
+ * or one clip alone, chosen from the pictures that show while it runs.
+ */
+function LookPlace({ doc, clip, set }) {
+  const { start, end } = clip.timing || { start: 0, end: Infinity };
+  const pictures = doc.patches.filter((p) => (p.type === 'video' || p.type === 'image') && p.timing && p.timing.start < end && p.timing.end > start);
+  const gone = clip.on && !pictures.some((p) => p.id === clip.on);
+  const value = clip.on ? `on:${clip.on}` : lookInBox(clip) ? 'box' : 'all';
+  const choose = (v) => {
+    if (v === 'all') set(t('video.inspector.where-it-colours'), { on: undefined, fx: undefined, fy: undefined, fw: undefined, fh: undefined });
+    else if (v === 'box') set(t('video.inspector.where-it-colours'), { on: undefined, fx: 0.5, fy: 0.5, fw: 0.5, fh: 0.5 });
+    else set(t('video.inspector.where-it-colours'), { on: v.slice(3), fx: undefined, fy: undefined, fw: undefined, fh: undefined });
+  };
+  return (
+    <>
+      <Row label={t('video.inspector.where-it-colours')}>
+        <Select value={value} className="vd-look-place" onChange={(e) => choose(e.target.value)}>
+          <option value="all">{t('video.inspector.everything-under-it')}</option>
+          <option value="box">{t('video.inspector.inside-a-box')}</option>
+          {pictures.map((p) => <option key={p.id} value={`on:${p.id}`}>{t('video.inspector.only-name', { name: p.name || layerLabel(p) || String(p.url || '').split(/[\\/]/).pop() || p.id })}</option>)}
+          {gone ? <option value={value}>{t('video.inspector.clip-no-longer')}</option> : null}
+        </Select>
+      </Row>
+      {gone ? <div className="vd-warn">{t('video.inspector.clip-look-does')}</div> : null}
+    </>
   );
 }
 
@@ -796,6 +826,7 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
                   {Object.keys(ADJUST_PRESETS).map((k) => <option key={k} value={k}>{ADJUST_NAMES()[k] || k}</option>)}
                 </Select>
               </Row>
+              <LookPlace doc={doc} clip={clip} set={set} />
               {ADJUST_SLIDERS().map(([key, label, min, max, step]) => {
                 const base = ADJUST_PRESETS[clip.preset]?.adjust?.[key] ?? 0;
                 return (
@@ -804,7 +835,7 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
                   </Row>
                 );
               })}
-              <div className="vd-prop-note">{t('video.look-changes-colour')}</div>
+              <div className="vd-prop-note">{clip.on ? t('video.inspector.look-one-clip') : lookInBox(clip) ? t('video.inspector.look-box-changes') : t('video.look-changes-colour')}</div>
             </>
           ) : null}
           {clip.type === 'outro' ? <OutroProps clip={clip} set={set} pickPicture={pickPicture} brandLogo={brandLogo} /> : null}
@@ -876,7 +907,7 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
         {missing?.has?.(clip.url) ? <div className="vd-warn">{t('video.inspector.clips-file-cannot', { path: clip.url })}</div> : null}
       </section>
 
-      {['video', 'image', 'text', 'shape', 'icon', 'wordart', ...BOXED_KINDS].includes(clip.type) && !clip.caption ? <PlacementProps clip={clip} set={set} aspect={doc.sources?.[clip.url]?.width ? doc.sources[clip.url].height / doc.sources[clip.url].width : 9 / 16} /> : null}
+      {['video', 'image', 'text', 'shape', 'icon', 'wordart', ...BOXED_KINDS].includes(clip.type) && !clip.caption && (clip.type !== 'adjust' || lookInBox(clip)) ? <PlacementProps clip={clip} set={set} aspect={doc.sources?.[clip.url]?.width ? doc.sources[clip.url].height / doc.sources[clip.url].width : 9 / 16} /> : null}
 
       {(() => {
         // A screen recording with its pointer, or the pointer itself: its look and the zoom on its clicks.

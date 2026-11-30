@@ -2616,22 +2616,70 @@ function beginMasked(ctx, plan, layer) {
     return { surface, g, transform: m };
 }
 
-/** Finish a masked layer: cut it by its mask, then lay it on the frame with the alpha and blend set there. */
+/** Finish a masked layer: cut it by its mask (when it has one), then lay it on the frame with the alpha and blend set there. */
 function endMasked(ctx, plan, masked, pm) {
     const { surface, g, transform } = masked;
     g.restore();
-    g.save();
-    if (transform) g.setTransform(transform);
-    g.globalAlpha = 1;
-    g.filter = 'none';
-    g.globalCompositeOperation = 'destination-in';
-    g.drawImage(paintMaskSurface(plan, pm), 0, 0);
-    g.restore();
+    if (pm) {
+        g.save();
+        if (transform) g.setTransform(transform);
+        g.globalAlpha = 1;
+        g.filter = 'none';
+        g.globalCompositeOperation = 'destination-in';
+        g.drawImage(paintMaskSurface(plan, pm), 0, 0);
+        g.restore();
+    }
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(surface, 0, 0);
     ctx.restore();
 }
+
+// ── a look on one clip (S14) ─────────────────────────────────────────────────
+//
+// A look (an adjustment layer) put `on` one clip colours that clip's own
+// pixels and nothing under it: the clip is painted on a surface of its own,
+// as a layer with a painted mask is, the look adjusts that surface where the
+// clip stands, and the surface is laid on the frame with the clip's alpha
+// and blend. Its shape, turn, fade, wipe and inset corners all come out as
+// the clip draws them, because it is the clip's pixels that are changed. The
+// layer type does the colouring (its `paintOn`); a look whose clip is not on
+// the frame at that instant changes nothing.
+
+/** Where the layer just painted on `g` stands on its surface, in the surface's pixels, as a whole-pixel box; null when off it. */
+function paintedRegion(g, plan, layer) {
+    const b = layerBounds(g, plan, layer) || { x: 0, y: 0, w: plan.W, h: plan.H };
+    const m = typeof g.getTransform === 'function' ? g.getTransform() : null;
+    const corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]
+        .map(([x, y]) => (m ? [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f] : [x, y]));
+    const W = g.canvas?.width || plan.W;
+    const H = g.canvas?.height || plan.H;
+    const x0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p[0]))));
+    const y0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p[1]))));
+    const x1 = Math.min(W, Math.ceil(Math.max(...corners.map((p) => p[0]))));
+    const y1 = Math.min(H, Math.ceil(Math.max(...corners.map((p) => p[1]))));
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+/** The looks put on a clip, applied to its own surface: each as strong as its opacity, its fades and its keyed opacity make it. */
+function paintLooks(g, plan, layer, looks, time) {
+    const region = paintedRegion(g, plan, layer);
+    if (!region) return;
+    for (const look of looks) {
+        const local = look.timing ? time - look.timing.start : time;
+        const keyed = look.keys ? keyValueAt(look.keys.opacity, local) : null;
+        const env = envelopeAt(plan, look, time);
+        const strength = Math.max(0, Math.min(1, (look.opacity ?? 1) * (env ? env.alpha : 1) * (keyed ?? 1)));
+        if (!(strength > 0)) continue;
+        g.save();
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        LAYER_TYPES.get(look.type).paintOn(g, plan, look, region, strength, time);
+        g.restore();
+    }
+}
+
+/** A layer that is a look on one clip: painted with that clip, not where it stands in the stack. */
+const isLookOn = (layer) => Boolean(layer.on) && typeof LAYER_TYPES.get(layer.type)?.paintOn === 'function';
 
 const warpCache = new WeakMap();
 
@@ -3316,9 +3364,18 @@ export function paintFrame(ctx, plan, t) {
     }
 
     const ordered = [...plan.layers].sort((a, b) => (a.z || 0) - (b.z || 0));
+    // The looks put on one clip at this instant, by the clip's id, in their order (S14).
+    const looksOn = new Map();
+    for (const layer of ordered) {
+        if (!isLookOn(layer) || layer.visible === false) continue;
+        if (layer.timing && (time < layer.timing.start || time > layer.timing.end)) continue;
+        if (!looksOn.has(layer.on)) looksOn.set(layer.on, []);
+        looksOn.get(layer.on).push(layer);
+    }
 
     for (const layer of ordered) {
         if (layer.visible === false) continue;
+        if (isLookOn(layer)) continue;
         // Inclusive at the end: the old slideshow held an image through
         // `time <= slot.end`, and the very last frame paints at exactly
         // t === duration — it must still show the last photo.
@@ -3331,7 +3388,9 @@ export function paintFrame(ctx, plan, t) {
         // opacity and blend; everything else paints straight onto the frame.
         // `g` is where the layer is drawn, `ctx` where its alpha and blend are.
         const pm = layer.paintMask && !layer.paintMask.off ? layer.paintMask : null;
-        const masked = pm ? beginMasked(ctx, plan, layer) : null;
+        // A clip with a look on it is painted on a surface of its own too, so the look changes its pixels alone.
+        const looks = layer.id != null ? looksOn.get(layer.id) || null : null;
+        const masked = pm || looks ? beginMasked(ctx, plan, layer) : null;
         const g = masked ? masked.g : ctx;
         // Keyed geometry resolves FIRST, so the envelope, the rotation and
         // the painter all see this frame's values. Purity holds: same t,
@@ -3422,6 +3481,7 @@ export function paintFrame(ctx, plan, t) {
         if (layer.blend) ctx.globalCompositeOperation = layer.blend;
         if (layer.mask) clipToMask(g, plan, layer);
         painter(g, plan, layer, time);
+        if (looks) paintLooks(g, plan, layer, looks, time);
         if (undoKeys) undoKeys();
         if (masked) endMasked(ctx, plan, masked, pm);
         ctx.restore();

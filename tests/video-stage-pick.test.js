@@ -126,5 +126,5 @@ test('what lies over the frame and is seen through stays picked on the timeline'
   for (const type of ['gradient', 'progress', 'edges', 'adjust']) assert.ok(!live.some((l) => l.type === type), type);
   // A click on the frame away from the QR code finds the clip under them.
   assert.equal(pickAt(ctx, plan, live, 3, 20, plan.H - 20)?.type, 'video');
-  assert.deepEqual(BOXED_KINDS, ['textblock', 'chart', 'qr', 'highlight']);
+  assert.deepEqual(BOXED_KINDS, ['textblock', 'chart', 'qr', 'highlight', 'adjust']);
 });
