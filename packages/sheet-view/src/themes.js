@@ -55,6 +55,14 @@ export function stylesFollowingFonts(stylesXml, { major, minor }, was = OFFICE.f
   const block = /<fonts\b[^>]*>([\s\S]*?)<\/fonts>/.exec(stylesXml);
   if (!block) return stylesXml;
   const normalFont = Number(attr(/<cellStyleXfs\b[^>]*>\s*<xf\b[^>]*>/.exec(stylesXml)?.[0]?.replace(/^<cellStyleXfs\b[^>]*>\s*/, ''), 'fontId') ?? 0);
+  const fontXml = block[1].match(/<font\b[^>]*?(?:\/>|>[\s\S]*?<\/font>)/g) ?? [];
+  // A table that marks no font as the theme's (one written before the
+  // workbook wore a theme, by this editor or by a tool that leaves the
+  // scheme out) says which faces are the theme's by their names alone: a
+  // cell made bold or larger in the body face carries a font of its own,
+  // still the theme's, and follows it as Excel's would (B90). Where the
+  // Normal font names its scheme, a font that does not was chosen as itself.
+  const marked = /<scheme\b/.test(fontXml[normalFont] ?? '');
   let i = -1;
   const fonts = block[1].replace(/<font\b[^>]*?(?:\/>|>[\s\S]*?<\/font>)/g, (font) => {
     i += 1;
@@ -62,6 +70,7 @@ export function stylesFollowingFonts(stylesXml, { major, minor }, was = OFFICE.f
     const name = attr(/<name\b[^>]*\/>/.exec(font)?.[0], 'val');
     let kind = scheme === 'major' || scheme === 'minor' ? scheme : null;
     if (!kind && i === normalFont && (!name || name === was.minor || /^(Calibri|Aptos|Aptos Narrow)$/.test(name))) kind = 'minor';
+    if (!kind && !marked && i !== normalFont && name) kind = name === was.minor ? 'minor' : name === was.major ? 'major' : null;
     if (!kind) return font;
     const face = kind === 'major' ? major : minor;
     let next = font;

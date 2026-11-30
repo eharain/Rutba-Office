@@ -145,6 +145,10 @@ function fontWith(xml, delta) {
     // that already uses rFont keeps using it.
     const tag = /<rFont\b/i.test(inner) ? 'rFont' : 'name';
     setValue(tag, delta.fontName === null ? null : 'val="' + esc(delta.fontName) + '"');
+    // A face chosen is the cell's own, as in Excel: the theme's scheme goes,
+    // or the theme's face would go on showing in place of the one chosen and
+    // a change of theme would take it away (B90).
+    inner = inner.replace(/<scheme\b[^>]*?\/?>(?:<\/scheme>)?/i, '');
   }
 
   return '<font>' + inner + '</font>';
