@@ -54,6 +54,17 @@ export async function chooseLiveAudio({ sampleRate = 48000, channels = 2 } = {})
   }
 }
 
+/** The bytes of a configuration the encoder gave, or null when they are the same as those last sent. */
+export function newConfig(last, description) {
+  const bytes = description instanceof Uint8Array
+    ? new Uint8Array(description)
+    : ArrayBuffer.isView(description)
+      ? new Uint8Array(description.buffer.slice(description.byteOffset, description.byteOffset + description.byteLength))
+      : new Uint8Array(description);
+  if (last && last.length === bytes.length && last.every((b, i) => b === bytes[i])) return null;
+  return bytes;
+}
+
 export class LiveEncoder {
   /**
    * @param {{ shell, program, rig?, shape?, t0? }} o
@@ -73,6 +84,7 @@ export class LiveEncoder {
     this.stats = { frames: 0, dropped: 0, bytes: 0, hardware: false };
     this.running = false;
     this.sentVideoConfig = false;
+    this.videoConfigSent = null;
   }
 
   send(piece) {
@@ -98,10 +110,15 @@ export class LiveEncoder {
 
     this.video = new VideoEncoder({
       output: (chunk, meta) => {
+        // The configuration first, and again whenever the encoder gives a different one (B6): set
+        // again for a new bitrate, it may describe the picture anew, and frames read with the old
+        // one would not decode. The streams joining later are given the newest.
         const description = meta?.decoderConfig?.description;
-        if (description && !this.sentVideoConfig) {
+        const config = description ? newConfig(this.videoConfigSent, description) : null;
+        if (config) {
+          this.videoConfigSent = config;
           this.sentVideoConfig = true;
-          this.send({ kind: 'video', timestamp: chunk.timestamp / 1000, data: new Uint8Array(description.buffer ? description.buffer.slice(description.byteOffset, description.byteOffset + description.byteLength) : description), config: true });
+          this.send({ kind: 'video', timestamp: chunk.timestamp / 1000, data: config, config: true });
         }
         const data = new Uint8Array(chunk.byteLength);
         chunk.copyTo(data);

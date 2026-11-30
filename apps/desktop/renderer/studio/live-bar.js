@@ -157,9 +157,12 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     }
   }, [onProp, onChangeOn, shell, toast]);
 
-  const onToggle = useCallback((id) => choose(toggleStream(onRef.current, streamsRef.current, id)), [choose]);
+  // While live, a click is worked out from what the broadcast was last asked to send (B6), so a
+  // list here that fell behind or was put back cannot turn another stream off.
+  const onNow = () => session.current?.wanted || onRef.current;
+  const onToggle = useCallback((id) => choose(toggleStream(onNow(), streamsRef.current, id)), [choose]);
   const onToggleGroup = useCallback((shape) => {
-    const next = toggleGroup(onRef.current, streamsRef.current, shape, memory.current);
+    const next = toggleGroup(onNow(), streamsRef.current, shape, memory.current);
     memory.current = next.memory;
     choose(next.on);
   }, [choose]);

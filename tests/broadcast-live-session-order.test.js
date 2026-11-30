@@ -121,3 +121,22 @@ test('End broadcast while a change is under way, or while it starts: nothing is 
   const afterStart = shell3.calls.slice(shell3.calls.findIndex((c) => c[0] === 'start') + 1);
   assert.deepEqual(afterStart, [['stop'], ['stop']], 'End closes the streams, and the start, once it is back, closes what it opened after that');
 });
+
+test('while live, a click is worked out from what the broadcast was last asked to send, so a window list put back to nothing cannot stop the first', async () => {
+  const { LiveSession } = await loadSession();
+  const { toggleStream } = await import('../packages/stream/src/bar.js');
+  const shell = fakeShell();
+  const s = new LiveSession({ shell, media: {}, program, fps: 30, kbps: 4500 });
+  await s.open({ ids: ['a'], streams: STREAMS });
+  assert.deepEqual(s.wanted, ['a'], 'what Go live sent is what is wanted');
+  shell.calls.length = 0;
+  // B on, asked at once and not yet made: wanted already says so.
+  const one = s.setOn(toggleStream(s.wanted, STREAMS, 'b'), STREAMS);
+  assert.deepEqual(s.wanted, ['a', 'b'], 'set the moment it is asked');
+  // The window's own list is now nothing, a step behind; the next click, B off, is worked out from wanted.
+  const windowList = [];
+  const two = s.setOn(toggleStream(s.wanted || windowList, STREAMS, 'b'), STREAMS);
+  await Promise.all([one, two]);
+  assert.deepEqual(shell.calls, [['startOne', 'b'], ['stopOne', 'b']]);
+  assert.deepEqual(s.on, ['a'], 'the first is still on');
+});

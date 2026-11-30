@@ -10,6 +10,12 @@
 // the streams (B6): a click that comes while the last is still being made
 // waits for it, so two changes never work from the same starting list and
 // undo each other.
+//
+// `wanted` is the list the last change asked for, set the moment it is asked.
+// While the broadcast is open, an icon's click is worked out from it, not from
+// the window's own list (B6): what the window holds can fall behind or be put
+// back by something else, and a click worked out from a list without the
+// first stream would stop it.
 
 import { shapesOn, onChanges } from '@rutba/stream/bar';
 import { LiveEncoder, LiveSound, AUDIO_KBPS } from './live.js';
@@ -37,6 +43,7 @@ export class LiveSession {
     this.sound = null;
     this.t0 = 0;
     this.on = [];
+    this.wanted = [];
     this.streams = [];
     this.tallProgram = null;
     this.queue = Promise.resolve();
@@ -60,6 +67,7 @@ export class LiveSession {
   async open({ ids, streams }) {
     this.streams = streams;
     this.on = [...ids];
+    this.wanted = [...ids];
     // Asked first, so a computer that cannot encode says so before anything connects.
     await LiveEncoder.check(this.videoFor('wide'));
     if (this.ended) return { skipped: [] };
@@ -106,6 +114,7 @@ export class LiveSession {
 
   /** The icons changed: each stream that changed joins or leaves, and the encoders follow. After any change still being made. */
   setOn(ids, streams) {
+    this.wanted = [...ids];
     const run = this.queue.then(() => this.applyOn(ids, streams));
     this.queue = run.catch(() => {});
     return run;
