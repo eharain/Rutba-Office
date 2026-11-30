@@ -33,19 +33,28 @@ export function sentencesIn(text, language) {
  * fits in `most` characters, else cut after the last clause mark that keeps
  * a piece within it, else at the last space, never inside a word (a single
  * word longer than `most` stays whole). Every word is kept, in order.
+ *
+ * With `clause` shorter than `most`, a sentence longer than `clause` is also
+ * cut at its clause marks, so its first piece is short and quick to make
+ * (Read aloud, B96); a sentence with no clause mark is cut only past `most`.
  */
-export function partsOfSentence(sentence, { most = PART_MOST } = {}) {
+export function partsOfSentence(sentence, { most = PART_MOST, clause = most } = {}) {
   let rest = String(sentence ?? '').replace(/\s+/g, ' ').trim();
   const out = [];
-  while (rest.length > most) {
+  while (rest.length > Math.min(clause, most)) {
     const head = rest.slice(0, most + 1);
     let cut = -1;
+    let past = -1;
     CLAUSE_END.lastIndex = 0;
     for (let m = CLAUSE_END.exec(head); m; m = CLAUSE_END.exec(head)) {
       const end = m.index + m[0].length;
-      // A clause of a few letters is not worth a pause of its own.
-      if (end >= 12 && end <= most) cut = end;
+      // A clause of a few letters, before or after the cut, is not worth a pause of its own.
+      if (end < 12 || end > most || rest.length - end < 12) continue;
+      if (end <= clause) cut = end;
+      else if (past < 0) past = end;
     }
+    if (cut < 0) cut = past;
+    if (cut < 0 && rest.length <= most) break;
     if (cut < 0) cut = head.lastIndexOf(' ');
     if (cut <= 0) {
       const space = rest.indexOf(' ', most);

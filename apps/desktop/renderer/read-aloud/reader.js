@@ -28,7 +28,7 @@
 import { msg } from '@rutba/office-ui';
 import { PRONUNCIATIONS_KEY, applyPronunciations, partsOfSentence } from '@rutba/office-shell/speech-text';
 import { DEFAULT_VOICE_KEY, voiceFor as chooseVoice, unread } from './voice-choice.js';
-import { AHEAD, AHEAD_MOST_SECONDS, pauseAfter, trimmedWithPause } from './sound.js';
+import { AHEAD, AHEAD_MOST_SECONDS, CLAUSE_AT, pauseAfter, trimmedWithPause } from './sound.js';
 import { itemsFrom } from './start.js';
 
 const VOICES_KEY = 'readAloud.voices';
@@ -71,10 +71,10 @@ export function itemsOf(pieces) {
   return items;
 }
 
-/** What an added voice is handed for each sentence: [{ item, piece, k, text }], a long sentence in pieces cut at its clauses. */
+/** What an added voice is handed for each sentence: [{ item, piece, k, text }], a sentence over CLAUSE_AT in pieces cut at its clauses. */
 export function partsOf(items) {
   const out = [];
-  items.forEach((it, item) => partsOfSentence(it.text).forEach((text, k) => out.push({ item, piece: it.piece, k, text })));
+  items.forEach((it, item) => partsOfSentence(it.text, { clause: CLAUSE_AT }).forEach((text, k) => out.push({ item, piece: it.piece, k, text })));
   return out;
 }
 

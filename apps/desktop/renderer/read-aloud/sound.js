@@ -18,6 +18,8 @@ export const SENTENCE_PAUSE = 0.3;
 export const PARAGRAPH_PAUSE = 0.55;
 /** The most any pause the reader puts between sounds may be, in seconds. */
 export const MAX_PAUSE = 0.6;
+/** A sentence longer than this many characters is handed to the voice cut at its commas and other clause marks, so the first piece is ready sooner. */
+export const CLAUSE_AT = 100;
 /** How many pieces are made ahead of the one playing. */
 export const AHEAD = 3;
 /** The most seconds of sound held made ahead, so a long reading never fills memory (about 11 MB at 24 kHz). */

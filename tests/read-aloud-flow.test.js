@@ -218,3 +218,21 @@ test('a long sentence is handed to the voice in pieces, and the sentence is told
   assert.deepEqual(engine.asked.map((a) => a.text), parts.map((p) => p.text));
   assert.deepEqual(told, [0]);
 });
+
+test('a sentence over the clause length is cut at its commas, at the last one within that length; none without a comma is cut short', () => {
+  const s = 'The figures inside it, however, told a longer story than anyone in the office had expected, and the manager asked for a meeting before lunch so that the whole team could look at them together.';
+  const parts = partsOf(itemsOf([{ text: s, language: 'en-US' }])).map((p) => p.text);
+  assert.deepEqual(parts, [
+    'The figures inside it, however, told a longer story than anyone in the office had expected,',
+    'and the manager asked for a meeting before lunch so that the whole team could look at them together.',
+  ]);
+  const plain = 'Sales rose by twelve percent over the three months which was the best result the branch had seen since it opened.';
+  assert.deepEqual(partsOf(itemsOf([{ text: plain, language: 'en-US' }])).map((p) => p.text), [plain]);
+  const short = 'Sales rose, as hoped.';
+  assert.deepEqual(partsOf(itemsOf([{ text: short, language: 'en-US' }])).map((p) => p.text), [short]);
+  // A comma a few letters from the end is not cut at.
+  const tail = `${'word '.repeat(22)}and that, too.`;
+  assert.deepEqual(partsOfSentence(tail, { clause: 100 }), [tail]);
+  // The main process's default (no clause length) still cuts only past PART_MOST.
+  assert.deepEqual(partsOfSentence(s), [s]);
+});
