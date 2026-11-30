@@ -414,19 +414,31 @@ const keyOf = (values) => values
  *
  * Returns the rectangle as a list of `{row, col, value}` in ABSOLUTE sheet
  * coordinates, plus its size, so a caller can write it and compare shapes.
+ *
+ * `dateFormatOf(sheet, row, col)`, when given, names the date format a
+ * source cell is shown in (null when it is not a date). A field whose values
+ * are dates then shows its items as dates where they head a column or a row,
+ * in the format the source shows them in, rather than as day numbers (B68).
  */
-export function computePivot(pivot, readCell) {
+export function computePivot(pivot, readCell, { dateFormatOf = null } = {}) {
   if (pivot.unsupported) throw new Error(pivot.unsupported);
   const src = pivot.source;
   const headerRow = src.top;
 
   // Rows of the source, as arrays indexed by cache field.
   const rows = [];
+  // Each field's date format: the one its first number is shown in, when a date.
+  const dateFormats = [];
   for (let r = headerRow + 1; r <= src.bottom; r++) {
     const line = [];
     for (let c = src.left; c <= src.right; c++) line.push(readCell(src.sheet, r, c));
     // A wholly empty line is the end of the data as a person reads it.
     if (line.every((v) => v === '' || v === null || v === undefined)) continue;
+    if (dateFormatOf) {
+      line.forEach((v, f) => {
+        if (dateFormats[f] === undefined && typeof v === 'number') dateFormats[f] = dateFormatOf(src.sheet, r, src.left + f) || null;
+      });
+    }
     rows.push(line);
   }
   // A date field grouped by months is worked out by its month, 1 to 12,
@@ -647,8 +659,17 @@ export function computePivot(pivot, readCell) {
     if (value === undefined) return;
     cells.push({ row: pivot.location.top + r, col: pivot.location.left + c, value });
   };
-  // The cells that hold a share, for whoever writes the grid to show as percentages.
+  // The cells that hold a share, for whoever writes the grid to show as
+  // percentages, and the dates among the headings, each with its format.
   const formats = [];
+  // An item of a date field, where it stands alone in its cell, wears the
+  // field's date format; a month's name, text and blanks wear nothing.
+  const dateFormatFor = (fld, raw) => (!grouped[fld] && typeof raw === 'number' && dateFormats[fld]) || null;
+  const putItem = (r, c, fld, raw, value) => {
+    put(r, c, value);
+    const format = dateFormatFor(fld, raw);
+    if (format && value === raw) formats.push({ row: pivot.location.top + r, col: pivot.location.left + c, format });
+  };
   const putValue = (r, c, rowKey, leaf) => {
     const value = shown(rowKey, leaf.grand ? null : leaf.colKey, leaf.df);
     put(r, c, value);
@@ -662,7 +683,8 @@ export function computePivot(pivot, readCell) {
     const field = pivot.cacheFields[pf.fld];
     put(cursor, 0, field ? field.name : 'Filter');
     const chosen = pageChoice(pf);
-    put(cursor, 1, chosen === undefined ? '(All)' : shownAs(pf.fld, chosen));
+    if (chosen === undefined) put(cursor, 1, '(All)');
+    else putItem(cursor, 1, pf.fld, chosen, shownAs(pf.fld, chosen));
     cursor += 1;
   }
   // Excel leaves a blank line between the filters and the body.
@@ -695,7 +717,7 @@ export function computePivot(pivot, readCell) {
       if (multiData) put(bodyTop - 1, c, dataFieldLabel(pivot, leaf.df));
       return;
     }
-    keyText(pivot.colFields, leaf.colKey).forEach((v, level) => put(headTop + level, c, v));
+    keyText(pivot.colFields, leaf.colKey).forEach((v, level) => putItem(headTop + level, c, pivot.colFields[level], leaf.colKey[level], v));
     if (multiData) put(bodyTop - 1, c, dataFieldLabel(pivot, leaf.df));
     else if (!pivot.colFields.length) put(bodyTop - 1, c, dataFieldLabel(pivot, leaf.df));
   });
@@ -707,9 +729,13 @@ export function computePivot(pivot, readCell) {
       // the whole tuple. ONE put — the first cut emitted the leaf and then
       // the joined label at the same coordinate, and only survived because
       // every consumer happened to let the later write win.
-      put(r, 0, keyText(pivot.rowFields, rk).join(KEY_JOIN));
+      const text = keyText(pivot.rowFields, rk);
+      // One level holding a date stays a number, worn as a date; else the
+      // joined text as before.
+      if (text.length === 1 && dateFormatFor(pivot.rowFields[0], rk[0])) putItem(r, 0, pivot.rowFields[0], rk[0], text[0]);
+      else put(r, 0, text.join(KEY_JOIN));
     } else {
-      keyText(pivot.rowFields, rk).forEach((v, level) => put(r, level, v));
+      keyText(pivot.rowFields, rk).forEach((v, level) => putItem(r, level, pivot.rowFields[level], rk[level], v));
     }
     allCols.forEach((leaf, j) => putValue(r, rowHeaderCols + j, rk, leaf));
   });

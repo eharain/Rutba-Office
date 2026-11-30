@@ -2424,7 +2424,7 @@ export class SheetView {
   }
 
   /** One number format put on many cells from inside an edit: the styles part read and written once. */
-  _wearNumberFormats(cells, code) {
+  _wearNumberFormats(cells, code, sheet = this.activeSheet) {
     if (!cells.length) return;
     this._ensureStylesPart();
     const before = this.pkg.text('xl/styles.xml');
@@ -2432,15 +2432,15 @@ export class SheetView {
     const made = new Map();
     let changed = false;
     for (const { row, col } of cells) {
-      const shown = this._shownStyleIndex(this.activeSheet, row, col);
+      const shown = this._shownStyleIndex(sheet, row, col);
       const k = shown ?? -1;
       if (!made.has(k)) {
         const out = applyFormat(xml, shown, { numberFormat: code });
         xml = out.xml;
         made.set(k, out.index);
       }
-      if (made.get(k) === this._styleIndexAt(this.activeSheet, row, col)) continue;
-      this._setStyleIndex(this.activeSheet, row, col, made.get(k));
+      if (made.get(k) === this._styleIndexAt(sheet, row, col)) continue;
+      this._setStyleIndex(sheet, row, col, made.get(k));
       changed = true;
     }
     if (!changed && xml === before) return;
@@ -6224,10 +6224,12 @@ export class SheetView {
       const created = createPivot(this.workbook, {
         name, source: area, target: where, rowFields, colFields, dataFields: values, readCell,
       }, plan);
-      const grid = computePivot(created, readCell);
+      const grid = computePivot(created, readCell, this._pivotOptions);
       for (const c of grid.cells) {
         this.workbook.setCell(where.sheet, ref(c.row, c.col), c.value === '' ? null : c.value);
       }
+      this._wearPivotShares([], grid.formats, where.sheet);
+      this._flushStyledCells();
       updatePivotLocation(this.workbook, created, grid.area, {
         headerRows: grid.firstHeaderRow,
         dataRow: grid.firstDataRow,
@@ -6279,7 +6281,7 @@ export class SheetView {
       throw new Error('"' + pivot.name + '" is on sheet ' + pivot.sheet);
     }
 
-    const grid = computePivot(pivot, (sheet, row, col) => this.calc.getValue(sheet, row, col));
+    const grid = computePivot(pivot, (sheet, row, col) => this.calc.getValue(sheet, row, col), this._pivotOptions);
 
     // Every cell the pivot touches, before and after — the before half is
     // what makes a shrinking pivot clear up after itself, and both halves
@@ -6377,13 +6379,43 @@ export class SheetView {
 
   /** The cells of a pivot that are shown as a share now: its percentages, before it is laid out again. */
   _pivotShareCells(pivot) {
-    if (!pivot.dataFields.some((d) => d.showAs && d.showAs !== 'normal' && d.showAs !== 'difference')) return [];
     const out = [];
     const at = pivot.location;
+    const sheet = pivot.sheet ?? this.activeSheet;
     for (let r = at.top; r <= at.bottom; r++) {
-      for (let c = at.left; c <= at.right; c++) if (this.formatFor(r, c) === SHARE_FORMAT) out.push({ row: r, col: c });
+      for (let c = at.left; c <= at.right; c++) {
+        const code = this._numberFormatAt(sheet, r, c);
+        // A share's percent, or a date heading's date (B68): what the pivot itself wore.
+        if (code === SHARE_FORMAT || (code !== 'General' && isDateFormat(code))) out.push({ row: r, col: c });
+      }
     }
     return out;
+  }
+
+  /** The number format a cell on any sheet is shown in. */
+  _numberFormatAt(sheet, row, col) {
+    const index = this._shownStyleIndex(sheet, row, col);
+    return (index === null ? null : this.styles.byStyleIndex[index]?.numFmt) ?? 'General';
+  }
+
+  /** What computePivot asks of a source cell: its date format, or null. */
+  _pivotDateFormatOf(sheet, row, col) {
+    const code = this._numberFormatAt(sheet, row, col);
+    return code !== 'General' && isDateFormat(code) ? code : null;
+  }
+
+  /** The options every computePivot here is called with. */
+  get _pivotOptions() {
+    return { dateFormatOf: (sheet, row, col) => this._pivotDateFormatOf(sheet, row, col) };
+  }
+
+  /** Style indexes set inside a structural edit, written into the sheet parts before they are read again. */
+  _flushStyledCells() {
+    for (const key of this.styledCells) {
+      const [sheetName, cellRef] = splitCellKey(key);
+      const [row, col] = parseRefPair(cellRef);
+      this.workbook.setCellStyle(sheetName, cellRef, this._styleIndexAt(sheetName, row, col));
+    }
   }
 
   /**
@@ -6391,10 +6423,18 @@ export class SheetView {
    * the cells that held a share before and hold none now. A value's own
    * number format (a currency put on the pivot's numbers) is left alone.
    */
-  _wearPivotShares(before, formats = []) {
+  _wearPivotShares(before, formats = [], sheet = this.activeSheet) {
     const now = new Set(formats.map((f) => f.row + ':' + f.col));
-    this._wearNumberFormats(before.filter((c) => !now.has(c.row + ':' + c.col)), 'General');
-    this._wearNumberFormats(formats.filter((f) => this.formatFor(f.row, f.col) !== f.format), SHARE_FORMAT);
+    this._wearNumberFormats(before.filter((c) => !now.has(c.row + ':' + c.col)), 'General', sheet);
+    // Each format on its own cells: the shares' percent, and a date field's
+    // items in the date format their source is shown in (B68).
+    const byFormat = new Map();
+    for (const f of formats) {
+      if (this._numberFormatAt(sheet, f.row, f.col) === f.format) continue;
+      if (!byFormat.has(f.format)) byFormat.set(f.format, []);
+      byFormat.get(f.format).push(f);
+    }
+    for (const [code, cells] of byFormat) this._wearNumberFormats(cells, code, sheet);
   }
 
   /**
@@ -6464,7 +6504,7 @@ export class SheetView {
     this._edit(label, null, [...touched.values()], () => {
       const shares = this._pivotShareCells(pivot);
       const next = write(readCell);
-      const laid = computePivot(next, readCell);
+      const laid = computePivot(next, readCell, this._pivotOptions);
       const wanted = new Map(laid.cells.map((c) => [c.row + ':' + c.col, c.value]));
       for (const { row, col } of touched.values()) {
         const value = wanted.has(row + ':' + col) ? wanted.get(row + ':' + col) : '';
@@ -6911,12 +6951,15 @@ export class SheetView {
   /** A pivot's rectangle rewritten from its definition, in the parts (a structural edit's way), and its charts. */
   _writePivotGrid(pivot) {
     const readCell = (s, r, c) => this.calc.getValue(s, r, c);
-    const grid = computePivot(pivot, readCell);
+    const grid = computePivot(pivot, readCell, this._pivotOptions);
+    const before = this._pivotShareCells(pivot);
     const old = pivot.location;
     const wanted = new Map(grid.cells.map((c) => [c.row + ':' + c.col, c.value]));
     const clear = (r, c) => { if (!wanted.has(r + ':' + c)) this.workbook.setCell(pivot.sheet, ref(r, c), null); };
     for (let r = old.top; r <= old.bottom; r++) for (let c = old.left; c <= old.right; c++) clear(r, c);
     for (const c of grid.cells) this.workbook.setCell(pivot.sheet, ref(c.row, c.col), c.value === '' ? null : c.value);
+    this._wearPivotShares(before, grid.formats, pivot.sheet);
+    this._flushStyledCells();
     updatePivotLocation(this.workbook, pivot, grid.area, {
       headerRows: grid.firstHeaderRow, dataRow: grid.firstDataRow, dataCol: grid.firstDataCol,
     });
