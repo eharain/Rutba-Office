@@ -13,6 +13,7 @@ import path from 'node:path';
 import pdfWriter from '@rutba/pdf';
 import pdfReader from '@rutba/pdf/reader';
 import { labelKeyed } from './verify-keys.js';
+import { printerPaper } from './print.js';
 
 const { PdfDocument } = pdfWriter;
 const { openPdf, Stream } = pdfReader;
@@ -156,7 +157,9 @@ export async function verifyPdfExport(h, { dir }) {
     && back.after < back.before / 5 && back.pages === 2 && back.words && back.width === 450 && back.filter === 'DCTDecode' && back.unchanged, JSON.stringify(back));
   // Print: Office's own print dialog, as in the other apps (B9), handed the file's own pages: it counts them,
   // and Print sends both, one to a sheet (kept for the check in a check run, where no printer is called).
-  // On a computer with no printer the dialog's Save as PDF takes the same sheets.
+  // Only on a computer with no printer at all, which the dialog says, does its Save as PDF take the same
+  // sheets in Print's place; a Print that stays greyed with a printer listed fails (R5). Either way the
+  // sheets are this file's: two, its words on them in order, on its own paper.
   await js(`((list) => list.find((t) => ${labelKeyed("Home")}(t)) || list.find((t) => t.textContent.trim() === 'Home'))([...document.querySelectorAll('.rw-tab')])?.click(), 1`);
   const sentBefore = (globalThis.__rutbaPrints ||= []).length;
   const pressedPrint = await role('print');
@@ -165,23 +168,35 @@ export async function verifyPdfExport(h, { dir }) {
   const ownPaper = await js(`Boolean(document.querySelector('.rw-print-own-paper'))`);
   const PRINT = '.rw-dialog-foot .rw-btn.primary';
   const canPrint = await until(() => js(`(() => { const b = document.querySelector(${JSON.stringify(PRINT)}); return Boolean(b) && !b.disabled; })()`), 'Print to be pressable', 30000).then(() => true).catch(() => false);
+  // What the dialog's printer list says: 'none' when the system has no printer, 'some' with one listed.
+  const printerList = await js(`(() => { const s = document.querySelector('.rw-print-printer'); if (!s) return 'missing'; const o = [...s.options]; if (!o.length) return 'unknown'; return o.length === 1 && o[0].value === '' ? 'none' : 'some'; })()`);
+  // This file's pages, as the job must hold them: its words, in order, and its paper.
+  const paper = JSON.stringify(printerPaper({ pdf: original }).pageSize);
+  const theirs = (words) => Array.isArray(words) && words.length === 2 && /Holiday album/.test(words[0] || '') && /words only/.test(words[1] || '');
   let sheets = {};
   if (canPrint) {
     await js(`document.querySelector(${JSON.stringify(PRINT)}).click(), 1`);
     const went = await until(() => globalThis.__rutbaPrints.length > sentBefore || null, 'the job handed on', 30000).then(() => true).catch(() => false);
     const job = globalThis.__rutbaPrints[sentBefore] || {};
-    sheets = { went, count: job.sheets, silent: job.silent };
-  } else {
+    sheets = { went, count: job.sheets, silent: job.silent, words: job.words, paper: JSON.stringify(job.pageSize), own: theirs(job.words) && JSON.stringify(job.pageSize) === paper };
+  } else if (printerList === 'none') {
     const printed = path.join(root, 'printed.pdf');
     answer('save', printed);
     // Save as PDF is the first button along the dialog's foot.
     await js(`document.querySelector('.rw-dialog-foot .rw-btn')?.click(), 1`);
     const wrote = await until(() => fs.existsSync(printed) && fs.statSync(printed).size > 0, 'the saved sheets', 30000).then(() => true).catch(() => false);
-    sheets = { went: wrote, count: wrote ? openPdf(fs.readFileSync(printed)).pageCount : 0, saved: true };
+    const saved = wrote ? fs.readFileSync(printed) : null;
+    const back = saved ? openPdf(saved) : null;
+    const words = back ? Array.from({ length: back.pageCount }, (_, i) => back.pageText(i).replace(/\s+/g, ' ').trim().slice(0, 60)) : [];
+    const savedPaper = saved ? JSON.stringify(printerPaper({ pdf: saved }).pageSize) : null;
+    sheets = { went: wrote, count: back ? back.pageCount : 0, saved: true, words, paper: savedPaper, own: theirs(words) && savedPaper === paper };
+  } else {
+    // A printer is listed and Print never could be pressed: that is the fault this check is for.
+    sheets = { went: false, why: `Print was not pressable in 30 seconds, and the dialog's printer list says ${printerList}` };
   }
   const closed = await until(() => js(`!document.querySelector('.rw-print-what')`), 'the dialog to close', 8000).then(() => true).catch(() => false);
-  check('pdf-export: Print opens Office\'s print dialog on the file\'s own pages (its paper their own), and both pages go, one to a sheet', pressedPrint === 'clicked' && opened
-    && counted && ownPaper && sheets.went && sheets.count === 2 && closed, JSON.stringify({ pressedPrint, opened, counted, ownPaper, sheets, closed }));
+  check('pdf-export: Print opens Office\'s print dialog on the file\'s own pages (its paper their own), and both pages go, one to a sheet, this file\'s', pressedPrint === 'clicked' && opened
+    && counted && ownPaper && sheets.went && sheets.count === 2 && sheets.own && closed, JSON.stringify({ pressedPrint, opened, counted, ownPaper, printerList, expectedPaper: paper, sheets, closed }));
   const errors = await errorsIn(win);
   check('pdf-export: no error was shown', !errors.length, errors.join(' | '));
 }

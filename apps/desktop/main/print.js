@@ -354,17 +354,25 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
       pageSize: media.pageSize,
       margins: { marginType: 'none' },
     };
-    // Counted before the job's bytes are handed on: how many sheets a job that is a PDF holds.
+    // Counted before the job's bytes are handed on: how many sheets a job that is a PDF holds, and the
+    // first words on each, for a check to know they are the pages it asked for and not only as many.
     let sheets = null;
+    let words = null;
     if (checkRun && source.pdf) {
-      try { sheets = pdfPages(source.pdf); } catch { sheets = null; }
+      try {
+        const file = openPdf(new Uint8Array(source.pdf));
+        sheets = file.pageCount;
+        words = Array.from({ length: Math.min(sheets, 20) }, (_, i) => {
+          try { return file.pageText(i).replace(/\s+/g, ' ').trim().slice(0, 60); } catch { return null; }
+        });
+      } catch { sheets = null; }
     }
     return withJob(
       source,
       (win) =>
         new Promise((resolve) => {
           if (checkRun) {
-            (globalThis.__rutbaPrints ||= []).push({ name: source.name, kind: source.kind || null, sheets, ...told });
+            (globalThis.__rutbaPrints ||= []).push({ name: source.name, kind: source.kind || null, sheets, words, ...told });
             const asked = globalThis.__rutbaPrintAnswers?.shift() || null;
             resolve(asked ? printAnswer(Boolean(asked.ok), asked.said) : printAnswer(true));
             return;

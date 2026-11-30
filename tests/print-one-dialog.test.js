@@ -403,6 +403,9 @@ test('in a check run a job is laid out and kept for the check to read, and no pr
     assert.deepEqual({ name: page.name, silent: page.silent, deviceName: page.deviceName, copies: page.copies, pageSize: page.pageSize, landscape: page.landscape, sheets: page.sheets },
       { name: 'November', silent: true, deviceName: 'Office Laser', copies: 3, pageSize: 'Letter', landscape: false, sheets: null });
     assert.deepEqual({ name: doc.name, kind: doc.kind, silent: doc.silent, pageSize: doc.pageSize, sheets: doc.sheets }, { name: 'Lease.docx', kind: 'doc', silent: true, pageSize: 'Legal', sheets: 3 });
+    // The first words on each sheet, so a check knows the pages are the ones it asked for, not only as many (R5).
+    assert.deepEqual(doc.words, ['Sheet 1', 'Sheet 2', 'Sheet 3']);
+    assert.equal(page.words, null, 'a page of HTML is not read');
   } finally {
     delete globalThis.__rutbaPrints;
     delete globalThis.__rutbaPrintAnswers;
