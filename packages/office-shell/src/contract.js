@@ -385,7 +385,7 @@ export const METHODS = {
     'unlock',       // ({ id, password }) -> open's answer, or with { wrong: true }: a protected file read with its password (the user's or the owner's), held in memory with it
     'close',        // ({ id }) -> { closed }
     'assemble',     // ({ pages: [{ source, page, rotate }], path, title }) -> { path, size } | { bytes, size }: written whole, or handed back
-    'printPages',   // ({ pages, title }) -> { bytes, locked }: the pages as one PDF for the print dialog; `locked` when one is in the Locker
+    'printPages',   // ({ pages, title }) -> { bytes, locked }: the pages as one PDF for the print dialog; `locked` when one may not be written out
     'text',         // ({ id, page }) -> string: the words a page's content draws
     'addText',      // ({ id, pages: [{ page, lines: [{ words: [{ text, x, y, width, size, angle }] }] }] }) -> { id, ...open's answer, written, bytes }: an invisible text layer as an incremental update, a new source
     'inspect',      // ({ path, password }) -> { pages: [{ width, height, rotate, text }], encrypted, locked, access, title }: a file read and let go, for the checks

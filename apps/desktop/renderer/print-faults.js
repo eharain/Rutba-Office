@@ -21,11 +21,16 @@ const FAULTS = [
     const count = m[2] ? Number(m[2].replace(/,/g, '')) : 1;
     return tn(count, 'print-faults.no-page-page', { page: m[1] });
   }],
-  [/^(.+) is in the Locker, and could not be printed without writing it out\.$/, (m) => t('print-faults.name-locker-could', { name: m[1] })],
-  [/^(.+) is in the Locker, so a PDF of it is not written outside it\. To have a copy somewhere else, use Unlock or Send in the Locker\.$/,
-    (m) => t('print-faults.name-locker-pdf', { name: m[1] })],
   [/^(.+) could not be laid out for printing\. \(([\s\S]*)\)$/, (m) => t('print-faults.name-could-not', { name: m[1], why: m[2] })],
 ];
+
+/** More of the service's sentences, from a part kept apart (print-locked-faults.js), known before the general ones. */
+export function addPrintFaults(rows) {
+  for (const row of rows) if (!FAULTS.some(([pattern]) => String(pattern) === String(row[0]))) FAULTS.unshift(row);
+}
+
+// The sentences about a job from the Locker, only in a build that has it: one made without it carries no trace of them.
+if (process.env.RUTBA_LOCKER === '1') import('./print-locked-faults.js');
 
 /** What went wrong, in the window's language when it is one of the print service's own sentences. */
 export function printFault(err) {

@@ -225,11 +225,44 @@ test('a list printed with a search active says what was matched', () => {
   assert.ok(contactListPrintHtml(cards).includes(tn(2, 'contacts.count-contact')));
 });
 
-test('the print service\'s own sentences come to the window in its words, names and numbers in place', () => {
+/** print-faults.js with the Locker's sentences, bundled for node with the messages module they read (locker-words.js reads the JSX index). */
+async function lockedFaults() {
+  const { default: esbuild } = await import('esbuild');
+  const out = await esbuild.build({
+    stdin: {
+      contents: "import './apps/desktop/renderer/print-locked-faults.js'; export { printFault } from './apps/desktop/renderer/print-faults.js'; export { setBare } from './packages/office-ui/src/messages.js';",
+      resolveDir: path.join(HERE, '..'),
+      loader: 'js',
+    },
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    write: false,
+    logLevel: 'silent',
+    loader: { '.js': 'jsx', '.css': 'empty' },
+    jsx: 'automatic',
+    external: ['react', 'react-dom', 'react/jsx-runtime'],
+  });
+  const file = path.join(HERE, '..', 'node_modules', `.print-locked-faults-${process.pid}.mjs`);
+  fs.writeFileSync(file, out.outputFiles[0].text);
+  try { return await import(`file://${file.replace(/\\/g, '/')}`); } finally { fs.rmSync(file, { force: true }); }
+}
+
+test('the print service\'s own sentences come to the window in its words, names and numbers in place', async () => {
   assert.equal(printFault(new Error("Error invoking remote method 'print:page': Error: There is nothing to print.")), t('There is nothing to print.'));
   assert.equal(printFault(new Error('There is no page 9: this print has 3 pages.')), tn(3, 'There is no page {page}: this print has {count} page.', 'There is no page {page}: this print has {count} pages.', { page: '9' }));
   assert.equal(printFault(new Error('There is no page 2: this print has one page.')), tn(1, 'There is no page {page}: this print has {count} page.', 'There is no page {page}: this print has {count} pages.', { page: '2' }));
-  assert.equal(printFault(new Error('Payslip.pdf is in the Locker, and could not be printed without writing it out.')), t('{name} is in the Locker, and could not be printed without writing it out.', { name: 'Payslip.pdf' }));
+  // The Locker's sentences, kept apart with the Locker's words (print-locked-faults.js): bundled, as a build with the Locker has them.
+  const locked = await lockedFaults();
+  locked.setBare(true);
+  assert.equal(locked.printFault(new Error('Payslip.pdf is in the Locker, and could not be printed without writing it out.')), 'name locker could', 'bare: the key, so it is a label of its own');
+  assert.equal(locked.printFault(new Error('Payslip.pdf is in the Locker, so a PDF of it is not written outside it. To have a copy somewhere else, use Unlock or Send in the Locker.')), 'name locker pdf');
+  locked.setBare(false);
+  assert.equal(locked.printFault(new Error('Payslip.pdf is in the Locker, and could not be printed without writing it out.')), 'Payslip.pdf is in the Locker, and could not be printed without writing it out.');
+  assert.equal(locked.printFault(new Error('There is nothing to print.')), 'There is nothing to print.');
+  assert.equal(printFault(new Error('Payslip.pdf is in the Locker, so a PDF of it is not written outside it.')), 'Payslip.pdf is in the Locker, so a PDF of it is not written outside it.', 'not part of the shared list');
+  assert.doesNotMatch(read('apps/desktop/renderer/print-faults.js').replace(/^\s*\/\/.*$/gm, ''), /Locker/, 'no Locker sentence in the shared list');
+  assert.match(read('apps/desktop/renderer/print-faults.js'), /if \(process\.env\.RUTBA_LOCKER === '1'\) import\('\.\/print-locked-faults\.js'\);/);
   assert.equal(printFault(new Error('March could not be laid out for printing. (ERR_FAILED)')), t('{name} could not be laid out for printing. ({why})', { name: 'March', why: 'ERR_FAILED' }));
   assert.equal(printFault(new Error('The printer is out of paper.')), 'The printer is out of paper.', 'a sentence from elsewhere as it came');
   // Every sentence printFault knows is one the service says.

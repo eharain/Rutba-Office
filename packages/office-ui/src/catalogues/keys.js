@@ -4364,8 +4364,6 @@ export default {
   "pictures.video-sound-not": "A video or a sound is not printed. Choose a picture.",
   "print-faults.build-holds-no": "This build holds no pictures for the printer.",
   "print-faults.name-could-not": "{name} could not be laid out for printing. ({why})",
-  "print-faults.name-locker-could": "{name} is in the Locker, and could not be printed without writing it out.",
-  "print-faults.name-locker-pdf": "{name} is in the Locker, so a PDF of it is not written outside it. To have a copy somewhere else, use Unlock or Send in the Locker.",
   "print-faults.no-page-page": ["There is no page {page}: this print has {count} page.","There is no page {page}: this print has {count} pages."],
   "print-faults.no-picture-print": "There is no picture to print.",
   "print-faults.nothing-print": "There is nothing to print.",

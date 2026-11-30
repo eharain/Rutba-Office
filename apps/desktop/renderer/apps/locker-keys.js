@@ -262,4 +262,6 @@ export const LOCKER_KEYS = {
   "locker.what-to-lock": "What to lock",
   "locker.why": "Why",
   "locker.works-without-password": "This works without your password, because the safety copy is not locked with it.",
+  "print-faults.name-locker-could": "{name} is in the Locker, and could not be printed without writing it out.",
+  "print-faults.name-locker-pdf": "{name} is in the Locker, so a PDF of it is not written outside it. To have a copy somewhere else, use Unlock or Send in the Locker.",
 };
