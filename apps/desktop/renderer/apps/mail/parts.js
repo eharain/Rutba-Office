@@ -8,6 +8,7 @@
 /* ── the reading frame ───────────────────────────────────────────────────── */
 
 import { plainOf } from '@rutba/mailbox/reply';
+import { keepingTest } from './keep-shown.js';
 import { MAILTO_HOST } from './links.js';
 import { t } from '@rutba/office-ui/messages';
 import { parseColour, readableOn, inkOn, contrast, INK, AA } from '@rutba/office-ui/contrast';
@@ -543,9 +544,13 @@ export const SORTS = [
   { id: 'size', label: t('common.size'), of: (r) => String(r.size || 0).padStart(12, '0') },
 ];
 
-/** Apply the chosen filter, search and order to a page of headers. */
-export function arrange(rows, { filter = 'all', sort = 'date', ascending = false } = {}) {
-  const test = FILTERS.find((f) => f.id === filter)?.test ?? (() => true);
+/**
+ * Apply the chosen filter, search and order to a page of headers. `shown`,
+ * the rows already shown in this view (keep-shown.js), keeps each of them
+ * however it has changed since (S24).
+ */
+export function arrange(rows, { filter = 'all', sort = 'date', ascending = false } = {}, shown = null) {
+  const test = keepingTest(FILTERS.find((f) => f.id === filter)?.test ?? (() => true), shown);
   const of = SORTS.find((s) => s.id === sort)?.of ?? SORTS[0].of;
   const out = rows.filter(test);
   out.sort((a, b) => {

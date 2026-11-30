@@ -41,6 +41,7 @@ import { attachmentExtension } from '@rutba/mailbox/mime';
 import { withSignature, withSignatureHtml, signatureTextToHtml } from '@rutba/mailbox/signature';
 import { recipientAddresses, badRecipients } from '@rutba/mailbox/recipients';
 import { quoteMessage, replyRecipients, replyChain, replySubject } from '@rutba/mailbox/reply';
+import { loadIdentity, viewIdentity, isFiltered, createShown, keepShown } from './mail/keep-shown.js';
 import { textToHtml } from './mail/richtext.js';
 import { isOpenedId, openedFileOf, carriesFiles, emlSources, emlNameFor, OpenedBar, installEmlStyles } from './mail/eml.js';
 import { isArchiveId, ArchiveBanner, ExportHoldDialog, SearchHelp, installArchiveStyles, indexedCount } from './mail/archive.js';
@@ -207,6 +208,10 @@ function MailWindow({ app, shell, opened = null }) {
   const [found, setFound] = useState(null);
   const quietSearch = useRef(false);
   const searchSeq = useRef(0);
+  // The rows a filtered list has shown, kept while the reader stays on it (S24); `fresh` counts a filter chosen afresh.
+  const shownRef = useRef(null);
+  shownRef.current ||= createShown();
+  const [fresh, setFresh] = useState(0);
 
   // How the list looks. Remembered, because nobody wants to choose twice.
   const [prefs, setPrefs] = useState({
@@ -333,6 +338,10 @@ function MailWindow({ app, shell, opened = null }) {
     // Asked again as an archive's indexing goes on: no spinner over the list.
     const quiet = quietSearch.current;
     quietSearch.current = false;
+    // The same list asked again (a fetch, a change made here) keeps the rows a search showed; another list starts afresh (S24).
+    const loadedFor = loadIdentity({ allMail, unified, role, accountId, folder, query, fresh });
+    const show = (next) =>
+      setList((current) => (current.for === loadedFor ? keepShown(current, { ...next, for: loadedFor }, shownRef.current, { filtered: Boolean(query.trim()) }) : { ...next, for: loadedFor }));
     if (allMail) {
       // One search over every account and every archive; an answer that
       // arrives after a newer one was asked for is dropped.
@@ -341,7 +350,7 @@ function MailWindow({ app, shell, opened = null }) {
       try {
         const r = await shell.mail.searchAll({ query, limit: 500 });
         if (seq !== searchSeq.current) return;
-        setList({ rows: r.rows, total: r.total });
+        show({ rows: r.rows, total: r.total });
         setFound({ ...r, query });
       } catch (err) {
         toast(err.message, { tone: 'bad' });
@@ -354,7 +363,7 @@ function MailWindow({ app, shell, opened = null }) {
     if (unified) {
       if (!quiet) setBusy(true);
       try {
-        setList(await shell.mail.unified({ role, query, limit: 500 }));
+        show(await shell.mail.unified({ role, query, limit: 500 }));
       } catch (err) {
         toast(err.message, { tone: 'bad' });
       } finally {
@@ -371,13 +380,13 @@ function MailWindow({ app, shell, opened = null }) {
       const next = await shell.mail.messages({ accountId, folder, query, limit: 500 });
       // Rows from a single folder do not carry where they came from; every
       // action downstream needs it, so it is stamped on here once.
-      setList({ ...next, rows: next.rows.map((r) => ({ ...r, accountId, folder })) });
+      show({ ...next, rows: next.rows.map((r) => ({ ...r, accountId, folder })) });
     } catch (err) {
       toast(err.message, { tone: 'bad' });
     } finally {
       setBusy(false);
     }
-  }, [allMail, unified, role, accountId, folder, query, view, shell, toast]);
+  }, [allMail, unified, role, accountId, folder, query, fresh, view, shell, toast]);
 
   // While an archive searched is still being indexed, the search is asked
   // again every second and a half, so its results and its count grow as the
@@ -578,7 +587,17 @@ function MailWindow({ app, shell, opened = null }) {
 
   /* ── the list, as it is actually drawn ────────────────────────────────── */
 
-  const rows = useMemo(() => arrange(list.rows, prefs), [list.rows, prefs]);
+  // A filtered list keeps what it has shown until it is loaded again (S24): the view is where, the search, the quick
+  // filter and a filter chosen afresh; rows are noted as shown only once the list drawn is the one loaded for it.
+  const loadId = loadIdentity({ allMail, unified, role, accountId, folder, query, fresh });
+  const viewId = viewIdentity(loadId, prefs.filter);
+  shownRef.current.reset(viewId);
+  const listIsLoaded = list.for === loadId;
+  const keepRows = listIsLoaded && isFiltered({ query, filter: prefs.filter });
+  const rows = useMemo(() => arrange(list.rows, prefs, keepRows ? shownRef.current : null), [list.rows, prefs, keepRows, viewId]);
+  useEffect(() => {
+    if (listIsLoaded) shownRef.current.see(rows);
+  }, [rows, listIsLoaded]);
   const threads = useMemo(() => (prefs.threaded ? buildThreads(rows) : rows.map((r) => ({ ...r, messages: [r], count: 1 }))), [rows, prefs.threaded]);
 
   const allRowsIn = useCallback((thread) => (prefs.threaded ? thread.messages : [thread]), [prefs.threaded]);
@@ -768,6 +787,22 @@ function MailWindow({ app, shell, opened = null }) {
     [accountId, unified, folders]
   );
 
+  /** A change made here shown on its rows at once: a filtered list keeps them, as they now are (S24). */
+  const markRows = useCallback((chosen, patch) => {
+    const keys = new Set(chosen.map(keyOf));
+    setList((current) => ({ ...current, rows: current.rows.map((r) => (keys.has(keyOf(r)) ? { ...r, ...patch } : r)) }));
+  }, []);
+  /** Rows the reader deleted, moved or archived: they leave the list at once, and no filtered list keeps them (S24). */
+  const dropRows = useCallback((gone) => {
+    if (!gone?.length) return;
+    shownRef.current.forget(gone);
+    const keys = new Set(gone.map(keyOf));
+    setList((current) => {
+      const rows = current.rows.filter((r) => !keys.has(keyOf(r)));
+      return { ...current, rows, total: Math.max(0, (current.total ?? current.rows.length) - (current.rows.length - rows.length)) };
+    });
+  }, []);
+
   const act = useCallback(
     async (what, extra, rows = null) => {
       // `rows`: the messages dragged onto a folder, whatever is selected.
@@ -838,17 +873,21 @@ function MailWindow({ app, shell, opened = null }) {
         } else if (what === 'read') {
           for (const r of chosen) handMarked.current.add(keyOf(r));
           await overRows(chosen, (g) => shell.mail.flag({ ...g, patch: { unread: false } }));
+          markRows(chosen, { unread: false });
         } else if (what === 'unread') {
           for (const r of chosen) handMarked.current.add(keyOf(r));
           await overRows(chosen, (g) => shell.mail.flag({ ...g, patch: { unread: true } }));
+          markRows(chosen, { unread: true });
         } else if (what === 'flag') {
           const on = !chosen.every((r) => r.flagged);
           await overRows(chosen, (g) => shell.mail.flag({ ...g, patch: { flagged: on } }));
+          markRows(chosen, { flagged: on });
           // The message open says so at once too, before the list is fetched again.
           if (chosen.some((r) => keyOf(r) === shownForRef.current)) setMessage((m) => (m ? { ...m, flagged: on } : m));
         } else if (what === 'pin') {
           const on = !chosen.every((r) => r.pinned);
           await overRows(chosen, (g) => shell.mail.flag({ ...g, patch: { pinned: on } }));
+          markRows(chosen, { pinned: on });
           if (chosen.some((r) => keyOf(r) === shownForRef.current)) setMessage((m) => (m ? { ...m, pinned: on } : m));
         }
         setChecked(new Set());
@@ -859,8 +898,7 @@ function MailWindow({ app, shell, opened = null }) {
           return;
         }
         if (LEAVES.includes(what)) {
-          const gone = new Set(chosen.map(keyOf));
-          setList((current) => ({ ...current, rows: current.rows.filter((r) => !gone.has(keyOf(r))), total: Math.max(0, (current.total ?? current.rows.length) - gone.size) }));
+          dropRows(chosen);
           quietSearch.current = true;
         }
         await refreshList();
@@ -872,7 +910,7 @@ function MailWindow({ app, shell, opened = null }) {
         await refreshList().catch(() => {});
       }
     },
-    [alone, targets, overRows, foldersFor, unified, role, shell, refreshList, loadAccounts, toast, threads, allRowsIn, selected]
+    [alone, targets, overRows, foldersFor, unified, role, shell, refreshList, loadAccounts, toast, threads, allRowsIn, selected, markRows, dropRows]
   );
 
   /** A double-click in the list: the message in a window of its own. */
@@ -914,7 +952,10 @@ function MailWindow({ app, shell, opened = null }) {
         copied += done.copied || 0;
         moved += done.moved || 0;
       }
-      if (clip.mode === 'cut') setClip(null);
+      if (clip.mode === 'cut') {
+        dropRows(clip.rows);
+        setClip(null);
+      }
       const name = folders.find((f) => f.path === to)?.name || to.split('/').pop();
       const count = copied + (copied ? 0 : moved);
       toast(count
@@ -926,7 +967,7 @@ function MailWindow({ app, shell, opened = null }) {
     await refreshList().catch(() => {});
     await loadAccounts().catch(() => {});
     setFolderTick((n) => n + 1);
-  }, [clip, unified, archiveId, accountId, shell, folders, toast, refreshList, loadAccounts]);
+  }, [clip, unified, archiveId, accountId, shell, folders, toast, refreshList, loadAccounts, dropRows]);
   /** The message list or the folder tree has the keys, and no words are selected to copy instead. */
   const listHasKeys = () => {
     const el = document.activeElement;
@@ -1222,6 +1263,7 @@ function MailWindow({ app, shell, opened = null }) {
         // A draft sent is no longer a draft.
         if (draft.replaces?.id) {
           await shell.mail.delete({ ...draft.replaces, ids: [draft.replaces.id] }).catch(() => {});
+          dropRows([draft.replaces]);
           refreshList();
           setSelected(null);
         }
@@ -1232,7 +1274,7 @@ function MailWindow({ app, shell, opened = null }) {
         return null;
       }
     },
-    [accountId, shell, toast, refreshList]
+    [accountId, shell, toast, refreshList, dropRows]
   );
 
   const unsend = useCallback(
@@ -2766,7 +2808,7 @@ function MailWindow({ app, shell, opened = null }) {
                   <Search value={query} onChange={setQuery} placeholder={scope === 'all' ? t('mail.search-all-mail') : unified ? t('mail.search-every-account') : t('mail.search-folder', { folder: current?.name || t('mail.mail') })} />
                   <div className="ml-filters">
                     {FILTERS.filter((f) => f.id !== 'people').map((f) => (
-                      <button key={f.id} type="button" className={`ml-filter${prefs.filter === f.id ? ' on' : ''}`} onClick={() => setPref({ filter: f.id })}>
+                      <button key={f.id} type="button" className={`ml-filter${prefs.filter === f.id ? ' on' : ''}`} onClick={() => (prefs.filter === f.id ? setFresh((n) => n + 1) : setPref({ filter: f.id }))}>
                         {f.icon ? <Icon name={f.icon} size={12} /> : null}
                         <span>{f.label}</span>
                       </button>
