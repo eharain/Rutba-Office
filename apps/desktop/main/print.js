@@ -211,8 +211,12 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
     const { BrowserWindow } = await load();
     const isPdf = Boolean(source.pdf);
     const bytes = isPdf ? Buffer.from(source.pdf) : Buffer.from(source.html, 'utf8');
-    const table = source.locked ? memoryFiles() : null;
+    // Held in memory, never written out: a job from the Locker, and the pages of a PDF that opens only
+    // with its password, which come here unprotected. With no table to hold one in, it is not printed.
+    const inMemory = source.locked || source.passwordProtected;
+    const table = inMemory ? memoryFiles() : null;
     if (source.locked && !table) throw new Error(`${source.name} is in the Locker, and could not be printed without writing it out.`);
+    if (source.passwordProtected && !table) throw Object.assign(new Error('This PDF is protected'), { code: 'PASSWORD_PROTECTED' });
     const job = table ? memoryJob(table, isPdf ? 'job.pdf' : 'job.html', bytes) : null;
     const temp = job ? null : tempFile(isPdf ? '.pdf' : '.html');
     if (temp) fs.writeFileSync(temp.file, bytes);
@@ -315,7 +319,7 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
     if (pages == null || (Array.isArray(pages) && !pages.length)) return source;
     const whole = source.pdf ? Buffer.from(source.pdf) : Buffer.from(await withJob(source, (win) => win.webContents.printToPDF(pdfOptions)));
     const wanted = pagesWanted(pages, pdfPages(whole));
-    return { name: source.name, kind: source.kind, locked: source.locked, stay: source.stay, orientation: source.orientation, pdf: pdfOfPages(whole, wanted) };
+    return { name: source.name, kind: source.kind, locked: source.locked, passwordProtected: Boolean(source.passwordProtected), stay: source.stay, orientation: source.orientation, pdf: pdfOfPages(whole, wanted) };
   };
   /** The pages asked for: named beside the options, or among them (a window's Save as PDF hands only options on). */
   const pagesOf = (pages, options) => pages ?? options?.pages ?? null;
@@ -392,8 +396,8 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
      * How many sheets a page an app laid out takes. Chromium lays it out to say, as it will for the
      * printer: a message or a list has no geometry to count from before it is drawn.
      */
-    pageSummary: async ({ html, pdf = null, name, preview = false, locked = false }) => {
-      const source = pageSource({ html, pdf, name, locked });
+    pageSummary: async ({ html, pdf = null, name, preview = false, locked = false, passwordProtected = false }) => {
+      const source = pageSource({ html, pdf, name, locked, passwordProtected });
       const bytes = source.pdf || (await withJob(source, (win) => win.webContents.printToPDF(PAGE_PDF)));
       const pages = pdfPages(bytes);
       // The count is made by laying the page out as a PDF; page one of it is the dialog's small picture
@@ -416,8 +420,9 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
     },
 
     /** A page an app laid out, sent to a printer: asked and answered as `document` is. */
-    page: async ({ html, pdf = null, name, options = {}, printer = null, copies = 1, silent = false, pages = null, locked = false }) => {
-      const source = await onlyPages(pageSource({ html, pdf, name, locked }), pagesOf(pages, options), PAGE_PDF);
+    page: async ({ html, pdf = null, name, options = {}, printer = null, copies = 1, silent = false, pages = null, locked = false, passwordProtected = false }) => {
+      // Pages of a file that opens only with its password go to the printer from memory, as the Locker's do (withJob).
+      const source = await onlyPages(pageSource({ html, pdf, name, locked, passwordProtected }), pagesOf(pages, options), PAGE_PDF);
       return send(source, { printer, copies, silent, paper: options.paper, landscape: options.orientation === 'landscape' });
     },
 

@@ -10,6 +10,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import pdfDocument from '@rutba/pdf/document';
 import pdfRead from '@rutba/pdf/reader';
@@ -142,7 +143,10 @@ test('a PDF opened with its password prints, and the dialog writes no copy of it
   const summary = await print.pageSummary({ pdf: job.bytes, name: 'Salaries', preview: true });
   assert.equal(summary.pages, 2);
   assert.deepEqual(wordsOf(summary.first), ['Sheet 1']);
+  // Sent from memory (the F1 test below has the detail): the table is there to hold it.
+  setMemoryFiles(createMemoryFiles({ root: path.join(home, 'mem-print') }));
   const sent = await print.page({ pdf: job.bytes, passwordProtected: true, name: 'Salaries', printer: 'Office Laser', silent: true, pages: [2] });
+  setMemoryFiles(null);
   assert.equal(sent.ok, true);
   assert.equal(seen.prints.length, 1);
   const out = path.join(home, 'copy.pdf');
@@ -170,6 +174,76 @@ test('a PDF opened with its password prints, and the dialog writes no copy of it
 
   // The dialog hands the app's word on to the print service with the bytes.
   assert.match(read('apps/desktop/renderer/print.js'), /passwordProtected: Boolean\(got\?\.passwordProtected\)/);
+});
+
+test('the unprotected pages of a PDF opened with its password go to the printer from memory, and no file of them is written (F1)', async () => {
+  const home = tempDir('rl-printpdf-');
+  const file = path.join(home, 'Salaries.pdf');
+  fs.writeFileSync(file, protectPdf(pdfOf(3), { kind: 'aes-256', user: 'u1', owner: 'o1' }));
+  const pdf = createPdfService({ memoryFiles });
+  const opened = await pdf.open({ path: file });
+  await pdf.unlock({ id: opened.id, password: 'u1' });
+  const job = await pdf.printPages({ pages: [0, 1, 2].map((page) => ({ source: opened.id, page })) });
+  assert.equal(job.passwordProtected, true);
+
+  // An Electron that says how each job reached its window, and what job folders the temporary folder held while it printed.
+  const jobFolders = () => new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('rutba-print-')));
+  const before = jobFolders();
+  const seen = { files: [], urls: [], printed: [], foldersWhilePrinting: [] };
+  class BrowserWindow {
+    constructor() {
+      this.webContents = {
+        on: () => {},
+        setWindowOpenHandler: () => {},
+        printToPDF: async () => { throw new Error('a PDF is not laid out again'); },
+        print: (options, done) => {
+          seen.printed.push(options);
+          seen.foldersWhilePrinting.push([...jobFolders()].filter((n) => !before.has(n)));
+          done(true, '');
+        },
+      };
+    }
+    async loadFile(p) { seen.files.push(p); }
+    async loadURL(u) {
+      seen.urls.push(u);
+      // What the window is handed is the job held in the table: the pages, readable, never on the disk.
+      const held = memoryFiles().entries().find((e) => e.info?.job);
+      assert.ok(held, 'the job is in the table while it prints');
+    }
+    isDestroyed() { return false; }
+    destroy() {}
+  }
+  const print = createPrintService({ docs: {}, electron: { BrowserWindow } });
+  const table = createMemoryFiles({ root: path.join(home, 'mem') });
+  setMemoryFiles(table);
+  try {
+    // The whole file, and a range of it.
+    for (const pages of [null, [3, 1]]) {
+      const sent = await print.page({ pdf: job.bytes, passwordProtected: true, name: 'Salaries', printer: 'Office Laser', silent: true, pages });
+      assert.equal(sent.ok, true, String(pages));
+    }
+    assert.equal(seen.printed.length, 2);
+    assert.deepEqual(seen.files, [], 'no job file loaded');
+    assert.equal(seen.urls.length, 2);
+    for (const u of seen.urls) assert.match(u, /^rutba:\/\/file\//);
+    assert.deepEqual(seen.foldersWhilePrinting, [[], []], 'no job folder in the temporary folder while it printed');
+    assert.deepEqual([...jobFolders()].filter((n) => !before.has(n)), [], 'nor after');
+    assert.equal(table.entries().filter((e) => e.info?.job).length, 0, 'and the job is gone from the table');
+  } finally {
+    setMemoryFiles(null);
+  }
+
+  // With no table to hold it in, it is not printed at all, rather than written out.
+  for (const pages of [null, [2]]) {
+    await assert.rejects(print.page({ pdf: job.bytes, passwordProtected: true, name: 'Salaries', printer: 'Office Laser', silent: true, pages }), (err) => err.code === 'PASSWORD_PROTECTED' && err.message === 'This PDF is protected');
+  }
+  assert.equal(seen.printed.length, 2, 'nothing more printed');
+  assert.deepEqual(seen.files, []);
+  assert.deepEqual([...jobFolders()].filter((n) => !before.has(n)), [], 'and nothing written to the temporary folder');
+
+  // A PDF with no such word still prints from a job file, as before.
+  await print.page({ pdf: pdfOf(1), name: 'Invoices', printer: 'Office Laser', silent: true });
+  assert.equal(seen.files.length, 1);
 });
 
 test('the PDF app and Data Files open the shared print dialog, and not the system one', () => {
