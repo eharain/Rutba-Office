@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10184,
+"count": 10187,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -7545,9 +7545,12 @@
   "studio.window.following-the": {"english":"Following the speaker","space":{"short":19,"medium":38,"complete":57},"source":"43585f920370","was":"studio.window.following-the-speaker"},
   "studio.window.for-the-tools": {"english":"For the tools","space":{"short":13,"medium":26,"complete":52},"source":"28b5d93196d6","was":"studio.window.for-the-tools"},
   "studio.window.in-the-rotation": {"english":"In the rotation","space":{"short":15,"medium":30,"complete":60},"source":"580d491e7b78","was":"studio.window.in-the-rotation"},
+  "studio.window.kept-opened-window": {"english":"kept for what opened this window","space":{"short":26,"medium":52,"complete":78},"source":"c849377f1108"},
   "studio.window.live-broadcast": {"english":"Live Broadcast settings…","space":{"short":22,"medium":44,"complete":66},"source":"4ca7342abbff","was":"studio.window.live-broadcast-settings"},
   "studio.window.live-closing-window": {"english":"You are live. Closing this window ends the broadcast.","space":{"short":46,"medium":91,"complete":137},"source":"fbafb6b6ab0f","was":"studio.window.you-are-live-closing-this-window"},
   "studio.window.live-destinations": {"english":"Live Destinations…","space":{"short":18,"medium":36,"complete":72},"source":"677788648878","was":"studio.window.live-destinations"},
+  "studio.window.locked-while": {"english":"locked while recording","space":{"short":20,"medium":40,"complete":60},"source":"50a7d7a75f7e"},
+  "studio.window.locked-while-live": {"english":"locked while live","space":{"short":17,"medium":34,"complete":51},"source":"c3a6b6c48cbc"},
   "studio.window.lowered-keep-upload": {"english":"(lowered to keep up with the upload)","space":{"short":29,"medium":58,"complete":87},"source":"38eedae0fe49","was":"studio.window.lowered-to-keep-up-with-the"},
   "studio.window.my-live-setup": {"english":"My live setup","space":{"short":13,"medium":26,"complete":39},"source":"a4f0b3c8d853","was":"studio.window.my-live-setup"},
   "studio.window.my-recording-setup": {"english":"My recording setup","space":{"short":18,"medium":36,"complete":54},"source":"cfc4a6791618","was":"studio.window.my-recording-setup"},

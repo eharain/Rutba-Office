@@ -116,6 +116,7 @@ export const STUDIO_CSS = `
 .st-setup-btn b { font-weight: 650; }
 .st-setup-word { color: var(--ink-3); font-weight: 400; }
 .st-setup-btn.locked { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; color: var(--ink-2); font-size: 13px; }
+.st-setup-why { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
 .st-undo { display: inline-flex; gap: 4px; }
 .st-hist { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-2); border: 1px solid transparent; background: transparent; color: var(--ink-2); cursor: pointer; }
 .st-hist:hover:not(:disabled) { background: var(--hover); color: var(--ink); }

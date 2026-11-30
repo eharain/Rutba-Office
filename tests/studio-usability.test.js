@@ -28,6 +28,7 @@ function screens() {
           "export { noVoiceText } from './apps/desktop/renderer/spoken/voices.js';",
           "export { studioKeys, KeysDialog } from './apps/desktop/renderer/studio/keys-list.js';",
           "export { StudioSettings } from './apps/desktop/renderer/studio/settings-dialog.js';",
+          "export { SetupsButton } from './apps/desktop/renderer/studio/setups-menu.js';",
           "export { normaliseStudio } from '@rutba/studio/compositor';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
@@ -247,4 +248,19 @@ test('point 7: a new session saves to the folder chosen last; streams stay off, 
   // It never becomes a setup's own setting: joining drops a key it does not know.
   const { normaliseStudio } = await screens();
   assert.equal('lastFolder' in normaliseStudio({ ...SETTINGS, lastFolder: 'E:\\Clips' }), false);
+});
+
+test('point 8: the locked Setup button says on the screen why its menu is gone', async () => {
+  const { SetupsButton } = await screens();
+  const draw = (more) => renderToStaticMarkup(React.createElement(SetupsButton, { s: { setup: { id: 'a', name: 'Morning show' }, index: null, saved: true, ...more } }));
+  const live = draw({ busy: true, lockedWhy: 'locked while live' });
+  assert.match(live, /class="st-setup-btn locked"/);
+  assert.match(textOf(live), /Setup: Morning show locked while live/);
+  assert.match(live, /data-icon="lock"/);
+  // The words come from what is going on.
+  const win = studio('window.js');
+  assert.match(win, /lockedWhy: live \? t\('studio\.window\.locked-while-live'\) : phase !== 'setup' \? t\('studio\.window\.locked-while'\) : setup\?\.tools \? t\('studio\.window\.kept-opened-window'\) : ''/);
+  const { t } = await screens();
+  assert.equal(t('studio.window.locked-while'), 'locked while recording');
+  assert.equal(t('studio.window.kept-opened-window'), 'kept for what opened this window');
 });

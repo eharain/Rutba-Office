@@ -1591,7 +1591,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
 
   const top = (
     <div className="st-top" role="toolbar" aria-label={appName}>
-      <SetupsButton s={{ setup, index, busy: busy || Boolean(setup?.tools), saved: isSaved(setup), openSetup, newSetupNamed, duplicateNamed, renameSetup, deleteSetup, saveToFile, openFromFile, reset: askReset }} />
+      <SetupsButton s={{ setup, index, busy: busy || Boolean(setup?.tools), lockedWhy: live ? t('studio.window.locked-while-live') : phase !== 'setup' ? t('studio.window.locked-while') : setup?.tools ? t('studio.window.kept-opened-window') : '', saved: isSaved(setup), openSetup, newSetupNamed, duplicateNamed, renameSetup, deleteSetup, saveToFile, openFromFile, reset: askReset }} />
       {into ? <span className="st-into"><Icon name="record" size={13} />{into.title ? t('studio.window.recording-into-name', { name: into.title }) : t('studio.window.recording-slide')}</span> : null}
       {panel === 'setup' ? (
         <span className="st-undo">

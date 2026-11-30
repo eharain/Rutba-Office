@@ -32,7 +32,8 @@ export function SetupsButton({ s }) {
   const { setup, index, busy, saved } = s;
   if (!setup) return null;
   if (busy) {
-    return <span className="st-setup-btn locked" data-tip={t('studio.setups-menu.setups-changed-not')}><span className="st-setup-word">{t('studio.setups-menu.setup')}</span> <b>{setup.name}</b></span>;
+    // Why the menu is gone, said on the screen and not only in a tip (S18 point 8).
+    return <span className="st-setup-btn locked" data-tip={t('studio.setups-menu.setups-changed-not')}><Icon name="lock" size={13} /><span className="st-setup-word">{t('studio.setups-menu.setup')}</span> <b>{setup.name}</b>{s.lockedWhy ? <span className="st-setup-why">{s.lockedWhy}</span> : null}</span>;
   }
   const list = index ? menuOrder(index) : [];
   const items = [
