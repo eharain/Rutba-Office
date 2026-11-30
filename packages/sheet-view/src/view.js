@@ -6496,7 +6496,7 @@ export class SheetView {
 
   /** The options every computePivot here is called with. */
   get _pivotOptions() {
-    return { dateFormatOf: (sheet, row, col) => this._pivotDateFormatOf(sheet, row, col) };
+    return { dateFormatOf: (sheet, row, col) => this._pivotDateFormatOf(sheet, row, col), date1904: this.date1904 };
   }
 
   /** Style indexes set inside a structural edit, written into the sheet parts before they are read again. */
@@ -6758,7 +6758,8 @@ export class SheetView {
     const active = this.selection.active;
     const pivot = this.pivotAt(active.row, active.col);
     if (!pivot) throw new Error('Put the cursor in a pivot table first — or make one with Insert → PivotChart on the data.');
-    const grid = computePivot(pivot, (sheet, row, col) => this.calc.getValue(sheet, row, col));
+    // The same date test as the pivot itself, so its dates label the chart as dates (B99).
+    const grid = computePivot(pivot, (sheet, row, col) => this.calc.getValue(sheet, row, col), this._pivotOptions);
     const { parts } = this._drawingEditParts();
     let made = null;
     this._edit('insert PivotChart', null, [], () => {

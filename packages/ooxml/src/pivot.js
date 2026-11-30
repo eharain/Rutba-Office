@@ -31,6 +31,7 @@
  * ECMA-376 / ISO/IEC 29500, not from reading another implementation.
  */
 import { compareValues, isError } from '@rutba/formula';
+import { formatValue } from '@rutba/formula/numfmt';
 import { OoxmlPackage } from './package.js';
 import { parseRef, makeRef } from './workbook.js';
 import { chartPartXml } from './build.js';
@@ -430,8 +431,11 @@ const keyOf = (values) => values
  * source cell is shown in (null when it is not a date). A field whose values
  * are dates then shows its items as dates where they head a column or a row,
  * in the format the source shows them in, rather than as day numbers (B68).
+ * Where an item is part of a longer text (a compact layout's joined levels,
+ * a PivotChart's category or series name) the same test writes it out as
+ * that date in words (B99). `date1904` is the workbook's date system.
  */
-export function computePivot(pivot, readCell, { dateFormatOf = null } = {}) {
+export function computePivot(pivot, readCell, { dateFormatOf = null, date1904 = false } = {}) {
   if (pivot.unsupported) throw new Error(pivot.unsupported);
   const src = pivot.source;
   const headerRow = src.top;
@@ -681,6 +685,13 @@ export function computePivot(pivot, readCell, { dateFormatOf = null } = {}) {
     const format = dateFormatFor(fld, raw);
     if (format && value === raw) formats.push({ row: pivot.location.top + r, col: pivot.location.left + c, format });
   };
+  // A key's items as words: a date field's item written out in its date
+  // format, by the same test putItem wears it by, else as shownAs gives it.
+  // For wherever an item is part of a longer text (B99).
+  const keyLabels = (fields, key) => key.map((raw, i) => {
+    const format = dateFormatFor(fields[i], raw);
+    return format ? formatValue(raw, format, { date1904 }).text : shownAs(fields[i], raw);
+  });
   const putValue = (r, c, rowKey, leaf) => {
     const value = shown(rowKey, leaf.grand ? null : leaf.colKey, leaf.df);
     put(r, c, value);
@@ -742,9 +753,9 @@ export function computePivot(pivot, readCell, { dateFormatOf = null } = {}) {
       // every consumer happened to let the later write win.
       const text = keyText(pivot.rowFields, rk);
       // One level holding a date stays a number, worn as a date; else the
-      // joined text as before.
+      // joined text, each date in it written out as a date (B99).
       if (text.length === 1 && dateFormatFor(pivot.rowFields[0], rk[0])) putItem(r, 0, pivot.rowFields[0], rk[0], text[0]);
-      else put(r, 0, text.join(KEY_JOIN));
+      else put(r, 0, keyLabels(pivot.rowFields, rk).join(KEY_JOIN));
     } else {
       keyText(pivot.rowFields, rk).forEach((v, level) => putItem(r, level, pivot.rowFields[level], rk[level], v));
     }
@@ -771,10 +782,10 @@ export function computePivot(pivot, readCell, { dateFormatOf = null } = {}) {
     catRight: left + rowHeaderCols - 1,
     firstRow: top + bodyTop,
     lastRow: top + bodyTop + rowKeys.length - 1,
-    categories: rowKeys.map((rk) => (rk.length ? keyText(pivot.rowFields, rk).map((v) => (v === '' || v === null || v === undefined ? '(blank)' : String(v))).join(KEY_JOIN) : 'Total')),
+    categories: rowKeys.map((rk) => (rk.length ? keyLabels(pivot.rowFields, rk).map((v) => (v === '' || v === null || v === undefined ? '(blank)' : String(v))).join(KEY_JOIN) : 'Total')),
     series: leaves.map((leaf, j) => {
       const label = dataFieldLabel(pivot, leaf.df);
-      const colText = keyText(pivot.colFields, leaf.colKey).map((v) => (v === '' || v === null || v === undefined ? '(blank)' : String(v))).join(KEY_JOIN);
+      const colText = keyLabels(pivot.colFields, leaf.colKey).map((v) => (v === '' || v === null || v === undefined ? '(blank)' : String(v))).join(KEY_JOIN);
       return {
         col: left + rowHeaderCols + j,
         nameRow: top + bodyTop - 1,
