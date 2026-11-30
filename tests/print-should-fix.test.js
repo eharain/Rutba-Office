@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { t, tn } from '@rutba/office-ui/messages';
+import { t, tn, setBare } from '@rutba/office-ui/messages';
 import { pixelsPerInch } from '@rutba/imaging/probe';
 import { pictureSheets, tilesFor, ownSizeMm, photoSheet, PHOTO_SIZES_MM } from '../apps/desktop/renderer/print-page.js';
 import { imagePrintHtml, IMAGE_PRINT_SIZES } from '../apps/desktop/renderer/apps/image/print.js';
@@ -252,6 +252,11 @@ test('the print service\'s own sentences come to the window in its words, names 
   assert.equal(printFault(new Error("Error invoking remote method 'print:page': Error: There is nothing to print.")), t('There is nothing to print.'));
   assert.equal(printFault(new Error('There is no page 9: this print has 3 pages.')), tn(3, 'There is no page {page}: this print has {count} page.', 'There is no page {page}: this print has {count} pages.', { page: '9' }));
   assert.equal(printFault(new Error('There is no page 2: this print has one page.')), tn(1, 'There is no page {page}: this print has {count} page.', 'There is no page {page}: this print has {count} pages.', { page: '2' }));
+  // Save as PDF refused for pages of a file that opens only with its password (R1): the PDF app's own label.
+  setBare(true);
+  assert.equal(printFault(new Error("Error invoking remote method 'print:page-pdf': Error: This PDF is protected")), 'pdf protected');
+  setBare(false);
+  assert.equal(printFault(new Error('This PDF is protected')), t('pdf.pdf-protected'));
   // The Locker's sentences, kept apart with the Locker's words (print-locked-faults.js): bundled, as a build with the Locker has them.
   const locked = await lockedFaults();
   locked.setBare(true);

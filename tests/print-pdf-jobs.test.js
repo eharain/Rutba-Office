@@ -17,7 +17,9 @@ import { tempDir } from './temp-dirs.js';
 import { createPrintService } from '../apps/desktop/main/print.js';
 import { createPdfService } from '../apps/desktop/main/pdf.js';
 import { createMemoryFiles, setMemoryFiles, memoryFiles } from '../apps/desktop/main/memory-files.js';
+import { createRequire } from 'node:module';
 
+const { protectPdf } = createRequire(import.meta.url)('../packages/pdf/test/protect-fixture.js');
 const { PdfDocument } = pdfDocument;
 const { openPdf } = pdfRead;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -113,6 +115,61 @@ test('the PDF app hands the dialog its pages as they stand, and says when they c
   assert.equal(fromLocker.locked, true, 'the print service then keeps it in memory');
   assert.deepEqual(wordsOf(fromLocker.bytes), ['Sheet 1']);
   setMemoryFiles(null);
+});
+
+test('a PDF opened with its password prints, and the dialog writes no copy of it without the password (R1)', async () => {
+  const home = tempDir('rl-printpdf-');
+  const locked = path.join(home, 'Salaries.pdf');
+  fs.writeFileSync(locked, protectPdf(pdfOf(2), { kind: 'aes-256', user: 'u1', owner: 'o1' }));
+  const pdf = createPdfService({ memoryFiles });
+  const opened = await pdf.open({ path: locked });
+  assert.equal(opened.locked, true);
+  assert.equal((await pdf.unlock({ id: opened.id, password: 'u1' })).locked, false);
+
+  // The whole file as it stands, and pages of it: both handed over readable without the password.
+  for (const pages of [[{ source: opened.id, page: 0 }, { source: opened.id, page: 1 }], [{ source: opened.id, page: 1 }]]) {
+    const got = await pdf.printPages({ pages });
+    assert.equal(got.passwordProtected, true);
+    assert.equal(got.locked, false);
+    assert.doesNotMatch(Buffer.from(got.bytes).toString('latin1'), /\/Encrypt\s/);
+    assert.deepEqual(wordsOf(got.bytes), pages.map((p) => `Sheet ${p.page + 1}`));
+  }
+
+  // The dialog counts it, draws page one and sends it; Save as PDF from it is refused, and writes nothing.
+  const job = await pdf.printPages({ pages: [{ source: opened.id, page: 0 }, { source: opened.id, page: 1 }] });
+  const { seen, electron } = printingElectron();
+  const print = createPrintService({ docs: {}, electron });
+  const summary = await print.pageSummary({ pdf: job.bytes, name: 'Salaries', preview: true });
+  assert.equal(summary.pages, 2);
+  assert.deepEqual(wordsOf(summary.first), ['Sheet 1']);
+  const sent = await print.page({ pdf: job.bytes, passwordProtected: true, name: 'Salaries', printer: 'Office Laser', silent: true, pages: [2] });
+  assert.equal(sent.ok, true);
+  assert.equal(seen.prints.length, 1);
+  const out = path.join(home, 'copy.pdf');
+  await assert.rejects(print.pagePdf({ pdf: job.bytes, passwordProtected: true, name: 'Salaries', path: out }), (err) => err.code === 'PASSWORD_PROTECTED' && err.message === 'This PDF is protected');
+  assert.ok(!fs.existsSync(out));
+
+  // A file with an owner password only opens without one: its pages keep their protection, and its copy may be saved, as before.
+  const ownerOnly = path.join(home, 'Rules.pdf');
+  fs.writeFileSync(ownerOnly, protectPdf(pdfOf(1), { kind: 'aes-256', user: '', owner: 'o1' }));
+  const rules = await pdf.open({ path: ownerOnly });
+  const kept = await pdf.printPages({ pages: [{ source: rules.id, page: 0 }] });
+  assert.equal(kept.passwordProtected, false);
+  assert.equal(openPdf(new Uint8Array(kept.bytes)).encrypted, true);
+
+  // From the Locker it is still the Locker's: held in memory and refused as a PDF outside it.
+  const table = createMemoryFiles({ root: path.join(home, 'mem') });
+  setMemoryFiles(table);
+  const inLocker = table.add({ name: 'Payslip.pdf', bytes: protectPdf(pdfOf(1), { kind: 'aes-256', user: 'u1', owner: 'o1' }), save: async () => {} });
+  const held = await pdf.open({ path: inLocker });
+  await pdf.unlock({ id: held.id, password: 'u1' });
+  const fromLocker = await pdf.printPages({ pages: [{ source: held.id, page: 0 }] });
+  assert.equal(fromLocker.locked, true);
+  await assert.rejects(print.pagePdf({ pdf: fromLocker.bytes, locked: true, passwordProtected: true, name: 'Payslip', path: out }), (err) => err.code === 'LOCKER_ONLY');
+  setMemoryFiles(null);
+
+  // The dialog hands the app's word on to the print service with the bytes.
+  assert.match(read('apps/desktop/renderer/print.js'), /passwordProtected: Boolean\(got\?\.passwordProtected\)/);
 });
 
 test('the PDF app and Data Files open the shared print dialog, and not the system one', () => {

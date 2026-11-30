@@ -22,6 +22,8 @@ const FAULTS = [
     return tn(count, 'print-faults.no-page-page', { page: m[1] });
   }],
   [/^(.+) could not be laid out for printing\. \(([\s\S]*)\)$/, (m) => t('print-faults.name-could-not', { name: m[1], why: m[2] })],
+  // Save as PDF of pages from a file that opens only with its password: they came to the dialog without it.
+  [/^This PDF is protected$/, () => t('pdf.pdf-protected')],
 ];
 
 /** More of the service's sentences, from a part kept apart (print-locked-faults.js), known before the general ones. */

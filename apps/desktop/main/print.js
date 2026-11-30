@@ -259,13 +259,15 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
    * A job a window hands over: a page of HTML it laid out, or a PDF it already has (`pdf`: the PDF app's
    * pages as they stand, a Data Files template as the window draws it; B9). A PDF says its own paper.
    * `locked` is the window's word that what it shows came from the Locker: such a PDF is never written
-   * to a temporary file on its way to the printer.
+   * to a temporary file on its way to the printer. `passwordProtected` is the PDF app's word that the
+   * pages come from a file that opens only with its password, handed over unprotected to be printed:
+   * no PDF of them is written.
    */
-  const pageSource = ({ html, pdf = null, name, locked: fromLocker = false }) => {
+  const pageSource = ({ html, pdf = null, name, locked: fromLocker = false, passwordProtected = false }) => {
     if (pdf != null) {
       const bytes = Buffer.from(pdf);
       if (!bytes.length) throw new Error('There is nothing to print.');
-      return { pdf: bytes, name: String(name || 'The page'), locked: Boolean(fromLocker), stay: true };
+      return { pdf: bytes, name: String(name || 'The page'), locked: Boolean(fromLocker), passwordProtected: Boolean(passwordProtected), stay: true };
     }
     if (typeof html !== 'string' || !html.trim()) throw new Error('There is nothing to print.');
     const table = memoryFiles();
@@ -364,10 +366,12 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
     },
 
     /** A page an app laid out, written as a PDF: all of it, or the pages asked for. */
-    pagePdf: async ({ html, pdf = null, name, path: target, pages = null, locked = false }) => {
-      const source = pageSource({ html, pdf, name, locked });
+    pagePdf: async ({ html, pdf = null, name, path: target, pages = null, locked = false, passwordProtected = false }) => {
+      const source = pageSource({ html, pdf, name, locked, passwordProtected });
       // What is in the Locker is saved only back into it: a PDF of it somewhere else is the Locker's Send.
       if (source.locked) throw Object.assign(new Error(`${source.name} is in the Locker, so a PDF of it is not written outside it. To have a copy somewhere else, use Unlock or Send in the Locker.`), { code: 'LOCKER_ONLY' });
+      // Pages of a file that opens only with its password came here without it, to be printed: a PDF of them would be a copy anyone could open.
+      if (source.passwordProtected) throw Object.assign(new Error('This PDF is protected'), { code: 'PASSWORD_PROTECTED' });
       const whole = source.pdf || (await withJob(source, (win) => win.webContents.printToPDF(PAGE_PDF)));
       const wanted = pagesWanted(pages, pdfPages(whole));
       const bytes = wanted ? pdfOfPages(whole, wanted) : whole;

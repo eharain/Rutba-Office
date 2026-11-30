@@ -227,6 +227,15 @@ export function createPdfService({ memoryFiles: table } = {}) {
     file.pages();
     return file;
   };
+  /** Whether a file opened here is one that cannot be read without its password (an owner password alone does not make it so). */
+  const needsPassword = (file) => {
+    if (!file.encrypted) return false;
+    try {
+      return openPdf(file.buf).locked;
+    } catch {
+      return true;
+    }
+  };
   /** The password of the protected file the pages named come from, to read again what is made of them. */
   const passwordOf = (pages) => (pages || []).map((p) => open.get(p.source)).find((e) => e?.file.security)?.password || '';
 
@@ -273,13 +282,20 @@ export function createPdfService({ memoryFiles: table } = {}) {
      * The pages as they stand, as one PDF for Office's print dialog (B9): the file's own pages, not
      * pictures of them. `locked` says one of them is in the Locker: the print service then hands them
      * to the printer from memory, and never writes a PDF of them outside the Locker.
+     *
+     * Pages from a file that opens only with its password, opened with it in this window, go to the
+     * dialog unprotected: the dialog counts them, cuts out the pages asked for and draws page one, and
+     * none of that can be done to a file it has no password for. `passwordProtected` says so, and the
+     * print service then writes no PDF of them (the dialog's Save as PDF would be a copy without the
+     * password).
      */
     printPages: async ({ pages, title }) => {
       const items = (pages || []).map((p) => ({ file: get(p.source).file, page: Number(p.page), rotate: p.rotate }));
       if (!items.length) throw new Error('There is nothing to print.');
-      const own = open.get(pages[0].source)?.updated && wholeSource(items);
-      const bytes = own ? items[0].file.buf : assemble(items, { title });
-      return { bytes: new Uint8Array(bytes), locked: lockedSources(pages).length > 0 };
+      const passwordProtected = items.some((item) => needsPassword(item.file));
+      const own = !passwordProtected && open.get(pages[0].source)?.updated && wholeSource(items);
+      const bytes = own ? items[0].file.buf : assemble(items, passwordProtected ? { title, security: null } : { title });
+      return { bytes: new Uint8Array(bytes), locked: lockedSources(pages).length > 0, passwordProtected };
     },
 
     /**

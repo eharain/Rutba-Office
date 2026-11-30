@@ -355,9 +355,9 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
     if (typeof now?.pdf !== 'function') return { html: await now.html(laid) };
     jobPdf.current ||= Promise.resolve().then(() => now.pdf());
     try {
-      // The bytes, or { bytes, locked } where the app learns whether they may be written out as it gets them.
+      // The bytes, or { bytes, locked, passwordProtected } where the app learns whether they may be written out as it gets them.
       const got = await jobPdf.current;
-      return { pdf: got?.bytes ?? got, locked: Boolean(got?.locked ?? now.locked) };
+      return { pdf: got?.bytes ?? got, locked: Boolean(got?.locked ?? now.locked), passwordProtected: Boolean(got?.passwordProtected) };
     } catch (err) {
       jobPdf.current = null;
       throw err;
