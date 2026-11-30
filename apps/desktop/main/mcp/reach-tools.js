@@ -31,6 +31,7 @@
 import path from 'node:path';
 import { readCalendar, dateTimeAt } from '@rutba/calendar';
 import { recipientLine, badRecipients } from '@rutba/mailbox/recipients';
+import { replyDraft } from '@rutba/mailbox/reply';
 import { STEPS, STEP_WORDS, LOCAL_BOOK, DATABASES_KEY, FOLDERS_KEY, RECORDER_KEY, stepOf, allows, refuse, folderEntries, databaseSetting } from './reach.js';
 
 const MAX_CHARS = 60000;
@@ -107,8 +108,27 @@ export const REACH_TOOL_LIST = [
   },
   {
     name: 'create_draft',
-    description: 'Make a draft message in a mail account\'s Drafts, on this computer, for the person to look at and send themselves. Needs the account set to Read and prepare or more.',
+    description: 'Make a new message as a draft in a mail account\'s Drafts, on this computer, for the person to look at and send themselves. It starts no conversation\'s chain: to answer a message use create_reply, and to change a draft already there use edit_draft. Needs the account set to Read and prepare or more.',
     inputSchema: { type: 'object', properties: OUTGOING, required: ['account', 'to'], additionalProperties: false },
+  },
+  {
+    name: 'create_reply',
+    description: 'Make a reply to a message as a draft in the same account\'s Drafts, for the person to look at and send themselves; it is never sent. It goes to the sender (or to everyone, as Reply all, when all is true), its subject gets "Re:" once, it stays in the message\'s conversation, and the message is quoted under the words given in text, as Mail\'s own Reply does. Needs the account set to Read and prepare or more.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        account: { type: 'string', description: 'The mail account the message is in, and the reply is from (its address).' },
+        folder: MESSAGE.folder,
+        id: MESSAGE.id,
+        all: { type: 'boolean', description: 'Reply to everyone the message was to or copied to, as Reply all does. Only the sender when left out.' },
+        text: { type: 'string', description: 'The reply\'s own words, as plain text, put above the quoted message.' },
+        cc: { type: 'string', description: 'More addresses to copy it to, separated by commas.' },
+        bcc: STR,
+        attachments: OUTGOING.attachments,
+      },
+      required: ['account', 'folder', 'id'],
+      additionalProperties: false,
+    },
   },
   {
     name: 'send_message',
@@ -481,6 +501,21 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       return { result: text(`Kept a draft in ${thing.name}'s Drafts, on this computer, for the person to look at. Nothing was sent.`), log: thing };
     },
 
+    // A reply as a draft (S23): the same recipients, subject, chain and quote as Compose's Reply, from one routine.
+    create_reply: async (args) => {
+      const thing = mailOf(args.account, 'prepare');
+      if (thing.kind !== 'mail') throw refuse(thing.kind, thing.name, thing.step, 'prepare');
+      const m = await mail.message({ accountId: thing.id, folder: args.folder, id: args.id });
+      if (!m) throw notThere('message', args.id);
+      const r = replyDraft(m, { all: Boolean(args.all), me: thing.name, text: String(args.text ?? '') });
+      if (!r.to) throw Object.assign(new Error('That message has no sender to reply to, so nothing was made.'), { refusal: true });
+      const draft = draftOf({ to: r.to, cc: [r.cc, words(args.cc)].filter(Boolean).join(', '), bcc: args.bcc, subject: r.subject, text: r.text, attachments: args.attachments });
+      draft.inReplyTo = r.inReplyTo || undefined;
+      draft.references = r.references.length ? r.references : undefined;
+      await mail.saveDraft({ accountId: thing.id, draft });
+      return { result: text(`Kept a reply to ${draft.to}${draft.cc ? `, copied to ${draft.cc}` : ''}, as a draft in ${thing.name}'s Drafts, for the person to look at. Its subject is ${draft.subject}. Nothing was sent.`), log: thing };
+    },
+
     send_message: async (args) => {
       const thing = mailOf(args.account, 'act');
       const draft = draftOf(args);
@@ -769,7 +804,7 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
 /** The step a call used, for the log: what it needed of the thing. */
 function stepNeeded(name, thing) {
   if (['send_message', 'send_invitation', 'answer_invitation'].includes(name)) return 'act';
-  if (['create_draft', 'add_record', 'change_record'].includes(name) || thing.kind === 'recorder') return 'prepare';
+  if (['create_draft', 'create_reply', 'add_record', 'change_record'].includes(name) || thing.kind === 'recorder') return 'prepare';
   if (['create_event', 'create_contact'].includes(name)) return thing.server ? 'act' : 'prepare';
   return 'read';
 }

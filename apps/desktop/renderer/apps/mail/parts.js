@@ -7,7 +7,7 @@
 
 /* ── the reading frame ───────────────────────────────────────────────────── */
 
-import { withoutBlocks } from '@rutba/mailbox/mime';
+import { plainOf } from '@rutba/mailbox/reply';
 import { MAILTO_HOST } from './links.js';
 import { t } from '@rutba/office-ui/messages';
 import { parseColour, readableOn, inkOn, contrast, INK, AA } from '@rutba/office-ui/contrast';
@@ -223,22 +223,8 @@ export function darkBody(html) {
   });
 }
 
-/** HTML to something readable, for the plain-text view and for quoting a reply. */
-export function stripTags(html) {
-  // Linear in the message however many "<" it holds with no ">" after them.
-  return withoutBlocks(html)
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|tr|li|h[1-6])>/gi, '\n')
-    .replace(/<[^<>]*>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
+/** HTML to something readable, for the plain-text view and for quoting a reply: one routine with the tools' replies (S23). */
+export const stripTags = plainOf;
 
 /* ── files ───────────────────────────────────────────────────────────────── */
 

@@ -40,6 +40,7 @@ import { PromptDialog } from '@rutba/office-ui/proofing';
 import { attachmentExtension } from '@rutba/mailbox/mime';
 import { withSignature, withSignatureHtml, signatureTextToHtml } from '@rutba/mailbox/signature';
 import { recipientAddresses, badRecipients } from '@rutba/mailbox/recipients';
+import { quoteMessage, replyRecipients, replyChain, replySubject } from '@rutba/mailbox/reply';
 import { textToHtml } from './mail/richtext.js';
 import { isOpenedId, openedFileOf, carriesFiles, emlSources, emlNameFor, OpenedBar, installEmlStyles } from './mail/eml.js';
 import { isArchiveId, ArchiveBanner, ExportHoldDialog, SearchHelp, installArchiveStyles, indexedCount } from './mail/archive.js';
@@ -1121,13 +1122,11 @@ function MailWindow({ app, shell, opened = null }) {
     return a?.signatureHtml || signatureTextToHtml(a?.signature || '');
   }, [accounts]);
 
-  const quoted = useCallback((m) => {
-    const body = m.text || stripTags(m.html || '');
-    return `\n\nOn ${formatWhen(m.date, { long: true })}, ${displayName(m.from?.[0])} wrote:\n${body
-      .split('\n')
-      .map((l) => `> ${l}`)
-      .join('\n')}`;
-  }, []);
+  // One quoting routine, shared with the tools for assistants (S23).
+  const quoted = useCallback(
+    (m) => quoteMessage(m, { when: (d) => formatWhen(d, { long: true }), who: displayName, plain: stripTags }),
+    []
+  );
 
   // What Reply and Forward take: the message the reading pane shows. With the pane off nothing is shown, so it is
   // the row selected, once it has loaded: never the message loaded before it.
@@ -1137,19 +1136,16 @@ function MailWindow({ app, shell, opened = null }) {
       if (!answerable) return;
       const fromId = sendingFrom(shownAt?.accountId || accountId);
       const me = accounts.find((a) => a.id === fromId)?.email?.toLowerCase();
-      const to = [message.replyTo?.[0]?.address || message.from?.[0]?.address].filter(Boolean);
-      const cc = all
-        ? [...(message.to || []), ...(message.cc || [])]
-            .map((p) => p.address)
-            .filter((a) => a && a.toLowerCase() !== me && !to.includes(a))
-        : [];
+      const { to, cc } = replyRecipients(message, { all, me });
+      const chain = replyChain(message);
       openForm({
         to: to.join(', '),
-        cc: [...new Set(cc)].join(', '),
-        subject: /^re:/i.test(message.subject || '') ? message.subject : `Re: ${message.subject || ''}`,
+        cc: cc.join(', '),
+        subject: replySubject(message.subject),
         text: withSignature(quoted(message), signatureFor(fromId), { reply: true }),
         html: withSignatureHtml(textToHtml(quoted(message)), signatureHtmlFor(fromId), { reply: true }),
-        inReplyTo: message.messageId,
+        inReplyTo: chain.inReplyTo || undefined,
+        references: chain.references.length ? chain.references : undefined,
         accountId: fromId || undefined,
       });
     },
