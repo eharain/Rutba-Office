@@ -5126,6 +5126,8 @@ const CSS = `
   font-size: 12.5px; overflow: hidden; white-space: nowrap; background: var(--surface);
 }
 .sh-cell.sel { background: var(--selected); }
+/* Table Design: the table's name, as Excel's Properties group shows it (B92). */
+.sh-table-name { align-self: center; padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A link: the accent, underlined, a hand; Ctrl+click follows it. */
 .sh-cell.link { color: var(--accent-text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); cursor: pointer; }
 /* A note: Excel's red corner, and on hover the note itself in a box

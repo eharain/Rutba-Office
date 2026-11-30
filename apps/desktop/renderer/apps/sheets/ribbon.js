@@ -8,7 +8,7 @@
 // that hides its gaps is a ribbon nobody fixes.
 
 import React from 'react';
-import { Ribbon, Group, Rows, Button, Separator, Select, Input, t, tn } from '@rutba/office-ui';
+import { Ribbon, Group, Rows, Button, Separator, Select, Input, t, tn, msg } from '@rutba/office-ui';
 import { WARP_PRESETS, WARP_MORE, warpLabel } from '@rutba/drawing/warp';
 import { catalogByCategory } from '@rutba/formula';
 import { numberFormats } from './dialogs.js';
@@ -19,6 +19,14 @@ import { PEN_COLOURS, PEN_WIDTHS } from '../../ink-geometry.js';
 import { ColourSplit } from '../colour/palette.js';
 
 /** The palette a toolbar offers before it offers a colour picker. */
+/** Format as Table's four looks, by Excel's gallery names: on Home's menu and on Table Design (B92). */
+const TABLE_STYLES = [
+  ['TableStyleLight9', true, msg('sheets.ribbon.light')],
+  ['TableStyleMedium2', true, msg('sheets.ribbon.medium')],
+  ['TableStyleMedium2', false, msg('sheets.ribbon.medium-plain')],
+  ['TableStyleDark1', true, msg('sheets.ribbon.dark-banded')],
+];
+
 const FONTS = ['Calibri', 'Arial', 'Times New Roman', 'Georgia', 'Verdana', 'Segoe UI', 'Consolas'];
 const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48];
 const AUTOSUM_NAMES = { SUM: t('common.sum'), AVERAGE: t('common.average'), COUNT: t('common.count'), MAX: t('common.max'), MIN: t('common.min') };
@@ -271,10 +279,7 @@ export default function SheetsRibbon({
   const inTable = model?.activeTable ?? null;
   const TOTALS = [['sum', t('common.sum')], ['average', t('common.average')], ['count', t('common.count')], ['countNums', t('sheets.ribbon.count-numbers')], ['max', t('common.max')], ['min', t('common.min')]];
   const tableMenu = (event) => menu.open(event, [
-    { label: t('sheets.ribbon.light'), icon: 'table', run: () => act('table', { style: 'TableStyleLight9', stripes: true }) },
-    { label: t('sheets.ribbon.medium'), icon: 'table', run: () => act('table', { style: 'TableStyleMedium2', stripes: true }) },
-    { label: t('sheets.ribbon.medium-plain'), icon: 'table', run: () => act('table', { style: 'TableStyleMedium2', stripes: false }) },
-    { label: t('sheets.ribbon.dark-banded'), icon: 'table', run: () => act('table', { style: 'TableStyleDark1', stripes: true }) },
+    ...TABLE_STYLES.map(([style, stripes, label]) => ({ label: t(label), icon: 'table', run: () => act('table', { style, stripes }) })),
     ...(inTable ? [
       '-',
       { label: t('sheets.ribbon.total-row'), icon: inTable.totalRow ? 'check' : undefined, run: () => dispatch({ op: 'setTotalRow' }) },
@@ -308,6 +313,8 @@ export default function SheetsRibbon({
         ...(arrange.picked.length === 1 && arrange.picked[0].kind === 'image' ? [{ id: 'pictureFormat', label: t('common.picture-format'), contextual: true }] : []),
         // Chart Design, as Excel's: there while one chart is picked.
         ...(arrange.picked.length === 1 && arrange.picked[0].kind === 'chart' ? [{ id: 'chartDesign', label: t('sheets.ribbon.chart-design'), contextual: true }] : []),
+        // Table Design, as Excel's: there while the active cell is in a table, made here or in Excel (B92).
+        ...(inTable ? [{ id: 'tableDesign', label: t('common.table-design'), contextual: true }] : []),
       ]}
       active={tab}
       onTab={setTab}
@@ -321,6 +328,29 @@ export default function SheetsRibbon({
         </>
       }
     >
+      {/* ── Table Design (contextual): the table under the active cell (B92) ── */}
+      {tab === 'tableDesign' && inTable ? (
+        <>
+          <Group label={t('common.properties')}>
+            <span className="sh-table-name" title={t('common.name')}>{inTable.name}</span>
+          </Group>
+          <Group label={t('common.tools')}>
+            <Button tall icon="table" label={t('sheets.pivot-table')} title={t('sheets.ribbon.pivot-table-summarise')} onClick={() => act('pivotTable')} />
+            <Button icon="minus" label={t('sheets.remove')} title={t('sheets.ribbon.remove-duplicates-rows')} onClick={() => act('removeDuplicates')} />
+            <Button icon="filter" label={t('sheets.slicer')} title={t('sheets.ribbon.slicer-buttons-filter')} onClick={() => act('slicer')} />
+          </Group>
+          <Group label={t('common.table-style')}>
+            <Button label={t('common.total-row')} pressed={inTable.totalRow} onClick={() => dispatch({ op: 'setTotalRow' })} />
+            <Button label={t('common.banded-rows')} pressed={inTable.stripes} onClick={() => dispatch({ op: 'setTableStyle', stripes: !inTable.stripes })} />
+          </Group>
+          <Group label={t('common.styles')}>
+            {TABLE_STYLES.map(([style, stripes, label]) => (
+              <Button key={style + stripes} icon="table" label={t(label)} pressed={inTable.style === style && inTable.stripes === stripes} onClick={() => act('table', { style, stripes })} />
+            ))}
+          </Group>
+        </>
+      ) : null}
+
       {/* ── Shape Format (contextual): WordArt's Transform ──────────────── */}
       {tab === 'shapeFormat' && arrange.picked.length === 1 && arrange.picked[0].hasText ? (
         <>
