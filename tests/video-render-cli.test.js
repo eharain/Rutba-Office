@@ -12,7 +12,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { parseArgs, readSpeakList, readPronunciations, foldersFor, eventOf, EXIT, USAGE } from '../tools/video-render-job.mjs';
 import { pronunciationsToText } from '@rutba/office-shell/speech-text';
-import { renderJobFrom, readRenderJob, renderLine, startRender, RENDER_MARK } from '../apps/desktop/main/render-run.js';
+import { renderJobFrom, readRenderJob, renderLine, startRender, renderProfileProblem, refuseRender, quietDialogs, RENDER_MARK } from '../apps/desktop/main/render-run.js';
 import { soundLevels, filmFigures, figuresPath, stillFiles, stillStamp, coverFile, pickVoice, EXIT_CODES } from '../apps/desktop/renderer/apps/video/export-steps.js';
 
 const here = path.join(os.tmpdir(), 'films here');
@@ -174,9 +174,74 @@ test('the Video window runs a render job when it is opened with one, and nothing
   // Kept off every screen and silent, with no box on the screen, no Home window and no updater.
   assert.match(main, /if \(RENDER_JOB\) \{\s*\/\/[^\n]*\n\s*process\.env\.RUTBA_WINDOW_DISPLAY = 'offscreen';/);
   assert.match(main, /appendSwitch\('mute-audio'\)/);
-  assert.match(main, /dialog\.showErrorBox = told;/);
+  assert.match(main, /quietDialogs\(dialog, \{ exit: \(code\) => electron\.exit\(code\) \}\);/);
   assert.match(main, /startsQuiet: \(argv\) => Boolean\(RENDER_JOB\)/);
   assert.match(main, /startRender\(\{\s*windows,\s*jobFile: RENDER_JOB,[\s\S]{0,400}?\}\);\s*return undefined;/);
+});
+
+test('a render run with no profile folder of its own is refused before the shell starts (R9)', () => {
+  const personal = path.join(os.tmpdir(), 'AppData', 'Roaming', 'Rutba Office');
+  const own = path.join(os.tmpdir(), 'rutba-render-abc');
+  const refused = /A render run needs a profile folder of its own, named with --user-data-dir=<folder>/;
+  assert.match(renderProfileProblem({ argv: ['electron', 'app', '--render=job.json'], personal }), refused);
+  assert.match(renderProfileProblem({ argv: ['electron', 'app', '--user-data-dir=', '--render=job.json'], personal }), refused);
+  assert.match(renderProfileProblem({ argv: ['electron', 'app', '--user-data-dir="  "', '--render=job.json'], personal }), refused);
+  // The person's own profile, named outright, is not one of its own; the last one named is the one Electron takes.
+  assert.match(renderProfileProblem({ argv: ['electron', 'app', `--user-data-dir=${personal}`, '--render=job.json'], personal }), refused);
+  assert.match(renderProfileProblem({ argv: ['electron', 'app', `--user-data-dir=${own}`, `--user-data-dir=${personal}${path.sep}`, '--render=job.json'], personal }), refused);
+  assert.equal(renderProfileProblem({ argv: ['electron', 'app', `--user-data-dir=${own}`, '--render=job.json'], personal }), null);
+  assert.equal(renderProfileProblem({ argv: ['electron', 'app', `--user-data-dir="${own}"`, '--render=job.json'], personal }), null);
+  // Refused: the end line said, as bad input, and the run ended with 2.
+  const said = [];
+  let code = null;
+  refuseRender('why', { write: (line) => said.push(JSON.parse(line)), exit: (c) => { code = c; } });
+  assert.deepEqual(said, [{ event: 'end', code: 'BAD_INPUT', exit: 2, reason: 'why' }]);
+  assert.equal(code, 2);
+  // The main process refuses before any shell, settings or lock, and the command always gives a run its own folder.
+  const main = fs.readFileSync(new URL('../apps/desktop/main/main.js', import.meta.url), 'utf8');
+  assert.match(main, /const RENDER_REFUSED = RENDER_JOB \? renderProfileProblem\(\{ argv: process\.argv, personal: path\.join\(electron\.getPath\('appData'\), PROFILE_NAME\) \}\) : null;\r?\nif \(RENDER_REFUSED\) refuseRender\(RENDER_REFUSED, \{ exit: \(code\) => electron\.exit\(code\) \}\);/);
+  assert.ok(main.indexOf('if (RENDER_REFUSED) refuseRender(') < main.indexOf('createShell({'));
+  assert.match(main, /\nif \(!RENDER_REFUSED\) createShell\(\{/);
+  assert.equal(main.match(/createShell\(/g).length, 1, 'one call, and it is guarded');
+  const command = fs.readFileSync(new URL('../tools/video-render.mjs', import.meta.url), 'utf8');
+  assert.match(command, /const profile = fs\.mkdtempSync\(path\.join\(os\.tmpdir\(\), 'rutba-render-'\)\);/);
+  assert.match(command, /spawn\(exe, \[\.\.\.args, `--user-data-dir=\$\{profile\}`, `--render=\$\{jobFile\}`\]/);
+});
+
+test('a render run answers a box with its cancelId, and a box with none ends the run, failed, naming it (R10)', async () => {
+  const said = [];
+  const boxes = [];
+  const exits = [];
+  const fresh = () => quietDialogs({}, { write: (line) => said.push(JSON.parse(line)), exit: (c) => exits.push(c), err: (line) => boxes.push(JSON.parse(line)) });
+  let dialog = fresh();
+  // Its cancelId, the answer that does nothing, even where the first button would go ahead.
+  assert.deepEqual(await dialog.showMessageBox({ title: 'Replace', message: 'Replace the film?', buttons: ['Replace', 'Cancel'], cancelId: 1 }), { response: 1, checkboxChecked: false });
+  assert.equal(dialog.showMessageBoxSync(null, { message: 'Keep it?', buttons: ['No', 'Yes'], cancelId: 0 }), 0);
+  assert.deepEqual(said, []);
+  assert.deepEqual(exits, []);
+  assert.deepEqual(boxes, [{ event: 'box', title: 'Replace', content: 'Replace the film?' }, { event: 'box', title: '', content: 'Keep it?' }]);
+  // No cancelId: never answered, and the run ends with 1, saying which box.
+  let answered = false;
+  dialog.showMessageBox({ message: 'Delete every frame?', buttons: ['Delete', 'Keep'] }).then(() => { answered = true; });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(answered, false, 'the question is not answered');
+  assert.deepEqual(exits, [1]);
+  assert.equal(said.length, 1);
+  assert.equal(said[0].event, 'end');
+  assert.equal(said[0].code, 'FAILED');
+  assert.equal(said[0].exit, 1);
+  assert.match(said[0].reason, /Delete every frame\?/);
+  dialog = fresh();
+  assert.throws(() => dialog.showMessageBoxSync({ message: 'Overwrite the cover?', buttons: ['Overwrite', 'Skip'] }), /Overwrite the cover\?/);
+  assert.deepEqual(exits, [1, 1]);
+  assert.match(said[1].reason, /Overwrite the cover\?/);
+  // A dialog to pick a file is cancelled, as before.
+  assert.deepEqual(await dialog.showOpenDialog({}), { canceled: true, filePaths: [] });
+  assert.deepEqual(await dialog.showSaveDialog({}), { canceled: true, filePath: '' });
+  assert.equal(dialog.showOpenDialogSync(), undefined);
+  assert.equal(dialog.showSaveDialogSync(), undefined);
+  dialog.showErrorBox('Stopped', 'The disk is full.');
+  assert.deepEqual(boxes.at(-1), { event: 'box', title: 'Stopped', content: 'The disk is full.' });
 });
 
 test('spoken lines: a voice each or one for all, a speed, and the pronunciation list handed in (S33, S32)', () => {

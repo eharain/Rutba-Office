@@ -25,6 +25,73 @@ export function renderJobFrom(argv = process.argv) {
   return arg ? arg.slice(RENDER_FLAG.length).replace(/^"|"$/g, '') : null;
 }
 
+/**
+ * Why this render run may not start, or null. It needs a profile folder of
+ * its own, named with `--user-data-dir=<folder>` as tools/video-render.mjs
+ * names a new one for each run: without it the run would be the person's own
+ * profile, writing its settings there (Video on, updates and announcements
+ * off, the pronunciation list) and taking the lock of the Office they have
+ * open. `personal` is that profile's base folder, which is refused too.
+ */
+export function renderProfileProblem({ argv = process.argv, personal = null } = {}) {
+  const named = (argv || []).filter((a) => typeof a === 'string' && /^--user-data-dir=/i.test(a)).pop();
+  const folder = named ? named.slice(named.indexOf('=') + 1).replace(/^"|"$/g, '').trim() : '';
+  const own = 'A render run needs a profile folder of its own, named with --user-data-dir=<folder>, so it never writes to the profile of the Office in use: tools/video-render.mjs gives each run one.';
+  if (!folder) return own;
+  const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  if (personal && same(path.resolve(folder), path.resolve(personal))) return own;
+  return null;
+}
+
+/** A render run refused before it starts: the end line said, and the process ended with exit code 2 (BAD_INPUT). */
+export function refuseRender(reason, { write = writeOut, exit }) {
+  write(`${JSON.stringify({ event: 'end', code: 'BAD_INPUT', exit: 2, reason })}\n`);
+  exit(2);
+}
+
+/**
+ * A render run's boxes, none of which reaches the screen: what a box would
+ * have said goes to the error stream as a "box" line, and a dialog to pick a
+ * file is cancelled. A question is answered with its own cancelId, the
+ * answer that does nothing. A question with no cancelId has no safe answer
+ * (its first button may be the one that goes ahead), so it is not answered:
+ * the run ends, failed, and says which box it was.
+ *
+ * @param {object} dialog Electron's dialog module, whose methods are replaced
+ */
+export function quietDialogs(dialog, { write = writeOut, exit, err = (s) => fs.writeSync(2, s) }) {
+  const told = (title, content) => { try { err(`${JSON.stringify({ event: 'box', title: String(title || ''), content: String(content || '') })}\n`); } catch { /* nowhere to say it */ } };
+  const optionsOf = (args) => args.find((a) => a && typeof a === 'object' && 'message' in a) || {};
+  let ended = false;
+  const unanswered = (o) => {
+    if (ended) return;
+    ended = true;
+    write(`${JSON.stringify({ event: 'end', code: 'FAILED', exit: 1, reason: `A box asked a question with no answer that does nothing, so the run stopped: ${String(o.message || o.title || '')}` })}\n`);
+    exit(1);
+  };
+  dialog.showErrorBox = told;
+  dialog.showMessageBox = async (...args) => {
+    const o = optionsOf(args);
+    told(o.title, o.message);
+    if (Number.isInteger(o.cancelId)) return { response: o.cancelId, checkboxChecked: false };
+    unanswered(o);
+    // Never answered: what asked waits while the run ends.
+    return new Promise(() => {});
+  };
+  dialog.showMessageBoxSync = (...args) => {
+    const o = optionsOf(args);
+    told(o.title, o.message);
+    if (Number.isInteger(o.cancelId)) return o.cancelId;
+    unanswered(o);
+    throw new Error(`A render run does not answer this box: ${String(o.message || o.title || '')}`);
+  };
+  dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+  dialog.showOpenDialogSync = () => undefined;
+  dialog.showSaveDialog = async () => ({ canceled: true, filePath: '' });
+  dialog.showSaveDialogSync = () => undefined;
+  return dialog;
+}
+
 /** A job's fault, said once and ended with exit code 2 (BAD_INPUT). */
 function bad(reason) {
   return Object.assign(new Error(reason), { code: 'BAD_INPUT' });

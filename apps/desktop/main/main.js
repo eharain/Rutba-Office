@@ -26,24 +26,21 @@ const PROFILE_PEER = process.env.RUTBA_PROFILE_PEER || null;
 import { createWebSources } from './web-source.js';
 import { createNetCameras } from './net-cameras.js';
 import { createRemoteMedia } from './remote-media.js';
-import { renderJobFrom, startRender } from './render-run.js';
+import { renderJobFrom, renderProfileProblem, refuseRender, quietDialogs, startRender } from './render-run.js';
 
 // Started to render a film, stills or spoken lines from a job file, with no window shown (render-run.js, S15).
 const RENDER_JOB = renderJobFrom();
+// Only in a profile folder of its own (--user-data-dir), never the person's: refused before the shell starts, so nothing is written or locked.
+const RENDER_REFUSED = RENDER_JOB ? renderProfileProblem({ argv: process.argv, personal: path.join(electron.getPath('appData'), PROFILE_NAME) }) : null;
+if (RENDER_REFUSED) refuseRender(RENDER_REFUSED, { exit: (code) => electron.exit(code) });
 if (RENDER_JOB) {
   // Its window is kept off every screen and off the taskbar, as a check run's are (windows.js), whatever it was asked.
   process.env.RUTBA_WINDOW_DISPLAY = 'offscreen';
   // Nothing it does is heard: a film is mixed offline, and a recording made where there is no encoder plays into nothing.
   electron.commandLine.appendSwitch('mute-audio');
-  // And no box reaches the screen: what one would have said goes to the error stream, and a question is answered "no".
-  const told = (title, content) => { try { fs.writeSync(2, `${JSON.stringify({ event: 'box', title: String(title || ''), content: String(content || '') })}\n`); } catch { /* nowhere to say it */ } };
-  dialog.showErrorBox = told;
-  dialog.showMessageBox = async (...args) => { const o = args.find((a) => a && typeof a === 'object' && 'message' in a) || {}; told(o.title, o.message); return { response: o.cancelId ?? 0, checkboxChecked: false }; };
-  dialog.showMessageBoxSync = (...args) => { const o = args.find((a) => a && typeof a === 'object' && 'message' in a) || {}; told(o.title, o.message); return o.cancelId ?? 0; };
-  dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
-  dialog.showOpenDialogSync = () => undefined;
-  dialog.showSaveDialog = async () => ({ canceled: true, filePath: '' });
-  dialog.showSaveDialogSync = () => undefined;
+  // And no box reaches the screen: what one would have said goes to the error stream, a question is answered
+  // with its cancelId, and one with none ends the run, failed, naming the box.
+  quietDialogs(dialog, { exit: (code) => electron.exit(code) });
 }
 
 const CHECK_RUN = Boolean(process.env.RUTBA_OFFICE_VERIFY_EDIT || process.env.RUTBA_OFFICE_VERIFY_APPS || process.env.RUTBA_OFFICE_VERIFY_CORPUS || process.env.RUTBA_OFFICE_SMOKE || process.env.RUTBA_SCREENS_FEATURES || PROFILE_PEER);
@@ -267,7 +264,8 @@ if (process.env.RUTBA_FAKE_MEDIA) electron.commandLine.appendSwitch('use-fake-de
 // The profile checks' second profile reports what it sees, and answers its own password window (verify-profiles-peer.js).
 const peer = PROFILE_PEER ? import('./verify-profiles-peer.js').then((m) => m.startPeer({ report: PROFILE_PEER, profile: PROFILE })) : null;
 
-createShell({
+// A refused render run starts no shell: it has already ended (RENDER_REFUSED above).
+if (!RENDER_REFUSED) createShell({
   // The profile's folder is named by it too (template-set-choice.js works that folder out before this runs).
   appName: PROFILE_NAME,
   // Which profile this is: its folder is already Electron's (profile-choice.js), its windows show it.
