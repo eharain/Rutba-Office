@@ -316,6 +316,7 @@ export default function VideoRibbon({ tab, setTab, cmds, playing, transitionSeco
             <C cmds={cmds} id="view.aspect.landscape" tall />
             <C cmds={cmds} id="view.aspect.vertical" tall />
             <C cmds={cmds} id="view.aspect.square" tall />
+            <C cmds={cmds} id="view.tall" tall />
           </Group>
         </>
       ) : null}

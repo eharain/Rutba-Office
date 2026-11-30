@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { cleanPronunciations, pronunciationsFromText } from '@rutba/office-shell/speech-text';
+import { parseFocus } from '@rutba/studio/reshape';
 
 export const EXIT = Object.freeze({ DONE: 0, FAILED: 1, BAD_INPUT: 2, STALLED: 3, NO_ENCODER: 4, NO_PICTURE: 5, CANCELLED: 6 });
 
@@ -25,7 +26,10 @@ Options:
   --voice <id or name>       the voice for lines that name none (else the first voice added)
   --pronunciations <file>    the pronunciation list, as Voices and languages exports it (.txt)
   --format png|jpg           the stills' kind (png); --cover-to <file> names the cover
-  --preset <id>              project, youtube, compact, small, social-wide, social-square, vertical, email
+  --preset <id>              project, youtube, compact, small, social-wide, social-square, vertical, email;
+                             vertical is the tall 9:16 version, laid out again from a wide project
+  --focus <x[,y]>            where a picture filling the frame is cropped round in another shape,
+                             across then down, 0 to 1 or a percent (0.8 or 80%); a clip's own wins
   --quality high|medium|low  for the project's own size (high)
   --from <s> --to <s>        only this stretch of the project
   --office <Rutba Office.exe>  a built copy to render with, not this source tree
@@ -53,7 +57,7 @@ const seconds = (v, what) => {
 export function parseArgs(argv, cwd = process.cwd()) {
   const opts = { verbose: false, help: false };
   const loose = [];
-  const takes = new Set(['--export', '--frames', '--cover', '--cover-to', '--speak', '--out-dir', '--format', '--preset', '--quality', '--from', '--to', '--office', '--quiet-limit', '--voice', '--pronunciations']);
+  const takes = new Set(['--export', '--frames', '--cover', '--cover-to', '--speak', '--out-dir', '--format', '--preset', '--quality', '--from', '--to', '--office', '--quiet-limit', '--voice', '--pronunciations', '--focus']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const eq = /^(--[a-z-]+)=(.*)$/.exec(a);
@@ -73,6 +77,11 @@ export function parseArgs(argv, cwd = process.cwd()) {
   const job = {};
   if (loose[0]) job.project = whole(loose[0]);
   if (opts.preset) job.preset = opts.preset;
+  if (opts.focus !== undefined) {
+    const focus = parseFocus(opts.focus);
+    if (!focus) throw bad(`--focus is a point across and down, each 0 to 1 or a percent, as 0.8 or 80%,30%: not "${opts.focus}".`);
+    job.focus = focus;
+  }
   if (opts.quality) {
     if (!['high', 'medium', 'low'].includes(opts.quality)) throw bad('--quality is high, medium or low.');
     job.quality = opts.quality;
@@ -107,6 +116,7 @@ export function parseArgs(argv, cwd = process.cwd()) {
   }
   if (!job.export && !job.frames && !job.cover && !job.speak) throw bad('Nothing to make: give --export, --frames, --cover or --speak. Run with --help to see how.');
   if ((job.export || job.frames || job.cover) && !job.project) throw bad('Name the project (.rvid) to render.');
+  if (job.focus && !job.project) throw bad('--focus is for a project: give --export, --frames or --cover.');
   const run = {
     office: opts.office ? whole(opts.office) : null,
     quietMs: opts['quiet-limit'] !== undefined ? Math.max(30, seconds(opts['quiet-limit'], '--quiet-limit')) * 1000 : 360000,

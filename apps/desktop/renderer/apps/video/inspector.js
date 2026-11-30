@@ -30,6 +30,7 @@ import { KIND_ICONS, BOXED_KINDS, OVERLAY_KINDS, CHART_NAMES, ADJUST_NAMES, LIST
 import { insetRect, cornerOf } from '@rutba/studio/recorder';
 import { pointerOf, applyAutoZoom, updateZoom, setZooms } from '@rutba/studio/pointer';
 import { composeIntro } from '@rutba/studio/intro';
+import { fillsWhole, focusFromPointer } from '@rutba/studio/reshape';
 import { transitionName } from './timeline.js';
 import { hasSpokenLines } from './spoken.js';
 
@@ -176,6 +177,32 @@ function PlacementProps({ clip, set, aspect }) {
         </Select>
       </Row>
     </section>
+  );
+}
+
+/**
+ * Where a picture that fills the frame is cropped round when a frame of
+ * another shape cuts it (S5): the tall version of a wide film. Across and
+ * down, as fractions of the picture; set from the recording's clicks, or
+ * put back in the middle. Keyed like any movement, a focus can travel.
+ */
+function FocusProps({ doc, clip, set }) {
+  const fromClicks = clip.type === 'video' ? focusFromPointer(doc, clip) : null;
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  return (
+    <>
+      <Row label={t('video.inspector.focus-across')}>
+        <Slider className="vd-focus-x" value={clip.focusX ?? 0.5} min={0} max={1} step={0.01} onChange={(x) => set(t('word.ribbon.focus'), { focusX: x }, `focus-x-${clip.id}`)} format={pct} />
+      </Row>
+      <Row label={t('video.inspector.focus-down')}>
+        <Slider className="vd-focus-y" value={clip.focusY ?? 0.5} min={0} max={1} step={0.01} onChange={(x) => set(t('word.ribbon.focus'), { focusY: x }, `focus-y-${clip.id}`)} format={pct} />
+      </Row>
+      <Row label="">
+        {fromClicks ? <Button className="vd-focus-clicks" label={t('video.inspector.from-the-clicks')} title={t('video.inspector.pointer-clicked-most')} onClick={() => set(t('word.ribbon.focus'), { focusX: fromClicks.x, focusY: fromClicks.y })} /> : null}
+        <Button className="vd-focus-middle" label={t('common.middle')} disabled={clip.focusX == null && clip.focusY == null} onClick={() => set(t('word.ribbon.focus'), { focusX: undefined, focusY: undefined })} />
+      </Row>
+      <div className="vd-prop-note">{t('video.inspector.part-kept-view')}</div>
+    </>
   );
 }
 
@@ -682,6 +709,7 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
               <option value="blur">{t('video.inspector.fit-inside-blurred')}</option>
             </Select>
           </Row>
+          {fillsWhole(clip) ? <FocusProps doc={doc} clip={clip} set={set} /> : null}
           <Row label={t('common.rotate')}>
             <Button icon="rotate" title={t('common.rotate-left-2')} className="flip-x" onClick={() => set(t('common.rotate'), { turn: (((clip.turn || 0) - 90) % 360 + 360) % 360 })} />
             <Button icon="rotate" title={t('common.rotate-right-2')} onClick={() => set(t('common.rotate'), { turn: ((clip.turn || 0) + 90) % 360 })} />

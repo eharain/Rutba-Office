@@ -23,6 +23,7 @@
     "./captions": "./src/captions.js",
     "./spoken": "./src/spoken.js",
     "./presets": "./src/presets.js",
+    "./reshape": "./src/reshape.js",
     "./pointer": "./src/pointer.js",
     "./stretch": "./src/stretch.js",
     "./effects": "./src/effects.js",

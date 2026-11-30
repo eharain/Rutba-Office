@@ -13,6 +13,7 @@ import { normaliseProject, projectMedia, projectDuration } from '@rutba/studio/p
 import { readRvid } from '@rutba/studio/rvid';
 import { settleTakes } from '@rutba/studio/recorder';
 import { isIntro, composeIntro } from '@rutba/studio/intro';
+import { focusAll } from '@rutba/studio/reshape';
 import { exportProject, exportFormat, renderStills, writeBesideFilm } from './export.js';
 import { wavBytes } from '@rutba/studio/effects';
 import { makeLine } from '../../spoken/voices.js';
@@ -78,7 +79,10 @@ export async function runRenderJob({ shell, media, job, say = (o) => sayLine(o) 
   try {
     if (job.export || job.frames || job.cover) {
       onStep('project');
-      const { doc, missing } = await readProject(shell, media, job.project);
+      const read = await readProject(shell, media, job.project);
+      const { missing } = read;
+      // Where a picture with no focus of its own is cropped round in a frame of another shape (S5).
+      const doc = job.focus ? focusAll(read.doc, job.focus) : read.doc;
       if (missing.length) say({ event: 'missing', files: missing });
       const relayout = isIntro(doc) ? (d, aspect) => composeIntro(d, { aspect }) : null;
       const range = job.range ? { in: Number(job.range.from) || 0, out: Number.isFinite(Number(job.range.to)) ? Number(job.range.to) : projectDuration(doc) } : null;

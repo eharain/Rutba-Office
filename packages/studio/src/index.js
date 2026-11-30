@@ -851,6 +851,7 @@ export function applyLayerPatches(plan, patches) {
                 rot: patch.rot || 0,
                 crop: sanitizeCrop(patch.crop),
                 zoom: patch.zoom, panX: patch.panX, panY: patch.panY,
+                focusX: focusOf(patch.focusX), focusY: focusOf(patch.focusY),
                 keys: sanitizeKeys(patch.keys),
                 draggable: true,
             });
@@ -884,6 +885,7 @@ export function applyLayerPatches(plan, patches) {
                 filter: patch.filter || null,
                 crop: sanitizeCrop(patch.crop),
                 zoom: patch.zoom, panX: patch.panX, panY: patch.panY,
+                focusX: focusOf(patch.focusX), focusY: focusOf(patch.focusY),
                 keys: sanitizeKeys(patch.keys),
             });
             continue;
@@ -1032,7 +1034,7 @@ const videoEntry = (plan, layer) => plan.videos[layer.videoKey || layer.url] || 
 // fh is keyable beside fw so a box with a height of its own (an inset clip, a
 // shape, a paragraph) grows and shrinks in its shape; a plan that keys fw
 // alone paints as it always did.
-const KEYABLE = ['fx', 'fy', 'fw', 'fh', 'sizeFrac', 'opacity', 'rot', 'zoom', 'panX', 'panY'];
+const KEYABLE = ['fx', 'fy', 'fw', 'fh', 'sizeFrac', 'opacity', 'rot', 'zoom', 'panX', 'panY', 'focusX', 'focusY'];
 
 /**
  * A layer's `filter` → a canvas filter string, or null when every field is
@@ -1127,6 +1129,11 @@ function applyKeyedGeometry(plan, layer, t) {
     if (kzoom !== null) set('zoom', kzoom);
     if (kpx !== null) set('panX', kpx);
     if (kpy !== null) set('panY', kpy);
+    // Where a picture that fills the frame is cropped to (S5), read by coverPlace.
+    const kfox = keyValueAt(keys.focusX, t);
+    const kfoy = keyValueAt(keys.focusY, t);
+    if (kfox !== null) set('focusX', kfox);
+    if (kfoy !== null) set('focusY', kfoy);
 
     if (layer.type === 'photo' || layer.type === 'video') {
         if (kfx !== null) set('fx', kfx);
@@ -1357,6 +1364,28 @@ function sanitizeCrop(crop) {
     return { x, y, w, h };
 }
 
+/** A stored focus fraction, or undefined when unset (the picture's middle). */
+function focusOf(v) {
+    if (v === undefined || v === null || v === '') return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) ? clamp01(n) : undefined;
+}
+
+/**
+ * Where a picture cropped to fill a box of bw x bh (drawn c.w x c.h) is put
+ * (S5): its focus point (`focusX`, `focusY`, fractions of the part shown)
+ * as near the box's middle as the picture allows without uncovering an
+ * edge. Unset, the middle: the same place a cover fit always used, so a
+ * project without a focus draws as it did.
+ */
+function coverPlace(bw, bh, c, layer) {
+    const fx = layer && layer.focusX != null ? clamp01(Number(layer.focusX)) : 0.5;
+    const fy = layer && layer.focusY != null ? clamp01(Number(layer.focusY)) : 0.5;
+    const x = fx === 0.5 ? (bw - c.w) / 2 : Math.min(0, Math.max(bw - c.w, bw / 2 - fx * c.w));
+    const y = fy === 0.5 ? (bh - c.h) / 2 : Math.min(0, Math.max(bh - c.h, bh / 2 - fy * c.h));
+    return { x, y };
+}
+
 function coverRect(iw, ih, w, h) {
     const s = Math.max(w / iw, h / ih);
     return { w: iw * s, h: ih * s };
@@ -1565,7 +1594,8 @@ function drawWhole(ctx, plan, layer, entry, drawable) {
     const fit = layer.fit || 'cover';
     if (fit === 'cover') {
         const c = coverRect(s.sw, s.sh, bw, bh);
-        drawSrc(ctx, drawable, s, (bw - c.w) / 2, (bh - c.h) / 2, c.w, c.h);
+        const at = coverPlace(bw, bh, c, layer);
+        drawSrc(ctx, drawable, s, at.x, at.y, c.w, c.h);
     } else {
         if (fit === 'blur') {
             const c = coverRect(s.sw, s.sh, bw, bh);
@@ -1671,7 +1701,8 @@ export function sourcePointToFrame(plan, layer, time, px, py) {
         } else {
             const fit = layer.fit || 'cover';
             const f = fit === 'cover' ? coverRect(s.sw, s.sh, W, H) : containRect(s.sw, s.sh, W, H);
-            box = { x: (W - f.w) / 2, y: (H - f.h) / 2, w: f.w, h: f.h };
+            const at = fit === 'cover' ? coverPlace(W, H, f, layer) : { x: (W - f.w) / 2, y: (H - f.h) / 2 };
+            box = { x: at.x, y: at.y, w: f.w, h: f.h };
             clip = { x: 0, y: 0, w: W, h: H };
         }
         let x = box.x + u * box.w;
@@ -1780,7 +1811,8 @@ function paintVideo(ctx, plan, layer, time) {
     }
     const s = srcRect(entry.width, entry.height, layer);
     const c = coverRect(s.sw, s.sh, plan.W, plan.H);
-    drawSrc(ctx, entry.el, s, (plan.W - c.w) / 2, (plan.H - c.h) / 2, c.w, c.h);
+    const at = coverPlace(plan.W, plan.H, c, layer);
+    drawSrc(ctx, entry.el, s, at.x, at.y, c.w, c.h);
 }
 
 // Legibility gradient under the caption band.

@@ -15,6 +15,7 @@
  */
 
 import { layoutCaptions } from './captions.js';
+import { reshapeDoc } from './reshape.js';
 
 /** The frame's shape by its key, as the engine's ASPECTS name them. */
 const SHAPES = { landscape: { w: 16, h: 9 }, square: { w: 1, h: 1 }, vertical: { w: 9, h: 16 } };
@@ -231,14 +232,17 @@ export async function encodeToFit({ fit, encode, onAgain = null, tries = FIT_TRI
 
 /**
  * The project made ready for a preset: the frame's shape, size, rate and
- * bitrates in its options, its captions where that shape puts them, and
- * whatever `relayout(doc, aspect)` lays out again (an introduction's scenes)
- * when the shape changes. The project's own preset leaves it as it is.
+ * bitrates in its options and, when the shape changes, the project laid out
+ * again for it: an introduction's scenes by the `relayout(doc, aspect)` it
+ * hands in (its captions where that shape puts them), any other project by
+ * `reshapeDoc` (S5), its pictures cropped round their focus points (`focus`,
+ * { x, y }, for a picture with none of its own), its boxes, titles and
+ * captions re-laid. The project's own preset leaves it as it is.
  *
  * `fit` is what `fitPlan` answered: its bitrates in place of the preset's, on
  * the project's own preset too, and its smaller frame where it has one.
  */
-export function presetDoc(doc, preset, { relayout = null, fit = null } = {}) {
+export function presetDoc(doc, preset, { relayout = null, fit = null, focus = null } = {}) {
     let p = typeof preset === 'string' ? presetById(preset) : preset || EXPORT_PRESETS[0];
     if (p.id === 'project') {
         if (!fit) return doc;
@@ -251,8 +255,8 @@ export function presetDoc(doc, preset, { relayout = null, fit = null } = {}) {
     const frame = presetFrame(p, projectAspect);
     let out = { ...doc, options: { ...doc.options, aspect: frame.aspect, frame: { width: frame.width, height: frame.height }, fps: p.fps, bitrate: p.bitrate, audioBitrate: p.audioBitrate } };
     if (frame.aspect !== projectAspect) {
-        out = layoutCaptions(out, frame.aspect);
-        if (typeof relayout === 'function') out = relayout(out, frame.aspect);
+        if (typeof relayout === 'function') out = relayout(layoutCaptions(out, frame.aspect), frame.aspect);
+        else out = reshapeDoc(out, projectAspect, frame.aspect, { focus });
     }
     return out;
 }

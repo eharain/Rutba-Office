@@ -54,7 +54,7 @@ import { ExportDialog, ExportProgress, exportProject, exportFormat, writeBesideF
 import { runRenderJob, sayLine } from './render-job.js';
 import { exportEnding as endingOf, exportTarget, folderOf, coverFile } from './export-steps.js';
 import { NO_PICTURE } from '../../recording/has-picture.js';
-import { bitrateWords, megabytes } from '@rutba/studio/presets';
+import { bitrateWords, megabytes, presetDoc } from '@rutba/studio/presets';
 import { CSS } from './css.js';
 import { writeReversed } from './reverse.js';
 import Library, { LIBRARY_CSS, LIBRARY_TABS, EFFECT_NAMES } from './library.js';
@@ -190,6 +190,8 @@ function VideoEditor({ app, shell, boot }) {
   const [tab, setTab] = useState('home');
   const [pps, setPps] = useState(60);
   const [follow, setFollow] = useState(true);
+  // The preview shown as the tall 9:16 version Export makes (S5): the project laid out again, itself unchanged.
+  const [tallView, setTallView] = useState(false);
   const [mediaVersion, setMediaVersion] = useState(0);
   const [paintTick, setPaintTick] = useState(0);
   const [missing, setMissing] = useState(() => new Set());
@@ -279,12 +281,14 @@ function VideoEditor({ app, shell, boot }) {
   const duration = useMemo(() => projectDuration(doc), [doc]);
 
   const planCanvas = useMemo(() => document.createElement('canvas'), []);
+  const tallShown = tallView && doc.options.aspect !== 'vertical';
   const plan = useMemo(() => {
     const videos = Object.fromEntries(media.videos);
     const assets = Object.fromEntries(media.images);
-    return buildPlan({ canvas: planCanvas, images: [], options: doc.options, layerPatches: planPatches(doc), videos, assets });
+    const shown = tallShown ? presetDoc(doc, 'vertical', { relayout: relayoutRef.current }) : doc;
+    return buildPlan({ canvas: planCanvas, images: [], options: shown.options, layerPatches: planPatches(shown), videos, assets });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, mediaVersion]);
+  }, [doc, mediaVersion, tallShown]);
   const planRef = useRef(plan);
   planRef.current = plan;
 
@@ -1453,6 +1457,7 @@ function VideoEditor({ app, shell, boot }) {
     'view.fit': { label: t('common.fit-to'), icon: 'maximize', key: 'Shift+Z', run: fitView },
     'view.snap': { label: t('video.snapping'), icon: 'grid', pressed: doc.settings?.snap !== false, tip: t('video.clips-snap-edges'), run: () => edit(t('video.snapping'), (d) => ({ ...d, settings: { ...d.settings, snap: d.settings?.snap === false } })) },
     'view.follow': { label: t('video.follow-playhead'), icon: 'eye', pressed: follow, run: () => setFollow((f) => !f) },
+    'view.tall': { label: t('video.see-it-tall'), icon: 'video', pressed: tallShown, disabled: doc.options.aspect === 'vertical', tip: t('video.preview-tall-9'), run: () => setTallView((v) => !v) },
     'view.aspect.landscape': { label: t('common.landscape'), icon: 'video', pressed: doc.options.aspect === 'landscape', tip: '16:9', run: () => edit(t('common.frame'), (d) => composeIntro({ ...d, options: { ...d.options, aspect: 'landscape' } })) },
     'view.aspect.vertical': { label: t('common.vertical'), icon: 'video', pressed: doc.options.aspect === 'vertical', tip: '9:16', run: () => edit(t('common.frame'), (d) => composeIntro({ ...d, options: { ...d.options, aspect: 'vertical' } })) },
     'view.aspect.square': { label: t('common.square'), icon: 'video', pressed: doc.options.aspect === 'square', tip: '1:1', run: () => edit(t('common.frame'), (d) => composeIntro({ ...d, options: { ...d.options, aspect: 'square' } })) },
@@ -1666,7 +1671,7 @@ function VideoEditor({ app, shell, boot }) {
                   onSelect={setSelected}
                   canvasRef={canvasRef}
                   paintTick={paintTick}
-                  isLocked={laneLocked}
+                  isLocked={tallShown ? () => true : laneLocked}
                   onBegin={(label) => { dragBase.current = docRef.current; dragTime.current = timeRef.current; beginLive(label); }}
                   onMove={(id, dx, dy) => {
                     const base = dragBase.current || docRef.current;

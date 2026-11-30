@@ -23,9 +23,12 @@ Run it from the Office source tree (after `node build/bundle.js` in
 
 Several can go in one run: `--export film.mp4 --cover 4 --frames 10,20 --out-dir stills`.
 
+The tall 9:16 version of a wide project is `--preset vertical`: the project is laid out again for the tall frame, not letterboxed. Pictures that fill the frame are cropped round their focus point; boxes and titles grow and keep to their edges; titles and captions are wrapped into lines that fit, and a long caption becomes several short ones in a row of no more than seven words a line. With `--from` and `--to` it is a tall clip of that stretch: `node tools/video-render.mjs wide.rvid --export tall.mp4 --preset vertical --from 12 --to 40 --focus 0.7`.
+
 Other options:
 
 - `--preset project|youtube|compact|small|social-wide|social-square|vertical|email`: the destination, as on the Export box's cards. `project` (the default) is the project's own frame.
+- `--focus <x[,y]>`: where a picture that fills the frame is cropped round when the preset's frame has another shape: across, then down (the middle when left out), each 0 to 1 or a percent, as `0.8` or `80%,30%`. A clip's own focus, set in Video's Properties, wins; so does one taken from a recording's clicks.
 - `--quality high|medium|low`: for the project's own frame (default `high`).
 - `--from <s> --to <s>`: only that stretch of the project.
 - `--voice <id or name>`, `--pronunciations <file>`: for `--speak` (see "Spoken lines").

@@ -229,3 +229,21 @@ test('a line names a voice by its id or name; none named is the first; a name no
   assert.match(job, /runStep\('speak'[\s\S]{0,200}makeLine\(shell, \{ text: line\.text, voice: voice\.id/);
   assert.match(job, /wavBytes\(sound\.samples, sound\.rate\)/);
 });
+
+test('the tall version from the command line: --preset vertical, and --focus where a picture is cropped round (S5)', () => {
+  const { job } = parseArgs(['wide.rvid', '--export', 'tall.mp4', '--preset', 'vertical', '--focus', '80%,30%'], here);
+  assert.equal(job.preset, 'vertical');
+  assert.deepEqual(job.focus, { x: 0.8, y: 0.3 });
+  assert.deepEqual(parseArgs(['wide.rvid', '--frames', '1', '--out-dir', 'o', '--focus=0.25'], here).job.focus, { x: 0.25, y: 0.5 });
+  for (const words of [['wide.rvid', '--export', 'a.mp4', '--focus', 'left'], ['wide.rvid', '--export', 'a.mp4', '--focus', '150,20']]) {
+    assert.throws(() => parseArgs(words, here), (err) => err.code === 'BAD_INPUT' && /--focus is a point/.test(err.message));
+  }
+  assert.throws(() => parseArgs(['--speak', 'l.json', '--out-dir', 'o', '--focus', '0.5'], here), /--focus is for a project/);
+  // The main process checks it as well; the window gives it to every picture with none of its own.
+  const project = path.resolve(here, 'a.rvid');
+  const check = (focus) => readRenderJob('job.json', { read: () => JSON.stringify({ project, export: { to: path.resolve(here, 'a.mp4') }, focus }), exists: () => true });
+  assert.deepEqual(check({ x: 0.8, y: 0.3 }).focus, { x: 0.8, y: 0.3 });
+  assert.throws(() => check({ x: 2, y: 0 }), /focus is not a point/);
+  const runner = fs.readFileSync(new URL('../apps/desktop/renderer/apps/video/render-job.js', import.meta.url), 'utf8');
+  assert.match(runner, /const doc = job\.focus \? focusAll\(read\.doc, job\.focus\) : read\.doc;/);
+});

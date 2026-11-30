@@ -1452,7 +1452,9 @@ function keptKeys(clip) {
     const keys = {};
     for (const [prop, list] of Object.entries(clip.keys)) {
         const zoomOwn = clip.autoZoom?.length && (prop === 'zoom' || prop === 'panX' || prop === 'panY');
-        if (moves.has(prop) || zoomOwn) keys[prop] = list;
+        // A focus that travels (S5) is its picture's own while it fills the frame.
+        const focusOwn = fillsFrame(clip) && (prop === 'focusX' || prop === 'focusY');
+        if (moves.has(prop) || zoomOwn || focusOwn) keys[prop] = list;
     }
     return Object.keys(keys).length === Object.keys(clip.keys).length ? clip : withKeys(clip, keys);
 }
