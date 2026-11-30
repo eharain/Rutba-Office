@@ -242,6 +242,8 @@ export async function verifyVideoFixes(h, { dir }) {
       JSON.stringify({ drawn, before, after }));
 
     /* ── an end card, picked on the preview once it has come in ── */
+    // The end card is under the layers over the picture; the QR code above was added from Titles (0cb081e0).
+    await tab('overlays');
     await click('.vd-lib-overlay[data-key="overlay-outro"]');
     await ok(until(async () => (await count('outro')) === 1, 'the end card', 6000));
     const outroId = await js(`document.querySelector('.vd-clip[data-kind="outro"]')?.dataset.id || ''`);
