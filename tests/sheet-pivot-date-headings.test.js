@@ -144,3 +144,24 @@ test('a date format given to the values stays through a refresh, a sort, a move 
   assert.deepEqual([8, 9, 10].map((c) => view.formatFor(0, c)), ['General', 'General', 'General']);
   assert.equal(view.formatFor(1, 7), 'dd/mm/yyyy', 'the format the person gave is still there');
 });
+
+test('a pivot from a file loses the date headings its changed source no longer gives, and its values keep theirs (F3)', () => {
+  const first = book();
+  make(first, { rowFields: ['Department'], colFields: ['Week ending'] });
+  first.select(1, 6);
+  first.setFormat({ numberFormat: 'dd/mm/yyyy' });
+  const view = SheetView.open(first.save());
+  assert.deepEqual(rowOf(view, 0), ['Department', '03/01/2026', '10/01/2026', 'Grand Total', '']);
+  assert.equal(view.formatFor(1, 6), 'dd/mm/yyyy');
+
+  // Before the refresh, the second week's rows move into the first: one week is left.
+  view.setCell(3, 0, 46025);
+  view.setCell(4, 0, 46025);
+  view.refreshPivot('Weeks');
+  assert.deepEqual(rowOf(view, 0), ['Department', '03/01/2026', 'Grand Total', '', '']);
+  assert.equal(view.formatFor(0, 6), 'dd/mm/yyyy', 'the heading still given keeps its date');
+  assert.equal(view.formatFor(0, 7), 'General', 'the heading no longer dated loses the date format');
+  assert.equal(view.formatFor(1, 6), 'dd/mm/yyyy', 'the format the person gave a value stays');
+  view.setCell(0, 7, 46032);
+  assert.equal(shown(view, 0, 7), '46032');
+});

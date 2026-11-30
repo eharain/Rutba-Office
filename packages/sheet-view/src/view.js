@@ -6488,6 +6488,21 @@ export class SheetView {
     for (const f of laid) {
       if (this._numberFormatAt(sheet, f.row, f.col) === f.format) out.set(f.row + ':' + f.col, { row: f.row, col: f.col });
     }
+    // A pivot this view has not laid out (one as it came in the file) may wear date headings its
+    // source no longer gives, once the data changed before the refresh. Its headings and labels are
+    // the pivot's own, so a date format there goes, as it did before; the value cells keep theirs (F3).
+    const loc = pivot.location;
+    if (loc && !this._pivotFormatsLaid?.has(pivot.part)) {
+      const dataTop = loc.top + (loc.firstDataRow ?? 1);
+      const dataLeft = loc.left + (loc.firstDataCol ?? 1);
+      for (let r = loc.top; r <= loc.bottom; r++) {
+        for (let c = loc.left; c <= loc.right; c++) {
+          if (r >= dataTop && c >= dataLeft) continue;
+          const code = this._numberFormatAt(sheet, r, c);
+          if (code !== 'General' && isDateFormat(code)) out.set(r + ':' + c, { row: r, col: c });
+        }
+      }
+    }
     return [...out.values()];
   }
 
