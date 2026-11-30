@@ -22,7 +22,7 @@
 // starts from the beginning.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button, Dialog, Field, Input, Select, Progress, t } from '@rutba/office-ui';
+import { Button, Dialog, Field, Input, Select, Progress, t, tn } from '@rutba/office-ui';
 import { timecode } from '@rutba/media/timeline';
 import { chooseVideo, chooseAudio, encodeMovie, PART_SECONDS } from '@rutba/media/export';
 import { FrameReader } from '@rutba/media/frames';
@@ -31,6 +31,7 @@ import { planPatches, projectMedia, projectDuration, cutToRange, chaptersText } 
 import { pictureOrAbort, readFrame } from '../../recording/has-picture.js';
 import { runStep, soundLevels, figuresPath, filmFigures } from './export-steps.js';
 import { exportKey, unfinishedExport, forgetUnfinished, passFromParts } from './export-parts.js';
+import { cutsOf, startingCuts, soundChoices, docForCut, MAX_CUTS, SHORT_SECONDS } from './cuts.js';
 import { EXPORT_PRESETS, FIT_SIZES, MEGABYTE, bitrateWords, encodeToFit, fitPlan, megabytes, parseMegabytes, presetById, presetFrame, presetBytes, presetWarnings, presetDoc, projectFrame } from '@rutba/studio/presets';
 
 /** Each destination by name, as the Export box's cards show them. */
@@ -632,6 +633,61 @@ function FitBox({ on, setOn, size, setSize, typed, setTyped, fit, onUseShort, on
   );
 }
 
+/**
+ * Several cuts in one Export (S40): a row each, its name, where it is going,
+ * its sound and how much of the film, written one after another beside the
+ * file named, each as "<film> (<cut>)".
+ */
+function CutsBox({ doc, cuts, setCuts }) {
+  const names = PRESET_NAMES();
+  const sounds = soundChoices(doc);
+  const change = (i, c) => setCuts(cuts.map((x, j) => (j === i ? { ...x, ...c } : x)));
+  return (
+    <div className="vd-export-fit vd-export-cuts">
+      <ol className="vd-export-cut-list">
+        {cuts.map((cut, i) => {
+          const made = docForCut(doc, cut);
+          const known = sounds.some((s) => s.value === cut.sound);
+          return (
+            <li key={i} className="vd-export-cut" data-sound={cut.sound} data-preset={cut.preset} data-length={made.length.toFixed(1)}>
+              <Input className="rw-input vd-export-cut-name" aria-label={t('video.export.name-cut')} value={cut.name} onChange={(e) => change(i, { name: e.target.value })} />
+              <Select value={cut.preset} className="rw-select vd-export-cut-preset" aria-label={t('video.export.made-for')} onChange={(e) => change(i, { preset: e.target.value })}>
+                {EXPORT_PRESETS.map((x) => <option key={x.id} value={x.id}>{names[x.id]}</option>)}
+              </Select>
+              <Select value={cut.sound} className="rw-select vd-export-cut-sound" aria-label={t('common.sound')} onChange={(e) => change(i, { sound: e.target.value })}>
+                {sounds.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                {known ? null : <option value={cut.sound}>{t('video.export.voice-no-clip')}</option>}
+              </Select>
+              <span className="vd-export-cut-length">
+                <Select value={cut.length} className="rw-select vd-export-cut-how" aria-label={t('common.what-to-export')} onChange={(e) => change(i, { length: e.target.value })}>
+                  <option value="all">{t('video.export.the-whole-project')}</option>
+                  <option value="range" disabled={!doc.range}>{t('video.export.point-out-point')}</option>
+                  <option value="first">{t('video.export.the-first-seconds')}</option>
+                </Select>
+                {cut.length === 'first' ? (
+                  <Input className="rw-input vd-export-cut-seconds" type="number" min={1} step={1} aria-label={t('video.export.at-in-seconds')} value={cut.seconds} onChange={(e) => change(i, { seconds: e.target.value })} />
+                ) : null}
+              </span>
+              <span className="vd-export-cut-time">{timecode(made.length)}</span>
+              <Button icon="close" className="vd-export-cut-remove" title={t('video.export.take-cut-away')} aria-label={t('video.export.take-cut-away')} onClick={() => setCuts(cuts.filter((_, j) => j !== i))} />
+            </li>
+          );
+        })}
+      </ol>
+      <div className="vd-export-chips">
+        <Button icon="plus" className="vd-export-cut-add" label={t('video.export.add-a-cut')} disabled={cuts.length >= MAX_CUTS} onClick={() => setCuts([...cuts, { name: t('video.cut-n', { n: cuts.length + 1 }), preset: 'project', sound: 'all', length: 'all', seconds: SHORT_SECONDS }])} />
+        <Button className="vd-export-cut-usual" label={t('video.export.the-usual-cuts')} title={t('video.export.silent-each-voice')} onClick={() => setCuts(startingCuts(doc))} />
+      </div>
+      <div className="rw-hint">{t('video.export.each-cut-written')}</div>
+    </div>
+  );
+}
+
+/** The cuts the dialog would write, as kept: each with a name, the seconds a number. */
+export function cutsAsked(cuts) {
+  return cuts.map((c, i) => ({ ...c, name: String(c.name || '').trim() || t('video.cut-n', { n: i + 1 }), seconds: Number(c.seconds) > 0 ? Number(c.seconds) : SHORT_SECONDS }));
+}
+
 /** File → Export: where it is going, each choice's size, Fit under a size, the format and how much of the project. */
 export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project', coverAt = 0 }) {
   const format = useExportFormat();
@@ -658,6 +714,11 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
   // The last export of this project stopped part way (S30): the same choices go on from there, unless asked not to.
   const stopped = useMemo(() => (format?.fast ? unfinishedExport(doc) : null), [doc, format]);
   const [fresh, setFresh] = useState(false);
+  // Several cuts (S40): those the project keeps, or the usual ones to start.
+  const [several, setSeveral] = useState(() => cutsOf(doc).length > 0);
+  const [cuts, setCuts] = useState(() => (cutsOf(doc).length ? cutsOf(doc) : startingCuts(doc)));
+  const asked = several ? cutsAsked(cuts) : null;
+  const noCut = several && (!asked.length || asked.every((c) => docForCut(doc, c).length <= 0));
   return (
     <Dialog
       title={t('video.export-video')}
@@ -670,21 +731,31 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
           <Button
             primary
             className="vd-export-go"
-            label={t('common.export')}
-            disabled={cannot}
-            onClick={() => onExport({ quality, range: which === 'range' ? doc.range : null, format, preset, fit: fit ? { limit: fit.limit, video: fit.video, audio: fit.audio, short: fit.short, frame: fit.frame } : null, cover: coverAsked(cover, length), fresh: Boolean(stopped && fresh) })}
+            label={several ? tn(asked.length, 'video.export.export-count-cut') : t('common.export')}
+            disabled={several ? !format || noCut : cannot}
+            onClick={() => (several
+              ? onExport({ quality, format, cuts: asked, cover: coverAsked(cover, projectDuration(doc)) })
+              : onExport({ quality, range: which === 'range' ? doc.range : null, format, preset, fit: fit ? { limit: fit.limit, video: fit.video, audio: fit.audio, short: fit.short, frame: fit.frame } : null, cover: coverAsked(cover, length), fresh: Boolean(stopped && fresh) }))}
           />
         </>
       }
     >
-      <div className="vd-export-section">
-        <span className="vd-export-label">{t('video.export.made-for')}</span>
-        <PresetCards doc={doc} preset={preset} onChoose={choose} length={length} quality={quality} sound={sound} fit={fit} />
-        {warnings.includes('long') ? <div className="vd-export-warn">{t('video.export.longer-minutes-minutes', { minutes: Math.round(p.maxSeconds / 60) })}</div> : null}
-        {warnings.includes('big') ? <div className="vd-export-warn">{t('video.export.larger-most-email')}</div> : null}
-      </div>
-      <FitBox on={fitOn} setOn={setFitOn} size={fitSize} setSize={setFitSize} typed={typed} setTyped={setTyped} fit={fit} onUseShort={setShort} onKeepFrame={() => setShort(0)} length={length} />
-      <CoverBox cover={cover} setCover={setCover} length={length} />
+      <label className="vd-export-fit-on vd-export-several">
+        <input type="checkbox" className="vd-export-several-on" checked={several} onChange={(e) => setSeveral(e.target.checked)} />
+        {t('video.export.several-cuts-one')}<NewMark />
+      </label>
+      {several ? <CutsBox doc={doc} cuts={cuts} setCuts={setCuts} /> : (
+        <>
+          <div className="vd-export-section">
+            <span className="vd-export-label">{t('video.export.made-for')}</span>
+            <PresetCards doc={doc} preset={preset} onChoose={choose} length={length} quality={quality} sound={sound} fit={fit} />
+            {warnings.includes('long') ? <div className="vd-export-warn">{t('video.export.longer-minutes-minutes', { minutes: Math.round(p.maxSeconds / 60) })}</div> : null}
+            {warnings.includes('big') ? <div className="vd-export-warn">{t('video.export.larger-most-email')}</div> : null}
+          </div>
+          <FitBox on={fitOn} setOn={setFitOn} size={fitSize} setSize={setFitSize} typed={typed} setTyped={setTyped} fit={fit} onUseShort={setShort} onKeepFrame={() => setShort(0)} length={length} />
+        </>
+      )}
+      <CoverBox cover={cover} setCover={setCover} length={several ? projectDuration(doc) : length} />
       <div className={`vd-export-row${own ? ' three' : ''}`}>
         {own ? (
           <Field label={t('common.quality')}>
@@ -700,14 +771,16 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
             {format === undefined ? t('video.export.finding-computers') : format ? format.label : t('video.export.system-cannot-record')}
           </div>
         </Field>
-        <Field label={t('common.what-to-export')}>
-          <Select value={which} onChange={(e) => setWhich(e.target.value)}>
-            <option value="all">{t('video.export.the-whole-project')}</option>
-            <option value="range" disabled={!doc.range}>{t('video.export.point-out-point')}</option>
-          </Select>
-        </Field>
+        {several ? null : (
+          <Field label={t('common.what-to-export')}>
+            <Select value={which} onChange={(e) => setWhich(e.target.value)}>
+              <option value="all">{t('video.export.the-whole-project')}</option>
+              <option value="range" disabled={!doc.range}>{t('video.export.point-out-point')}</option>
+            </Select>
+          </Field>
+        )}
       </div>
-      {stopped ? (
+      {stopped && !several ? (
         <div className="vd-export-stopped" data-at={stopped.at}>
           <div className="rw-hint">{t('video.export.last-export-project', { at: timecode(stopped.at), of: timecode(stopped.of) })}</div>
           <label className="vd-export-fresh">
@@ -745,7 +818,7 @@ export function stepWords(step, at = null, of = null) {
 }
 
 /** The progress of an export, with Cancel: how far, and for our own export how fast and how long is left. */
-export function ExportProgress({ progress, total, fast, since = null, from = 0, note = null, stalled = null, software = false, step = null, stepAt = null, stepOf = null, onCancel }) {
+export function ExportProgress({ progress, total, fast, since = null, from = 0, note = null, stalled = null, software = false, step = null, stepAt = null, stepOf = null, cut = null, onCancel }) {
   const elapsed = since != null ? (performance.now() - since) / 1000 : 0;
   const done = progress * total;
   const speed = fast && elapsed > 1 && progress > from ? ((progress - from) * total) / elapsed : 0;
@@ -754,6 +827,7 @@ export function ExportProgress({ progress, total, fast, since = null, from = 0, 
   const stepLine = stepWords(step, stepAt, stepOf);
   return (
     <Dialog title={t('video.export.exporting')} onClose={onCancel} width={380} className="vd-export-busy" actions={<Button label={t('common.cancel')} onClick={onCancel} />}>
+      {cut ? <div className="vd-export-cut-line" data-at={cut.at} data-of={cut.of}>{t('video.export.cut-name', cut)}</div> : null}
       <div className="vd-export-line">
         {fast ? t('video.export.encoding-done-total', { done: timecode(done), total: timecode(total) }) : t('video.export.recording-done-total', { done: timecode(done), total: timecode(total) })}
       </div>

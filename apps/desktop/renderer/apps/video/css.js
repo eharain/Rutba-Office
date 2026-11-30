@@ -149,6 +149,15 @@ export const CSS = `
 .vd-export-warn { font-size: 12px; color: var(--bad, #c62828); }
 .vd-export-stopped { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
 .vd-export-fresh { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.vd-export-several { margin: 0 0 2px; }
+.vd-voice-track { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.vd-voice-name { min-width: 0; flex: 1; }
+.vd-export-cut-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.vd-export-cut { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.3fr) auto auto; gap: 6px; align-items: center; }
+.vd-export-cut-length { display: flex; gap: 4px; min-width: 0; }
+.vd-export-cut-seconds { width: 64px; }
+.vd-export-cut-time { font-variant-numeric: tabular-nums; font-size: 12px; opacity: 0.8; }
+.vd-export-cut-line { font-weight: 600; margin-bottom: 4px; }
 .vd-export-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .vd-export-row.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .vd-export-row .vd-export-format { padding: 7px 0 0; }

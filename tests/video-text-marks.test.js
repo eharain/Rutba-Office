@@ -68,7 +68,7 @@ test('S39: the cover is named from the film, beside it, as a JPEG or a PNG', () 
 
 test('S39: Export offers a cover at a chosen time and the window saves it after the film', async () => {
   const exp = read('apps/desktop/renderer/apps/video/export.js');
-  assert.match(exp, /<CoverBox cover=\{cover\} setCover=\{setCover\} length=\{length\} \/>/);
+  assert.match(exp, /<CoverBox cover=\{cover\} setCover=\{setCover\} length=\{several \? projectDuration\(doc\) : length\} \/>/);
   assert.match(exp, /cover: coverAsked\(cover, length\)/);
   assert.match(exp, /<option value="jpg">\{t\('video\.export\.a-jpeg-picture'\)\}<\/option>/);
   assert.match(exp, /<option value="png">\{t\('video\.export\.a-png-picture'\)\}<\/option>/);

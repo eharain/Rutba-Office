@@ -51,6 +51,7 @@ import Stage from './stage.js';
 import VideoRibbon, { TITLE_NAMES } from './ribbon.js';
 import Inspector from './inspector.js';
 import { ExportDialog, ExportProgress, exportProject, exportFormat, writeBesideFilm, renderStills, PRESET_TAGS } from './export.js';
+import { cutsOf, docForCut, cutTargets } from './cuts.js';
 import { runRenderJob, sayLine } from './render-job.js';
 import { exportEnding as endingOf, exportTarget, folderOf, coverFile } from './export-steps.js';
 import { NO_PICTURE } from '../../recording/has-picture.js';
@@ -1286,8 +1287,124 @@ function VideoEditor({ app, shell, boot }) {
 
   /* ── export ────────────────────────────────────────────────────────── */
 
-  const runExport = useCallback(async ({ quality, range, format, preset = 'project', fit = null, cover = null, fresh = false }) => {
+  /**
+   * What an export says as it goes, on the box: each step before the first
+   * frame (B85), how far and how fast, a stall, and each go again with its
+   * reason. `track.step` is the last step reached, for how it ended. The
+   * box is drawn again a few times a second, not once a frame: the
+   * window's own redraws would otherwise take the time the encoder needs.
+   */
+  const exportWatch = (track) => {
+    let shown = 0;
+    return {
+      onStep: (step, detail) => {
+        track.step = step;
+        setExporting((e) => (e ? { ...e, step, stepAt: detail?.at ?? null, stepOf: detail?.of ?? null } : e));
+      },
+      // The same film stopped part way before: on from its last finished part, the bar from there (S30).
+      onResume: (part) => setExporting((e) => (e ? { ...e, progress: part ? part.at / part.of : 0, since: null, from: 0, stalled: null, note: part ? t('video.going-last-go', { at: timecode(part.at) }) : t('video.encoder-cannot-go') } : e)),
+      // A graphics encoder that stalled after a part: a new one, from that part, before the processor's.
+      onFromPart: ({ at }) => setExporting((e) => (e ? { ...e, stalled: null, note: t('video.graphics-encoder-stalled-going', { at: timecode(at) }) } : e)),
+      // Over the size: the next go starts from nothing, with the reason on the box.
+      onAgain: ({ size, limit, video }) => setExporting((e) => (e ? { ...e, progress: 0, since: null, from: 0, note: t('video.came-out-size', { size: megabytes(size), limit: megabytes(limit), rate: bitrateWords(video) }) } : e)),
+      onProgress: (p) => {
+        const now = performance.now();
+        if (p < 1 && now - shown < 150) return;
+        shown = now;
+        // The speed is measured from the first frame encoded, not from the press:
+        // reading the sources and mixing the sound come before it.
+        setExporting((e) => (e ? { ...e, progress: p, since: e.since ?? now, from: e.since == null ? p : e.from, stalled: null } : e));
+      },
+      // A recording with the sound and no picture: made again from the start, with the reason on the box.
+      onNoPicture: () => setExporting((e) => (e ? { ...e, progress: 0, since: null, from: 0, stalled: null, note: t('video.first-try-came') } : e)),
+      // The encoder owes frames and has sent nothing for some seconds: said on the box, not shown as a falling speed.
+      onStall: (seconds) => setExporting((e) => (e ? { ...e, stalled: seconds } : e)),
+      // Started again on the processor's encoder: from nothing, with the reason on the box.
+      onSoftware: ({ stalled, decoder }) => setExporting((e) => (e ? { ...e, progress: 0, since: null, from: 0, stalled: null, software: true, note: decoder ? t('video.video-decoder-stalled') : stalled ? t('video.graphics-encoder-stalled') : t('video.graphics-encoder-stopped') } : e)),
+    };
+  };
+
+  /**
+   * Several cuts in one Export (S40): the file named once, each cut written
+   * beside it as "<film> (<cut>)", one after another, each with its
+   * chapters, figures and cover. A cut that fails is said and the rest go
+   * on; Cancel stops them all. The cuts are kept in the project.
+   */
+  const runCuts = useCallback(async ({ quality, format, cover = null, cuts }) => {
+    const kept = cutsOf({ cuts });
+    if (JSON.stringify(cutsOf(docRef.current)) !== JSON.stringify(kept)) edit(t('video.the-cuts'), (d) => ({ ...d, cuts: kept }));
+    const base = (path ? basename(path) : t('video.untitled-video')).replace(/\.[^.]+$/, '');
+    let target = await shell.dialog.save({
+      title: t('video.export-the-cuts'),
+      defaultPath: `${base}.${format.ext}`,
+      filters: [{ name: format.ext === 'mp4' ? t('common.mp4-video-mp4') : t('common.web-m-video'), extensions: [format.ext] }],
+    });
+    if (!target) return;
+    stop();
+    target = exportTarget(target, path ? folderOf(path) : null);
+    const files = cutTargets(target, cuts, format.ext);
+    const abort = new AbortController();
+    exportAbort.current = abort;
+    setExportEnding(null);
+    const made = [];
+    const failed = [];
+    const track = { step: null };
+    let last = null;
+    let ending = null;
+    try {
+      for (const [i, cut] of cuts.entries()) {
+        if (abort.signal.aborted) break;
+        const file = files[i];
+        const { doc: cutDoc, range, length } = docForCut(docRef.current, cut);
+        const label = { at: i + 1, of: cuts.length, name: cut.name };
+        if (length <= 0) {
+          failed.push({ name: cut.name, reason: t('video.export.nothing-export-yet') });
+          continue;
+        }
+        setExporting({ progress: 0, total: length, fast: Boolean(format.fast), since: null, from: 0, note: null, step: null, cut: label });
+        track.step = null;
+        try {
+          const out = await exportProject(cutDoc, media, shell, file, { ...exportWatch(track), format, quality, range, preset: cut.preset, relayout: relayoutRef.current, signal: abort.signal, fit: null, fresh: false });
+          const beside = await writeBesideFilm(cutDoc, shell, file, out, { range });
+          let coverMade = null;
+          if (cover) {
+            try {
+              const [still] = await renderStills(cutDoc, media, shell, { stills: [{ at: Math.min(cover.at, length), file: coverFile({ cover, film: file }), kind: cover.kind }], quality, range, preset: cut.preset, relayout: relayoutRef.current });
+              coverMade = still?.file || null;
+            } catch (err) {
+              failed.push({ name: cut.name, reason: t('video.film-made-cover', { reason: err?.message || String(err) }) });
+            }
+          }
+          made.push({ name: cut.name, file: basename(file), size: out.size, cover: coverMade ? basename(coverMade) : null });
+          last = { ...out, total: length, chapters: beside.chapters ? basename(beside.chapters) : null, figures: beside.figures ? basename(beside.figures) : null, cover: coverMade ? basename(coverMade) : null };
+          ending = endingOf(null, track.step);
+        } catch (err) {
+          ending = endingOf(err, track.step);
+          if (err?.name === 'AbortError' || abort.signal.aborted) break;
+          failed.push({ name: cut.name, reason: err?.code === NO_PICTURE ? t('common.video-encoder-gave') : err?.message || String(err) });
+        }
+      }
+    } finally {
+      exportAbort.current = null;
+      setExporting(null);
+    }
+    if (last) setLastExport({ ...last, cuts: made });
+    if (ending) setExportEnding(ending);
+    const names = made.map((m) => m.file).join(', ');
+    if (failed.length) {
+      const why = failed.map((f) => t('video.name-reason', f)).join(' ');
+      toast(made.length ? t('video.wrote-made-cuts', { made: made.length, of: cuts.length, names, why }) : t('video.no-cut-written', { why }), { tone: 'bad', ms: 12000 });
+    } else if (made.length) {
+      toast(tn(made.length, 'video.wrote-count-cut', { names }), { tone: 'good', ms: 8000 });
+    }
+  }, [shell, media, path, toast, stop, edit]);
+
+  const runExport = useCallback(async ({ quality, range, format, preset = 'project', fit = null, cover = null, fresh = false, cuts = null }) => {
     setExportOpen(false);
+    if (cuts?.length) {
+      await runCuts({ quality, format, cover, cuts });
+      return;
+    }
     setLastPreset(preset);
     shell.store.set({ key: 'video.exportPreset', value: preset }).catch(() => {});
     const base = (path ? basename(path) : t('video.untitled-video')).replace(/\.[^.]+$/, '');
@@ -1305,19 +1422,13 @@ function VideoEditor({ app, shell, boot }) {
     exportAbort.current = abort;
     setExporting({ progress: 0, total, fast: Boolean(format.fast), since: null, from: 0, note: null, step: null });
     setExportEnding(null);
-    let lastStep = null;
-    // The box is drawn again a few times a second, not once a frame: the
-    // window's own redraws would otherwise take the time the encoder needs.
-    let shown = 0;
+    const track = { step: null };
+    const watch = exportWatch(track);
     try {
       // A path given relative to the project goes beside it (B97).
       target = exportTarget(target, path ? folderOf(path) : null);
       const out = await exportProject(docRef.current, media, shell, target, {
-        // Each step before the first frame, named on the box (B85).
-        onStep: (step, detail) => {
-          lastStep = step;
-          setExporting((e) => (e ? { ...e, step, stepAt: detail?.at ?? null, stepOf: detail?.of ?? null } : e));
-        },
+        ...watch,
         format,
         quality,
         range,
@@ -1326,26 +1437,6 @@ function VideoEditor({ app, shell, boot }) {
         signal: abort.signal,
         fit,
         fresh,
-        // The same film stopped part way before: on from its last finished part, the bar from there (S30).
-        onResume: (part) => setExporting((e) => (e ? { ...e, progress: part ? part.at / part.of : 0, since: null, from: 0, stalled: null, note: part ? t('video.going-last-go', { at: timecode(part.at) }) : t('video.encoder-cannot-go') } : e)),
-        // A graphics encoder that stalled after a part: a new one, from that part, before the processor's.
-        onFromPart: ({ at }) => setExporting((e) => (e ? { ...e, stalled: null, note: t('video.graphics-encoder-stalled-going', { at: timecode(at) }) } : e)),
-        // Over the size: the next go starts from nothing, with the reason on the box.
-        onAgain: ({ size, limit, video }) => setExporting((e) => (e ? { ...e, progress: 0, since: null, from: 0, note: t('video.came-out-size', { size: megabytes(size), limit: megabytes(limit), rate: bitrateWords(video) }) } : e)),
-        onProgress: (p) => {
-          const now = performance.now();
-          if (p < 1 && now - shown < 150) return;
-          shown = now;
-          // The speed is measured from the first frame encoded, not from the press:
-          // reading the sources and mixing the sound come before it.
-          setExporting((e) => (e ? { ...e, progress: p, since: e.since ?? now, from: e.since == null ? p : e.from, stalled: null } : e));
-        },
-        // A recording with the sound and no picture: made again from the start, with the reason on the box.
-        onNoPicture: () => setExporting((e) => (e ? { ...e, progress: 0, since: null, from: 0, stalled: null, note: t('video.first-try-came') } : e)),
-        // The encoder owes frames and has sent nothing for some seconds: said on the box, not shown as a falling speed.
-        onStall: (seconds) => setExporting((e) => (e ? { ...e, stalled: seconds } : e)),
-        // Started again on the processor's encoder: from nothing, with the reason on the box.
-        onSoftware: ({ stalled, decoder }) => setExporting((e) => (e ? { ...e, progress: 0, since: null, from: 0, stalled: null, software: true, note: decoder ? t('video.video-decoder-stalled') : stalled ? t('video.graphics-encoder-stalled') : t('video.graphics-encoder-stopped') } : e)),
       });
       // The markers as a chapters list beside the film (S2), and its figures (S27).
       const beside = await writeBesideFilm(docRef.current, shell, target, out, { range });
@@ -1361,7 +1452,7 @@ function VideoEditor({ app, shell, boot }) {
         }
       }
       setLastExport({ ...out, total, chapters, figures: beside.figures ? basename(beside.figures) : null, cover: coverMade ? basename(coverMade) : null });
-      setExportEnding(endingOf(null, lastStep));
+      setExportEnding(endingOf(null, track.step));
       const size = megabytes(out.size);
       const film = out.fast
         ? t('video.exported-name-size-time', { name: basename(target), size, time: timecode(out.seconds) })
@@ -1376,13 +1467,13 @@ function VideoEditor({ app, shell, boot }) {
       }
     } catch (err) {
       // How it ended, for a script that drives the window: on .vd-editor's data-export-error (S30).
-      setExportEnding(endingOf(err, lastStep));
+      setExportEnding(endingOf(err, track.step));
       if (err?.name !== 'AbortError') toast(t('video.export-stopped-reason', { reason: err?.code === NO_PICTURE ? t('common.video-encoder-gave') : err.message }), { tone: 'bad', ms: 8000 });
     } finally {
       exportAbort.current = null;
       setExporting(null);
     }
-  }, [shell, media, path, toast, stop]);
+  }, [shell, media, path, toast, stop, runCuts]);
 
   /* ── commands ──────────────────────────────────────────────────────── */
 
@@ -1656,7 +1747,7 @@ function VideoEditor({ app, shell, boot }) {
       }
     >
       <Content>
-        <div className="vd-editor" ref={editorRef} data-duration={duration} data-clips={doc.patches.filter((p) => p.timing).length} data-dirty={dirty ? '1' : '0'} data-copy={copyKey.current} data-starts={playStarts.current} data-export-error={exportEnding ? JSON.stringify({ code: exportEnding.code, step: exportEnding.step, reason: exportEnding.reason }) : undefined} data-export={lastExport ? JSON.stringify({ seconds: Number(lastExport.seconds.toFixed(2)), length: Number(lastExport.total.toFixed(2)), size: lastExport.size, fast: lastExport.fast, hardware: Boolean(lastExport.hardware), codec: lastExport.codec || null, audio: lastExport.audio || null, spent: lastExport.spent || null, sources: lastExport.sources || null, fit: lastExport.fit || null, chapters: lastExport.chapters || null, figures: lastExport.figures || null, cover: lastExport.cover || null }) : undefined}>
+        <div className="vd-editor" ref={editorRef} data-duration={duration} data-clips={doc.patches.filter((p) => p.timing).length} data-dirty={dirty ? '1' : '0'} data-copy={copyKey.current} data-starts={playStarts.current} data-export-error={exportEnding ? JSON.stringify({ code: exportEnding.code, step: exportEnding.step, reason: exportEnding.reason }) : undefined} data-export={lastExport ? JSON.stringify({ seconds: Number(lastExport.seconds.toFixed(2)), length: Number(lastExport.total.toFixed(2)), size: lastExport.size, fast: lastExport.fast, hardware: Boolean(lastExport.hardware), codec: lastExport.codec || null, audio: lastExport.audio || null, spent: lastExport.spent || null, sources: lastExport.sources || null, fit: lastExport.fit || null, chapters: lastExport.chapters || null, figures: lastExport.figures || null, cover: lastExport.cover || null, cuts: lastExport.cuts || null }) : undefined}>
           <div className="vd-top">
             {intro ? (
               <Panel title={t('common.scenes')} width={272} resizable min={200} max={420}>
@@ -1836,7 +1927,7 @@ function VideoEditor({ app, shell, boot }) {
       {exportOpen ? <ExportDialog doc={doc} initialPreset={lastPreset} coverAt={time} onClose={() => setExportOpen(false)} onExport={runExport} /> : null}
       {sayAt !== null ? <SayDialog shell={shell} doc={doc} at={sayAt} edit={edit} madeFolder={madeFolder} media={media} toast={toast} onClose={() => setSayAt(null)} onPlaced={(ids) => { setSayAt(null); setSelected(ids.slice(0, 1)); setTab('clip'); }} /> : null}
       {brandOpen ? <BrandDialog shell={shell} brand={doc.intro?.brand || brand} onClose={() => setBrandOpen(false)} onSave={saveBrand} /> : null}
-      {exporting ? <ExportProgress progress={exporting.progress} total={exporting.total} fast={exporting.fast} since={exporting.since} from={exporting.from} note={exporting.note} stalled={exporting.stalled} software={exporting.software} step={exporting.step} stepAt={exporting.stepAt} stepOf={exporting.stepOf} onCancel={() => exportAbort.current?.abort()} /> : null}
+      {exporting ? <ExportProgress progress={exporting.progress} total={exporting.total} fast={exporting.fast} since={exporting.since} from={exporting.from} note={exporting.note} stalled={exporting.stalled} software={exporting.software} step={exporting.step} stepAt={exporting.stepAt} stepOf={exporting.stepOf} cut={exporting.cut || null} onCancel={() => exportAbort.current?.abort()} /> : null}
       <style>{CSS}</style>
       <style>{METER_CSS}</style>
       <style>{LIBRARY_CSS}</style>

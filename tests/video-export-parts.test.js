@@ -171,7 +171,7 @@ test('Export uses the parts, says where it goes on from, and tries a new graphic
   const win = read('apps/desktop/renderer/apps/video/index.js');
   assert.match(win, /onResume: \(part\) =>/);
   assert.match(win, /onFromPart: \(\{ at \}\) =>/);
-  assert.match(win, /cover = null, fresh = false \}\) => \{/);
+  assert.match(win, /cover = null, fresh = false, cuts = null \}\) => \{/);
   const job = read('apps/desktop/renderer/apps/video/render-job.js');
   assert.match(job, /event: 'again', on: 'part'/);
   assert.match(job, /event: 'resume'/);

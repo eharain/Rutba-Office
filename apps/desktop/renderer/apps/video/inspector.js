@@ -35,6 +35,7 @@ import { fillsWhole, focusFromPointer } from '@rutba/studio/reshape';
 import { transitionName } from './timeline.js';
 import { hasSpokenLines } from './spoken.js';
 import { actionLines, actionsText } from './actions-log.js';
+import { voiceTracks, setVoice, soundOnLane } from './cuts.js';
 
 const COLOURS = ['#ffffff', '#111111', '#ffc107', '#e2445c', '#2bb673', '#3b82f6', '#c2408f'];
 
@@ -946,6 +947,22 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
           <Row label={t('common.mute')}>
             <input type="checkbox" checked={!!sound.muted} onChange={(e) => setSound(t('common.mute'), { muted: e.target.checked })} />
           </Row>
+          {/* One of the project's alternative voices (S40): a cut of Export hears one voice, or none. */}
+          {clip.type === 'sound' ? (
+            <Row label={t('video.inspector.voice-track')}>
+              <span className="vd-voice-track">
+                <input
+                  className="rw-input vd-voice-name"
+                  list={`vd-voices-${sound.id}`}
+                  placeholder={t('video.inspector.none-heard-every')}
+                  value={sound.voice || ''}
+                  onChange={(e) => edit(t('video.inspector.voice-track'), (d) => setVoice(d, [sound.id], e.target.value), `voice-${sound.id}`)}
+                />
+                <datalist id={`vd-voices-${sound.id}`}>{voiceTracks(doc).map((v) => <option key={v} value={v} />)}</datalist>
+                <Button className="vd-voice-lane" label={t('video.inspector.the-whole-track')} title={t('video.inspector.put-every-clip')} onClick={() => edit(t('video.inspector.voice-track'), (d) => setVoice(d, soundOnLane(d, sound.id), sound.voice || ''))} />
+              </span>
+            </Row>
+          ) : null}
           {/* The pitch moved without the length changing; and at another speed, whether the pitch stays as recorded. */}
           <Row label={t('video.inspector.pitch')}>
             <Select value={String(Number(sound.pitch) || 0)} className="vd-pitch-select" onChange={(e) => setSound(t('video.inspector.pitch'), { pitch: Number(e.target.value) || 0 })}>
