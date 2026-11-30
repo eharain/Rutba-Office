@@ -55,6 +55,13 @@ export function toolsPicture() {
   return nativeImage.createFromBitmap(buf, { width: W, height: H });
 }
 
+/**
+ * The column of tools, top to bottom: Move and the Pencil (5f308a10, 2.29.0),
+ * the selections, the paint tools, the clone stamp and the healing brush,
+ * free transform and perspective, and the Magnifier (0e56f9b3, 2.29.0).
+ */
+const COLUMN = ['move', 'pencil', 'marquee', 'ellipse', 'lasso', 'wand', 'colour', 'brush', 'eraser', 'bucket', 'gradient', 'clone', 'heal', 'transform', 'perspective', 'zoom'];
+
 const near = (a, b, tol = 14) => b.every((v, i) => Math.abs(a[i] - v) <= tol);
 const grey = (p, tol = 8) => Math.max(p[0], p[1], p[2]) - Math.min(p[0], p[1], p[2]) <= tol;
 
@@ -119,12 +126,12 @@ export async function verifyImageTools(h, { dir }) {
   // The layout: the tools in a column at the left of the picture, the options in a bar above it.
   const layout = await js(`(() => {
     const r = (s) => { const n = document.querySelector(s); if (!n) return null; const b = n.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; };
-    return { tools: r('.im-tools'), options: r('.im-options'), stage: r('.im-stage'), count: document.querySelectorAll('.im-tool').length, tips: [...document.querySelectorAll('.im-tool')].map((b) => b.dataset.tip.split(':')[0]) };
+    return { tools: r('.im-tools'), options: r('.im-options'), stage: r('.im-stage'), count: document.querySelectorAll('.im-tool').length, ids: [...document.querySelectorAll('.im-tool')].map((b) => b.dataset.toolId), tips: [...document.querySelectorAll('.im-tool')].map((b) => b.dataset.tip.split(':')[0]) };
   })()`);
   const picked = await k.tool('marquee');
   await capture('image-tools-1-layout.png');
-  check('image tools: fourteen tools stand in a column at the left of the picture, the chosen tool\'s options in a bar above it',
-    layout.count === 14 && layout.tools && layout.stage && layout.tools.right <= layout.stage.left + 1 && layout.options.bottom <= layout.stage.top + 1 && layout.tools.height > 300 && picked
+  check('image tools: sixteen tools stand in a column at the left of the picture, the Pencil second and the Magnifier last, the chosen tool\'s options in a bar above it',
+    layout.count === COLUMN.length && JSON.stringify(layout.ids) === JSON.stringify(COLUMN) && layout.tools && layout.stage && layout.tools.right <= layout.stage.left + 1 && layout.options.bottom <= layout.stage.top + 1 && layout.tools.height > 300 && picked
       && (await d.layers()) >= 1,
     JSON.stringify(layout));
 
