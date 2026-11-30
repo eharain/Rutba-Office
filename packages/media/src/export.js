@@ -40,7 +40,7 @@ const even = (n) => Math.max(2, Math.round(n / 2) * 2);
  * The picture encoder this machine has for a size and rate:
  * { config, codec, hardware } or null. Hardware is asked for first.
  */
-export async function chooseVideo({ width, height, fps = 30, bitrate = 8e6, hardware = true, Encoder = globalThis.VideoEncoder } = {}) {
+export async function chooseVideo({ width, height, fps = 30, bitrate = 8e6, hardware = true, Encoder = globalThis.VideoEncoder, askMs = ASK_MS } = {}) {
   if (typeof Encoder === 'undefined' || !Encoder) return null;
   const w = even(width);
   const h = even(height);
@@ -53,23 +53,28 @@ export async function chooseVideo({ width, height, fps = 30, bitrate = 8e6, hard
         ...(codec.startsWith('avc1') ? { avc: { format: 'avc' } } : {}),
       };
       try {
-        const res = await Encoder.isConfigSupported(config);
+        const res = await withDeadline(Encoder.isConfigSupported(config), askMs, 'video encoder check');
         if (res?.supported) return { config, codec, hardware: accel === 'prefer-hardware' };
-      } catch { /* not this one */ }
+      } catch (err) {
+        // A machine that does not answer is not asked again for every other choice.
+        if (err?.stalled) throw err;
+      }
     }
   }
   return null;
 }
 
 /** The sound encoder this machine has: { config, codec } or null. AAC first. */
-export async function chooseAudio({ sampleRate = 48000, channels = 2, bitrate = 128000, Encoder = globalThis.AudioEncoder } = {}) {
+export async function chooseAudio({ sampleRate = 48000, channels = 2, bitrate = 128000, Encoder = globalThis.AudioEncoder, askMs = ASK_MS } = {}) {
   if (typeof Encoder === 'undefined' || !Encoder) return null;
   for (const codec of ['mp4a.40.2', 'opus']) {
     const config = { codec, sampleRate: codec === 'opus' ? 48000 : sampleRate, numberOfChannels: channels, bitrate: Math.round(bitrate) };
     try {
-      const res = await Encoder.isConfigSupported(config);
+      const res = await withDeadline(Encoder.isConfigSupported(config), askMs, 'sound encoder check');
       if (res?.supported) return { config, codec };
-    } catch { /* not this one */ }
+    } catch (err) {
+      if (err?.stalled) throw err;
+    }
   }
   return null;
 }
@@ -142,6 +147,23 @@ export const STALL_MS = 15000;
 /** How long without a chunk before the person is told the encoder is waiting. */
 export const STALL_NOTICE_MS = 3000;
 
+/** How long the machine may take to say whether it has an encoder or decoder before it is taken to have stalled. */
+export const ASK_MS = 20000;
+/** The sound's whole encode may take this, and a second more for each second of sound. */
+export const SOUND_MS = 60000;
+
+/**
+ * `work` (a promise), or a StalledError naming `what` once `ms` has passed
+ * with no answer (B85: a step before the first frame that never ended left
+ * the export at "Starting the encoder" with nothing said). The work is not
+ * stopped, only no longer waited on.
+ */
+export function withDeadline(work, ms, what, { setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  let timer = null;
+  const late = new Promise((_, reject) => { timer = setTimer(() => reject(stalledError(what, ms)), ms); });
+  return Promise.race([Promise.resolve(work), late]).finally(() => clearTimer(timer));
+}
+
 /** An encoder that stopped sending frames without saying why. */
 export function stalledError(what, ms) {
   const err = new Error(`the ${what} sent nothing for ${Math.round(ms / 1000)} seconds`);
@@ -163,8 +185,8 @@ export function stalledError(what, ms) {
  */
 export async function encodeMovie({
   sink, width, height, fps = 30, duration, bitrate = 8e6, audioBitrate = 128000,
-  paint, sound = null, onProgress, onStall = null, signal, hardware = true, keySeconds = 2,
-  stallMs = STALL_MS, noticeMs = STALL_NOTICE_MS,
+  paint, sound = null, onProgress, onStall = null, onStep = null, signal, hardware = true, keySeconds = 2,
+  stallMs = STALL_MS, noticeMs = STALL_NOTICE_MS, askMs = ASK_MS, soundMs = SOUND_MS,
   VideoEncoderCtor = globalThis.VideoEncoder, VideoFrameCtor = globalThis.VideoFrame,
   AudioEncoderCtor = globalThis.AudioEncoder, AudioDataCtor = globalThis.AudioData,
   now = () => (globalThis.performance ? performance.now() : Date.now()),
@@ -172,13 +194,22 @@ export async function encodeMovie({
   const started = now();
   const w = even(width);
   const h = even(height);
-  const video = await chooseVideo({ width: w, height: h, fps, bitrate, hardware, Encoder: VideoEncoderCtor });
-  if (!video) throw new Error('This computer has no video encoder for MP4.');
+  // Each step before the first frame is said as it starts (B85: all of it
+  // showed as "Starting the encoder", whichever step it was held at).
+  onStep?.('encoder');
+  const video = await chooseVideo({ width: w, height: h, fps, bitrate, hardware, Encoder: VideoEncoderCtor, askMs });
+  if (!video) {
+    const err = new Error('This computer has no video encoder for MP4.');
+    err.code = 'NO_ENCODER';
+    throw err;
+  }
   let audio = null;
   let sounds = null;
   if (sound) {
-    audio = await chooseAudio({ sampleRate: sound.sampleRate, channels: Math.min(2, sound.numberOfChannels), bitrate: audioBitrate, Encoder: AudioEncoderCtor });
-    if (audio) sounds = await encodeSound(sound, { config: audio.config, signal, Encoder: AudioEncoderCtor, Data: AudioDataCtor });
+    onStep?.('sound-encode');
+    audio = await chooseAudio({ sampleRate: sound.sampleRate, channels: Math.min(2, sound.numberOfChannels), bitrate: audioBitrate, Encoder: AudioEncoderCtor, askMs });
+    // The sound encoder watches its own queue; the whole of it has a deadline too, by the film's length.
+    if (audio) sounds = await withDeadline(encodeSound(sound, { config: audio.config, signal, Encoder: AudioEncoderCtor, Data: AudioDataCtor }), soundMs + Math.round(sound.duration || 0) * 1000, 'sound encoder');
   }
 
   const writer = new Mp4Writer({
@@ -186,7 +217,9 @@ export async function encodeMovie({
     video: { codec: video.codec, width: w, height: h },
     audio: audio ? { codec: audio.codec, sampleRate: audio.config.sampleRate, channels: audio.config.numberOfChannels, bitrate: audio.config.bitrate, description: sounds.description } : null,
   });
-  await writer.start();
+  onStep?.('file');
+  await withDeadline(writer.start(), askMs, 'file being written');
+  onStep?.('frames');
 
   const pending = [];
   let failed = null;
@@ -305,6 +338,7 @@ export async function encodeMovie({
       if (!flushed) watch({ flushing: true });
     }
     if (failed) throw failed;
+    onStep?.('finish');
     await drain();
     await writeSoundTo(Infinity);
     const out = await writer.finish();

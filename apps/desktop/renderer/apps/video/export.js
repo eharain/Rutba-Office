@@ -21,6 +21,7 @@ import { FrameReader } from '@rutba/media/frames';
 import { buildPlan, paintFrame, renderVideo, soundLayers, clipFromSoundLayer, pickMimeType, extensionFor, loadVideo, releaseVideos, videoTimesAt, mixAudioOffline } from '@rutba/studio/host';
 import { planPatches, projectMedia, projectDuration, cutToRange } from '@rutba/studio/project';
 import { pictureOrAbort, readFrame } from '../../recording/has-picture.js';
+import { runStep } from './export-steps.js';
 import { EXPORT_PRESETS, FIT_SIZES, MEGABYTE, bitrateWords, encodeToFit, fitPlan, megabytes, parseMegabytes, presetById, presetFrame, presetBytes, presetWarnings, presetDoc, projectFrame } from '@rutba/studio/presets';
 
 /** Each destination by name, as the Export box's cards show them. */
@@ -126,21 +127,24 @@ export class SeekFrames {
 }
 
 /** The project's stretch, laid out for where it is going, and what it needs loaded. */
-async function prepare(doc, media, { range, preset, relayout, fit }) {
+async function prepare(doc, media, { range, preset, relayout, fit, onStep = null }) {
   const source = presetDoc(range ? cutToRange(doc, range.in, range.out) : doc, preset, { relayout, fit });
   const want = projectMedia(source);
   const assets = {};
-  for (const url of want.images) {
-    const entry = media.images.get(url) || (await media.image(url).catch(() => null));
-    if (entry) assets[url] = entry;
-  }
+  await runStep('images', async () => {
+    for (const url of want.images) {
+      const entry = media.images.get(url) || (await media.image(url).catch(() => null));
+      if (entry) assets[url] = entry;
+    }
+  }, { onStep });
   return { source, want, assets };
 }
 
-async function soundClips(plan, media) {
+async function soundClips(plan, media, onStep = null) {
   const clips = [];
-  for (const layer of soundLayers(plan)) {
-    const buffer = await media.sound(layer.url).catch(() => null);
+  const layers = soundLayers(plan);
+  for (const [i, layer] of layers.entries()) {
+    const buffer = await runStep('sound', () => media.sound(layer.url).catch(() => null), { onStep, detail: { at: i + 1, of: layers.length } });
     if (buffer) clips.push(clipFromSoundLayer(layer, buffer, plan, { volume: 1, fadeIn: 0, fadeOut: 0 }));
   }
   return clips;
@@ -155,8 +159,8 @@ async function soundClips(plan, media) {
  * no more. Answers { size, duration, seconds, frames, video: { codec,
  * hardware }, audio, fallbacks, fit }.
  */
-async function exportMp4(doc, media, shell, target, { quality, range, preset, relayout, fit = null, onAgain = null, onProgress, onStall = null, signal, hardware = true }) {
-  const { source, want, assets } = await prepare(doc, media, { range, preset, relayout, fit });
+async function exportMp4(doc, media, shell, target, { quality, range, preset, relayout, fit = null, onAgain = null, onProgress, onStall = null, onStep = null, signal, hardware = true }) {
+  const { source, want, assets } = await prepare(doc, media, { range, preset, relayout, fit, onStep });
   const readers = {};
   const videos = {};
   let fallbacks = 0;
@@ -164,26 +168,28 @@ async function exportMp4(doc, media, shell, target, { quality, range, preset, re
   let kept = false;
   try {
     const bytesByUrl = new Map();
-    for (const { key, url } of want.videos) {
+    for (const [i, { key, url }] of want.videos.entries()) {
       try {
-        if (!bytesByUrl.has(url)) bytesByUrl.set(url, new Uint8Array(await (await media.blob(url)).arrayBuffer()));
-        let reader = await FrameReader.open(bytesByUrl.get(url), { hardware });
-        if (!reader) {
-          reader = new SeekFrames(await loadVideo(key));
+        const reader = await runStep('sources', async () => {
+          if (!bytesByUrl.has(url)) bytesByUrl.set(url, new Uint8Array(await (await media.blob(url)).arrayBuffer()));
+          const read = await FrameReader.open(bytesByUrl.get(url), { hardware });
+          if (read) return read;
           fallbacks++;
-        }
+          return new SeekFrames(await loadVideo(key));
+        }, { onStep, detail: { at: i + 1, of: want.videos.length } });
         readers[key] = reader;
         videos[key] = { frame: null, width: reader.width, height: reader.height, url };
-      } catch {
-        /* a source that will not load is a clip that draws nothing */
+      } catch (err) {
+        // A machine that stopped answering is a stall, said as one; a source that will not load is a clip that draws nothing.
+        if (err?.stalled) throw err;
       }
     }
     bytesByUrl.clear();
     const canvas = document.createElement('canvas');
     const plan = buildPlan({ canvas, images: [], options: { ...source.options, quality }, layerPatches: planPatches(source), videos, assets });
     const ctx = canvas.getContext('2d');
-    const clips = await soundClips(plan, media);
-    const sound = clips.length ? await mixAudioOffline({ clips }, plan) : null;
+    const clips = await soundClips(plan, media, onStep);
+    const sound = clips.length ? await runStep('mix', () => mixAudioOffline({ clips }, plan), { onStep }) : null;
     if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError');
 
     let decoding = 0;
@@ -208,7 +214,7 @@ async function exportMp4(doc, media, shell, target, { quality, range, preset, re
         write: (bytes) => shell.fs.append({ path: file, bytes }),
         patch: (offset, bytes) => shell.fs.patch({ path: file, offset, bytes }),
       };
-      const movie = await encodeMovie({ sink, width: plan.W, height: plan.H, fps: plan.fps, duration: plan.duration, bitrate, audioBitrate, paint, sound, onProgress, onStall, signal, hardware });
+      const movie = await encodeMovie({ sink, width: plan.W, height: plan.H, fps: plan.fps, duration: plan.duration, bitrate, audioBitrate, paint, sound, onProgress, onStall, onStep: (name) => onStep?.(name, null), signal, hardware });
       const written = await shell.fs.stat({ path: file }).catch(() => null);
       return { ...movie, size: written?.size ?? movie.size };
     };
@@ -222,7 +228,7 @@ async function exportMp4(doc, media, shell, target, { quality, range, preset, re
     } else {
       out = await pass(plan.bitrate);
     }
-    await shell.fs.keepTemp({ path: temp, to: target });
+    await runStep('keep', () => shell.fs.keepTemp({ path: temp, to: target }), { onStep });
     kept = true;
     // How each source was read: decoded frame by frame, or sought in a <video> where the decoder would not take it.
     const sources = Object.entries(readers).map(([key, r]) => ({ key: key.split(/[\\/]/).pop(), how: r instanceof SeekFrames ? 'seek' : 'frames', decoded: r.decoded ?? null, restarts: r.restarts ?? null, failed: r.failed ? String(r.failed.message || r.failed) : null }));
@@ -281,6 +287,9 @@ export async function exportProject(doc, media, shell, target, { format, ...opti
       if (err?.name === 'AbortError' || options.signal?.aborted) throw err;
       // The sound is encoded on the processor already: a second go would stall the same way.
       if (err?.what === 'sound encoder') throw err;
+      // So would a step that is not the graphics encoder's or decoder's: reading, mixing, moving the file (B85).
+      if (err?.stalled && !['graphics encoder', 'decoder'].includes(err?.what)) throw err;
+      if (err?.code === 'NO_ENCODER') throw err;
       options.onSoftware?.({ stalled: Boolean(err?.stalled), decoder: err?.what === 'decoder', reason: err?.message || String(err) });
       out = await exportMp4(doc, media, shell, target, { ...options, hardware: false });
     }
@@ -550,12 +559,31 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
   );
 }
 
+/** What an export is doing at a step, in words; null for the frames, which show their speed. */
+export function stepWords(step, at = null, of = null) {
+  const counted = at && of > 1;
+  switch (step) {
+    case 'images': return t('video.export.reading-the');
+    case 'sources': return counted ? t('video.export.reading-video', { at, of }) : t('video.export.reading-the-video');
+    case 'sound': return counted ? t('video.export.reading-sound', { at, of }) : t('video.export.reading-the-sound');
+    case 'mix': return t('video.export.mixing-the-sound');
+    case 'encoder': return t('video.export.starting-the');
+    case 'sound-encode': return t('video.export.encoding-the-sound');
+    case 'file': return t('video.export.opening-file-write');
+    case 'finish': return t('video.export.finishing-the-file');
+    case 'keep': return t('video.export.moving-film-place');
+    default: return null;
+  }
+}
+
 /** The progress of an export, with Cancel: how far, and for our own export how fast and how long is left. */
-export function ExportProgress({ progress, total, fast, since = null, from = 0, note = null, stalled = null, software = false, onCancel }) {
+export function ExportProgress({ progress, total, fast, since = null, from = 0, note = null, stalled = null, software = false, step = null, stepAt = null, stepOf = null, onCancel }) {
   const elapsed = since != null ? (performance.now() - since) / 1000 : 0;
   const done = progress * total;
   const speed = fast && elapsed > 1 && progress > from ? ((progress - from) * total) / elapsed : 0;
   const left = speed > 0 ? Math.max(0, (total - done) / speed) : null;
+  // Before the first frame, the step it is at, not "Starting the encoder" for all of them (B85).
+  const stepLine = stepWords(step, stepAt, stepOf);
   return (
     <Dialog title={t('video.export.exporting')} onClose={onCancel} width={380} className="vd-export-busy" actions={<Button label={t('common.cancel')} onClick={onCancel} />}>
       <div className="vd-export-line">
@@ -568,8 +596,8 @@ export function ExportProgress({ progress, total, fast, since = null, from = 0, 
             ? t('video.export.stalled-encoder-sent', { seconds: stalled })
             : t('video.export.stalled-encoder-sent-nothing', { seconds: stalled })}</div>
       ) : fast ? (
-        <div className="vd-export-speed" data-speed={speed ? speed.toFixed(2) : ''}>
-          {speed ? t('video.export.speed-fast-plays', { speed: speed.toFixed(1), left: timecode(left) }) : t('video.export.starting-the')}
+        <div className="vd-export-speed" data-speed={speed ? speed.toFixed(2) : ''} data-step={step || ''}>
+          {speed && step !== 'finish' && step !== 'keep' ? t('video.export.speed-fast-plays', { speed: speed.toFixed(1), left: timecode(left) }) : stepLine || t('video.export.starting-the')}
         </div>
       ) : null}
     </Dialog>

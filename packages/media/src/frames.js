@@ -12,6 +12,7 @@
 
 import { readMp4, presentationTimes } from './mp4-read.js';
 import { readWebm } from './webm-read.js';
+import { ASK_MS, withDeadline } from './export.js';
 
 /**
  * The picture track of a file, as the decoder needs it: { codec,
@@ -93,10 +94,13 @@ export class FrameReader {
     }
     if (!track || !track.samples.length) return null;
     const base = { codec: track.codec, codedWidth: track.width || undefined, codedHeight: track.height || undefined, ...(track.description ? { description: track.description } : {}) };
+    // A machine that never answers is a stall, said with what it was asked (B85), not a wait for ever.
+    const askMs = options.askMs ?? ASK_MS;
     const takes = async (config) => {
       try {
-        return Boolean((await Decoder.isConfigSupported(config))?.supported);
-      } catch {
+        return Boolean((await withDeadline(Decoder.isConfigSupported(config), askMs, 'video decoder check'))?.supported);
+      } catch (err) {
+        if (err?.stalled) throw err;
         return false;
       }
     };

@@ -51,6 +51,7 @@ import Stage from './stage.js';
 import VideoRibbon, { TITLE_NAMES } from './ribbon.js';
 import Inspector from './inspector.js';
 import { ExportDialog, ExportProgress, exportProject, exportFormat, PRESET_TAGS } from './export.js';
+import { exportEnding as endingOf, exportTarget, folderOf } from './export-steps.js';
 import { NO_PICTURE } from '../../recording/has-picture.js';
 import { bitrateWords, megabytes } from '@rutba/studio/presets';
 import { CSS } from './css.js';
@@ -197,6 +198,8 @@ function VideoEditor({ app, shell, boot }) {
   // Text to speech (D-2026-11-16-01): open at the playhead it was asked at.
   const [sayAt, setSayAt] = useState(null);
   const [exporting, setExporting] = useState(null);
+  // How the last export ended: { code, step, reason, exit } (export-steps.js).
+  const [exportEnding, setExportEnding] = useState(null);
   // The last export's measure, on the editor for the checks: its time, speed and encoder.
   const [lastExport, setLastExport] = useState(null);
   // The encoders are asked once, early, so the Export box knows its format when it opens.
@@ -1228,7 +1231,7 @@ function VideoEditor({ app, shell, boot }) {
     const base = (path ? basename(path) : t('video.untitled-video')).replace(/\.[^.]+$/, '');
     // A file fitted under a size says so in its name, after where it is going.
     const tags = [PRESET_TAGS()[preset], fit ? t('video.under-size', { size: megabytes(fit.limit) }) : null].filter(Boolean).join(', ');
-    const target = await shell.dialog.save({
+    let target = await shell.dialog.save({
       title: t('video.export-video'),
       defaultPath: `${base}${tags ? ` (${tags})` : ''}.${format.ext}`,
       filters: [{ name: format.ext === 'mp4' ? t('common.mp4-video-mp4') : t('common.web-m-video'), extensions: [format.ext] }],
@@ -1238,12 +1241,21 @@ function VideoEditor({ app, shell, boot }) {
     const total = range ? range.out - range.in : projectDuration(docRef.current);
     const abort = new AbortController();
     exportAbort.current = abort;
-    setExporting({ progress: 0, total, fast: Boolean(format.fast), since: null, from: 0, note: null });
+    setExporting({ progress: 0, total, fast: Boolean(format.fast), since: null, from: 0, note: null, step: null });
+    setExportEnding(null);
+    let lastStep = null;
     // The box is drawn again a few times a second, not once a frame: the
     // window's own redraws would otherwise take the time the encoder needs.
     let shown = 0;
     try {
+      // A path given relative to the project goes beside it (B97).
+      target = exportTarget(target, path ? folderOf(path) : null);
       const out = await exportProject(docRef.current, media, shell, target, {
+        // Each step before the first frame, named on the box (B85).
+        onStep: (step, detail) => {
+          lastStep = step;
+          setExporting((e) => (e ? { ...e, step, stepAt: detail?.at ?? null, stepOf: detail?.of ?? null } : e));
+        },
         format,
         quality,
         range,
@@ -1279,6 +1291,7 @@ function VideoEditor({ app, shell, boot }) {
         } catch { /* the film is made; the list is only beside it */ }
       }
       setLastExport({ ...out, total, chapters });
+      setExportEnding(endingOf(null, lastStep));
       const size = megabytes(out.size);
       const film = out.fast
         ? t('video.exported-name-size-time', { name: basename(target), size, time: timecode(out.seconds) })
@@ -1292,6 +1305,8 @@ function VideoEditor({ app, shell, boot }) {
         toast(made, { tone: 'good', ms: 6000 });
       }
     } catch (err) {
+      // How it ended, for a script that drives the window: on .vd-editor's data-export-error (S30).
+      setExportEnding(endingOf(err, lastStep));
       if (err?.name !== 'AbortError') toast(t('video.export-stopped-reason', { reason: err?.code === NO_PICTURE ? t('common.video-encoder-gave') : err.message }), { tone: 'bad', ms: 8000 });
     } finally {
       exportAbort.current = null;
@@ -1570,7 +1585,7 @@ function VideoEditor({ app, shell, boot }) {
       }
     >
       <Content>
-        <div className="vd-editor" ref={editorRef} data-duration={duration} data-clips={doc.patches.filter((p) => p.timing).length} data-dirty={dirty ? '1' : '0'} data-copy={copyKey.current} data-starts={playStarts.current} data-export={lastExport ? JSON.stringify({ seconds: Number(lastExport.seconds.toFixed(2)), length: Number(lastExport.total.toFixed(2)), size: lastExport.size, fast: lastExport.fast, hardware: Boolean(lastExport.hardware), codec: lastExport.codec || null, audio: lastExport.audio || null, spent: lastExport.spent || null, sources: lastExport.sources || null, fit: lastExport.fit || null, chapters: lastExport.chapters || null }) : undefined}>
+        <div className="vd-editor" ref={editorRef} data-duration={duration} data-clips={doc.patches.filter((p) => p.timing).length} data-dirty={dirty ? '1' : '0'} data-copy={copyKey.current} data-starts={playStarts.current} data-export-error={exportEnding ? JSON.stringify({ code: exportEnding.code, step: exportEnding.step, reason: exportEnding.reason }) : undefined} data-export={lastExport ? JSON.stringify({ seconds: Number(lastExport.seconds.toFixed(2)), length: Number(lastExport.total.toFixed(2)), size: lastExport.size, fast: lastExport.fast, hardware: Boolean(lastExport.hardware), codec: lastExport.codec || null, audio: lastExport.audio || null, spent: lastExport.spent || null, sources: lastExport.sources || null, fit: lastExport.fit || null, chapters: lastExport.chapters || null }) : undefined}>
           <div className="vd-top">
             {intro ? (
               <Panel title={t('common.scenes')} width={272} resizable min={200} max={420}>
@@ -1748,7 +1763,7 @@ function VideoEditor({ app, shell, boot }) {
       {exportOpen ? <ExportDialog doc={doc} initialPreset={lastPreset} onClose={() => setExportOpen(false)} onExport={runExport} /> : null}
       {sayAt !== null ? <SayDialog shell={shell} doc={doc} at={sayAt} edit={edit} madeFolder={madeFolder} media={media} toast={toast} onClose={() => setSayAt(null)} onPlaced={(ids) => { setSayAt(null); setSelected(ids.slice(0, 1)); setTab('clip'); }} /> : null}
       {brandOpen ? <BrandDialog shell={shell} brand={doc.intro?.brand || brand} onClose={() => setBrandOpen(false)} onSave={saveBrand} /> : null}
-      {exporting ? <ExportProgress progress={exporting.progress} total={exporting.total} fast={exporting.fast} since={exporting.since} from={exporting.from} note={exporting.note} stalled={exporting.stalled} software={exporting.software} onCancel={() => exportAbort.current?.abort()} /> : null}
+      {exporting ? <ExportProgress progress={exporting.progress} total={exporting.total} fast={exporting.fast} since={exporting.since} from={exporting.from} note={exporting.note} stalled={exporting.stalled} software={exporting.software} step={exporting.step} stepAt={exporting.stepAt} stepOf={exporting.stepOf} onCancel={() => exportAbort.current?.abort()} /> : null}
       <style>{CSS}</style>
       <style>{METER_CSS}</style>
       <style>{LIBRARY_CSS}</style>
