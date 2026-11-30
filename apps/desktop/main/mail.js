@@ -922,6 +922,74 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
   /** The draft each window has open in Compose (service.composing), by the window's id. */
   const composingNow = new Map();
   const composingWatched = new Set();
+  /** The id a draft Mail made is known by, from its Message-ID ("draft-<id>"), or null for one made elsewhere. */
+  const draftIdOf = (m) => (String(m?.messageId || '').startsWith('draft-') ? String(m.messageId).slice(6) : null);
+  /**
+   * A draft kept here, as Save draft takes it: its recipients, subject, words
+   * with their formatting, attachments and the chain a reply carries, under
+   * the id it is known by. A picture in the words goes back in as data, as
+   * Compose puts it back when a draft is opened (pictureInline).
+   */
+  function draftFromStored(accountId, folder, id, m) {
+    const line = (v) => (Array.isArray(v) ? v : v ? [v] : []).map(addressLine).filter(Boolean).join(', ');
+    const bytesOf = (a) => store.attachmentBytes(accountId, folder, id, a.stored);
+    let html = m.html || null;
+    if (html) {
+      for (const a of (m.attachments || []).filter((x) => x.inline && x.contentId && x.stored)) {
+        try {
+          html = html.split(`cid:${a.contentId}`).join(`data:${a.type || 'application/octet-stream'};base64,${bytesOf(a).toString('base64')}`);
+        } catch { /* a picture that is not kept stays as it was named */ }
+      }
+    }
+    const attachments = [];
+    for (const a of (m.attachments || []).filter((x) => !x.inline && x.stored)) {
+      try {
+        attachments.push({ filename: a.filename || 'attachment', content: bytesOf(a), ...(a.type ? { contentType: a.type } : {}) });
+      } catch { /* one that cannot be read is left out, and the rest kept */ }
+    }
+    const draftId = draftIdOf(m);
+    return {
+      ...(draftId ? { id: draftId } : {}),
+      to: line(m.to),
+      cc: line(m.cc),
+      bcc: m.draftBcc || line(m.bcc),
+      subject: m.subject || '',
+      text: m.text || '',
+      html: html || undefined,
+      attachments,
+      inReplyTo: m.inReplyTo || undefined,
+      references: m.references?.length ? m.references : undefined,
+    };
+  }
+  /** Accounts whose older drafts have all reached the server (B61), those being taken now, and the drafts tried in this run of the program. */
+  const DRAFTS_CARRIED_KEY = 'mail.draftsCarried';
+  const carryingDrafts = new Set();
+  const carriedThisRun = new Set();
+  /**
+   * The drafts 2.27 and earlier kept here that the server has not got: made
+   * by Mail under an id with no domain ("draft-<uuid>"; 2.28 and later give
+   * theirs one), in a Drafts folder, with no UID. Answers them all (`left`)
+   * and those to try now (`now`): not on the account's line already, not
+   * open in Compose, and not tried already in this run, so a server that
+   * will not take one is asked again at the next start, not at every fetch.
+   */
+  function draftsToCarry(accountId) {
+    const onLine = new Set(store.changes(accountId).items.filter((c) => c.kind === 'draft').map((c) => `${c.folder}\u0000${c.id}`));
+    const left = [];
+    const now = [];
+    for (const f of (store.folders(accountId) || []).filter((x) => classifyFolder(x).role === 'drafts')) {
+      for (const r of store.list(accountId, f.path, { limit: 1e7 }).rows) {
+        if (r.uid != null || !/^draft-[^@]+$/.test(String(r.messageId || ''))) continue;
+        // Waiting on the line: not sent twice, and not done until the server has it.
+        left.push(r);
+        if (onLine.has(`${f.path}\u0000${r.id}`)) continue;
+        if (carriedThisRun.has(`${accountId}\u0000${r.messageId}`)) continue;
+        if (service.draftIsOpen({ accountId, folder: f.path, id: r.id, draftId: draftIdOf(r) })) continue;
+        now.push({ folder: f.path, id: r.id, messageId: r.messageId });
+      }
+    }
+    return { left, now };
+  }
   function forgetKept(draft) {
     if (draft?.keptWords) fs.rmSync(draft.keptWords, { force: true });
     for (const a of draft?.attachments || []) if (a.kept) fs.rmSync(a.kept, { force: true });
@@ -1552,6 +1620,8 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       const total = store.counts(accountId, folder || folderFor(accountId, 'inbox') || 'INBOX').total;
       // A fetch that brought nothing new can still have marks or deletions from elsewhere to show.
       if (r.added || r.changed) broadcast?.('mail:new', { accountId, folder, count: r.added || 0, filed: r.filed || null, junked: r.junked || 0 });
+      // The whole account fetched, its folders known: drafts an earlier version kept only here go to the server, in the background (B61).
+      if (!folder) service.carryOldDrafts({ accountId }).catch(() => {});
       return { added: r.added || 0, filed: r.filed || null, autoReplied: r.autoReplied || 0, junked: r.junked || 0, total };
     },
 
@@ -2209,40 +2279,63 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       const m = store.get(accountId, folder, id);
       if (!m) throw Object.assign(new Error('There is no such message.'), { code: 'not-found' });
       if (roleOf(accountId, folder) !== 'drafts') throw Object.assign(new Error('That message is not a draft in Drafts.'), { code: 'not-draft' });
-      const draftId = String(m.messageId || '').startsWith('draft-') ? String(m.messageId).slice(6) : null;
-      if (service.draftIsOpen({ accountId, folder, id, draftId })) throw Object.assign(new Error('That draft is open in Compose.'), { code: 'open' });
-      const line = (v) => (Array.isArray(v) ? v : v ? [v] : []).map(addressLine).filter(Boolean).join(', ');
+      if (service.draftIsOpen({ accountId, folder, id, draftId: draftIdOf(m) })) throw Object.assign(new Error('That draft is open in Compose.'), { code: 'open' });
       const given = (k) => Object.prototype.hasOwnProperty.call(patch, k) && patch[k] !== undefined && patch[k] !== null;
-      const bytesOf = (a) => store.attachmentBytes(accountId, folder, id, a.stored);
-      // A picture in the words goes back in as data, as Compose puts it back when a draft is opened (pictureInline).
-      let html = m.html || null;
-      if (html) {
-        for (const a of (m.attachments || []).filter((x) => x.inline && x.contentId && x.stored)) {
-          try {
-            html = html.split(`cid:${a.contentId}`).join(`data:${a.type || 'application/octet-stream'};base64,${bytesOf(a).toString('base64')}`);
-          } catch { /* a picture that is not kept stays as it was named */ }
-        }
+      const draft = draftFromStored(accountId, folder, id, m);
+      for (const k of ['to', 'cc', 'bcc', 'subject']) if (given(k)) draft[k] = String(patch[k]);
+      // New words are plain text; the old formatting goes with the old words.
+      if (given('text')) {
+        draft.text = String(patch.text);
+        draft.html = undefined;
       }
-      const attachments = [];
-      for (const a of (m.attachments || []).filter((x) => !x.inline && x.stored)) {
-        try {
-          attachments.push({ filename: a.filename || 'attachment', content: bytesOf(a), ...(a.type ? { contentType: a.type } : {}) });
-        } catch { /* one that cannot be read is left out, and the rest kept */ }
-      }
-      const draft = {
-        ...(draftId ? { id: draftId } : {}),
-        to: given('to') ? String(patch.to) : line(m.to),
-        cc: given('cc') ? String(patch.cc) : line(m.cc),
-        bcc: given('bcc') ? String(patch.bcc) : m.draftBcc || line(m.bcc),
-        subject: given('subject') ? String(patch.subject) : m.subject || '',
-        // New words are plain text; the old formatting goes with the old words.
-        text: given('text') ? String(patch.text) : m.text || '',
-        html: given('text') ? undefined : html || undefined,
-        attachments,
-        inReplyTo: m.inReplyTo || undefined,
-        references: m.references?.length ? m.references : undefined,
-      };
       return service.saveDraft({ accountId, draft, replaces: { accountId, folder, id } });
+    },
+
+    /**
+     * Drafts saved by 2.27 and earlier, which kept them on this computer only,
+     * taken to the account's server without being opened one by one (B61).
+     * Runs by itself after a fetch of the whole account, in the background,
+     * with no window and nothing asked. Each goes as Save draft sends it: to
+     * the folder the server calls Drafts, the copy here moving with it.
+     *
+     * Safe to run twice: a draft the server has (it has a UID) or that is on
+     * the account's line already is left alone, and so is one open in
+     * Compose. A draft that fails, here or at a server that will not take it
+     * (mail-sync.js leaves it here as it was), is tried again at the next
+     * start of the program. Once a run finds none left, the account is marked
+     * done and never looked at again. Answers { carried, failed, left } or
+     * why it did nothing.
+     */
+    carryOldDrafts: async ({ accountId }) => {
+      if (carryingDrafts.has(accountId)) return { skipped: 'running' };
+      if (stores.settings.get(DRAFTS_CARRIED_KEY, {})?.[accountId]) return { skipped: 'done' };
+      if (!draftsAtServer(accountId)) return { skipped: 'no-server-drafts' };
+      carryingDrafts.add(accountId);
+      try {
+        const { left, now: waiting } = draftsToCarry(accountId);
+        if (!left.length) {
+          stores.settings.set(DRAFTS_CARRIED_KEY, { ...(stores.settings.get(DRAFTS_CARRIED_KEY, {}) || {}), [accountId]: true });
+          return { carried: 0, failed: 0, left: 0 };
+        }
+        let carried = 0;
+        let failed = 0;
+        for (const d of waiting) {
+          carriedThisRun.add(`${accountId}\u0000${d.messageId}`);
+          try {
+            const m = store.get(accountId, d.folder, d.id);
+            if (!m) continue;
+            await service.saveDraft({ accountId, draft: draftFromStored(accountId, d.folder, d.id, m), replaces: { accountId, folder: d.folder, id: d.id } });
+            carried++;
+          } catch (err) {
+            failed++;
+            console.log(`     [mail] an older draft stays on this computer for now: ${err?.message || err}`);
+          }
+        }
+        if (carried) broadcast?.('mail:new', { accountId, folder: draftsAtServer(accountId), count: 0 });
+        return { carried, failed, left: left.length - carried };
+      } finally {
+        carryingDrafts.delete(accountId);
+      }
     },
 
     /** Look inside an archive without importing any of it. */
