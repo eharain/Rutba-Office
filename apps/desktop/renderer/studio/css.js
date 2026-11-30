@@ -187,7 +187,6 @@ export const STUDIO_CSS = `
 .st-src-name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .st-src-text small { font-size: 11px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-src-text small.st-src-err { color: var(--bad, #d93a40); }
-.st-src.unset .st-src-name { white-space: normal; }
 .st-src-miss { font-size: 11px; font-weight: 700; color: #a56a00; }
 .st-src-choose { flex: none; align-self: flex-start; margin-top: 3px; height: 24px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
 .st-src-choose:hover { border-color: var(--accent-line); }
@@ -195,8 +194,10 @@ export const STUDIO_CSS = `
 .st-src .st-pv-btn:hover { background: var(--sunken); color: var(--ink); }
 .st-src .st-pv-btn.on { background: transparent; color: var(--accent-text); }
 .st-src .st-pv-btn.stop { background: transparent; color: var(--ink-3); }
-.st-src .st-run, .st-src .st-more { opacity: 0; }
-.st-src:hover .st-run, .st-src:hover .st-more, .st-src:focus-within .st-run, .st-src:focus-within .st-more, .st-src.sel .st-run, .st-src.sel .st-more { opacity: 1; }
+.st-src-acts { display: flex; gap: 4px; margin-top: 3px; }
+.st-src .st-src-acts .st-pv-btn { width: auto; height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border: 1px solid var(--line-soft); background: transparent; color: var(--ink-2); font: inherit; font-size: 11.5px; }
+.st-src .st-src-acts .st-pv-btn:hover { border-color: var(--accent-line); color: var(--ink); }
+.st-src .st-src-text small.st-src-wait { white-space: normal; }
 .st-frame-head { flex: none; display: flex; align-items: baseline; gap: 10px; min-height: 22px; font-size: 13px; }
 .st-frame-size, .st-frame-hint { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .st-places { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }

@@ -23,6 +23,8 @@ function screens() {
       stdin: {
         contents: [
           "export { PropertiesColumn } from './apps/desktop/renderer/studio/properties.js';",
+          "export { SourcesColumn } from './apps/desktop/renderer/studio/sources-column.js';",
+          "export { PickRow } from './apps/desktop/renderer/studio/scene-strip.js';",
           "export { noVoiceText } from './apps/desktop/renderer/spoken/voices.js';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
@@ -88,4 +90,45 @@ test('point 9: Left, Top, Width and Height show their unit, percent of the frame
   }
   assert.match(html, /aria-label="Width, in percent of the frame"/);
   assert.doesNotMatch(html, />(Left|Top|Width|Height) %</, "the label carries no unit of its own");
+});
+
+const MEDIA = { streamOf: () => null, stillOf: () => null, imageUrl: () => '', stateOf: () => 'idle', errorOf: () => null, soundState: () => 'idle', soundError: () => null, levelOf: () => 0 };
+const drawSources = async (items) => {
+  const { SourcesColumn } = await screens();
+  return renderToStaticMarkup(React.createElement(SourcesColumn, { thumbs: {}, s: S({
+    named: { items, sounds: [] }, media: MEDIA, selected: null, setSelected: noop, missing: [], onAirIds: [], sources: [],
+    act: { live: noop, show: noop, move: noop, copyOf: noop, removeItem: noop, rename: noop, addItems: () => [], sound: noop, cameraDetails: noop },
+  }) }));
+};
+const rowOf = (html, id) => { const at = html.indexOf(`data-id="${id}"`); return html.slice(at, html.indexOf('st-more', at)); };
+
+test('point 1: each source row says in words what its buttons do, and the two states apart', async () => {
+  const cam = { id: 'c1', kind: 'camera', ref: 'cam-a', name: 'Desk camera', on: true, live: true, box: ITEM.box };
+  const camStopped = { ...cam, id: 'c2', live: false };
+  const hidden = { ...cam, id: 'c3', on: false };
+  const html = await drawSources([cam, camStopped, hidden]);
+  const shownRow = textOf(rowOf(html, 'c1'));
+  assert.match(shownRow, /\bHide\b/);
+  assert.match(shownRow, /\bStop\b/);
+  const stoppedRow = textOf(rowOf(html, 'c2'));
+  assert.match(stoppedRow, /Stopped: no picture coming in\./);
+  assert.match(stoppedRow, /\bStart\b/);
+  const hiddenRow = textOf(rowOf(html, 'c3'));
+  assert.match(hiddenRow, /\bShow\b/);
+  assert.match(textOf(html), /Not shown/, 'the hidden row sits under Not shown');
+  // The window checks find the same buttons by their classes.
+  assert.match(rowOf(html, 'c1'), /st-eye on/);
+  assert.match(rowOf(html, 'c1'), /st-run stop/);
+});
+
+test('point 2: a window not chosen yet reads as waiting for a choice, not as broken', async () => {
+  const html = await drawSources([{ id: 'w1', kind: 'window', ref: '', name: '', on: true, live: false, box: ITEM.box }]);
+  const row = rowOf(html, 'w1');
+  assert.doesNotMatch(textOf(row), /not chosen yet/);
+  assert.match(textOf(row), /Chosen when you first show it\./);
+  assert.match(textOf(row), /Choose/);
+  assert.doesNotMatch(row, /class="[^"]*\bmiss\b/, 'not marked as missing');
+  const { PickRow } = await screens();
+  const pick = renderToStaticMarkup(React.createElement(PickRow, { s: { pickRow: { kind: 'window', item: 'w1', current: '' }, sources: [], choosePick: noop, setPickRow: noop } }));
+  assert.match(textOf(pick), /Which window to show\? A new session asks once\./);
 });

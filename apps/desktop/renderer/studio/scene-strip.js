@@ -101,7 +101,7 @@ export function PickRow({ s }) {
   const items = (s.sources || []).filter((x) => x.kind === pickRow.kind);
   return (
     <div className="st-pick" role="listbox" aria-label={pickRow.kind === 'window' ? t('common.windows') : t('common.screens')}>
-      <span className="st-pick-label">{pickRow.kind === 'window' ? t('studio.scene-strip.which-window') : t('studio.scene-strip.which-screen')}</span>
+      <span className="st-pick-label">{pickRow.kind === 'window' ? t('studio.scene-strip.window-show-new') : t('studio.scene-strip.which-screen')}</span>
       {items.map((x) => (
         <button key={x.id} type="button" className={`st-pick-item${x.id === pickRow.current ? ' on' : ''}`} role="option" aria-selected={x.id === pickRow.current} data-source={x.id} data-tip={x.name} onClick={() => s.choosePick(x)}>
           {x.thumbnail ? <img src={x.thumbnail} alt="" draggable={false} /> : <Icon name={pickRow.kind === 'window' ? 'window' : 'screen'} size={22} />}

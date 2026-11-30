@@ -1,6 +1,7 @@
 // Set up's left column (A5): the sources in this scene, top of the list in
-// front, each a row with its picture, its name, an eye and a menu; what cannot
-// be found says so and offers Choose. Then the sounds, each with its level.
+// front, each a row with its picture, its name, Hide or Show and Start or
+// Stop in words, and a menu; what cannot be found says so and offers Choose.
+// Then the sounds, each with its level.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Icon, Menu, t } from '@rutba/office-ui';
@@ -92,15 +93,19 @@ export function SourcesColumn({ s, thumbs }) {
         <Thumb item={it} media={media} thumb={thumbs[it.ref]} />
         <span className="st-src-text">
           {miss ? <span className="st-src-miss">{t('studio.not-found')}</span> : null}
-          <span className="st-src-name">{unset ? t('studio.sources-column.window-not-chosen') : name}</span>
-          {it.was ? <small>{t('studio.sources-column.was-name', { name: it.was })}</small> : it.kind === 'screen' && size(it.size) ? <small>{size(it.size)}</small> : null}
+          <span className="st-src-name">{name}</span>
+          {/* A window not chosen yet is waiting for a choice, not broken (S18 point 2). */}
+          {unset ? <small className="st-src-wait">{t('studio.sources-column.chosen-first-show')}</small> : it.was ? <small>{t('studio.sources-column.was-name', { name: it.was })}</small> : it.kind === 'screen' && size(it.size) ? <small>{size(it.size)}</small> : null}
           {it.kind === 'guest' && s.guests?.enabled ? <small className="st-src-guest">{s.guests.note(it)}</small> : null}
-          {capture && !miss && state === 'error' ? <small className="st-src-err">{err}</small> : capture && !miss && !unset && !it.live ? <small>{t('studio.sources-column.stopped')}</small> : null}
+          {capture && !miss && state === 'error' ? <small className="st-src-err">{err}</small> : capture && !miss && !unset && !it.live ? <small>{t('studio.sources-column.stopped-no-picture')}</small> : null}
           {it.kind === 'netcam' && !miss && state === 'error' && media.cams?.certificateOf?.(it) ? <button type="button" className="st-src-choose st-cam-check" onClick={(e) => { e.stopPropagation(); act.cameraDetails(it); }}>{t('studio.sources-column.check-certificate')}</button> : null}
           {miss || unset ? <button type="button" className="st-src-choose" data-tip={t('studio.sources-column.choose-show')} onClick={(e) => { e.stopPropagation(); setMenu({ ...place(e), items: choices(it) }); }}>{t('common.choose')}</button> : null}
+          {/* Hide or Show, Start or Stop, in words: two states, two buttons that say what they do (S18 point 1). */}
+          <span className="st-src-acts">
+            <button type="button" className={`st-pv-btn st-eye${it.on ? ' on' : ''}`} data-tip={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} aria-label={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} onClick={(e) => { e.stopPropagation(); act.show(it.id, !it.on); }}><Icon name={it.on ? 'eyeOff' : 'eye'} size={13} />{it.on ? t('common.hide') : t('common.show')}</button>
+            {capture && !miss && !unset ? <button type="button" className={`st-pv-btn st-run${it.live ? ' stop' : ''}`} data-tip={it.live ? t('studio.sources-column.stop-picture-coming') : t('studio.sources-column.start-picture-coming')} aria-label={it.live ? t('common.stop') : t('common.start')} onClick={(e) => { e.stopPropagation(); act.live(it.id, !it.live); }}><Icon name={it.live ? 'stop' : 'play'} size={12} />{it.live ? t('common.stop') : t('common.start')}</button> : null}
+          </span>
         </span>
-        <button type="button" className={`st-pv-btn st-eye${it.on ? ' on' : ''}`} data-tip={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} aria-label={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} onClick={(e) => { e.stopPropagation(); act.show(it.id, !it.on); }}><Icon name={it.on ? 'eye' : 'eyeOff'} size={14} /></button>
-        {capture && !miss && !unset ? <button type="button" className={`st-pv-btn st-run${it.live ? ' stop' : ''}`} data-tip={it.live ? t('common.stop') : t('common.start')} aria-label={it.live ? t('common.stop') : t('common.start')} onClick={(e) => { e.stopPropagation(); act.live(it.id, !it.live); }}><Icon name={it.live ? 'stop' : 'play'} size={13} /></button> : null}
         <button type="button" className="st-pv-btn st-more" aria-haspopup="menu" data-tip={t('common.more')} aria-label={t('common.more')} onClick={(e) => { e.stopPropagation(); setMenu({ ...place(e), items: rowMenu(it) }); }}><Icon name="more" size={14} /></button>
       </div>
     );
