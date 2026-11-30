@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { replySubject, quoteMessage, replyRecipients, replyChain, replyDraft, plainOf, longDate } from '@rutba/mailbox/reply';
+import { badRecipients, recipientLine } from '@rutba/mailbox/recipients';
 import { stripTags } from '../apps/desktop/renderer/apps/mail/parts.js';
 import { createReachTools } from '../apps/desktop/main/mcp/reach-tools.js';
 
@@ -77,6 +78,9 @@ function tools({ ai = 'prepare' } = {}) {
     accounts: () => settings.get('mail.accounts', []),
     archives: () => [],
     message: async ({ accountId, folder, id }) => (accountId === 'a1' && folder === 'Inbox' && id === 'm7' ? original : null),
+    // As Mail's service makes a reply (service.replyTo) and reads recipients (service.readRecipients).
+    replyTo: async ({ accountId, folder, id, all, me, text }) => { const m = await mail.message({ accountId, folder, id }); return m ? replyDraft(m, { all, me, text }) : null; },
+    readRecipients: ({ lines }) => ({ bad: badRecipients(...lines), lines: lines.map((l) => recipientLine(l)) }),
     saveDraft: async (args) => { drafts.push(args); return { id: 'd1', folder: 'Drafts' }; },
     send: async (args) => { sent.push(args); },
   };

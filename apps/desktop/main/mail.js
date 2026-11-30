@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import { MailStore, messageKey } from '@rutba/mailbox/store';
 import { parseMessage, attachmentFileName } from '@rutba/mailbox/mime';
 import { recipientLine, recipientAddresses, badRecipients } from '@rutba/mailbox/recipients';
+import { replyDraft } from '@rutba/mailbox/reply';
 import { scan, read as readArchive, identify } from '@rutba/mailbox/import';
 import { writeMbox } from '@rutba/mailbox/mbox';
 import { markFromInternet } from '@rutba/office-shell/runs';
@@ -2269,6 +2270,28 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       }
       if (change) mailSync.kick(accountId);
       return { id, folder };
+    },
+
+    /**
+     * Lines of recipients as Mail reads them (B87), for the tools for
+     * assistants, which ask here rather than reach into Mail's engine: the
+     * recipients that are not whole addresses, and each line written as
+     * Mail writes it (a name with a comma in it quoted, so it stays one).
+     */
+    readRecipients: ({ lines = [] } = {}) => {
+      const given = (Array.isArray(lines) ? lines : [lines]).map((l) => String(l ?? '').trim());
+      return { bad: badRecipients(...given), lines: given.map((l) => recipientLine(l)) };
+    },
+
+    /**
+     * A reply to a message as Compose's Reply or Reply all makes it (S23):
+     * recipients, "Re:" once, In-Reply-To and References, and `text` above
+     * the quoted message. Null where there is no such message. Makes and
+     * keeps nothing.
+     */
+    replyTo: ({ accountId, folder, id, all = false, me = '', text = '' }) => {
+      const m = service.message({ accountId, folder, id });
+      return m ? replyDraft(m, { all: Boolean(all), me, text: String(text ?? '') }) : null;
     },
 
     /**

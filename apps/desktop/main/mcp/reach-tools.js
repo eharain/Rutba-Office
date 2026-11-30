@@ -30,8 +30,6 @@
 
 import path from 'node:path';
 import { readCalendar, dateTimeAt } from '@rutba/calendar';
-import { recipientLine, badRecipients } from '@rutba/mailbox/recipients';
-import { replyDraft } from '@rutba/mailbox/reply';
 import { STEPS, STEP_WORDS, LOCAL_BOOK, DATABASES_KEY, FOLDERS_KEY, RECORDER_KEY, stepOf, allows, refuse, folderEntries, databaseSetting } from './reach.js';
 
 const MAX_CHARS = 60000;
@@ -47,11 +45,13 @@ const stripHtml = (html) => String(html || '').replace(/<style[\s\S]*?<\/style>|
 /**
  * Every recipient a whole address, or nothing is made (B87): a bare word in a
  * draft went out with the account's own domain put after it by the server.
- * A name with a comma in it is still one recipient (recipients.js).
+ * A name with a comma in it is still one recipient. Mail reads them
+ * (service.readRecipients), so the rule is the one Compose and Send keep, and
+ * the tools do not reach into Mail's engine: answers each line as Mail writes it.
  */
-function checkRecipients(...lines) {
-  const bad = badRecipients(...lines);
-  if (!bad.length) return;
+async function checkRecipients(mail, ...lines) {
+  const { bad, lines: written } = await mail.readRecipients({ lines });
+  if (!bad.length) return written;
   throw Object.assign(new Error(`${bad.join(', ')} ${bad.length === 1 ? 'is' : 'are'} not a whole address, so nothing was made. Write each recipient as name@example.com or Name <name@example.com>, separated by commas.`), { refusal: true });
 }
 const notThere = (what, name) => Object.assign(new Error(`Rutba Office has no ${what} called ${name}. list_allowed names those the AI tools may use.`), { refusal: true });
@@ -358,13 +358,12 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
   };
 
   /** The outgoing message as Mail keeps a draft. */
-  const draftOf = (args) => {
-    const lines = { to: words(args.to), cc: words(args.cc), bcc: words(args.bcc) };
-    checkRecipients(lines.to, lines.cc, lines.bcc);
+  const draftOf = async (args) => {
+    const [to, cc, bcc] = await checkRecipients(mail, words(args.to), words(args.cc), words(args.bcc));
     return {
-      to: recipientLine(lines.to),
-      cc: recipientLine(lines.cc) || undefined,
-      bcc: recipientLine(lines.bcc) || undefined,
+      to,
+      cc: cc || undefined,
+      bcc: bcc || undefined,
       subject: words(args.subject),
       text: String(args.text ?? ''),
       attachments: (Array.isArray(args.attachments) ? args.attachments : []).map(attachment),
@@ -515,7 +514,7 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
     create_draft: async (args) => {
       const thing = mailOf(args.account, 'prepare');
       if (thing.kind !== 'mail') throw refuse(thing.kind, thing.name, thing.step, 'prepare');
-      const draft = draftOf(args);
+      const draft = await draftOf(args);
       await mail.saveDraft({ accountId: thing.id, draft });
       return { result: text(`Kept a draft in ${thing.name}'s Drafts, on this computer, for the person to look at. Nothing was sent.`), log: thing };
     },
@@ -524,11 +523,10 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
     create_reply: async (args) => {
       const thing = mailOf(args.account, 'prepare');
       if (thing.kind !== 'mail') throw refuse(thing.kind, thing.name, thing.step, 'prepare');
-      const m = await mail.message({ accountId: thing.id, folder: args.folder, id: args.id });
-      if (!m) throw notThere('message', args.id);
-      const r = replyDraft(m, { all: Boolean(args.all), me: thing.name, text: String(args.text ?? '') });
+      const r = await mail.replyTo({ accountId: thing.id, folder: args.folder, id: args.id, all: Boolean(args.all), me: thing.name, text: String(args.text ?? '') });
+      if (!r) throw notThere('message', args.id);
       if (!r.to) throw Object.assign(new Error('That message has no sender to reply to, so nothing was made.'), { refusal: true });
-      const draft = draftOf({ to: r.to, cc: [r.cc, words(args.cc)].filter(Boolean).join(', '), bcc: args.bcc, subject: r.subject, text: r.text, attachments: args.attachments });
+      const draft = await draftOf({ to: r.to, cc: [r.cc, words(args.cc)].filter(Boolean).join(', '), bcc: args.bcc, subject: r.subject, text: r.text, attachments: args.attachments });
       draft.inReplyTo = r.inReplyTo || undefined;
       draft.references = r.references.length ? r.references : undefined;
       await mail.saveDraft({ accountId: thing.id, draft });
@@ -544,8 +542,7 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       const patch = {};
       for (const k of fields) patch[k] = args[k];
       for (const k of ['to', 'cc', 'bcc'].filter((x) => x in patch)) {
-        checkRecipients(patch[k]);
-        patch[k] = recipientLine(words(patch[k]));
+        [patch[k]] = await checkRecipients(mail, words(patch[k]));
       }
       if ('to' in patch && !patch.to) throw Object.assign(new Error('A draft needs someone to go to, so it was not changed.'), { refusal: true });
       if ('subject' in patch) patch.subject = words(patch.subject);
@@ -567,7 +564,7 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
 
     send_message: async (args) => {
       const thing = mailOf(args.account, 'act');
-      const draft = draftOf(args);
+      const draft = await draftOf(args);
       if (!draft.to) throw Object.assign(new Error('A message needs someone to go to.'), { refusal: true });
       const keep = async () => {
         await mail.saveDraft({ accountId: thing.id, draft });

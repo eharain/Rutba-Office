@@ -59,7 +59,8 @@ test('recipients that are not whole addresses are named as written', () => {
 function tools() {
   const drafts = [];
   const settings = { get: (k, f) => (k === 'mail.accounts' ? [{ id: 'a1', email: 'me@home.example', name: 'Me', ai: 'prepare' }] : f), set() {} };
-  const mail = { accounts: () => settings.get('mail.accounts', []), archives: () => [], saveDraft: async (args) => { drafts.push(args); return { id: 'd1' }; } };
+  // Mail reads the recipients for the tools (service.readRecipients), by these same rules.
+  const mail = { accounts: () => settings.get('mail.accounts', []), archives: () => [], readRecipients: ({ lines }) => ({ bad: badRecipients(...lines), lines: lines.map((l) => recipientLine(l)) }), saveDraft: async (args) => { drafts.push(args); return { id: 'd1' }; } };
   const reach = createReachTools({ settings, mail, confirm: { ask: async () => ({}) }, files: { readable: (p) => p } });
   return { reach, drafts };
 }

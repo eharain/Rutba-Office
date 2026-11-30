@@ -175,6 +175,7 @@ test('edit_draft through the tools: checked as create_draft is, and plain about 
     const mail = {
       accounts: () => s.service.accounts().map((a) => ({ ...a, ai: step.value })),
       archives: () => [],
+      readRecipients: (a) => s.service.readRecipients(a),
       editDraft: async (a) => { const out = await s.service.editDraft(a); await s.service.flushChanges({ accountId: s.accountId }); return out; },
     };
     const reach = createReachTools({ settings, mail, confirm: { ask: async () => ({}) }, files: { readable: (p) => p } });

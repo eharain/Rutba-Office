@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createReachTools } from '../apps/desktop/main/mcp/reach-tools.js';
+import { badRecipients, recipientLine } from '@rutba/mailbox/recipients';
 import { createConfirmations } from '../apps/desktop/main/mcp/confirm.js';
 import { createChannelServer, createChannelClient, CHANNEL_FILE } from '../apps/desktop/main/mcp/channel.js';
 import { createTools, READERS } from '../apps/desktop/main/mcp/tools.js';
@@ -47,6 +48,8 @@ function fakeMail(settings) {
     attachment: () => ({ id: 'b1', name: 'invoice.txt', type: 'text/plain' }),
     attachmentText: () => ({ name: 'invoice.txt', text: 'Total: 42.00' }),
     saveDraft: async (args) => { drafts.push(args); return { id: `d${drafts.length}` }; },
+    // Mail reads the recipients for the tools (service.readRecipients), by these same rules.
+    readRecipients: ({ lines }) => ({ bad: badRecipients(...lines), lines: lines.map((l) => recipientLine(l)) }),
     send: async (args) => { sent.push(args); return { messageId: `s${sent.length}` }; },
   };
   return { mail, sent, drafts };
