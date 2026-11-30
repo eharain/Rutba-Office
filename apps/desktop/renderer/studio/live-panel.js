@@ -1,7 +1,12 @@
 // The Live panel (A3): a bar across the top with the streams and the one Go
 // live button, which stays in its place and becomes End broadcast; On air
-// large with the scenes under it; Preview first puts a smaller Next left of
-// it, and Take (Space) sends it on air. Auto is one menu.
+// large with the scenes under it; a click on a scene puts it On air, or In
+// Next (once Preview first), a smaller Next left of On air, and Take (Space)
+// sends it on air. Auto is one menu.
+//
+// S18 points 21 and 22: the row over the scenes says in one choice where a
+// click on a scene goes, and keeps how it goes (the transition, Auto) apart at
+// its right; Keep a copy and its shape sit together in the bottom bar.
 //
 // The bar is the window's (live-bar.js, kept going while Set up is open, or the
 // broadcast would end with the panel) and only shown here.
@@ -76,9 +81,15 @@ export function LivePanel({ s }) {
           <TypedSpeech s={s} />
           <div className="st-scenes-head">
             <span className="st-scenes-label">{t('common.scenes')}</span>
-            <span className="st-scenes-hint">{holding ? t('studio.live-panel.click-puts-next') : t('studio.live-panel.click-puts-air')}</span>
+            <span className="st-click-to">
+              <span className="st-click-label">{t('studio.live-panel.click-puts')}</span>
+              {/* A click on the group itself, as the window checks give, turns it the other way. */}
+              <span className="st-preview-btn" data-on={stack.previewFirst ? '1' : '0'} onClick={(e) => { if (e.target === e.currentTarget) s.togglePreview(); }}>
+                <Seg value={stack.previewFirst ? 'next' : 'air'} options={[['air', t('studio.live-panel.on-air')], ['next', t('studio.live-panel.in-next')]]} label={t('studio.live-panel.click-scene-puts')} className="st-click-seg" onChange={(v) => { if ((v === 'next') !== Boolean(stack.previewFirst)) s.togglePreview(); }} />
+              </span>
+              <span className="st-scenes-hint">{t('studio.live-panel.keys-1-9')}</span>
+            </span>
             <span className="st-dock-gap" />
-            <label className="st-check st-preview-btn"><input type="checkbox" checked={stack.previewFirst} onChange={s.togglePreview} />{t('studio.live-panel.preview-first')}</label>
             {!holding ? transition : null}
             <Button label={AUTO_LABEL(stack.auto, stack.rotate.every)} dropdown className={`st-auto${stack.auto !== 'off' ? ' on' : ''}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAutoMenu({ x: r.left, y: r.top - 8 - autoItems.length * 32 }); }} />
           </div>
@@ -88,9 +99,11 @@ export function LivePanel({ s }) {
         </div>
       </div>
       <BottomBar s={s}>
-        <Toggle on={s.settings.liveCopy && !s.noCopy} label={t('studio.live-panel.keep-a-copy')} disabled={live || s.noCopy} className="st-keep-copy" onChange={(v) => s.change({ liveCopy: v })} />
+        <span className={`st-copy-group${s.settings.liveCopy && !s.noCopy ? ' on' : ''}`}>
+          <Toggle on={s.settings.liveCopy && !s.noCopy} label={t('studio.live-panel.keep-a-copy')} disabled={live || s.noCopy} className="st-keep-copy" onChange={(v) => s.change({ liveCopy: v })} />
+          {s.settings.liveCopy && !s.noCopy ? <Seg value={s.settings.liveCopyShape} options={[['wide', t('common.wide')], ['tall', t('common.tall')]]} label={t('studio.live-panel.shape-copy')} className="st-copy-shape" disabled={live} onChange={(v) => s.change({ liveCopyShape: v })} /> : null}
+        </span>
         {s.noCopy ? <span className="st-no-copy" role="note">{noCopyText()}</span> : null}
-        {s.settings.liveCopy && !s.noCopy ? <Seg value={s.settings.liveCopyShape} options={[['wide', t('common.wide')], ['tall', t('common.tall')]]} label={t('studio.live-panel.shape-copy')} className="st-copy-shape" disabled={live} onChange={(v) => s.change({ liveCopyShape: v })} /> : null}
         <PictureButton s={s} />
       </BottomBar>
       {autoMenu ? <Menu x={autoMenu.x} y={Math.max(40, autoMenu.y)} items={autoItems} onClose={() => setAutoMenu(null)} /> : null}

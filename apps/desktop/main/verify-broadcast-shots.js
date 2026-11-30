@@ -88,7 +88,7 @@ export async function verifyBroadcastShots(h, { dir }) {
     await takeWith('cut', 80);
     const cutNow = await air();
     const cut = await ok(until(async () => { const a = await air(); return a.ids === 'camera-2' && a.scene === 'cam:camera-2'; }, 'the side camera on air', 4000));
-    check('broadcast shots: with Preview first on a shot picked waits beside the one on air, and Take on Cut puts it on air at once, with no fade',
+    check('broadcast shots: with a click putting a scene In Next, a shot picked waits beside the one on air, and Take on Cut puts it on air at once, with no fade',
       waiting && stillOn.ids.split(' ').length === 2 && stillOn.scene === 'wide' && cut && cutNow.fading === '0',
       JSON.stringify({ waiting, stillOn, cutNow, next: await next() }));
     await pick('cam:camera-1');

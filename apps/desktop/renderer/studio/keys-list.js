@@ -19,7 +19,7 @@ export function studioKeys({ isLive, stopKey = '' }) {
     { keys: '1 … 9', what: t('studio.keys-list.put-scene-1'), where: main },
     ...(isLive ? [
       { keys: 'B', what: t('studio.back-soon'), where: main },
-      { keys: t('common.space'), what: t('studio.keys-list.take-put-scene'), where: t('studio.keys-list.panel-preview-first', { panel: main }) },
+      { keys: t('common.space'), what: t('studio.keys-list.take-put-scene'), where: t('studio.keys-list.panel-click-puts', { panel: main }) },
     ] : []),
     { keys: 'Ctrl+Z', what: t('studio.keys-list.undo-change-made'), where: t('studio.window.set-up') },
     { keys: 'Ctrl+Y', what: t('studio.keys-list.redo-change-made'), where: t('studio.window.set-up') },

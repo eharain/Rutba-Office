@@ -436,3 +436,22 @@ test('point 20: Go live counts down, as Record does, with Cancel', () => {
   assert.match(bar, /if \(count != null && \(!model\.canGo \|\| blocked\)\) setCount\(null\);/);
   assert.match(studio('window.js'), /countdown=\{settings\.countdown\}/);
 });
+
+test('points 21, 22: where a click on a scene goes is one plain choice, and Keep a copy sits with its shape', async () => {
+  const { t } = await screens();
+  const panel = studio('live-panel.js');
+  // One choice, worded as what a click does, in place of the Preview first box and the hint that changed with it.
+  assert.equal(t('studio.live-panel.click-puts'), 'A click puts it');
+  assert.equal(t('studio.live-panel.in-next'), 'In Next');
+  assert.equal(t('studio.live-panel.keys-1-9'), 'or keys 1 to 9');
+  assert.match(panel, /<Seg value=\{stack\.previewFirst \? 'next' : 'air'\} options=\{\[\['air', t\('studio\.live-panel\.on-air'\)\], \['next', t\('studio\.live-panel\.in-next'\)\]\]\}/);
+  assert.match(panel, /onChange=\{\(v\) => \{ if \(\(v === 'next'\) !== Boolean\(stack\.previewFirst\)\) s\.togglePreview\(\); \}\}/);
+  assert.doesNotMatch(panel, /type="checkbox"/);
+  // .st-preview-btn, clicked as the window checks do, still turns it the other way.
+  assert.match(panel, /<span className="st-preview-btn" data-on=\{stack\.previewFirst \? '1' : '0'\} onClick=\{\(e\) => \{ if \(e\.target === e\.currentTarget\) s\.togglePreview\(\); \}\}>/);
+  // What a click goes on with stays apart, after the gap.
+  assert.ok(panel.indexOf('st-click-to') < panel.indexOf('st-dock-gap') && panel.indexOf('st-dock-gap') < panel.indexOf('{!holding ? transition : null}'));
+  // Keep a copy and its shape in one group.
+  assert.match(panel, /<span className=\{`st-copy-group[\s\S]*?className="st-keep-copy"[\s\S]*?className="st-copy-shape"[\s\S]*?<\/span>/);
+  assert.equal(t('studio.keys-list.panel-click-puts', { panel: 'Live' }), 'Live, when a click puts a scene In Next');
+});

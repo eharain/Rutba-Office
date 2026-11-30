@@ -86,6 +86,10 @@ export const STUDIO_CSS = `
 .st-scenes { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; padding: 2px 2px 6px; }
 .st-scenes-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
 .st-scenes-hint { color: var(--ink-3); font-size: 12px; }
+.st-click-to { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+.st-preview-btn { display: inline-flex; }
+.st-copy-group { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: var(--r-2); }
+.st-copy-group.on { background: var(--sunken); }
 .st-dock-gap { flex: 1; }
 .st-scenes-label { font-size: 11px; color: var(--ink-3); margin-inline-end: 4px; }
 .st-scene { flex: none; width: 172px; display: flex; flex-direction: column; gap: 0; padding: 0; border-radius: var(--r-2); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; cursor: pointer; overflow: hidden; text-align: start; }
