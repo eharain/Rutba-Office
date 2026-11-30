@@ -40,6 +40,14 @@ function calibration() {
 }
 calibration();
 
+// The stretch has a ceiling: eight times the quiet limit, however loaded the computer. A reader made
+// hundreds of times slower (once for every character) is then still a failure, not explained away (R6).
+const MOST_STRETCH = 8;
+/** How many times its quiet limit a run may take, from the calibration's time before and after it. */
+function stretchOf(before, after) {
+  return Math.min(MOST_STRETCH, Math.max(1, (before + after) / 2 / QUIET));
+}
+
 /**
  * Runs it and says how long it took, against a limit in milliseconds on a
  * quiet computer. A reader that refuses is timed too: "refused, quickly"
@@ -56,12 +64,19 @@ function within(ms, fn) {
     refused = err;
   }
   const took = performance.now() - t;
-  const slower = Math.max(1, (before + calibration()) / 2 / QUIET);
+  const slower = stretchOf(before, calibration());
   assert.ok(took < ms * slower, `took ${took.toFixed(0)} ms, over ${ms} ms on a quiet computer (the calibration ran ${slower.toFixed(1)} times as long as on a quiet one)`);
   if (refused) throw refused;
   return out;
 }
 const sentence = /^This (file|page|document) [a-z ]+\.$/;
+
+test('the limits stretch for a busy computer, never shorter and never past eight times (R6)', () => {
+  assert.equal(stretchOf(40, 60), 1, 'a quiet computer: the limits as they are');
+  assert.equal(stretchOf(160, 160), 2);
+  assert.equal(stretchOf(80 * 50, 80 * 70), 8, 'a computer sixty times slower still gets eight times, no more');
+  assert.equal(stretchOf(Infinity, 0), 8);
+});
 
 test('RTF: groups nested past reason are refused in a sentence', () => {
   assert.throws(() => within(3000, () => readRtfDocument(`{\\rtf1 ${'{'.repeat(200000)}x`)), (e) => e.name === 'Error' && sentence.test(e.message));
