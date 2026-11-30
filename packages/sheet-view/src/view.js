@@ -3644,6 +3644,39 @@ export class SheetView {
   }
 
   /**
+   * Ctrl+A, and the select-all corner above row 1 (B69). As in Excel, Ctrl+A
+   * in a block of data selects the block (a table, the whole table) and a
+   * second Ctrl+A the sheet; in an empty cell, and from the corner, it is
+   * the sheet at once. The sheet is selected as a row or column header's
+   * press selects its line: every row and column, reaching as far as the
+   * cells in use. The active cell stays where it was.
+   */
+  selectAll({ whole = false } = {}) {
+    this.history.break();
+    const { row, col } = this.selection.active;
+    const now = this.selection.range;
+    if (!whole && !this.selection.isMultiple && this.isFilled(row, col)) {
+      const table = this._tableAt(row, col);
+      const block = table ? { top: table.top, left: table.left, bottom: table.bottom, right: table.right } : this._currentRegion(row, col);
+      const same = block.top === now.top && block.left === now.left && block.bottom === now.bottom && block.right === now.right;
+      const lone = block.top === block.bottom && block.left === block.right;
+      if (!same && !lone) {
+        this.selection.collapseTo(block.top, block.left);
+        this.selection.extendTo(block.bottom, block.right);
+        this.selection.active = { row, col };
+        return this;
+      }
+    }
+    const maxRow = Math.max(this.bounds.maxRow, now.bottom);
+    const maxCol = Math.max(this.bounds.maxCol, now.right);
+    this.selection.collapseTo(0, 0);
+    this.selection.extendTo(maxRow, maxCol);
+    this.selection.active = { row, col };
+    this._noteLines('row', false);
+    return this;
+  }
+
+  /**
    * A row's or a column's header was pressed: the selection is those whole
    * rows or columns, though it reaches only as far as the cells in use. Noted
    * against the selection as it now stands, so that any other change to the

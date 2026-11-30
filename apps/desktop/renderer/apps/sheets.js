@@ -3842,6 +3842,16 @@ export default function Sheets({ app, shell, boot }) {
             >
               <div className={`sh-corner${gutW || gutH ? ' outlined' : ''}`}>
                 {gutW || gutH ? levelButtons() : null}
+                {/* The select-all corner, where the headings meet, as Excel's (B69). */}
+                <button
+                  type="button"
+                  className="sh-select-all"
+                  aria-label={t('common.select-all')}
+                  data-tip={t('common.select-all')}
+                  style={{ width: model.headerWidth, height: model.headerHeight }}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => dispatch({ op: 'selectAll', whole: true })}
+                />
               </div>
 
               <div className="sh-colheads" style={{ height: model.headerHeight + gutH }}>
@@ -4976,6 +4986,17 @@ const CSS = `
   border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
   grid-row: 1; grid-column: 1;
 }
+/* The select-all corner: the inner corner where the headings meet, its
+   triangle in the bottom right as Excel draws it. */
+.sh-select-all {
+  position: absolute; right: 0; bottom: 0; padding: 0; border: 0; background: transparent; cursor: cell;
+}
+.sh-select-all::after {
+  content: ''; position: absolute; right: 3px; bottom: 3px; width: 0; height: 0;
+  border-left: 9px solid transparent; border-bottom: 9px solid var(--ink-3);
+}
+.sh-select-all:hover::after { border-bottom-color: var(--ink-2); }
+.sh-select-all:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sh-colheads { position: sticky; top: 0; z-index: 3; grid-row: 1; grid-column: 2; }
 .sh-rowheads { position: sticky; left: 0; z-index: 3; grid-row: 2; grid-column: 1; background: var(--chrome); }
 .sh-cells { grid-row: 2; grid-column: 2; }

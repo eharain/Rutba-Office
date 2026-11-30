@@ -2701,6 +2701,8 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     select: (v, a) => v.select(a.row, a.col, { extend: a.extend, add: a.add }),
     selectRow: (v, a) => v.selectRow(a.row, { extend: a.extend, add: a.add }),
     selectColumn: (v, a) => v.selectColumn(a.col, { extend: a.extend, add: a.add }),
+    // Ctrl+A, and the corner above row 1 (whole: the sheet at once).
+    selectAll: (v, a) => v.selectAll({ whole: Boolean(a?.whole) }),
     move: (v, a) => v.moveSelection(a.direction, a),
     // Home, Ctrl+Home and Ctrl+End, Shift stretching the selection there.
     homeEnd: (v, a) => v.homeEnd(a.to, { extend: Boolean(a.extend) }),
