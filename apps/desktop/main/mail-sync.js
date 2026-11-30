@@ -89,8 +89,9 @@ const uidSet = (uids) => [...new Set(uids)].sort((a, b) => a - b).join(',');
  * @param {(accountId: string, arrived: {folder: string, ids: string[]}[]) => Promise<object>} [o.arrived] run over what a fetch brought, before the line is replayed again
  * @param {(accountId: string, capabilities: Map) => void} [o.seen] what the server said it offers, each fetch
  * @param {(event: string, payload: object) => void} [o.broadcast]
+ * @param {(accountId: string, change: object) => void} [o.labelEmptied] a label's mail moved at the server (emptyLabel), told only once the move has gone through
  */
-export function createMailSync({ store, account: liveAccount, connect, describe, arrived: onArrived = null, seen = null, broadcast = null }) {
+export function createMailSync({ store, account: liveAccount, connect, describe, arrived: onArrived = null, seen = null, broadcast = null, labelEmptied = null }) {
   const chains = new Map();
   const waiting = new Map();
   const kicks = new Map();
@@ -496,6 +497,13 @@ export function createMailSync({ store, account: liveAccount, connect, describe,
       }
     } finally {
       lock.release();
+    }
+    // Moved: only now is the person's yes done with (mail.js keeps it so). A move refused above
+    // (the label renumbered, the server saying no) tells nothing, and the offer comes again.
+    try {
+      labelEmptied?.(accountId, change);
+    } catch {
+      // The move stands whatever keeping the answer did.
     }
     if (change.deleteEmpty) {
       const status = await client.status(change.folder, { messages: true });

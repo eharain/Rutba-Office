@@ -171,6 +171,37 @@ test('a server that will not move them: said, and nothing lost', async () => {
     const words = syncProblemWords(problem.payload);
     assert.match(words, /Archive/);
     assert.match(words, /All Mail/);
+    // Not kept as moved: the offer comes again at the next start (R11).
+    assert.equal(s.stores.settings.get('mail.archiveLabel', {})[s.accountId], undefined);
+    assert.equal((await s.make().archiveLabelOffer({ accountId: s.accountId })).count, 3);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a label renumbered at the server since it was counted: nothing moves, and the person is asked again, not told it moved (R11)', async () => {
+  const s = await setUp();
+  try {
+    assert.equal((await s.service.archiveLabelOffer({ accountId: s.accountId })).count, 3);
+    s.server.renumber('Archive');
+    const r = await s.service.archiveLabelAnswer({ accountId: s.accountId, answer: 'move', deleteLabel: true });
+    assert.deepEqual(r, { answer: 'move', count: 3, deleteLabel: true });
+    // While the move waits on the line, it is not offered.
+    assert.equal(await s.service.archiveLabelOffer({ accountId: s.accountId }), null);
+    await s.service.flushChanges({ accountId: s.accountId });
+    assert.equal(s.at('Archive').length, 3, 'nothing moved');
+    assert.equal(s.at('[Gmail]/All Mail').length, 0);
+    assert.ok(s.server.folders().includes('Archive'), 'and the label stays');
+    assert.ok(!s.server.heard.some((l) => / MOVE /.test(l)));
+    assert.equal(s.heard.find((h) => h.event === 'mail:syncProblem')?.payload.kind, 'emptyLabel');
+    assert.equal(s.stores.settings.get('mail.archiveLabel', {})[s.accountId], undefined, 'not kept as moved');
+    const next = s.make();
+    assert.equal((await next.archiveLabelOffer({ accountId: s.accountId })).count, 3, 'offered again at the next start');
+    // Counted again, under the label's new numbers, the yes goes through, and only then is it kept as moved.
+    await s.answer({ answer: 'move', deleteLabel: true }, next);
+    assert.equal(s.at('[Gmail]/All Mail').length, 3);
+    assert.equal(s.stores.settings.get('mail.archiveLabel', {})[s.accountId], 'moved');
+    assert.equal(await s.make().archiveLabelOffer({ accountId: s.accountId }), null);
   } finally {
     await s.close();
   }

@@ -493,6 +493,9 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
     account: (id) => live(id),
     connect: imapFor,
     broadcast,
+    // A label's mail moved to All Mail (B62): the person's yes is kept as done only now, so a move
+    // the server refused, or one stopped by the label renumbered since it was counted, is offered again.
+    labelEmptied: (accountId) => stores.settings.set(ARCHIVE_LABEL_KEY, { ...(stores.settings.get(ARCHIVE_LABEL_KEY, {}) || {}), [accountId]: 'moved' }),
     describe: (f) => ({ path: f.path, name: f.name, delimiter: f.delimiter || '/', specialUse: f.specialUse || null, ...classifyFolder({ name: f.name, path: f.path, specialUse: f.specialUse }) }),
     // A Gmail server says so in its capabilities: it keeps its own Sent copies.
     seen: (accountId, capabilities) => {
@@ -2434,7 +2437,8 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       if (!offer) throw new Error('Mail has not counted the mail under that label yet.');
       const queued = mailSync.record(accountId, { kind: 'emptyLabel', folder: offer.label, to: offer.allMail, uidNext: offer.uidNext, labelValidity: offer.uidValidity, deleteEmpty: Boolean(deleteLabel), counted: offer.messages });
       if (!queued) throw new Error('This account has no server to move them at.');
-      stores.settings.set(ARCHIVE_LABEL_KEY, { ...answered(), [accountId]: 'moved' });
+      // Not kept as 'moved' here: that waits for the move to go through (labelEmptied above). While it
+      // waits on the line, no offer is made (archiveLabelOffer); refused, it is offered again.
       archiveOffers.delete(accountId);
       mailSync.kick(accountId);
       return { answer, count: offer.messages, deleteLabel: Boolean(deleteLabel) };
