@@ -29,14 +29,30 @@ const ShapeIcon = ({ shape }) => (shape === 'wide'
   ? <svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true"><rect x="1" y="1" width="18" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
   : <svg width="12" height="20" viewBox="0 0 12 20" aria-hidden="true"><rect x="1" y="1" width="10" height="18" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>);
 
-function Tile({ tile, platforms, onToggle, onAddKey }) {
+/**
+ * What went wrong with a stream, in words that say which (S18 point 26): the
+ * platform turned the key down (said once, not tried again), the address could
+ * not be used, or the server is not answering (tried again). Empty while well.
+ * @param {string} name  the stream's name and platform
+ * @param {{ state: string }} tile  from barModel
+ * @param {{ refused?: boolean }} [said]  what the broadcast says of it
+ */
+export function streamTrouble(name, tile, said) {
+  if (tile.state === 'refused') return said?.refused
+    ? t('studio.live-bar.name-platform-turned', { name })
+    : t('studio.live-bar.name-server-address', { name });
+  if (tile.state === 'retrying') return t('studio.live-bar.name-server-not', { name });
+  return '';
+}
+
+function Tile({ tile, said, platforms, onToggle, onAddKey }) {
   const d = tile.stream;
-  const word = { off: t('common.off'), on: t('common.on'), live: t('common.live'), retrying: t('studio.live-bar.retrying'), nokey: t('common.add-key'), refused: t('common.add-key') }[tile.state];
+  const word = { off: t('common.off'), on: t('common.on'), live: t('common.live'), retrying: t('studio.live-bar.retrying'), nokey: t('common.add-key'), refused: said?.refused ? t('studio.live-bar.new-key') : t('common.check') }[tile.state];
   const name = `${d.name}, ${platformName(d.platform, platforms)}`;
   const label = tile.state === 'nokey' ? t('studio.live-bar.name-needs-key', { name }) : `${name}, ${word}`;
   const tone = tile.state === 'live' ? ' ok' : tile.state === 'retrying' || tile.state === 'nokey' || tile.state === 'refused' ? ' wn' : tile.state === 'on' ? ' b' : '';
   const noKey = tile.state === 'nokey';
-  const tip = tile.state === 'refused' ? `${name}: ${t('studio.live-bar.could-not-connect')}` : label;
+  const tip = streamTrouble(name, tile, said) || label;
   return (
     <div className={`lv-tile${tile.on ? ' on' : ''}`} data-id={d.id} data-state={tile.state} data-on={tile.on ? '1' : '0'}>
       <button type="button" className="lv-tile-go" aria-pressed={noKey ? undefined : tile.on} aria-label={label} title={tip} onClick={() => (noKey ? onAddKey(d.id) : onToggle(d.id))}>
@@ -48,13 +64,13 @@ function Tile({ tile, platforms, onToggle, onAddKey }) {
   );
 }
 
-function Group({ group, label, platforms, onToggleGroup, onToggle, onAddKey }) {
+function Group({ group, label, said, platforms, onToggleGroup, onToggle, onAddKey }) {
   return (
     <div className="lv-grp" role="group" aria-label={label}>
       <button type="button" className={`lv-shape${group.on ? ' on' : ''}`} data-shape={group.shape} aria-pressed={group.on} aria-label={label} title={label} onClick={() => onToggleGroup(group.shape)}>
         <ShapeIcon shape={group.shape} />{group.shape === 'wide' ? t('common.wide') : t('common.tall')}
       </button>
-      {group.tiles.map((x) => <Tile key={x.id} tile={x} platforms={platforms} onToggle={onToggle} onAddKey={onAddKey} />)}
+      {group.tiles.map((x) => <Tile key={x.id} tile={x} said={said?.get(x.id)} platforms={platforms} onToggle={onToggle} onAddKey={onAddKey} />)}
     </div>
   );
 }
@@ -108,6 +124,22 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   const model = useMemo(() => barModel({ streams, on, status: status.destinations, open }), [streams, on, status, open]);
 
   const setPhase = useCallback((p, at = 0) => { setPhaseState(p); onPhase?.(p, at); }, [onPhase]);
+  const said = useMemo(() => new Map(status.destinations.map((x) => [x.id, x])), [status]);
+
+  // A stream that stops for good is said once, with the way to mend it (S18 point 26).
+  const told = useRef(new Set());
+  useEffect(() => {
+    if (!open) { told.current.clear(); return; }
+    for (const tile of model.tiles) {
+      if (tile.state !== 'refused' || told.current.has(tile.id)) continue;
+      told.current.add(tile.id);
+      const d = tile.stream;
+      const text = streamTrouble(`${d.name}, ${platformName(d.platform, platforms)}`, tile, said.get(tile.id));
+      toast(text, { tone: 'bad', ms: 12000, action: said.get(tile.id)?.refused
+        ? { label: t('studio.live-bar.paste-new-key'), run: () => setDialog({ start: { id: d.id } }) }
+        : { label: t('common.my-streams'), run: () => setDialog({ start: { id: d.id } }) } });
+    }
+  }, [open, model, said, platforms, toast]);
 
   // My streams and what can be chosen, kept as they change.
   const setList = useCallback((list) => {
@@ -241,9 +273,9 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     <div className="lv-bar" role="group" aria-label={t('studio.live-bar.where-it-goes')} data-air={model.air}>
       <span className={`lv-air ${model.air}`}>{model.air === 'live' ? <i /> : null}{airWord}</span>
       <div className="lv-bar-streams">
-        <Group group={model.wide} label={t('studio.live-bar.wide-streams')} platforms={platforms} onToggleGroup={onToggleGroup} onToggle={onToggle} onAddKey={(id) => setDialog({ start: { id } })} />
+        <Group group={model.wide} label={t('studio.live-bar.wide-streams')} said={said} platforms={platforms} onToggleGroup={onToggleGroup} onToggle={onToggle} onAddKey={(id) => setDialog({ start: { id } })} />
         <span className="lv-sep" aria-hidden="true" />
-        <Group group={model.tall} label={t('studio.live-bar.tall-streams')} platforms={platforms} onToggleGroup={onToggleGroup} onToggle={onToggle} onAddKey={(id) => setDialog({ start: { id } })} />
+        <Group group={model.tall} label={t('studio.live-bar.tall-streams')} said={said} platforms={platforms} onToggleGroup={onToggleGroup} onToggle={onToggle} onAddKey={(id) => setDialog({ start: { id } })} />
       </div>
       <button type="button" className="lv-cfg" onClick={() => setDialog({ start: null })} title={t('common.my-streams')}>
         <Icon name="plus" size={18} />{t('common.my-streams')}

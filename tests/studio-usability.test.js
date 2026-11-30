@@ -35,6 +35,7 @@ function screens() {
           "export { normaliseStudio } from '@rutba/studio/compositor';",
           "export { StreamForm } from './apps/desktop/renderer/apps/broadcast/live-dialog.js';",
           "export { FollowPairDialog, pairChoices } from './apps/desktop/renderer/studio/follow-pair.js';",
+          "export { streamTrouble } from './apps/desktop/renderer/studio/live-bar.js';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
         resolveDir: root,
@@ -499,4 +500,21 @@ test('point 24: the tall picture says plainly whether it follows the wide, with 
   assert.equal(t('studio.tall-frame.follows-wide-picture'), 'Follows the wide picture. Drag a picture here to set the tall one apart.');
   assert.equal(t('studio.tall-frame.follow-wide-again'), 'Follow the wide again');
   assert.match(src, /<Button primary icon="refresh" label=\{t\('studio\.tall-frame\.follow-wide-again'\)\} className="st-tall-reset"/);
+});
+
+test('point 26: a stream that fails says which way, and offers Paste a new key', async () => {
+  const { streamTrouble } = await screens();
+  const name = 'Main, YouTube';
+  // The platform turned the key down: said so, and not tried again.
+  assert.equal(streamTrouble(name, { state: 'refused' }, { refused: true }), 'Main, YouTube: the platform turned the stream key down. It may be out of date: paste a new one.');
+  // The address would not do.
+  assert.equal(streamTrouble(name, { state: 'refused' }, { refused: false }), 'Main, YouTube: the server address could not be used. Check it in My streams.');
+  // The server not reached is tried again, and is not the key.
+  assert.equal(streamTrouble(name, { state: 'retrying' }, {}), 'Main, YouTube: the server is not answering. Trying again.');
+  assert.equal(streamTrouble(name, { state: 'live' }, {}), '');
+  const bar = studio('live-bar.js');
+  // Said once as it happens, with the way to mend it as the message's button.
+  assert.match(bar, /if \(tile\.state !== 'refused' \|\| told\.current\.has\(tile\.id\)\) continue;/);
+  assert.match(bar, /\{ label: t\('studio\.live-bar\.paste-new-key'\), run: \(\) => setDialog\(\{ start: \{ id: d\.id \} \}\) \}/);
+  assert.doesNotMatch(bar, /could-not-connect/);
 });
