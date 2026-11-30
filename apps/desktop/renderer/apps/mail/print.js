@@ -22,7 +22,17 @@
 
 import { t, tn, numberTag } from '@rutba/office-ui/messages';
 import { pageHtml, esc, sizeWords } from '../../print-page.js';
-import { BLOCKED_NOTE, stripTags } from './parts.js';
+import { BLOCKED_NOTE, stripTags, unsafeDecrypted } from './parts.js';
+
+/**
+ * How a message is shown, as the reading pane shows it: the pane's remote and plain, and a message
+ * decrypted but not signed by anyone known as plain text with nothing fetched, whichever message of a
+ * conversation it is (R3).
+ */
+const shownAs = (message, { remote = false, plain = false }) => {
+  const guarded = unsafeDecrypted(message?.smime);
+  return { remote: Boolean(remote) && !guarded, plain: Boolean(plain) || guarded };
+};
 
 const person = (p) => (p?.name && p?.address ? `${p.name} <${p.address}>` : p?.name || p?.address || '');
 const people = (list) => (list || []).map(person).filter(Boolean).join(', ');
@@ -106,7 +116,8 @@ const CSS = `
  * from the web are left out) and its body in a tree of its own. `remote`, `plain`, `links` and `held`
  * as messagePrintHtml takes them.
  */
-function messageSection(message, { remote = false, plain = false, links = false, held = null, tag = numberTag(), heading = 'h1' } = {}) {
+function messageSection(message, { remote: paneRemote = false, plain: panePlain = false, links = false, held = null, tag = numberTag(), heading = 'h1' } = {}) {
+  const { remote, plain } = shownAs(message, { remote: paneRemote, plain: panePlain });
   const subject = message?.subject || t('mail.no-subject');
   const attachments = (message?.attachments || []).filter((a) => !a.inline);
   const rows = [
@@ -141,7 +152,8 @@ export function messagePrintHtml(message, { options = {}, remote = false, plain 
   const subject = message?.subject || t('mail.no-subject');
   const body = messageSection(message, { remote, plain, links, held, tag });
   // With the pictures held, the page reaches nothing on the web.
-  return pageHtml({ title: subject, options, css: CSS, body, remote: remote && !plain && !held, files: false, lang, dir });
+  const shown = shownAs(message, { remote, plain });
+  return pageHtml({ title: subject, options, css: CSS, body, remote: shown.remote && !shown.plain && !held, files: false, lang, dir });
 }
 
 /**
@@ -153,12 +165,16 @@ export function conversationPrintHtml(messages, { open = null, keyOf = (m) => m?
   const list = [...(messages || [])].filter(Boolean).sort((a, b) => (Date.parse(a.date) || 0) - (Date.parse(b.date) || 0));
   const first = list[0];
   const title = first?.subject || t('mail.no-subject');
+  // Each message shown as the pane would show it (shownAs): one decrypted and not signed by anyone known prints plain, whichever it is.
+  let reaches = false;
   const sections = list.map((m) => {
     const isOpen = keyOf(m) === open;
+    const shown = shownAs(m, { remote: isOpen && remote, plain });
+    if (shown.remote && !shown.plain) reaches = true;
     return `<section class="one">${messageSection(m, { remote: isOpen && remote, plain, links, held: isOpen ? held : null, tag, heading: 'h2' })}</section>`;
   });
   const lead = `<p class="count">${esc(tn(list.length, 'mail.print.conversation-count'))}</p>`;
-  return pageHtml({ title, options, css: CSS + CONVERSATION_CSS, body: `<h1>${esc(title)}</h1>${lead}${sections.join('')}`, remote: remote && !plain && !held, files: false, lang, dir });
+  return pageHtml({ title, options, css: CSS + CONVERSATION_CSS, body: `<h1>${esc(title)}</h1>${lead}${sections.join('')}`, remote: reaches && !held, files: false, lang, dir });
 }
 
 const CONVERSATION_CSS = `

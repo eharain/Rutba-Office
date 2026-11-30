@@ -3138,7 +3138,8 @@ function MailWindow({ app, shell, opened = null }) {
                   held = await printHeld.current.ready;
                 }
               }
-              const words = { options, remote: shownRemote, plain: showPlain, links: !safety, held, ...pageWords() };
+              // The pane's own plain: each message of a conversation is then shown as the pane shows it (mail/print.js).
+              const words = { options, remote: shownRemote, plain, links: !safety, held, ...pageWords() };
               if (options.what !== 'thread' || printThread.length < 2) return messagePrintHtml(message, words);
               // Every message of the conversation, read once for this print; the open one is the pane's own.
               if (printMessages.current?.message !== message) {

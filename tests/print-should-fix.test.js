@@ -154,6 +154,30 @@ test('a whole conversation prints oldest first, the open message with its pictur
   assert.ok(!/img-src[^;]*https:/.test(html));
 });
 
+test('each message of a conversation prints as the pane shows it, a decrypted one not signed by anyone known as plain text (R3)', () => {
+  const UNSAFE = { encrypted: { status: 'decrypted' }, signed: null };
+  const SIGNED = { encrypted: { status: 'decrypted' }, signed: { status: 'valid' } };
+  const open = { id: 'm2', subject: 'Re: Pay', date: '2026-11-03T09:00:00Z', smime: SIGNED, html: '<p><b>Second</b></p><img src="https://img.example.com/b.png">' };
+  const other = { id: 'm1', subject: 'Re: Pay', date: '2026-11-01T09:00:00Z', smime: UNSAFE, html: '<p><b>First</b> <a href="https://evil.example.com/x">here</a></p><img src="https://evil.example.com/y.png">' };
+  const html = conversationPrintHtml([open, other], { open: 'm2', remote: true, links: true });
+  const [first, second] = html.split('<section class="one">').slice(1);
+  assert.ok(first.includes('<pre class="plain">'), 'the other message, decrypted and not signed, prints plain');
+  assert.ok(!first.includes('<b>First</b>') && !first.includes('evil.example.com/x"') && !first.includes('<img'));
+  assert.ok(second.includes('<b>Second</b>'), 'the open one, signed, prints as it is shown');
+  assert.ok(/img-src[^;]*https:/.test(html), 'the open one\'s pictures as the pane shows them');
+
+  // The open message decrypted and not signed: it prints plain with nothing fetched; the other, signed, as it is.
+  const turned = conversationPrintHtml([{ ...open, smime: UNSAFE }, { ...other, smime: SIGNED }], { open: 'm2', remote: true, links: true });
+  const [one, two] = turned.split('<section class="one">').slice(1);
+  assert.ok(one.includes('<b>First</b>'));
+  assert.ok(two.includes('<pre class="plain">') && !two.includes('<b>Second</b>'));
+  assert.ok(!/img-src[^;]*https:/.test(turned), 'nothing is fetched for a message printed plain');
+  // One message alone, the same rule.
+  assert.ok(messagePrintHtml(other, { remote: true, links: true }).includes('<pre class="plain">'));
+  // The dialog hands the pane's own plain on, and the page decides each message.
+  assert.match(read('apps/desktop/renderer/apps/mail.js'), /const words = \{ options, remote: shownRemote, plain, links: !safety, held, \.\.\.pageWords\(\) \};/);
+});
+
 test('a message\'s pictures from the web are fetched once, only https pictures, without cookies', async () => {
   const asked = [];
   const reply = (status, type, bytes, length = null) => ({

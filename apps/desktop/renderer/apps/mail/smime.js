@@ -9,6 +9,7 @@
 // revocation is not checked, and the strip says so.
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { unsafeDecrypted } from './parts.js';
 import { Button, Dialog, Field, Input, Icon, formatWhen, t } from '@rutba/office-ui';
 
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '');
@@ -59,13 +60,9 @@ function encryptedSentence(encrypted) {
 
 const GOOD = new Set(['valid']);
 
-/**
- * Is a decrypted message one whose words must not be drawn as a web page:
- * encrypted, but not signed by someone trusted, so it could have been changed
- * on the way to send its own contents elsewhere when opened (EFAIL). Such a
- * message is shown as plain text, with no links and nothing fetched.
- */
-export const unsafeDecrypted = (smime) => smime?.encrypted?.status === 'decrypted' && smime?.signed?.status !== 'valid';
+// Is a decrypted message one whose words must not be drawn as a web page (EFAIL): the rule is in
+// parts.js, where the print page reads it too.
+export { unsafeDecrypted };
 
 /**
  * The strip over a signed or encrypted message.

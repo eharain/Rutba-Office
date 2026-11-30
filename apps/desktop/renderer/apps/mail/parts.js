@@ -16,6 +16,14 @@ import { parseColour, readableOn, inkOn, contrast, INK, AA } from '@rutba/office
 export const BLOCKED_NOTE = 'blocked-remote';
 
 /**
+ * Is a decrypted message one whose words must not be drawn as a web page:
+ * encrypted, but not signed by someone trusted, so it could have been changed
+ * on the way to send its own contents elsewhere when opened (EFAIL). Such a
+ * message is shown as plain text, with no links and nothing fetched.
+ */
+export const unsafeDecrypted = (smime) => smime?.encrypted?.status === 'decrypted' && smime?.signed?.status !== 'valid';
+
+/**
  * Build the document shown in the sandboxed frame.
  *
  * Everything remote is stripped unless the reader asked for it; `cid:` images
