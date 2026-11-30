@@ -29,6 +29,7 @@ import {
 import {
   SETUP_EXT, SETUP_KEYS, GLOBAL_KEYS, setupSettings, globalSettings, joinSettings, newSetup, duplicateSetup, migrate, rematch, sceneMissing,
   setupId, uniqueName, menuOrder, emptyHistory, historyPush, historyUndo, historyRedo, cleanSetup, isSaved, firstStart, CHECK_SETUP,
+  LAST_LIVE_ON, rememberedStreams,
 } from '@rutba/studio/setup';
 import { takeFileName, bytesPerSecond, diskState, regionCrop } from '@rutba/studio/recorder';
 import { AppFrame, useAppMenu } from '../shell.js';
@@ -315,8 +316,19 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     setHistoryTick((n) => n + 1);
   }, [persist, putStack]);
 
-  /** A setup made the one in use: its sources found again here, then the panel it needs. */
-  const applySetup = useCallback((doc, { first = false, list = sourcesRef.current, devs = devicesRef.current } = {}) => {
+  /** The streams on in this session, kept as the last session's for the next new one (S18 point 7). */
+  const rememberLiveOn = useCallback((ids) => {
+    if (!isLive || !Array.isArray(ids)) return;
+    const was = globalRef.current[LAST_LIVE_ON];
+    if (Array.isArray(was) && was.length === ids.length && was.every((x, i) => x === ids[i])) return;
+    globalRef.current = { ...globalRef.current, [LAST_LIVE_ON]: [...ids] };
+    store.setGlobal(globalRef.current);
+  }, [isLive, store]);
+
+  /** A setup made the one in use: its sources found again here, then the panel it needs. `fresh`: a new session, clean or just made. */
+  const applied = useRef(0);
+  const applySetup = useCallback((doc, { first = false, fresh = Boolean(doc?.clean), list = sourcesRef.current, devs = devicesRef.current } = {}) => {
+    const turn = (applied.current += 1);
     const r = rematch(doc, list || [], devs.labelled ? devs : null);
     const joined = joinSettings(r.setup.settings, globalRef.current);
     const paths = pathsRef.current;
@@ -339,7 +351,26 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     setPanel(go ? 'setup' : 'main');
     setSelected(r.missing.find((m) => m.scope === 'item')?.id || null);
     persist(r.setup.stack, joined);
-  }, [isLive, persist, putSetup, putStack, setChanged]);
+    // A new session turns on the streams the last one had on (S18 point 7, D-2026-12-01-01), those still
+    // in My streams with their key; only turned on, never sent until Go live. A saved setup keeps its own.
+    if (isLive && fresh && !r.setup.liveOn.length) {
+      const last = globalRef.current[LAST_LIVE_ON];
+      if (Array.isArray(last) && last.length) {
+        Promise.resolve(shell.live?.destinations?.()).then((streams) => {
+          // Only while this session is still the one open and nothing has been turned on in it meanwhile.
+          const now = setupRef.current;
+          if (applied.current !== turn || !now || now.liveOn.length) return;
+          const ids = rememberedStreams(last, streams);
+          if (!ids.length) return;
+          const next = { ...now, liveOn: ids };
+          putSetup(next);
+          if (isSaved(now)) store.save(next);
+        }).catch(() => {});
+      }
+    } else if (isLive && !fresh) {
+      rememberLiveOn(r.setup.liveOn);
+    }
+  }, [isLive, persist, putSetup, putStack, setChanged, shell, store, rememberLiveOn]);
 
   // What there is to show: the screens and windows, the cameras and microphones.
   // The two lists are asked for together: the screens and windows come with a
@@ -940,7 +971,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const newSetupNamed = async (name) => {
     const doc = newSetup({ id: setupId(takenIds(), Date.now()), name: uniqueName(name, takenNames()), app: kind, now: Date.now(), screen: screenNow(), hasCamera: devicesRef.current.cameras.length > 0, names: SCENE_NAMES(), settings: setupSettings(settingsRef.current) });
     await store.add(doc);
-    applySetup(doc, { first: true });
+    applySetup(doc, { first: true, fresh: true });
     setIndex(await store.used(doc.id, kind));
   };
   const duplicateNamed = async (name) => {
@@ -1359,7 +1390,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     const fresh = { ...doc, liveOn: ids };
     putSetup(fresh);
     if (isSaved(doc)) store.save(fresh);
-  }, [putSetup, store]);
+    rememberLiveOn(ids);
+  }, [putSetup, store, rememberLiveOn]);
 
   const [, setLiveTick] = useState(0);
   useEffect(() => {

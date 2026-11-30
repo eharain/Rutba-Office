@@ -114,6 +114,25 @@ export const isSaved = (setup) => Boolean(setup && setup.id && !setup.tools && !
  */
 export const firstStart = (index, global) => !index.setups.length && !global;
 
+/** The shared settings' key for the streams the last session had on (S18 point 7). */
+export const LAST_LIVE_ON = 'lastLiveOn';
+
+/**
+ * The streams a new session turns on (S18 point 7; owner, D-2026-12-01-01:
+ * "remember the streams"): the ones the last session had on, each only while
+ * it is still in My streams and still has its key. They are only turned on,
+ * ready for Go live: nothing goes live by itself. One that is gone or has
+ * lost its key is left off, and nothing is said of it.
+ */
+export function rememberedStreams(last, streams) {
+    const have = new Map((Array.isArray(streams) ? streams : []).filter((d) => d && typeof d.id === 'string').map((d) => [d.id, d]));
+    const out = [];
+    for (const id of Array.isArray(last) ? last : []) {
+        if (typeof id === 'string' && !out.includes(id) && have.get(id)?.hasKey) out.push(id);
+    }
+    return out;
+}
+
 /** The stream removed from My streams drops out of a setup too (A12). */
 export function dropStream(setup, streamId) {
     return { ...setup, liveOn: setup.liveOn.filter((x) => x !== streamId) };
