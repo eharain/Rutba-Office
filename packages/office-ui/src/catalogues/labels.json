@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10204,
+"count": 10205,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -7298,6 +7298,7 @@
   "studio.live-bar.goes-count-about": {"english":"Goes to {count} · about {mbps} Mb/s upload","space":{"short":44,"medium":72,"complete":108},"source":"25ba387c1d0d","was":"studio.live-bar.goes-to-count-about-mbps-mb"},
   "studio.live-bar.keep-going": {"english":"Keep going","space":{"short":12,"medium":24,"complete":48},"source":"9d7fd0e0bd0a","was":"studio.live-bar.keep-going"},
   "studio.live-bar.keeping-a-copy": {"english":"keeping a copy","space":{"short":14,"medium":28,"complete":42},"source":"ae92d414348c","was":"studio.live-bar.keeping-a-copy"},
+  "studio.live-bar.live-in-count": {"english":"Live in {count}","space":{"short":20,"medium":32,"complete":48},"source":"112674549176"},
   "studio.live-bar.name-needs-key": {"english":"{name}, needs a key","space":{"short":23,"medium":38,"complete":57},"source":"5075d08a25f3","was":"studio.live-bar.name-needs-a-key"},
   "studio.live-bar.not-streamed-names": {"english":"Not streamed to {names}: no stream key.","space":{"short":36,"medium":64,"complete":96},"source":"48ab65bc5e45","was":"studio.live-bar.not-streamed-to-names-no-stream"},
   "studio.live-bar.nothing-going-out": {"english":"Nothing is going out","space":{"short":20,"medium":40,"complete":60},"source":"7b9a80d38fdd","was":"studio.live-bar.nothing-is-going-out"},

@@ -7036,6 +7036,7 @@ export default {
   "studio.live-bar.goes-count-about": "Goes to {count} · about {mbps} Mb/s upload",
   "studio.live-bar.keep-going": "Keep going",
   "studio.live-bar.keeping-a-copy": "keeping a copy",
+  "studio.live-bar.live-in-count": "Live in {count}",
   "studio.live-bar.name-needs-key": "{name}, needs a key",
   "studio.live-bar.not-streamed-names": "Not streamed to {names}: no stream key.",
   "studio.live-bar.nothing-going-out": "Nothing is going out",

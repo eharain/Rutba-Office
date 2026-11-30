@@ -71,6 +71,7 @@ function Group({ group, label, platforms, onToggleGroup, onToggle, onAddKey }) {
  * @param {number} p.kbps  each picture's bitrate
  * @param {boolean} [p.copy]  whether a copy is being kept, for its words
  * @param {boolean} [p.blocked]  Go live held back (a countdown under way)
+ * @param {number} [p.countdown]  seconds counted down after Go live is pressed, with Cancel (S18 point 20); 0 goes at once
  * @param {string[]} [p.on]  which streams are on, when a setup holds that; with `p.onChangeOn`. Left out, they are kept with the streams.
  * @param {(ids: string[]) => void} [p.onChangeOn]
  * @param {(phase: 'off'|'starting'|'live'|'ending', since: number) => void} [p.onPhase]  told as the broadcast opens and ends
@@ -80,7 +81,7 @@ function Group({ group, label, platforms, onToggleGroup, onToggle, onAddKey }) {
  * @param {number|null} [p.viewers]  how many are watching, when a platform says
  * @param {{ current: object }} [p.control]  filled with { end, setList }: the window ends the broadcast when it closes, and tells the bar of a change made in My streams from the settings
  */
-export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null }) {
+export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null }) {
   const [streams, setStreams] = useState([]);
   const [platforms, setPlatforms] = useState(null);
   const [onKept, setOnKept] = useState([]);
@@ -89,6 +90,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   const [since, setSince] = useState(0);
   const [dialog, setDialog] = useState(null); // null, or { start } for My streams
   const [asking, setAsking] = useState(false);
+  const [count, setCount] = useState(null); // seconds left before going live, while counting down
   const [, setTick] = useState(0);
   const session = useRef(null);
   const memory = useRef({});
@@ -189,6 +191,19 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     }
   }, [phase, model, program, shell, media, fps, kbps, streams, tallFor, setPhase, toast]);
 
+  // Go live counts down first, as Record does, so a click can still be taken back (S18 point 20).
+  const goRef = useRef(goLive);
+  goRef.current = goLive;
+  const press = () => { if (countdown > 0) setCount(countdown); else goLive(); };
+  useEffect(() => {
+    if (count == null) return undefined;
+    if (count <= 0) { setCount(null); goRef.current(); return undefined; }
+    const timer = setTimeout(() => setCount((n) => (n == null ? n : n - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [count]);
+  // Nothing left to go to: the countdown stops.
+  useEffect(() => { if (count != null && (!model.canGo || blocked)) setCount(null); }, [count, model.canGo, blocked]);
+
   const endBroadcast = useCallback(async () => {
     setAsking(false);
     const s = session.current;
@@ -236,8 +251,15 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
       <span className="lv-note">{note}</span>
       {rateText && model.air !== 'offline' ? <span className="st-live-rate">{rateText}</span> : null}
       {open && viewers != null ? <span className="st-viewers" data-tip={t('studio.live-bar.watching-now')}><Icon name="eye" size={13} />{viewers}</span> : null}
-      {phase === 'off' || phase === 'starting' ? (
-        <button type="button" className={`lv-go${model.canGo ? '' : ' no'}`} disabled={phase === 'starting' || !model.canGo || blocked} title={model.canGo ? t('common.go-live') : t('studio.live-bar.turn-stream-go')} onClick={goLive}>
+      {count != null && phase === 'off' ? (
+        <>
+          <button type="button" className="lv-cancel" onClick={() => setCount(null)}>{t('common.cancel')}</button>
+          <button type="button" className="lv-go counting" disabled aria-live="assertive" data-count={count}>
+            <i />{t('studio.live-bar.live-in-count', { count })}
+          </button>
+        </>
+      ) : phase === 'off' || phase === 'starting' ? (
+        <button type="button" className={`lv-go${model.canGo ? '' : ' no'}`} disabled={phase === 'starting' || !model.canGo || blocked} title={model.canGo ? t('common.go-live') : t('studio.live-bar.turn-stream-go')} onClick={press}>
           <i />{phase === 'starting' ? t('studio.live-bar.starting') : t('common.go-live')}
         </button>
       ) : (
@@ -291,6 +313,9 @@ export const LIVE_BAR_CSS = `
 .lv-go { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 44px; min-width: 118px; padding: 0 20px; border-radius: 22px; border: 0; background: #d93a40; color: #fff; font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .lv-go i { width: 11px; height: 11px; border-radius: 50%; background: #fff; display: block; }
 .lv-go.no { background: var(--n-20, #e1e4e9); color: var(--ink-3); cursor: default; }
+.lv-go.counting { cursor: default; font-variant-numeric: tabular-nums; }
+.lv-go.counting i { animation: rec-blink 1s infinite; }
+.lv-cancel { flex: none; height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .lv-go.no i { background: var(--n-40, #8d949f); }
 .lv-end { flex: none; display: inline-flex; align-items: center; height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #d93a40; background: var(--surface); color: #b42329; font: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .lv-ask .lv-lead { margin: 0; }

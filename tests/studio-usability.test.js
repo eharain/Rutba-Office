@@ -422,3 +422,17 @@ test('point 19: Both adds a wide and a tall stream for one platform', async () =
   // The tall one is saved with no key, so My streams shows it as needing one.
   assert.match(src, /if \(shape === 'both'\) list = await shell\.live\.saveDestination\(\{ platform, name: t\('broadcast\.live-dialog\.name-tall', \{ name: name\.trim\(\) \|\| label \}\), url: address, shape: 'tall' \}\);/);
 });
+
+test('point 20: Go live counts down, as Record does, with Cancel', () => {
+  const bar = studio('live-bar.js');
+  // Pressed: the countdown from Settings, or at once when it is None.
+  assert.match(bar, /const press = \(\) => \{ if \(countdown > 0\) setCount\(countdown\); else goLive\(\); \};/);
+  assert.match(bar, /if \(count <= 0\) \{ setCount\(null\); goRef\.current\(\); return undefined; \}/);
+  assert.match(bar, /onClick=\{press\}/);
+  // While counting: Cancel, and the button says how long is left; .lv-go stays for the window checks.
+  assert.match(bar, /<button type="button" className="lv-cancel" onClick=\{\(\) => setCount\(null\)\}>\{t\('common\.cancel'\)\}<\/button>/);
+  assert.match(bar, /className="lv-go counting" disabled aria-live="assertive" data-count=\{count\}/);
+  // A stream turned off, or a recording started, stops it.
+  assert.match(bar, /if \(count != null && \(!model\.canGo \|\| blocked\)\) setCount\(null\);/);
+  assert.match(studio('window.js'), /countdown=\{settings\.countdown\}/);
+});
