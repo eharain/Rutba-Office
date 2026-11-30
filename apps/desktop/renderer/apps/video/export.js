@@ -684,6 +684,11 @@ function CutsBox({ doc, cuts, setCuts }) {
 }
 
 /** The cuts the dialog would write, as kept: each with a name, the seconds a number. */
+/** A cut with nothing in it: its stretch of the film is no time at all. */
+function cutIsEmpty(doc, cut) {
+  return !(docForCut(doc, cut).length > 0);
+}
+
 export function cutsAsked(cuts) {
   return cuts.map((c, i) => ({ ...c, name: String(c.name || '').trim() || t('video.cut-n', { n: i + 1 }), seconds: Number(c.seconds) > 0 ? Number(c.seconds) : SHORT_SECONDS }));
 }
@@ -718,7 +723,7 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
   const [several, setSeveral] = useState(() => cutsOf(doc).length > 0);
   const [cuts, setCuts] = useState(() => (cutsOf(doc).length ? cutsOf(doc) : startingCuts(doc)));
   const asked = several ? cutsAsked(cuts) : null;
-  const noCut = several && (!asked.length || asked.every((c) => docForCut(doc, c).length <= 0));
+  const noCut = several && (!asked.length || asked.every((c) => cutIsEmpty(doc, c)));
   return (
     <Dialog
       title={t('video.export-video')}
