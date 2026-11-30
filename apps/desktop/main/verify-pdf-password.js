@@ -198,6 +198,36 @@ export async function verifyPdfPassword(h, { dir }) {
     && back.access === 'user' && back.owner === 'owner' && back.pages === 2 && back.turned.includes(90) && /second page lists the risks/.test(back.text)
     && back.notes.includes('Check the second quarter') && back.plainWords === false, JSON.stringify({ wrote, back, toasts: await a.toasts() }));
 
+  // Print (R1): the dialog counts the protected file's pages, as it stands with the note and the turn, and
+  // Print sends both, its words on them; Save as PDF from the dialog is refused in a sentence and writes
+  // nothing, as a copy from it would open without the password. With no printer at all only the refusal
+  // and the count can be seen, and the dialog's printer list must say so.
+  await a.tab('Home');
+  const sentBefore = (globalThis.__rutbaPrints ||= []).length;
+  const pressedPrint = await a.role('print');
+  const PRINT = '.rw-dialog-foot .rw-btn.primary';
+  const printOpened = await until(() => a.js(`Boolean(document.querySelector('.rw-print-what'))`), 'the print dialog', 8000).then(() => true).catch(() => false);
+  const counted = await until(() => a.js(`(() => { const n = document.querySelector('.rw-print-what .chip'); return (n?.textContent.match(/[0-9]+/g) || []).includes('2') || null; })()`), 'the sheets counted', 20000).then(() => true).catch(() => false);
+  const copy = path.join(root, 'board-printed.pdf');
+  answer('save', copy);
+  await a.js(`document.querySelector('.rw-dialog-foot .rw-btn')?.click(), 1`);
+  const refusedSave = await until(() => a.js(`[...document.querySelectorAll('.rw-toast')].some((n) => /This PDF is protected/.test(n.textContent))`), 'the refusal', 15000).then(() => true).catch(() => false);
+  const stillOpen = await a.js(`Boolean(document.querySelector('.rw-print-what'))`);
+  const printerList = await a.js(`(() => { const s = document.querySelector('.rw-print-printer'); if (!s) return 'missing'; const o = [...s.options]; if (!o.length) return 'unknown'; return o.length === 1 && o[0].value === '' ? 'none' : 'some'; })()`);
+  const canPrint = await until(() => a.js(`(() => { const b = document.querySelector(${JSON.stringify(PRINT)}); return Boolean(b) && !b.disabled; })()`), 'Print to be pressable', 30000).then(() => true).catch(() => false);
+  let job = null;
+  if (canPrint) {
+    await a.js(`document.querySelector(${JSON.stringify(PRINT)}).click(), 1`);
+    await until(() => globalThis.__rutbaPrints.length > sentBefore || null, 'the job handed on', 30000).catch(() => {});
+    const sent = globalThis.__rutbaPrints[sentBefore];
+    job = sent ? { sheets: sent.sheets, words: sent.words } : null;
+  }
+  const printedHere = canPrint
+    ? Boolean(job) && job.sheets === 2 && /Quarterly figures/.test(job.words?.[0] || '') && /risks/.test(job.words?.[1] || '')
+    : printerList === 'none';
+  check('pdf-password: Print counts the protected file\'s pages and sends both, and Save as PDF from the dialog is refused and writes nothing', pressedPrint === 'clicked' && printOpened && counted
+    && refusedSave && stillOpen && !fs.existsSync(copy) && printedHere, JSON.stringify({ pressedPrint, printOpened, counted, refusedSave, stillOpen, wroteCopy: fs.existsSync(copy), printerList, canPrint, job }));
+
   // Cancel: the protected screen, no error, and Enter Password to try again.
   const other = await open('pdf', file);
   const b = driver(other, { until, wait });
