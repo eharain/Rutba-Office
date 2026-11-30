@@ -30,7 +30,7 @@ function screens() {
           "export { StudioSettings } from './apps/desktop/renderer/studio/settings-dialog.js';",
           "export { SetupsButton } from './apps/desktop/renderer/studio/setups-menu.js';",
           "export { PictureButton, pictureChoices } from './apps/desktop/renderer/studio/shared.js';",
-          "export { MadeRow, madeSummary, recordingsMenu } from './apps/desktop/renderer/studio/record-extras.js';",
+          "export { MadeRow, madeSummary, recordingsMenu, pointerAtRisk, PointerNote } from './apps/desktop/renderer/studio/record-extras.js';",
           "export { Prompter, PrompterDialog, prompterOf } from './apps/desktop/renderer/studio/prompter.js';",
           "export { normaliseStudio } from '@rutba/studio/compositor';",
           "export { t } from '@rutba/office-ui';",
@@ -367,4 +367,27 @@ test('point 16: a person recording on their own brings up the prompter with a sc
   const win = studio('window.js');
   assert.match(win, /if \(!brief\?\.prompter\) \{ setOwnPrompter\(\(p\) => \(p \? \{ \.\.\.p, speed \} : p\)\); return; \}\s*setBrief[^\n]*\n\s*link\.current\?\.post\(\{ type: 'speed', value: speed \}\);/);
   assert.match(win, /\{brief\?\.prompter \|\| ownPrompter \? <style>\{PROMPTER_CSS\}<\/style> : null\}/);
+});
+
+test('point 17: before recording for another window, the pointer is warned of, with Use the screen', async () => {
+  const { pointerAtRisk, PointerNote } = await screens();
+  const win = { id: 'w', kind: 'window', ref: 'window:12', on: true };
+  const scr = { id: 's', kind: 'screen', ref: 'screen:0', on: true };
+  assert.equal(pointerAtRisk({ items: [win] }), win);
+  assert.equal(pointerAtRisk({ items: [win, scr] }), null, 'a screen beside it keeps the pointer');
+  assert.equal(pointerAtRisk({ items: [{ ...win, on: false }] }), null, 'a window not shown is not recorded');
+  assert.equal(pointerAtRisk({ items: [{ ...win, ref: '' }] }), null, 'a window not chosen yet');
+  const used = [];
+  const html = renderToStaticMarkup(React.createElement(PointerNote, { s: { pointerRisk: win, canUseScreen: true, useScreenFor: (it) => used.push(it) } }));
+  assert.match(textOf(html), /The pointer is not written down over another program's window\. Record its screen to keep it\./);
+  assert.match(html, /class="st-made st-use-screen"/);
+  assert.equal(renderToStaticMarkup(React.createElement(PointerNote, { s: { pointerRisk: null } })), '');
+  // Said on the Record panel before recording, where the pointer is written down at all.
+  assert.match(studio('record-panel.js'), /\{phase === 'setup' \? <PointerNote s=\{s\} \/> : null\}/);
+  const w = studio('window.js');
+  assert.match(w, /pointerRisk: into && into\.into !== 'slide' \? pointerAtRisk\(airStack\) : null/);
+  // Use the screen turns that source into the screen, its crop dropped.
+  assert.match(w, /const patch = \{ kind: 'screen', ref: screen\.id, name: screen\.name, was: '', crop: null,/);
+  // The message once recording has started stays, for a case this misses.
+  assert.match(w, /if \(!pt\?\.tracking\) toast\(t\('studio\.window\.pointer-not-written'\)/);
 });

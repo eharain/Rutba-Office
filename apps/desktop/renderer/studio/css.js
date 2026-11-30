@@ -81,6 +81,8 @@ export const STUDIO_CSS = `
 .st-made > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-made:hover { border-color: var(--accent-line); color: var(--ink); }
 .st-apart-wrap { display: inline-flex; font-size: 12.5px; }
+.st-pointer-note { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-2); background: var(--sunken); color: var(--ink-2); font-size: 12.5px; }
+.st-pointer-note > span { flex: 1; min-width: 0; }
 .st-scenes { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; padding: 2px 2px 6px; }
 .st-scenes-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
 .st-scenes-hint { color: var(--ink-3); font-size: 12px; }

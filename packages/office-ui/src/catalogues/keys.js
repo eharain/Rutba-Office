@@ -7158,6 +7158,7 @@ export default {
   "studio.record-extras.recordings": "Recordings",
   "studio.record-extras.recordings-made-last": "The recordings made last, to play, edit or find",
   "studio.record-extras.script-own-scrolled": "A script of your own, scrolled above the picture while you record",
+  "studio.record-extras.use-the-screen": "Use the screen",
   "studio.record-panel.edit-in": "Edit in Video",
   "studio.record-panel.m-min-s": "{m} min {s} s",
   "studio.record-panel.n-sources-kept": "{n} sources kept apart",

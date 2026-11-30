@@ -11,7 +11,7 @@ import { clock, PictureStrip, PictureButton } from './shared.js';
 import { Prompter } from './prompter.js';
 import { FlipStrip } from './flip-strip.js';
 import { SpokenStrip, TypedSpeech } from './spoken-run.js';
-import { MadeRow } from './record-extras.js';
+import { MadeRow, PointerNote } from './record-extras.js';
 
 /** Length as a person says it: 12 min 34 s. */
 const spoken = (seconds) => {
@@ -64,6 +64,7 @@ export function RecordPanel({ s }) {
         <div className="st-flip-slot"><FlipStrip stack={s.airStack} web={s.media.web} /></div>
         <div className="st-under-frame">
           <MadeRow s={s} />
+          {phase === 'setup' ? <PointerNote s={s} /> : null}
           {s.saved && phase === 'setup' ? <SavedCard s={s} /> : (
             <>
               <SpokenStrip s={s} />

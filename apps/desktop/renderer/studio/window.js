@@ -52,6 +52,7 @@ import { STUDIO_CSS } from './css.js';
 import { createSetupStore, openSetupFile, saveSetupFile, SETUP_FILTERS } from './setups-store.js';
 import { PanelSwitch, NameDialog, ConfirmDialog } from './parts.js';
 import { KeysDialog } from './keys-list.js';
+import { pointerAtRisk } from './record-extras.js';
 import { PrompterDialog } from './prompter.js';
 import { PROMPTER_SPEEDS } from '@rutba/studio/intro';
 import { SetupsButton, OpenSetupDialog, KeepSessionDialog, SavedSetupsBand } from './setups-menu.js';
@@ -599,6 +600,14 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     };
     if (it.kind === 'camera' && livePhase !== 'off' && airStack.items.some((o) => o.id === it.id && o.on)) setCameraAsk({ ...x, apply });
     else apply();
+  };
+  /** A window source made the screen it is on, so the pointer is written down (S18 point 17). */
+  const useScreenFor = (it) => {
+    const screen = (sourcesRef.current || []).find((x) => x.kind === 'screen');
+    if (!screen) return;
+    const patch = { kind: 'screen', ref: screen.id, name: screen.name, was: '', crop: null, size: screen.display?.width ? { w: screen.display.width, h: screen.display.height } : null };
+    changeStack((s) => updateItem(s, it.id, patch));
+    setAir((a) => (a && !liveRef.current ? normaliseStack(updateItem(a, it.id, patch)) : a));
   };
   const withItem = (st, id, patch) => updateItem(st, id, patch);
   /** A place typed in: a new width or height carries the other with it while the source keeps its shape. */
@@ -1678,6 +1687,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     fileOpening, setFileOpening, addOpenedFile, chooseFolder, choosePlaceholder, chooseMusic,
     spoken, toast, guests,
     openSettings: () => setSettingsOpen(true), recent,
+    // Only where the pointer is written down: a recording for another window that keeps its sources (begin, above).
+    pointerRisk: into && into.into !== 'slide' ? pointerAtRisk(airStack) : null, useScreenFor, canUseScreen: (sources || []).some((x) => x.kind === 'screen'),
   };
 
   return (

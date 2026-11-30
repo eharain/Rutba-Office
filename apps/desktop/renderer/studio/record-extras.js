@@ -58,3 +58,27 @@ export function MadeRow({ s }) {
     </div>
   );
 }
+
+/**
+ * The window source whose pointer would not be written down, in a recording
+ * made for another window: a window shown with no screen beside it (S18 point
+ * 17). The pointer is followed over a screen only. Null when there is none.
+ */
+export function pointerAtRisk(stack) {
+  const shown = (stack?.items || []).filter((it) => it.on);
+  if (shown.some((it) => it.kind === 'screen')) return null;
+  return shown.find((it) => it.kind === 'window' && it.ref) || null;
+}
+
+/** Said before recording starts, with the way round it as a button. */
+export function PointerNote({ s }) {
+  const it = s.pointerRisk;
+  if (!it) return null;
+  return (
+    <div className="st-pointer-note" role="note">
+      <Icon name="pointer" size={14} />
+      <span>{t('studio.window.pointer-not-written')}</span>
+      <button type="button" className="st-made st-use-screen" disabled={!s.canUseScreen} onClick={() => s.useScreenFor(it)}>{t('studio.record-extras.use-the-screen')}</button>
+    </div>
+  );
+}
