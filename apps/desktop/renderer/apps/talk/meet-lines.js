@@ -24,6 +24,9 @@ export function airText(air) {
   return air.you ? t('talk.meet-lines.air-people-watching') : t('talk.meet-lines.stream-air-not');
 }
 
+/** What is said for a while once the recording stops or the stream goes off air, so the mark does not just vanish (B14). */
+export const airEndedText = (how) => (how === 'record' ? t('talk.meet-lines.recording-stopped') : how ? t('talk.meet-lines.stream-off-air') : '');
+
 /**
  * What this window asks of the shell's capture while it holds a call or a
  * meeting (capture.withhold): { on, protect }. `on`: it is no source for a

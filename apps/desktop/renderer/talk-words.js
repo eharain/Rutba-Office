@@ -78,13 +78,24 @@ export function meetingNote(meeting) {
   return lines.join('\n');
 }
 
-/** An event's place and notes with its meeting put in: the link where the place was empty, the note under what was written. */
+/**
+ * An event's place and notes with its meeting put in: the link where the
+ * place was empty, how to join under what was written. The notice of a
+ * meeting that will be streamed live or recorded goes above what was
+ * written, not under it, so it is the first thing an invitation says (the
+ * screen review of 2026-11-22, B12).
+ */
 export function withMeeting({ location = '', description = '' } = {}, meeting) {
+  const written = String(description).trimEnd();
   const note = meetingNote(meeting);
-  return {
-    location: String(location).trim() ? location : meeting.link,
-    description: String(description).includes(meeting.link) ? description : [String(description).trimEnd(), note].filter(Boolean).join('\n\n'),
-  };
+  let text = description;
+  if (!String(description).includes(meeting.link)) {
+    const by = { name: meeting.starter?.name || '' };
+    const notices = [meeting.live ? liveNotice(by) : null, meeting.recorded ? recordedNotice(by) : null].filter(Boolean);
+    const join = note.split('\n').slice(notices.length).join('\n');
+    text = written && notices.length ? [notices.join('\n'), written, join].join('\n\n') : [written, note].filter(Boolean).join('\n\n');
+  }
+  return { location: String(location).trim() ? location : meeting.link, description: text };
 }
 
 /** Why a meeting could not be set up, looked at or joined, in words. */

@@ -108,6 +108,17 @@ export class GuestSession {
   async hold(id) {
     if (this.room) return { error: 'busy' };
     if (!this.online) return { error: 'offline' };
+    // Whether the meeting fits this window is asked before going in (B14), so nobody in it sees this window come
+    // and go: one someone else set up, or one not set up for what this window does, is turned away at the door.
+    // When it cannot be looked at first, the same is checked once in, as before.
+    const peek = typeof this.shell.talk?.meetPeek === 'function' ? await Promise.resolve(this.shell.talk.meetPeek({ link: id })).catch(() => null) : null;
+    const seen = peek?.meeting || null;
+    if (seen) {
+      if (seen.starter?.id && this.talk.me?.id && seen.starter.id !== this.talk.me.id) return { error: 'not-yours' };
+      if (!this.fits(seen)) return { error: this.how === 'live' ? 'not-live' : 'not-recorded' };
+      if (this.taping && !seen.recorded) return { error: 'copy-kept' };
+    }
+    if (this.room) return { error: 'busy' };
     const room = new MeetingRoom({
       shell: this.shell,
       me: { id: this.talk.me.id, name: this.talk.me.name || '' },

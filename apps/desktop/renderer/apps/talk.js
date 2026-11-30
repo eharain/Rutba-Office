@@ -15,6 +15,7 @@ import { Button, Icon, Input, Select, Panel, Content, Empty, Dialog, Spinner, us
 import { AppFrame, useAppMenu } from '../shell.js';
 import { Call } from './talk/call.js';
 import { TALK_CSS } from './talk/css.js';
+import { signInFault } from './talk/signin-faults.js';
 import { AddContact, InviteLinks, OpenInvitation, Invitation, toldText, errorText, againLetter } from './talk/invite.js';
 import { InviteByEmail, InviteByEmailButton } from './talk/invite-email.js';
 import { MyAddress, MyAddressButton } from './talk/address.js';
@@ -76,7 +77,7 @@ function SignIn({ shell, state, toast }) {
     try {
       await shell.talk.signIn({ token: token.trim(), server: server.trim() || undefined });
     } catch (err) {
-      toast(err?.message || String(err), { tone: 'bad', ms: 6000 });
+      toast(signInFault(err), { tone: 'bad', ms: 6000 });
     } finally {
       setBusy(false);
     }
@@ -88,7 +89,7 @@ function SignIn({ shell, state, toast }) {
     <div className="tk-signin" data-waiting={waiting ? 'yes' : 'no'}>
       <Empty icon="talk" title={t('talk.talk-contacts')}>
         <p>{t('talk.messages-calls-people')}</p>
-        {state.error && !waiting ? <p className="tk-error" role="alert">{state.error}</p> : null}
+        {state.error && !waiting ? <p className="tk-error" role="alert">{signInFault(state.error)}</p> : null}
         {waiting ? (
           // The browser is open at auth.rutba.io: the wait can be given up, and the browser opened again if its tab was closed.
           <div className="tk-signin-waiting" role="status">
@@ -511,8 +512,15 @@ export default function Talk({ app, shell }) {
   const ringer = useMemo(() => createRinger(), []);
   useEffect(() => () => ringer.close(), [ringer]);
   const sounds = Boolean(state) && state.ring !== false && !state.testServers;
-  const sound = soundFor({ on: sounds, incoming: Boolean(ringing), call: call?.state || null });
+  // A ring silenced from its card stays quiet, and Busy makes no ring: the card still shows, to answer or not (B14).
+  const [hushed, setHushed] = useState(null);
+  const quiet = (state?.presence || 'online') === 'busy';
+  const sound = soundFor({ on: sounds, incoming: Boolean(ringing) && !quiet && hushed !== ringing?.callId, call: call?.state || null });
   useEffect(() => { if (sound) ringer.play(sound); else ringer.stop(); }, [ringer, sound]);
+  // A ring whose connection dropped is not left ringing: the call is over for this window, and kept as a missed call.
+  useEffect(() => {
+    if (state?.phase && state.phase !== 'online' && ringRef.current) { ringRef.current = null; setRinging(null); }
+  }, [state?.phase]);
   const askedInto = state?.meetings?.[0]?.meeting?.id || null;
   useEffect(() => { if (askedInto && sounds && !ringing && !callRef.current && !roomRef.current) ringer.once('chime'); }, [ringer, askedInto, sounds]);
 
@@ -691,10 +699,18 @@ export default function Talk({ app, shell }) {
               <Button ghost icon="link" label={t('talk.invite-link')} className="tk-links-btn" onClick={() => setLinksOpen(true)} />
               <Button ghost label={t('talk.open-an')} className="tk-paste-btn" onClick={() => setPasting(true)} />
             </div>
+            {/* Said once (B14): Talk connects by itself as Office starts, what that means, and where it is changed. */}
+            {state.startWithOffice !== false && state.startTold === false ? (
+              <div className="tk-start-told" role="note" data-told="start">
+                <p>{t('talk.talk-now-connects')}</p>
+                <Button ghost label={t('common.settings')} className="tk-start-told-settings" onClick={() => { setSettingsOpen(true); shell.talk.setOptions({ startTold: true }).catch(() => {}); }} />
+                <Button ghost label={t('common.ok')} className="tk-start-told-ok" onClick={() => shell.talk.setOptions({ startTold: true }).catch(() => {})} />
+              </div>
+            ) : null}
             <div className="tk-foot">
               <MyAddressButton onClick={() => setAddressOpen(true)} />
-              <Button ghost icon="settings" label={t('talk.relays-2')} className="tk-relays-btn" onClick={() => setRelaysOpen(true)} />
-              <Button ghost label={t('common.settings')} className="tk-settings-btn" onClick={() => setSettingsOpen(true)} />
+              <Button ghost label={t('talk.relays-2')} className="tk-relays-btn" onClick={() => setRelaysOpen(true)} />
+              <Button ghost icon="settings" label={t('common.settings')} className="tk-settings-btn" onClick={() => setSettingsOpen(true)} />
               <Button ghost label={t('common.sign-out')} className="tk-signout" onClick={() => shell.talk.signOut().catch(() => {})} />
             </div>
           </Panel>
@@ -713,6 +729,7 @@ export default function Talk({ app, shell }) {
           <span className="tk-who"><strong>{ringing.from.name || ringing.from.email}</strong><small>{ringing.video ? t('talk.video-call') : t('talk.call')}</small></span>
           <Button icon="phone" label={t('common.answer')} className="tk-answer" onClick={() => accept(false)} />
           {ringing.video ? <Button primary icon="camera" label={t('talk.with-video')} className="tk-answer-video" onClick={() => accept(true)} /> : null}
+          {sound === 'ring' ? <Button ghost label={t('talk.silence')} title={t('talk.stop-ring-call')} className="tk-ring-silence" onClick={() => setHushed(ringing.callId)} /> : null}
           <Button label={t('common.decline')} className="tk-ring-decline" onClick={decline} />
         </div>
       ) : null}

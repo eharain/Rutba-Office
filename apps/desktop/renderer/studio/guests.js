@@ -162,7 +162,10 @@ export function useGuests({ shell, how, enabled, loaded, media, canvas, stack, a
   if (!enabled) return { enabled: false, button: null, dialog: null, addItem: null, nameOf: () => '', note: () => '', rowMenu: () => [], seats: {}, copyBarred: false };
 
   const { seats, room } = session;
-  const people = session.people().map((p) => ({ id: p.id, name: p.name, muted: p.muted, connected: p.connected, where: session.where(p.id) }));
+  // A guest's sound cut by the host (B14), and a guest whose connection dropped, as the sources have them.
+  const sources = media.guests;
+  const people = session.people().map((p) => ({ id: p.id, name: p.name, muted: p.muted, connected: p.connected, where: session.where(p.id), cut: Boolean(sources?.isCut?.(p.id)), reconnecting: Boolean(sources?.reconnecting?.(p.id)) }));
+  const cutSound = (who, on) => { sources?.cutSound?.(who.id, on); setTick((n) => n + 1); };
 
   const invite = async (ids) => {
     setBusy(true);
@@ -192,7 +195,8 @@ export function useGuests({ shell, how, enabled, loaded, media, canvas, stack, a
     const p = who ? session.person(who.id) : null;
     return [
       ...(who ? [
-        { label: t('common.mute'), icon: 'micOff', disabled: !p?.connected || p.muted, run: () => session.mute(who.id) },
+        { label: t('studio.guests.ask-to-mute'), icon: 'micOff', disabled: !p?.connected || p.muted, run: () => session.mute(who.id) },
+        ...(sources?.cutSound ? [{ label: sources.isCut(who.id) ? t('studio.guests.let-heard') : t('studio.guests.cut-their-sound'), icon: 'micOff', run: () => cutSound(who, !sources.isCut(who.id)) }] : []),
         { label: t('talk.groups.take-out'), icon: 'close', run: () => setAsk({ what: 'out', who }) },
       ] : []),
       { label: t('studio.guests.guests-2'), icon: 'contacts', run: () => setOpen(true) },
@@ -209,7 +213,7 @@ export function useGuests({ shell, how, enabled, loaded, media, canvas, stack, a
     <>
       {open ? <GuestsDialog how={how} talk={session.talk} holding={Boolean(room)} people={people} onAir={Boolean(onAir)} busy={busy}
         told={room?.meeting ? { live: Boolean(room.meeting.live), recorded: Boolean(room.meeting.recorded) } : { live: how === 'live', recorded: how === 'record' || session.copy || session.taping }} noCopy={session.copyBarred}
-        onInvite={invite} onCopy={copy} onMute={(who) => session.mute(who.id)} onTakeOut={(who) => setAsk({ what: 'out', who })} onToTalk={toTalk} onEnd={() => setAsk({ what: 'end' })}
+        onInvite={invite} onCopy={copy} onMute={(who) => session.mute(who.id)} onCut={sources?.cutSound ? cutSound : null} onTakeOut={(who) => setAsk({ what: 'out', who })} onToTalk={toTalk} onEnd={() => setAsk({ what: 'end' })}
         onOpenTalk={() => shell.win.create({ app: 'talk', reuse: true }).catch(() => {})} onClose={() => setOpen(false)} /> : null}
       {ask?.what === 'out' ? <ConfirmDialog title={t('talk.meeting.take-name-out', { name: ask.who.name || t('common.someone') })} body={t('talk.meeting.cannot-join-meeting')} okLabel={t('talk.groups.take-out')} onOk={() => takeOut(ask.who)} onClose={() => setAsk(null)} /> : null}
       {ask?.what === 'end' ? <ConfirmDialog title={t('talk.meeting.end-the-meeting-for-everyone')} body={t('talk.meeting.everyone-taken-out')} okLabel={t('talk.meeting.end-meeting')} onOk={endAll} onClose={() => setAsk(null)} /> : null}
@@ -236,7 +240,7 @@ export function useGuests({ shell, how, enabled, loaded, media, canvas, stack, a
  * people are told before they join ({ live, recorded }), `noCopy` that no
  * copy is kept while this meeting is here.
  */
-export function GuestsDialog({ how, talk, holding, people, onAir, busy, told = { live: how === 'live', recorded: how === 'record' }, noCopy = false, onInvite, onCopy, onMute, onTakeOut, onToTalk, onEnd, onOpenTalk, onClose }) {
+export function GuestsDialog({ how, talk, holding, people, onAir, busy, told = { live: how === 'live', recorded: how === 'record' }, noCopy = false, onInvite, onCopy, onMute, onCut = null, onTakeOut, onToTalk, onEnd, onOpenTalk, onClose }) {
   const [chosen, setChosen] = useState([]);
   const online = talk?.phase === 'online';
   const here = new Set(people.map((p) => p.id));
@@ -275,8 +279,9 @@ export function GuestsDialog({ how, talk, holding, people, onAir, busy, told = {
               <div className="st-guests-list st-guests-here">
                 {people.map((p) => (
                   <div key={p.id} className="st-guests-row" data-person={p.id} data-where={p.where}>
-                    <span><strong>{p.name || t('common.someone')}</strong><small className={p.where === 'on-air' ? 'air' : ''}>{whereText(p.where)}{p.muted ? ` · ${t('talk.meet-lines.muted')}` : ''}</small></span>
-                    <Button ghost label={t('common.mute')} className="st-guests-mute" disabled={p.muted || !p.connected} onClick={() => onMute(p)} />
+                    <span><strong>{p.name || t('common.someone')}</strong><small className={p.where === 'on-air' ? 'air' : ''}>{whereText(p.where)}{p.reconnecting ? ` · ${t('talk.reconnecting')}` : ''}{p.muted ? ` · ${t('talk.meet-lines.muted')}` : ''}{p.cut ? ` · ${t('studio.guests.sound-cut')}` : ''}</small></span>
+                    <Button ghost label={t('studio.guests.ask-to-mute')} title={t('studio.guests.asks-turn-microphone')} className="st-guests-mute" disabled={p.muted || !p.connected} onClick={() => onMute(p)} />
+                    {onCut ? <Button ghost label={p.cut ? t('studio.guests.let-heard') : t('studio.guests.cut-their-sound')} title={t('studio.guests.keeps-sound-out')} className="st-guests-cut" aria-pressed={p.cut} onClick={() => onCut(p, !p.cut)} /> : null}
                     <Button ghost label={t('talk.groups.take-out')} className="st-guests-out" onClick={() => onTakeOut(p)} />
                   </div>
                 ))}

@@ -22,7 +22,15 @@
 // themselves come back.
 //
 // A guest with no camera is drawn as a card with their name; a seat nobody
-// sits in draws nothing.
+// sits in draws nothing. A guest whose connection has dropped is drawn as
+// their card saying "Reconnecting…", never as the last frame that came (B14).
+//
+// The host can cut a guest's sound from what is recorded and streamed
+// (cutSound): Mute in the meeting only asks the guest, who can turn their
+// microphone on again; a cut is the host's own and holds until they lift it.
+// The host still hears the guest.
+
+import { t } from '@rutba/office-ui/messages';
 
 const CARD_W = 640;
 const CARD_H = 360;
@@ -54,6 +62,10 @@ export class GuestSources {
     this.shown = new Set();
     this.sound = 'on';
     this.cards = new Map();
+    /** The people whose sound the host has cut from what goes out, by id. */
+    this.cut = new Set();
+    /** The people seen connected, by id: one not connected after that is reconnecting, not still coming in. */
+    this.seen = new Set();
     this.back = null;
     this.disposed = false;
   }
@@ -65,6 +77,8 @@ export class GuestSources {
     if (this.disposed) return;
     this.seats = seats || {};
     this.people = new Map((people || []).filter((p) => p?.id).map((p) => [p.id, p]));
+    for (const p of this.people.values()) if (p.connected) this.seen.add(p.id);
+    for (const id of [...this.seen]) if (!this.people.has(id)) this.seen.delete(id);
     const seated = new Set(Object.values(this.seats).map((w) => w.id));
     for (const [id, h] of [...this.held]) {
       const p = this.people.get(id);
@@ -97,7 +111,22 @@ export class GuestSources {
   personOf(item) { return this.seats[item?.ref] || null; }
   nameOf(item) { return this.personOf(item)?.name || ''; }
   /** Whether a person's sound is going into what is recorded and streamed just now. */
-  onAir(id) { return this.sound === 'on' && this.shown.has(this.seatOf(id)); }
+  onAir(id) { return this.sound === 'on' && this.shown.has(this.seatOf(id)) && !this.cut.has(id); }
+
+  /** The host cuts a guest's sound from what goes out, or lets it through again. */
+  cutSound(id, on = true) {
+    if (!id) return;
+    if (on) this.cut.add(id);
+    else this.cut.delete(id);
+    this.route();
+    this.changed();
+  }
+
+  /** Whether the host has cut this person's sound. */
+  isCut(id) { return this.cut.has(id); }
+
+  /** Whether this person's connection has dropped after they were in. */
+  reconnecting(id) { return this.seen.has(id) && this.people.get(id)?.connected === false; }
 
   hold(p) {
     let h = this.held.get(p.id);
@@ -184,6 +213,7 @@ export class GuestSources {
     if (!who) return null;
     const p = this.people.get(who.id);
     const v = this.held.get(who.id)?.video;
+    if (p && this.reconnecting(p.id)) return null;
     return p && (p.camera || p.sharing) && v?.videoWidth ? v : null;
   }
 
@@ -191,7 +221,7 @@ export class GuestSources {
   drawable(item) {
     const who = this.personOf(item);
     if (!who) return null;
-    return this.picture(item) || this.card(who.name);
+    return this.picture(item) || this.card(who.name, this.reconnecting(who.id) ? t('talk.reconnecting') : '');
   }
 
   /** The live stream of a seat's picture, for its preview in the list, or null. */
@@ -204,8 +234,8 @@ export class GuestSources {
     return this.people.get(who.id)?.connected ? 'live' : 'opening';
   }
 
-  card(name) {
-    const key = String(name || '');
+  card(name, line = '') {
+    const key = line ? `${String(name || '')}\n${line}` : String(name || '');
     if (this.cards.has(key)) return this.cards.get(key);
     const c = this.doc?.createElement?.('canvas');
     if (!c) return null;
@@ -223,9 +253,14 @@ export class GuestSources {
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.font = `600 ${Math.round(CARD_H * 0.17)}px ${FONT}`;
-      g.fillText(initials(key), CARD_W / 2, CARD_H * 0.43);
+      g.fillText(initials(name), CARD_W / 2, CARD_H * 0.43);
       g.font = `600 ${Math.round(CARD_H * 0.085)}px ${FONT}`;
-      g.fillText(key, CARD_W / 2, CARD_H * 0.8, CARD_W * 0.9);
+      g.fillText(String(name || ''), CARD_W / 2, line ? CARD_H * 0.74 : CARD_H * 0.8, CARD_W * 0.9);
+      if (line) {
+        g.fillStyle = '#cbd2d9';
+        g.font = `400 ${Math.round(CARD_H * 0.065)}px ${FONT}`;
+        g.fillText(line, CARD_W / 2, CARD_H * 0.87, CARD_W * 0.9);
+      }
     }
     this.cards.set(key, c);
     return c;
@@ -256,6 +291,8 @@ export class GuestSources {
     for (const id of [...this.held.keys()]) this.drop(id);
     this.playing = false;
     this.cards.clear();
+    this.cut.clear();
+    this.seen.clear();
     this.seats = {};
     this.people.clear();
     this.back = null;

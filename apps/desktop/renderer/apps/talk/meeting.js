@@ -29,7 +29,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dialog, Icon, Input, Spinner, formatWhen } from '@rutba/office-ui';
 import { t, tn } from '../talk-words.js';
-import { airMarks, airText, cannotJoin, controlWord, deviceWords, isCarried, liveNotice, liveSwitchText, noticeBy, meetRefusal, meetingName, notCarriedText, notConnectedText, personMarks, plainNotice, recordedNotice, serverChoice, serverLead, serverNotice, serverSeenText, serverStepText, serverSwitchText, studioFor, tilesAcross, unreadableText, whenText, whoCanJoin } from './meet-lines.js';
+import { airEndedText, airMarks, airText, cannotJoin, controlWord, deviceWords, isCarried, liveNotice, liveSwitchText, noticeBy, meetRefusal, meetingName, notCarriedText, notConnectedText, personMarks, plainNotice, recordedNotice, serverChoice, serverLead, serverNotice, serverSeenText, serverStepText, serverSwitchText, studioFor, tilesAcross, unreadableText, whenText, whoCanJoin } from './meet-lines.js';
 import { Preview } from '../../meeting/devices.js';
 
 const nameOf = (p) => p?.name || p?.email || t('common.someone');
@@ -57,8 +57,20 @@ export function AirChip({ mark }) {
  * to each whether they are in the picture. Nothing while it is neither.
  */
 export function AirMark({ air }) {
+  // Once the recording stops or the stream goes off air, that is said for a while (B14), then the mark goes.
+  const was = useRef(null);
+  const [ended, setEnded] = useState(null);
+  const how = air?.on ? air.how || 'live' : null;
+  useEffect(() => {
+    if (how) { was.current = how; setEnded(null); return undefined; }
+    if (!was.current) return undefined;
+    setEnded(was.current);
+    was.current = null;
+    const timer = setTimeout(() => setEnded(null), 15000);
+    return () => clearTimeout(timer);
+  }, [how]);
   const words = airText(air);
-  if (!words) return null;
+  if (!words) return ended ? <p className="tk-air ended" role="status" data-air-ended={ended}><span>{airEndedText(ended)}</span></p> : null;
   return <p className={`tk-air${air.you ? ' you' : ''}`} role="status" aria-live="assertive" data-air={air.how} data-you={air.you ? 'yes' : 'no'}><i aria-hidden="true" /><span>{words}</span></p>;
 }
 
@@ -122,6 +134,8 @@ export function MeetSetup({ shell, state, group = null, toast, onClose, onStarte
   const [name, setName] = useState(() => meetingName({ group: group?.title || null, me: state.me }));
   const [chosen, setChosen] = useState([]);
   const [live, setLive] = useState(false);
+  // Recorded, as an interview in the Recorder is (B14): chosen here too, and like live never after.
+  const [taped, setTaped] = useState(false);
   const [held, setHeld] = useState(Boolean(startHeld));
   const [mine, setMine] = useState(servers);
   const [busy, setBusy] = useState(false);
@@ -147,13 +161,14 @@ export function MeetSetup({ shell, state, group = null, toast, onClose, onStarte
     setHeld(on);
     if (!on) return;
     setLive(false);
+    setTaped(false);
     if (servers || typeof shell.talk.serverMine !== 'function') return;
     Promise.resolve(shell.talk.serverMine()).then((r) => { if (!shown.current) return; setMine(r); if (!serverChoice(r).can) setHeld(false); }, () => {});
   };
   const start = async () => {
     setBusy(true);
     try {
-      const r = await shell.talk.meetCreate({ name: name.trim(), live: onServer ? false : live, groupId: group?.id || null, invite: group ? [] : chosen, now: true, ...(onServer ? { carried: 'server', most: choice.most } : {}) });
+      const r = await shell.talk.meetCreate({ name: name.trim(), live: onServer ? false : live, ...(!onServer && taped ? { recorded: true } : {}), groupId: group?.id || null, invite: group ? [] : chosen, now: true, ...(onServer ? { carried: 'server', most: choice.most } : {}) });
       if (r.error) { toast(meetRefusal(r.error, r), { tone: 'bad', ms: 5000 }); return; }
       // Set up as a small meeting all the same: said, so nobody waits for a fifth person.
       if (onServer && !isCarried(r.meeting)) toast(notCarriedText(), { ms: 8000 });
@@ -197,6 +212,12 @@ export function MeetSetup({ shell, state, group = null, toast, onClose, onStarte
         <label className="tk-meet-live-switch">
           <input type="checkbox" className="tk-meet-live" checked={live} onChange={(e) => setLive(e.target.checked)} />
           <span><strong>{t('calendar.meeting-streamed-live')}</strong><small data-says={live ? 'on' : 'off'}>{liveSwitchText(live)}</small></span>
+        </label>
+      )}
+      {onServer ? null : (
+        <label className="tk-meet-live-switch tk-meet-recorded-switch">
+          <input type="checkbox" className="tk-meet-recorded" checked={taped} onChange={(e) => setTaped(e.target.checked)} />
+          <span><strong>{t('talk.meeting.recorded')}</strong><small data-says={taped ? 'on' : 'off'}>{taped ? t('talk.meeting.everyone-asked-told') : t('talk.meeting.choose-now-meeting')}</small></span>
         </label>
       )}
       <DevicePick pick={pick} />
@@ -405,7 +426,7 @@ export function MeetingView({ shell, room, toast, asked, onShare, onStudio = nul
         {meeting.locked ? <span className="tk-meet-locked"><Icon name="lock" size={13} />{t('talk.meeting.meeting-locked')}</span> : null}
         {studio ? <Button icon={studio === 'broadcast' ? 'broadcast' : 'record'} label={studio === 'broadcast' ? t('talk.meeting.open-live-broadcast') : t('talk.meeting.open-recorder')} title={studio === 'broadcast' ? t('talk.meeting.people-become-guests') : t('talk.meeting.people-become-guests-recording')} className="tk-meet-studio" onClick={() => onStudio(room, studio)} /> : null}
       </header>
-      {air.on ? <AirMark air={air} /> : null}
+      <AirMark air={air} />
       {/* A meeting set up for both keeps the other notice in view: on air it is still one that is recorded. */}
       {meeting.live && !(air.on && air.how !== 'record') ? <LiveNotice by={by} className="in" /> : null}
       {meeting.recorded && !(air.on && air.how === 'record') ? <RecordedNotice by={by} className="in" /> : null}

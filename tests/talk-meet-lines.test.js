@@ -88,7 +88,9 @@ test("an event takes its meeting: the link where the place was empty, the note u
 
   const kept = withMeeting({ location: 'Room 4', description: 'Bring the figures.\n' }, meeting);
   assert.equal(kept.location, 'Room 4', "a place the person wrote stays");
-  assert.equal(kept.description, `Bring the figures.\n\n${meetingNote(meeting)}`);
+  assert.equal(kept.description, `${liveNotice({ name: '' })}\n\nBring the figures.\n\n${meetingNote(meeting).split('\n').slice(1).join('\n')}`, 'the live notice first, above what was written (B12)');
+  const plain = { link: link(PLAIN), live: false };
+  assert.equal(withMeeting({ description: 'Bring the figures.' }, plain).description, `Bring the figures.\n\n${meetingNote(plain)}`, 'a plain meeting\'s join lines under what was written');
   assert.deepEqual(meetingIn(kept.location, kept.description), { code: LIVE, link: link(LIVE), live: true }, 'and the meeting is found again');
 
   const again = withMeeting(kept, meeting);

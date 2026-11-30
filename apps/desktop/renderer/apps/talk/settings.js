@@ -33,7 +33,7 @@ export function TalkSettings({ shell, state, toast, onClose, servers = null }) {
     <Dialog title={t('talk.settings.talk-settings')} width={480} className="tk-settings" onClose={onClose} actions={<Button primary label={t('common.done')} onClick={onClose} />}>
       <label className="tk-relay tk-option">
         <input type="checkbox" className="tk-start-with-office" checked={state.startWithOffice !== false} onChange={(e) => set({ startWithOffice: e.target.checked })} />
-        <span><strong>{t('talk.settings.connect-rutba-office')}</strong><small>{t('talk.settings.contacts-call-write')}</small></span>
+        <span><strong>{t('talk.settings.connect-rutba-office')}</strong><small>{t('talk.settings.contacts-see-available')}</small></span>
       </label>
       <label className="tk-relay tk-option">
         <input type="checkbox" className="tk-ring-sound" checked={state.ring !== false} onChange={(e) => set({ ring: e.target.checked })} />
@@ -45,11 +45,12 @@ export function TalkSettings({ shell, state, toast, onClose, servers = null }) {
           <div className="tk-member-list tk-blocked-list">
             {blocked.map((p) => (
               <div key={p.id} className="tk-member" data-blocked={p.id}>
-                <span className="tk-who"><strong>{blockedName(p)}</strong>{p.name && p.email ? <small>{p.email}</small> : null}</span>
+                <span className="tk-who"><strong>{blockedName(p)}</strong>{p.name && p.email ? <small>{p.email}</small> : !p.name && !p.email ? <small>{t('talk.settings.blocked-another-computer')}</small> : null}</span>
                 <Button className="tk-unblock" label={t('talk.settings.unblock')} disabled={!online || busy === p.id} title={online ? '' : t('talk.settings.talk-not-connected')} onClick={() => unblock(p)} />
               </div>
             ))}
           </div>
+          {online ? null : <p className="tk-lead tk-unblock-offline" role="note">{t('talk.settings.talk-not-connected-nobody')}</p>}
           <p className="tk-lead tk-blocked-note">{t('talk.settings.someone-unblock-ask')}</p>
         </>
       )}

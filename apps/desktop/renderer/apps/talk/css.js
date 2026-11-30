@@ -21,6 +21,8 @@ export const TALK_CSS = `
 .tk-request { cursor: default; background: var(--sunken); }
 .tk-waiting { display: grid; gap: 2px; margin: 6px 12px; color: var(--ink-3); }
 .tk-foot { display: flex; justify-content: space-between; padding: 8px; border-top: 1px solid var(--line-soft); margin-top: 8px; }
+.tk-start-told { margin: 8px 8px 0; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--panel-alt, transparent); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.tk-start-told p { margin: 0 0 4px; flex-basis: 100%; font-size: 12.5px; line-height: 1.4; }
 
 .tk-conversation { height: 100%; display: flex; flex-direction: column; }
 .tk-head { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line-soft); }

@@ -81,7 +81,7 @@ test('Meet now: a name, up to three contacts, and the one switch, off until chos
   const text = textOf(html);
   assert.match(html, /class="[^"]*tk-meet-name[^"]*"[^>]*value="Meeting with Amira"/);
   assert.ok(text.includes('Ben Ortiz') && text.includes('Cara Lund'));
-  assert.equal(count(html, 'type="checkbox"'), 5, 'two contacts, the switch, and the microphone and camera');
+  assert.equal(count(html, 'type="checkbox"'), 6, 'two contacts, the live and recorded switches, and the microphone and camera');
   assert.equal(count(html, 'tk-meet-start'), 1, 'one button starts it');
   assert.ok(!text.includes('Start with video'), 'the camera is chosen with its switch');
   assert.ok(text.includes('This meeting will be streamed live'));
@@ -97,7 +97,7 @@ test('Meet now in a group asks nobody by name: everyone in it is told', async ()
   const { MeetSetup } = await screens();
   const html = draw(MeetSetup, { shell, state: STATE, group: { id: 'g_1', title: 'Launch' }, toast: noop, onClose: noop, onStarted: noop });
   assert.match(html, /tk-meet-name[^>]*value="Launch"/);
-  assert.equal(count(html, 'type="checkbox"'), 3, 'only the switch, and the microphone and camera');
+  assert.equal(count(html, 'type="checkbox"'), 4, 'only the two switches, and the microphone and camera');
   assert.ok(textOf(html).includes('Everyone in this group is told'));
   assert.doesNotMatch(html, /<button[^>]*tk-meet-start"[^>]*disabled/, 'ready at once');
 });
@@ -368,7 +368,7 @@ test('a meeting set up neither to be streamed nor recorded says so before joinin
 test('Meet now with the switch off says what leaving it off means', async () => {
   const { MeetSetup } = await screens();
   const html = draw(MeetSetup, { shell, state: STATE, toast: noop, onClose: noop, onStarted: noop });
-  assert.equal(count(html, 'data-says='), 1, 'one line for the switch, said for the way it stands');
+  assert.equal(count(html, 'data-says='), 2, 'one line for each switch, said for the way it stands');
 });
 
 test('someone who could not be connected to is named on their tile, with the likely reason and a way to try again', async () => {
@@ -456,7 +456,7 @@ test('Meet now offers a Talk Server only where the Talk service knows such a mee
   // A server of their own that can: one switch more, off until chosen, and the rest as before.
   const html = draw(MeetSetup, setup({ servers: said([OWN], CAN_OWN) }));
   const text = textOf(html);
-  assert.equal(count(html, 'type="checkbox"'), 6, 'two contacts, the two switches, and the microphone and camera');
+  assert.equal(count(html, 'type="checkbox"'), 7, 'two contacts, the three switches, and the microphone and camera');
   assert.ok(text.includes('Hold it on a Talk Server'));
   assert.ok(text.includes('For more than four people. Choose now: it cannot be changed later.'));
   assert.doesNotMatch(html, /tk-meet-server"[^>]*checked/);
@@ -465,7 +465,7 @@ test('Meet now offers a Talk Server only where the Talk service knows such a mee
   // Somebody with no server of their own, whom a server that is not theirs would hold a meeting for (its owner chose them): the same switch.
   const named = draw(MeetSetup, setup({ servers: said([], { can: true, on: 'other', maxPeople: 12 }) }));
   assert.match(named, /tk-meet-server"/);
-  assert.equal(count(named, 'type="checkbox"'), 6);
+  assert.equal(count(named, 'type="checkbox"'), 7);
   assert.ok(!textOf(named).includes('Office box'), 'and nothing says whose server');
 });
 
@@ -495,7 +495,7 @@ test('someone whose own server cannot hold a meeting now is told why, and offere
   assert.doesNotMatch(html, /tk-meet-server"/);
   assert.match(html, /tk-meet-server-why/);
   assert.ok(text.includes('A meeting of more than four people is held on a Talk Server. Office box is not answering. Check that it is running and connected.'));
-  assert.equal(count(html, 'type="checkbox"'), 5);
+  assert.equal(count(html, 'type="checkbox"'), 6);
 });
 
 test('before joining, a meeting held on a Talk Server says so, and that the person who set it up lets people in', async () => {

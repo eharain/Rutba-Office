@@ -406,3 +406,25 @@ test('while a copy is being kept, a meeting set up to be streamed only is not ta
   assert.deepEqual((await both.session.hold(ID)).meeting, meetingOf({ recorded: true }));
   assert.equal(both.session.copyBarred, false);
 });
+
+test('whether a meeting fits the window is looked at before going in, so nobody in it sees the window come and go (B14)', async () => {
+  const peekOf = (x, meeting) => { x.shell.talk.meetPeek = async (a) => { x.calls.push({ name: 'meetPeek', args: a }); return { meeting }; }; return x; };
+  const plain = peekOf(studioOf(), meetingOf({ live: false }));
+  assert.deepEqual(await plain.session.hold(ID), { error: 'not-live' });
+  assert.deepEqual(plain.calls.map((c) => c.name), ['meetPeek'], 'never joined, so never left');
+  const theirs = peekOf(studioOf(), meetingOf({ starter: BEN }));
+  assert.deepEqual(await theirs.session.hold(ID), { error: 'not-yours' });
+  assert.deepEqual(theirs.of('meetJoin'), []);
+  const taped = peekOf(studioOf(), meetingOf());
+  taped.win.taping = true;
+  taped.push();
+  assert.deepEqual(await taped.session.hold(ID), { error: 'copy-kept' });
+  assert.deepEqual(taped.of('meetJoin'), []);
+  const fits = peekOf(studioOf(), meetingOf());
+  assert.deepEqual((await fits.session.hold(ID)).meeting, meetingOf());
+  assert.equal(fits.calls[0].name, 'meetPeek');
+  assert.equal(fits.of('meetJoin').length, 1, 'looked at, then joined');
+  const blind = studioOf();
+  blind.shell.talk.meetPeek = async () => { throw new Error('offline'); };
+  assert.deepEqual((await blind.session.hold(ID)).meeting, meetingOf(), 'not looked at: checked once in, as before');
+});

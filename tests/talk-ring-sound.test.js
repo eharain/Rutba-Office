@@ -210,7 +210,8 @@ test('Talk shows no Windows notification, flashes nothing and puts no icon by th
 
 test('the window makes its sounds from Talk\'s own state, asks for a call already ringing, and opens where a notification points', () => {
   const code = fs.readFileSync(path.join(root, 'apps/desktop/renderer/apps/talk.js'), 'utf8');
-  assert.match(code, /soundFor\(\{ on: sounds, incoming: Boolean\(ringing\), call: call\?\.state \|\| null \}\)/);
+  // No ring when Busy, nor after Silence (B14): talk-should-fix.test.js.
+  assert.match(code, /soundFor\(\{ on: sounds, incoming: Boolean\(ringing\) && !quiet && hushed !== ringing\?\.callId, call: call\?\.state \|\| null \}\)/);
   assert.match(code, /state\.ring !== false && !state\.testServers/);
   assert.match(code, /shell\.talk\.ringing\?\.\(\)/);
   assert.match(code, /command === 'notify\.open'/);
