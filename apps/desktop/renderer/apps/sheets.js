@@ -47,7 +47,7 @@ import { OCR_CSS } from '../ocr-ui.js';
 import { InkSurface, INK_CSS, DEFAULT_PENS, PEN_COLOURS, PEN_WIDTHS, strokeLook, isInk, recognise } from '../ink.js';
 import { EquationDialog, EQUATION_CSS } from '../equations.js';
 import { ShapeWordsDialog, WORDS_CSS } from './sheets/words.js';
-import { cellUnder, pressedCell } from './sheets/press.js';
+import { cellUnder, pressedCell, listDropAt } from './sheets/press.js';
 import { goalSeekSaid } from './sheets/what-if.js';
 import { fillOps } from './sheets/fill-keys.js';
 import { FindBox, FindPanel, FIND_CSS } from './sheets/find.js';
@@ -4001,7 +4001,12 @@ export default function Sheets({ app, shell, boot }) {
                           data-tip={t('sheets.pick-list')}
                           style={{ left: at.right + 1, top: at.y, height: Math.max(16, at.bottom - at.y) }}
                           onMouseDown={(e) => e.stopPropagation()}
-                          onClick={(e) => menu.open(e, rule.list.map((item) => ({ label: item, run: () => dispatch({ op: 'setCell', row: active.row, col: active.col, value: item }) })))}
+                          onClick={(e) => {
+                            // Under the cell, for the arrow's click and Alt+Down's alike (B89).
+                            const drop = listDropAt(e.currentTarget.getBoundingClientRect(), at, Boolean(model.rtl), view.zoom || 1);
+                            const under = { type: e.type, detail: e.detail, currentTarget: e.currentTarget, target: e.target, clientX: drop.x, clientY: drop.y, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() };
+                            menu.open(under, rule.list.map((item) => ({ label: item, run: () => dispatch({ op: 'setCell', row: active.row, col: active.col, value: item }) })));
+                          }}
                         >
                           <Icon name="chevronDown" size={10} />
                         </button>
