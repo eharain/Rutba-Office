@@ -40,6 +40,7 @@ import { usePages, PageStrip, pageUrl, pictureInfo as servedInfo, PAGES_CSS } fr
 import { PrintDialog, pageWords, wayOfShape } from '../print.js';
 import { picturesPrintHtml, filePictures } from './pictures/print.js';
 import { usePictureText, PictureTextBar, OcrLanguagesDialog, TextOverLayer, pixelsOf, loadPicture, OCR_CSS } from '../ocr-ui.js';
+import { zoomedBox } from '../zoom-layout.js';
 
 const INTERVALS = [
   { label: t('pictures.seconds-s', { seconds: 2 }), value: 2000 },
@@ -1518,6 +1519,7 @@ function Stage({ current, shown, src, failedWhy, kind, failed, playing, zoom, se
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
   const waiting = current && !isMedia && kind !== 'pdf' && shown !== current && failed !== current;
+  const box = zoom && natural?.w ? zoomedBox(natural, zoom, rotation) : null;
 
   return (
     <div
@@ -1558,21 +1560,28 @@ function Stage({ current, shown, src, failedWhy, kind, failed, playing, zoom, se
         />
       ) : shown ? (
         <>
-          <img
-            ref={imgRef}
-            className={`pv-image${zoom ? ' zoomed' : ''}${frozen ? ' hidden' : ''}`}
-            src={src || freshUrl(shown)}
-            alt={basename(shown)}
-            style={{
-              transform: `rotate(${rotation}deg)`,
-              width: zoom && natural ? `${natural.w * zoom}px` : undefined,
-              height: zoom ? 'auto' : undefined,
-            }}
-            draggable={false}
-          />
+          {(() => {
+            const picture = (
+              <img
+                ref={imgRef}
+                className={`pv-image${zoom ? ' zoomed' : ''}${frozen ? ' hidden' : ''}`}
+                src={src || freshUrl(shown)}
+                alt={basename(shown)}
+                style={box ? {
+                  transform: `rotate(${rotation}deg)`,
+                  width: `${box.image.width}px`, height: `${box.image.height}px`, left: `${box.image.left}px`, top: `${box.image.top}px`,
+                } : { transform: `rotate(${rotation}deg)` }}
+                draggable={false}
+              />
+            );
+            const over = text?.state && text.state.key === shown && !frozen ? <PictureTextOver imgRef={imgRef} natural={natural} rotation={rotation} zoom={zoom} text={text} /> : null;
+            // Zoomed: in a box the size of what is seen, turned or not, centred only while it fits (B88).
+            return box
+              ? <div className="pv-zoom-box" style={{ width: `${box.width}px`, height: `${box.height}px` }}>{picture}{over}</div>
+              : <>{picture}{over}</>;
+          })()}
           {/* The held frame of an animation, drawn once and shown in its place. */}
           <canvas ref={freezeRef} className={`pv-image${frozen ? '' : ' hidden'}`} style={{ transform: `rotate(${rotation}deg)` }} />
-          {text?.state && text.state.key === shown && !frozen ? <PictureTextOver imgRef={imgRef} natural={natural} rotation={rotation} zoom={zoom} text={text} /> : null}
           {text && (text.busy || (text.state && text.state.key === shown)) ? <PictureTextBar text={text} /> : null}
         </>
       ) : null}
@@ -1705,6 +1714,10 @@ const CSS = `
 .pv-stage.zoomed .ocr-layer .ocr-line { cursor: text; }
 .pv-image { max-width: 100%; max-height: 100%; object-fit: contain; display: block; image-orientation: from-image; }
 .pv-image.zoomed { max-width: none; max-height: none; }
+/* A zoomed picture's box (zoom-layout.js): auto margins centre it while it fits and put it at the start
+   when it does not, so every edge can be scrolled to; the picture turns inside it about its middle. */
+.pv-zoom-box { position: relative; margin: auto; flex: none; }
+.pv-zoom-box > .pv-image { position: absolute; }
 .pv-image.hidden { display: none; }
 .pv-loading {
   position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 2; opacity: 0;
