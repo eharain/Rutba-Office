@@ -7,7 +7,12 @@
 // side, a day and the agenda as a list under each date.
 //
 // The events are the ones the window shows (a hidden calendar's are left
-// out by the caller), at the times this computer's clock gives them.
+// out by the caller), at the times this computer's clock gives them, written
+// the way its clock writes them (12 or 24 hours, the hour in two digits).
+// A key under the heading names each calendar by its colour, and a list
+// names an event's calendar beside it, so a calendar is told apart on paper
+// printed in black and white too (B13). The agenda says the dates it covers,
+// and a month with nothing in it says so above its grid.
 
 import { t } from '@rutba/office-ui/messages';
 import { pageHtml, esc } from '../print-page.js';
@@ -17,10 +22,19 @@ const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const pad = (n) => String(n).padStart(2, '0');
 const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const clock = (ms) => {
+/** A time of day, the way the computer's clock writes it: 12 or 24 hours (`hourCycle`), its hour in two digits. */
+export function clockWords(ms, { lang = 'en', hourCycle = 'h23' } = {}) {
   const d = new Date(ms);
-  return `${d.getHours()}:${pad(d.getMinutes())}`;
-};
+  const h12 = hourCycle === 'h12' || hourCycle === 'h11';
+  try {
+    return new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', hourCycle: h12 ? 'h12' : 'h23' }).format(d);
+  } catch {
+    return `${pad(h12 ? d.getHours() % 12 || 12 : d.getHours())}:${pad(d.getMinutes())}${h12 ? (d.getHours() < 12 ? ' am' : ' pm') : ''}`;
+  }
+}
+// Set for the page being written (calendarPrintHtml), so the helpers below write its times its way.
+let clockNow = { lang: 'en', hourCycle: 'h23' };
+const clock = (ms) => clockWords(ms, clockNow);
 
 /** An all-day slot's instants are UTC midnights of calendar dates; place it on those dates locally. */
 export function slotDays(slot) {
@@ -60,7 +74,10 @@ const whenOf = (s) => (s.dayOf ? t('calendar.day-n-count', s.dayOf) : s.allDay ?
 const chip = (s) => `<div class="ev" style="border-inline-start-color:${colourOf(s)}">${s.allDay || s.dayOf ? '' : `<span class="t">${clock(s.start)}</span> `}<span class="s">${esc(s.summary || t('common.untitled'))}</span></div>`;
 
 /** An event on a line of a list: when, what and where. */
-const line = (s) => `<tr class="ev-line"><td class="t">${esc(whenOf(s))}</td><td class="s"><span class="dot" style="background:${colourOf(s)}"></span>${esc(s.summary || t('common.untitled'))}${s.location ? `<span class="l"> · ${esc(s.location)}</span>` : ''}</td></tr>`;
+// The calendar an event is in, named beside it when the page holds more than one (calendarPrintHtml).
+let calendarNames = null;
+const calendarName = (s) => (calendarNames && calendarNames.get(s.calendarId)) || '';
+const line = (s) => `<tr class="ev-line"><td class="t">${esc(whenOf(s))}</td><td class="s"><span class="dot" style="background:${colourOf(s)}"></span>${esc(s.summary || t('common.untitled'))}${s.location ? `<span class="l"> · ${esc(s.location)}</span>` : ''}${calendarName(s) ? `<span class="c"> · ${esc(calendarName(s))}</span>` : ''}</td></tr>`;
 
 const names = (lang) => {
   const of = (d, options) => {
@@ -91,7 +108,8 @@ function monthBody({ from, cursor, slots, lang }) {
     });
     weeks.push(`<tr>${cells.join('')}</tr>`);
   }
-  return `<table class="month"><thead><tr>${head}</tr></thead><tbody>${weeks.join('')}</tbody></table>`;
+  const empty = !days.some((d) => d.getMonth() === cursor.getMonth() && byDay.get(isoDate(d))?.length);
+  return `${empty ? `<p class="none">${esc(t('calendar.print.nothing-calendar-month'))}</p>` : ''}<table class="month"><thead><tr>${head}</tr></thead><tbody>${weeks.join('')}</tbody></table>`;
 }
 
 function weekBody({ from, slots, lang }) {
@@ -101,7 +119,7 @@ function weekBody({ from, slots, lang }) {
   const head = days.map((d) => `<th scope="col">${esc(name.short(d))} ${d.getDate()}</th>`).join('');
   const cells = days.map((d) => {
     const list = byDay.get(isoDate(d)) || [];
-    return `<td>${list.map((s) => `<div class="ev" style="border-inline-start-color:${colourOf(s)}"><div class="t">${esc(whenOf(s))}</div><div class="s">${esc(s.summary || t('common.untitled'))}</div>${s.location ? `<div class="l">${esc(s.location)}</div>` : ''}</div>`).join('')}</td>`;
+    return `<td>${list.map((s) => `<div class="ev" style="border-inline-start-color:${colourOf(s)}"><div class="t">${esc(whenOf(s))}</div><div class="s">${esc(s.summary || t('common.untitled'))}</div>${s.location ? `<div class="l">${esc(s.location)}</div>` : ''}${calendarName(s) ? `<div class="l c">${esc(calendarName(s))}</div>` : ''}</div>`).join('')}</td>`;
   });
   return `<table class="month week"><thead><tr>${head}</tr></thead><tbody><tr>${cells.join('')}</tr></tbody></table>`;
 }
@@ -139,16 +157,34 @@ const CSS = `
   .lines .dot { display: inline-block; width: 2.2mm; height: 2.2mm; border-radius: 50%; margin-inline-end: 1.5mm; }
   .lines .l { color: #555; }
   .none { color: #555; }
+  .key { margin: -1mm 0 3mm; font-size: 8.5pt; color: #333; }
+  .key .k { display: inline-block; margin-inline-end: 4mm; }
+  .key .dot { display: inline-block; width: 2.2mm; height: 2.2mm; border-radius: 50%; margin-inline-end: 1.2mm; }
+  .lines .c, .week .c { color: #555; }
 `;
 
 /**
  * The page for the view the window shows. `view` is day, week, month or
  * agenda; `from` and `to` are the range it shows; `cursor` the date it is
- * on; `slots` the events drawn; `title` the heading the window gives it.
+ * on; `slots` the events drawn; `title` the heading the window gives it
+ * (the agenda's is its dates on paper, where "the next 30 days" says none);
+ * `calendars` the calendars shown, `{ id, name, colour }`, for the key;
+ * `hourCycle` the computer's clock (h12 or h23).
  */
-export function calendarPrintHtml({ view = 'month', from, to, cursor = from, slots = [], title = '', options = {}, lang = 'en', dir = 'ltr' } = {}) {
-  const body = view === 'month' ? monthBody({ from, cursor, slots, lang })
-    : view === 'week' ? weekBody({ from, slots, lang })
-      : listBody({ from, to, slots, lang, everyDay: view === 'day' });
-  return pageHtml({ title, options, css: CSS, body: `<h1>${esc(title)}</h1>\n${body}`, lang, dir });
+export function calendarPrintHtml({ view = 'month', from, to, cursor = from, slots = [], title = '', calendars = [], hourCycle = 'h23', options = {}, lang = 'en', dir = 'ltr' } = {}) {
+  clockNow = { lang, hourCycle };
+  const used = (calendars || []).filter((c) => c?.name && slots.some((s) => s.calendarId === c.id));
+  calendarNames = used.length > 1 ? new Map(used.map((c) => [c.id, c.name])) : null;
+  try {
+    const name = names(lang);
+    const heading = view === 'agenda' && from && to ? t('calendar.print.agenda', { from: name.long(from), to: name.long(addDays(to, -1)) }) : title;
+    const body = view === 'month' ? monthBody({ from, cursor, slots, lang })
+      : view === 'week' ? weekBody({ from, slots, lang })
+        : listBody({ from, to, slots, lang, everyDay: view === 'day' });
+    const key = used.length > 1 ? `<p class="key">${used.map((c) => `<span class="k"><span class="dot" style="background:${colourOf(c)}"></span>${esc(c.name)}</span>`).join('')}</p>` : '';
+    return pageHtml({ title: heading, options, css: CSS, body: `<h1>${esc(heading)}</h1>\n${key}${body}`, lang, dir });
+  } finally {
+    clockNow = { lang: 'en', hourCycle: 'h23' };
+    calendarNames = null;
+  }
 }

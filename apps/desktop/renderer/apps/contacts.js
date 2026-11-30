@@ -497,7 +497,7 @@ export default function Contacts({ app, shell, boot }) {
             defaults: { what: selected ? 'card' : 'list' },
             html: (options) => (options.what === 'card' && selected
               ? contactPrintHtml(selected, { options, ...pageWords() })
-              : contactListPrintHtml(list, { title: peek?.name || '', options, ...pageWords() })),
+              : contactListPrintHtml(list, { title: peek?.name || '', matched: peek ? '' : query, options, ...pageWords() })),
             choices: ({ options, set }) => (
               <Field label={t('common.print')}>
                 <Select value={options.what === 'card' && selected ? 'card' : 'list'} onChange={(e) => set({ what: e.target.value })} style={{ width: 260 }}>

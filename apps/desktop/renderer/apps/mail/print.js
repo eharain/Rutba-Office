@@ -5,7 +5,10 @@
 //
 // - a message shown as plain text prints as plain text;
 // - remote pictures print only when the reader has let them be shown, and
-//   the page's policy fetches nothing else either way (print-page.js);
+//   the page's policy fetches nothing else either way (print-page.js); when
+//   shown, each is fetched once for the print (webPictures) and the page draws
+//   the held copy, so counting, page one and the print are one open each, not
+//   several (B13); a picture left out is said on the paper;
 // - the only pictures of Office's own that a message draws are the ones it
 //   carries, held by the main process: an address of a file on this computer
 //   written by the sender draws nothing, and is not read as one;
@@ -17,7 +20,7 @@
 // itself. A message cannot restyle or hide the lines that say who sent it.
 // The hidden window runs no script, whatever the message holds.
 
-import { t, numberTag } from '@rutba/office-ui/messages';
+import { t, tn, numberTag } from '@rutba/office-ui/messages';
 import { pageHtml, esc, sizeWords } from '../../print-page.js';
 import { BLOCKED_NOTE, stripTags } from './parts.js';
 
@@ -36,13 +39,24 @@ export function sentWords(date, tag = numberTag()) {
   }
 }
 
+const REMOTE_IMG = /(<img\b[^<>]*?\bsrc=)(["'])(https?:[^"']*)\2/gi;
+const blockedOf = (html) => html.split(`data-${BLOCKED_NOTE}=`).length - 1;
+const unescapeAmp = (url) => url.replace(/&amp;/g, '&');
+
+/** The web addresses of the pictures a message's body draws: what Mail fetches once for its print. */
+export function remotePictureUrls(message) {
+  const out = new Set();
+  for (const m of String(message?.html || '').matchAll(REMOTE_IMG)) if (/^https:/i.test(m[3])) out.add(unescapeAmp(m[3]));
+  return [...out];
+}
+
 /**
  * The body as it prints: the sender's HTML with its inline pictures drawn
  * from where the main process holds them, remote pictures left out unless
  * shown, and links as words unless `links`. A closing template tag in the
  * message is written as text, so nothing in it leaves the tree it is drawn in.
  */
-export function messagePrintBody(message, { remote = false, plain = false, links = false } = {}) {
+export function messagePrintBody(message, { remote = false, plain = false, links = false, held = null } = {}) {
   let html = plain ? '' : String(message?.html || '');
   if (!html) {
     const text = message?.text || (plain ? stripTags(message?.html || '') : '');
@@ -52,7 +66,14 @@ export function messagePrintBody(message, { remote = false, plain = false, links
   // a reference, so the words read the same and the main process finds no file named in the page.
   html = html.replace(/rutba:\/\//gi, 'rutba:&#47;/');
   for (const [cid, url] of Object.entries(message.inlineUrls || {})) html = html.split(`cid:${cid}`).join(url);
-  if (!remote) html = html.replace(/(<img\b[^<>]*?\bsrc=)(["'])(https?:[^"']*)\2/gi, `$1$2$2 data-${BLOCKED_NOTE}=$2$3$2`);
+  if (!remote) html = html.replace(REMOTE_IMG, `$1$2$2 data-${BLOCKED_NOTE}=$2$3$2`);
+  else if (held) {
+    // Each picture from the web as the copy fetched once for this print; one that could not be fetched is left out.
+    html = html.replace(REMOTE_IMG, (all, open, q, url) => {
+      const copy = held[unescapeAmp(url)];
+      return copy ? `${open}${q}${copy}${q}` : `${open}${q}${q} data-${BLOCKED_NOTE}=${q}${url}${q}`;
+    });
+  }
   if (!links) {
     const HREF = /(<(?:a|area)\b[^<>]*?)\s+href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s<>]+)/gi;
     let was;
@@ -77,14 +98,15 @@ const CSS = `
   .head { margin: 0 0 4mm; padding-bottom: 3mm; border-bottom: 0.3mm solid #9aa0a6; break-inside: avoid; }
   .who th { text-align: start; vertical-align: top; font-weight: 600; color: #444; padding: 0.4mm 4mm 0.4mm 0; white-space: nowrap; }
   .who td { vertical-align: top; padding: 0.4mm 0; }
+  .note { margin: 2mm 0 0; font-size: 9pt; color: #555; }
 `;
 
 /**
- * The page for the open message. `options` are the print dialog's (paper,
- * orientation, margins); `remote`, `plain` and `links` are the reading
- * pane's own state (links: Safety is off).
+ * One message as it prints: its heading (subject, who, when, what is attached, and a line when pictures
+ * from the web are left out) and its body in a tree of its own. `remote`, `plain`, `links` and `held`
+ * as messagePrintHtml takes them.
  */
-export function messagePrintHtml(message, { options = {}, remote = false, plain = false, links = false, lang = 'en', dir = 'ltr', tag = numberTag() } = {}) {
+function messageSection(message, { remote = false, plain = false, links = false, held = null, tag = numberTag(), heading = 'h1' } = {}) {
   const subject = message?.subject || t('mail.no-subject');
   const attachments = (message?.attachments || []).filter((a) => !a.inline);
   const rows = [
@@ -95,10 +117,52 @@ export function messagePrintHtml(message, { options = {}, remote = false, plain 
     [t('common.date'), sentWords(message?.date, tag)],
     [t('common.attachments'), attachments.map((a) => `${a.filename || t('common.file')} (${sizeWords(a.size)})`).join(', ')],
   ].filter(([, value]) => value);
-  const body = `<header class="head">
-<h1>${esc(subject)}</h1>
+  const inner = messagePrintBody(message, { remote, plain, links, held });
+  // Said on the paper, so a print with holes in it is not taken for the whole message.
+  const blocked = blockedOf(inner);
+  const note = !blocked ? '' : remote
+    ? t('mail.print.some-pictures-web')
+    : t('mail.print.pictures-web-not');
+  return `<header class="head">
+<${heading}>${esc(subject)}</${heading}>
 <table class="who">${rows.map(([name, value]) => `<tr><th scope="row">${esc(name)}</th><td>${esc(value)}</td></tr>`).join('')}</table>
+${note ? `<p class="note">${esc(note)}</p>` : ''}
 </header>
-<div class="msg"><template shadowrootmode="open"><style>${BODY_CSS}</style>${messagePrintBody(message, { remote, plain, links })}</template></div>`;
-  return pageHtml({ title: subject, options, css: CSS, body, remote: remote && !plain, files: false, lang, dir });
+<div class="msg"><template shadowrootmode="open"><style>${BODY_CSS}</style>${inner}</template></div>`;
 }
+
+/**
+ * The page for the open message. `options` are the print dialog's (paper,
+ * orientation, margins); `remote`, `plain` and `links` are the reading
+ * pane's own state (links: Safety is off); `held` the pictures from the web
+ * fetched once for this print (webPictures), by address.
+ */
+export function messagePrintHtml(message, { options = {}, remote = false, plain = false, links = false, held = null, lang = 'en', dir = 'ltr', tag = numberTag() } = {}) {
+  const subject = message?.subject || t('mail.no-subject');
+  const body = messageSection(message, { remote, plain, links, held, tag });
+  // With the pictures held, the page reaches nothing on the web.
+  return pageHtml({ title: subject, options, css: CSS, body, remote: remote && !plain && !held, files: false, lang, dir });
+}
+
+/**
+ * A whole conversation, oldest first, each message under its own heading (B13). The message open in the
+ * reading pane (`open`, its key) prints its pictures from the web as the pane shows them; the others print
+ * none, since the pane has not been asked to show theirs, and their paper says so.
+ */
+export function conversationPrintHtml(messages, { open = null, keyOf = (m) => m?.id, options = {}, remote = false, plain = false, links = false, held = null, lang = 'en', dir = 'ltr', tag = numberTag() } = {}) {
+  const list = [...(messages || [])].filter(Boolean).sort((a, b) => (Date.parse(a.date) || 0) - (Date.parse(b.date) || 0));
+  const first = list[0];
+  const title = first?.subject || t('mail.no-subject');
+  const sections = list.map((m) => {
+    const isOpen = keyOf(m) === open;
+    return `<section class="one">${messageSection(m, { remote: isOpen && remote, plain, links, held: isOpen ? held : null, tag, heading: 'h2' })}</section>`;
+  });
+  const lead = `<p class="count">${esc(tn(list.length, 'mail.print.conversation-count'))}</p>`;
+  return pageHtml({ title, options, css: CSS + CONVERSATION_CSS, body: `<h1>${esc(title)}</h1>${lead}${sections.join('')}`, remote: remote && !plain && !held, files: false, lang, dir });
+}
+
+const CONVERSATION_CSS = `
+  .count { margin: 0 0 4mm; color: #555; }
+  .one + .one { margin-top: 8mm; padding-top: 4mm; border-top: 0.6mm solid #9aa0a6; }
+  .one h2 { font-size: 13pt; margin: 0 0 2mm; }
+`;

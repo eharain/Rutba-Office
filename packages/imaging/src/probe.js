@@ -152,6 +152,73 @@ export function probeImage(bytes) {
   return null;
 }
 
+/**
+ * How many pixels to the inch the file says it was made at, for printing it at its own size: a PNG's
+ * pHYs chunk (pixels to the metre), a JPEG's JFIF density, or its EXIF resolution (inches unless it says
+ * centimetres). Null when the file says nothing, or says something no picture means (under 30 or over
+ * 2400, as a scanner or camera that writes 1 does).
+ */
+export function pixelsPerInch(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : bytes ? new Uint8Array(bytes) : null;
+  if (!b || b.length < 16) return null;
+  const sensible = (n) => (Number.isFinite(n) && n >= 30 && n <= 2400 ? Math.round(n * 100) / 100 : null);
+  if (b[0] === 0x89 && dec(b, 1, 3) === 'PNG') {
+    for (let at = 8; at + 12 <= b.length; ) {
+      const len = u32be(b, at);
+      const type = dec(b, at + 4, 4);
+      if (type === 'pHYs' && len >= 9) return b[at + 16] === 1 ? sensible(u32be(b, at + 8) * 0.0254) : null;
+      if (type === 'IDAT' || type === 'IEND') return null;
+      at += 12 + len;
+    }
+    return null;
+  }
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    for (let at = 2; at + 4 < b.length; ) {
+      if (b[at] !== 0xff) { at++; continue; }
+      const marker = b[at + 1];
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { at += 2; continue; }
+      if (marker === 0xda || marker === 0xd9) return null;
+      const length = u16be(b, at + 2);
+      if (marker === 0xe0 && dec(b, at + 4, 5) === 'JFIF\0') {
+        const units = b[at + 11];
+        const x = u16be(b, at + 12);
+        if (units === 1) return sensible(x);
+        if (units === 2) return sensible(x * 2.54);
+      }
+      if (marker === 0xe1 && dec(b, at + 4, 6) === 'Exif\0\0') {
+        const fromExif = exifResolution(b.subarray(at + 10, at + 2 + length));
+        if (fromExif) return fromExif;
+      }
+      at += 2 + length;
+    }
+  }
+  return null;
+
+  /** XResolution (0x011a) and ResolutionUnit (0x0128) from IFD0 of a TIFF block. */
+  function exifResolution(t) {
+    if (t.length < 8) return null;
+    const little = t[0] === 0x49;
+    const r16 = (at) => (little ? t[at] | (t[at + 1] << 8) : (t[at] << 8) | t[at + 1]);
+    const r32 = (at) => (little ? (t[at] | (t[at + 1] << 8) | (t[at + 2] << 16) | (t[at + 3] << 24)) >>> 0 : u32be(t, at));
+    const ifd = r32(4);
+    if (ifd + 2 > t.length) return null;
+    let value = null;
+    let unit = 2;
+    for (let i = 0, n = r16(ifd); i < n; i++) {
+      const e = ifd + 2 + i * 12;
+      if (e + 12 > t.length) break;
+      const tag = r16(e);
+      if (tag === 0x0128) unit = r16(e + 8);
+      if (tag === 0x011a) {
+        const off = r32(e + 8);
+        if (off + 8 <= t.length && r32(off + 4)) value = r32(off) / r32(off + 4);
+      }
+    }
+    if (value == null) return null;
+    return sensible(unit === 3 ? value * 2.54 : value);
+  }
+}
+
 /** Megapixels, rounded the way a person would say it. */
 export function megapixels(width, height) {
   const mp = (width * height) / 1e6;

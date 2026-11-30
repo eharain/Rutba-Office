@@ -30,6 +30,14 @@ import { PrintDialog, pageWords } from '../print.js';
 import { calendarPrintHtml, slotDays } from './calendar-print.js';
 
 const DAY = 86400000;
+/** Whether this computer's clock is a 12-hour or a 24-hour one, as its own language and region write the time. */
+const computerHourCycle = () => {
+  try {
+    return new Intl.DateTimeFormat(navigator.language || undefined, { hour: 'numeric' }).resolvedOptions().hourCycle || 'h23';
+  } catch {
+    return 'h23';
+  }
+};
 /**
  * The week's first day, counted as getDay counts (0 is Sunday): Monday in
  * English, as the suite has always had it; else the window language's own,
@@ -1359,7 +1367,12 @@ export default function Calendar({ app, shell, boot }) {
             name: title,
             // A month and a week are wider than they are tall: the way the paper goes unless a person chooses.
             orientation: () => (view === 'month' || view === 'week' ? 'landscape' : 'portrait'),
-            html: (options) => calendarPrintHtml({ view, from: range.from, to: range.to, cursor, slots: visible, title, options, ...pageWords() }),
+            // The calendars shown, for the key that names them on paper, and the computer's own clock style.
+            html: (options) => calendarPrintHtml({
+              view, from: range.from, to: range.to, cursor, slots: visible, title, options, ...pageWords(),
+              calendars: calendars.filter((c) => c.visible !== false).map((c) => ({ id: c.id, name: c.name, colour: c.colour })),
+              hourCycle: computerHourCycle(),
+            }),
           }}
           onClose={() => setPrinting(false)}
         />

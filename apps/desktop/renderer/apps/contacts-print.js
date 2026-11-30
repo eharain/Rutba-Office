@@ -72,7 +72,7 @@ const LIST_CSS = `
 `;
 
 /** The page for the shown list. `title` is the heading the window gives it (a file's name, or nothing). */
-export function contactListPrintHtml(list, { title = '', options = {}, lang = 'en', dir = 'ltr' } = {}) {
+export function contactListPrintHtml(list, { title = '', matched = '', options = {}, lang = 'en', dir = 'ltr' } = {}) {
   const names = typeNames();
   const cards = list || [];
   const lines = [];
@@ -90,7 +90,7 @@ export function contactListPrintHtml(list, { title = '', options = {}, lang = 'e
   }
   const heading = title || t('common.contacts');
   const body = `<h1>${esc(heading)}</h1>
-<p class="count">${esc(tn(cards.length, 'contacts.count-contact'))}</p>
+<p class="count">${esc(String(matched || '').trim() ? tn(cards.length, 'contacts.print.count-contact-matching', { words: String(matched).trim() }) : tn(cards.length, 'contacts.count-contact'))}</p>
 <table class="list"><tbody>${lines.join('')}</tbody></table>`;
   return pageHtml({ title: heading, options, css: LIST_CSS, body, lang, dir });
 }

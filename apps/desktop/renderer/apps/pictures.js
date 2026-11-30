@@ -257,6 +257,8 @@ export default function Pictures({ app, shell, boot }) {
   // What a print of the shown files takes: the pictures among them, not the clips, sounds and PDFs.
   const stills = useMemo(() => files.filter((f) => !['video', 'audio', 'pdf'].includes(kindOf(f.path))), [files]);
   const canPrint = current ? isStill : stills.length > 0;
+  // Why Print is grey, said on the button rather than left to be guessed (B13).
+  const printWhy = canPrint ? null : current ? (kind === 'pdf' ? t('pictures.pdf-prints-pdf') : t('pictures.video-sound-not')) : t('pictures.no-picture-print');
 
   /* ── details, read without decoding the whole file ───────────────────── */
 
@@ -855,10 +857,11 @@ export default function Pictures({ app, shell, boot }) {
         >
           {tab === 'home' ? (
             <>
-              <Group label={t('common.open')}>
+              <Group label={t('common.files')}>
                 <Button tall icon="open" label={t('common.file')} onClick={openFile} />
                 <Button tall icon="folderOpen" label={t('common.folder')} onClick={openFolder} />
                 <Button tall icon="chevronUp" label={t('common.up')} disabled={!hasParent} onClick={() => enterFolder(parent)} />
+                <Button tall icon="print" label={t('common.print')} title={printWhy || t('pictures.print-picture-every')} disabled={!canPrint} data-role="ribbon-print" onClick={() => setPrinting(true)} />
               </Group>
               <Group label={t('pictures.this-file')}>
                 {kind === 'pdf' ? (
@@ -867,7 +870,6 @@ export default function Pictures({ app, shell, boot }) {
                   <Button tall icon="wand" label={t('common.edit')} disabled={!current || isMedia} onClick={() => commands['file.edit'].run()} />
                 )}
                 <Button tall icon="video" label={t('pictures.in-video')} disabled={!current || !isMedia} onClick={() => commands['file.video'].run()} />
-                <Button tall icon="print" label={t('common.print')} title={t('pictures.print-picture-every')} disabled={!canPrint} data-role="ribbon-print" onClick={() => setPrinting(true)} />
                 <Button tall icon="folderOpen" label={t('pictures.reveal')} disabled={!current} onClick={() => commands['file.reveal'].run()} />
                 <Button tall icon="trash" label={t('common.trash')} disabled={!current} onClick={() => commands['file.trash'].run()} />
               </Group>
@@ -1162,8 +1164,10 @@ export default function Pictures({ app, shell, boot }) {
             orientation: (options) => (options.what === 'one' && current && isStill && pages <= 1 && Number(options.perPage) === 1 ? wayOfShape(sized?.width, sized?.height) : 'portrait'),
             html: (options) => {
               const one = options.what === 'one' && current && isStill;
+              // One picture whose pixels are known is printed no larger than its own size (print-page.js).
+              const own = one && pages <= 1 && sized?.width && sized?.height ? { width: sized.width, height: sized.height } : {};
               const pictures = one
-                ? filePictures({ url: freshUrl(current), name: basename(current), pages, pageUrl })
+                ? filePictures({ url: freshUrl(current), name: basename(current), pages, pageUrl }).map((p) => ({ ...p, ...own }))
                 : stills.map((f) => ({ url: freshUrl(f.path), name: basename(f.path) }));
               return picturesPrintHtml({ pictures, perPage: options.perPage, captions: options.captions, title: one ? basename(current) : basename(folder || ''), options, ...pageWords() });
             },

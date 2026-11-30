@@ -47,7 +47,7 @@ import { isOpenedId, openedFileOf, carriesFiles, emlSources, emlNameFor, OpenedB
 import { isArchiveId, ArchiveBanner, ExportHoldDialog, SearchHelp, installArchiveStyles, indexedCount } from './mail/archive.js';
 import { CertificatesDialog, installSmimeStyles, unsafeDecrypted } from './mail/smime.js';
 import { PrintDialog, pageWords } from '../print.js';
-import { messagePrintHtml } from './mail/print.js';
+import { messagePrintHtml, conversationPrintHtml, remotePictureUrls } from './mail/print.js';
 import { BulkAccountsDialog, installBulkStyles } from './mail/accounts-bulk.js';
 import { ArchiveLabelDialog } from './mail/archive-label.js';
 import { addOffer, answerOf, labelName } from './mail/label-offer.js';
@@ -124,6 +124,8 @@ function MailWindow({ app, shell, opened = null }) {
   const [plain, setPlain] = useState(false);
   const [progress, setProgress] = useState(null);
   const [dialog, setDialog] = useState(() => (new URLSearchParams(location.search).has('import') ? { kind: 'import' } : null));
+  // The pictures from the web held for the message being printed: fetched once, drawn by every layout.
+  const printHeld = useRef(null);
   const [compose, updateCompose] = useState(null);
   // Each message opened to write gets a form of its own (composeKey): the body
   // is seeded once, so a form reused for another draft kept the last one's words
@@ -634,6 +636,16 @@ function MailWindow({ app, shell, opened = null }) {
   const threads = useMemo(() => (prefs.threaded ? buildThreads(rows) : rows.map((r) => ({ ...r, messages: [r], count: 1 }))), [rows, prefs.threaded]);
 
   const allRowsIn = useCallback((thread) => (prefs.threaded ? thread.messages : [thread]), [prefs.threaded]);
+
+  // The conversation the open message is in, for Print's choice of this message or the whole of it (B13).
+  const printThread = useMemo(() => {
+    if (!prefs.threaded || !shownFor) return [];
+    const thread = threads.find((th) => allRowsIn(th).some((r) => keyOf(r) === shownFor));
+    return thread ? allRowsIn(thread) : [];
+  }, [prefs.threaded, shownFor, threads, allRowsIn]);
+  // The conversation's messages read for its print, and whether Print came from a conversation's row.
+  const printMessages = useRef(null);
+  const printWhole = useRef(false);
 
   /* ── Read Aloud (D-2026-11-13-34) ─────────────────────────────────────── */
 
@@ -1784,7 +1796,7 @@ function MailWindow({ app, shell, opened = null }) {
       'mail.openEml': { label: t('mail.open-eml-files'), icon: 'folderOpen', key: 'Mod+O', run: () => openEmlFiles() },
       'mail.saveEml': { label: t('mail.save-as-eml-2'), icon: 'save', key: 'Mod+Shift+S', when: () => !compose, run: () => saveAsEml() },
       // The message the reading pane shows, on paper (mail/print.js); nothing to print while one is being written.
-      'file.print': { label: t('common.print-2'), icon: 'print', key: 'Mod+P', global: true, when: () => answerable && !compose, run: () => setDialog({ kind: 'print' }) },
+      'file.print': { label: t('common.print-2'), icon: 'print', key: 'Mod+P', global: true, when: () => answerable && !compose, run: () => { const what = printWhole.current ? 'thread' : 'one'; printWhole.current = false; setDialog({ kind: 'print', what }); } },
       'mail.junk': { label: t('mail.move-to-junk'), icon: 'spam', run: () => act('junk') },
       'mail.flag': { label: t('common.star'), icon: 'star', run: () => act('flag') },
       'mail.pin': { label: t('common.pin-top'), icon: 'flag', run: () => act('pin') },
@@ -1849,8 +1861,9 @@ function MailWindow({ app, shell, opened = null }) {
       { label: t('common.cut'), icon: 'cut', key: prettyKey('Mod+X'), disabled: none || Boolean(archiveId), run: () => copyMessages('cut', rows) },
       clipItems()[2], '-',
       on('mail.saveEml', () => saveAsEml(all), Boolean(compose)),
-      // Print is of one message: the row pointed at is opened first, as Reply opens it.
-      on('file.print', () => openThen(open, 'file.print')),
+      // Print: the row pointed at is opened first, as Reply opens it; on a conversation's row the dialog
+      // starts on the whole conversation, and offers this message alone.
+      on('file.print', () => { printWhole.current = prefs.threaded && allRowsIn(thread).length > 1; openThen(open, 'file.print'); }),
     ]);
   };
   // Ctrl and the wheel over the message, Ctrl+Plus, Ctrl+Minus and Ctrl+0:
@@ -2343,6 +2356,10 @@ function MailWindow({ app, shell, opened = null }) {
                 <Button tall icon="reply" label={t('common.reply')} disabled={!answerable} onClick={() => reply(false)} />
                 <Button tall icon="replyAll" label={t('mail.reply-all')} disabled={!answerable} onClick={() => reply(true)} />
                 <Button tall icon="forward" label={t('common.forward')} disabled={!answerable} onClick={forward} />
+              </Group>
+              {/* Print sits where every app has it: the last button of the Home tab's file group, which in Mail is the open message's. */}
+              <Group label={t('mail.message')}>
+                <Button tall icon="print" label={t('common.print')} disabled={!answerable || Boolean(compose)} data-role="ribbon-print" onClick={() => commands['file.print'].run()} />
               </Group>
               <Group label={t('common.move')}>
                 <Button tall icon="folder" label={t('mail.move-to')} disabled={(noMessage) || unified || Boolean(archiveId)} onClick={moveMenu} />
@@ -3103,15 +3120,46 @@ function MailWindow({ app, shell, opened = null }) {
           shell={shell}
           job={{
             name: message.subject || t('mail.message'),
+            // A conversation of several prints this message, or the whole of it when asked (B13). Print on a
+            // conversation's row in the list starts on the whole conversation, so it is plain which prints.
+            defaults: { what: dialog.what === 'thread' && printThread.length > 1 ? 'thread' : 'one' },
             // As the reading pane shows it: plain when shown plain, remote pictures only when shown, and a
             // message decrypted but not signed by anyone known as plain text, as it is read.
-            html: (options) => messagePrintHtml(message, {
-              options,
-              remote: remote && !unsafeDecrypted(message.smime),
-              plain: plain || unsafeDecrypted(message.smime),
-              links: !safety,
-              ...pageWords(),
-            }),
+            // Pictures from the web, when shown, are fetched once for this print and every layout draws
+            // the held copies (B13): the sender's server sees one open, not one for each count.
+            html: async (options) => {
+              const shownRemote = remote && !unsafeDecrypted(message.smime);
+              const showPlain = plain || unsafeDecrypted(message.smime);
+              let held = null;
+              if (shownRemote && !showPlain && typeof shell.print.webPictures === 'function') {
+                const urls = remotePictureUrls(message);
+                if (urls.length) {
+                  if (printHeld.current?.message !== message) printHeld.current = { message, ready: shell.print.webPictures({ urls }).then((r) => r.held || {}, () => ({})) };
+                  held = await printHeld.current.ready;
+                }
+              }
+              const words = { options, remote: shownRemote, plain: showPlain, links: !safety, held, ...pageWords() };
+              if (options.what !== 'thread' || printThread.length < 2) return messagePrintHtml(message, words);
+              // Every message of the conversation, read once for this print; the open one is the pane's own.
+              if (printMessages.current?.message !== message) {
+                printMessages.current = {
+                  message,
+                  ready: Promise.all(printThread.map((row) => (keyOf(row) === shownFor ? message : shell.mail.message({ accountId: row.accountId, folder: row.folder, id: row.id }).catch(() => null)))),
+                };
+              }
+              const all = (await printMessages.current.ready).filter(Boolean);
+              return conversationPrintHtml(all, { ...words, open: shownFor, keyOf: (m) => (m === message ? shownFor : keyOf(m)) });
+            },
+            choices: printThread.length > 1
+              ? ({ options, set }) => (
+                <Field label={t('common.print')}>
+                  <Select value={options.what === 'thread' ? 'thread' : 'one'} onChange={(e) => set({ what: e.target.value })} style={{ width: 300 }}>
+                    <option value="one">{t('mail.this-message')}</option>
+                    <option value="thread">{tn(printThread.length, 'mail.whole-conversation-count')}</option>
+                  </Select>
+                </Field>
+              )
+              : undefined,
           }}
           onClose={() => setDialog(null)}
         />

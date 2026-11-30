@@ -281,7 +281,7 @@ test('a month prints as six weeks of seven days, every event of a day in its squ
   assert.ok(html.includes('<th scope="col">Sun</th>'));
   assert.ok(html.includes('<div class="n">1 Nov</div>') && html.includes('<div class="n">1 Dec</div>'));
   for (let i = 1; i <= 9; i++) assert.ok(html.includes(`<span class="s">Event ${i}</span>`), `nothing is folded away as "more": event ${i}`);
-  assert.ok(html.includes('<span class="t">8:00</span>') && html.includes('<span class="t">9:05</span>'));
+  assert.ok(html.includes('<span class="t">08:00</span>') && html.includes('<span class="t">09:05</span>'), 'the hour in two digits (B13)');
   assert.equal(count(html, 'Trip &lt;abroad&gt;'), 3, 'on each of its days');
   assert.ok(html.includes('border-inline-start-color:#c0392b'));
   assert.ok(!html.includes('url(x)'), 'a colour that is not one is not written into the page');
@@ -295,7 +295,7 @@ test('a week prints its seven days side by side, each event with its times and p
   const html = calendarPrintHtml({ view: 'week', from, to: new Date(2026, 10, 15), slots, title: 'Week of 8 Nov 2026' });
   assert.equal(count(html, '<th scope="col">'), 7);
   assert.ok(html.includes('<th scope="col">Sun 8</th>') && html.includes('<th scope="col">Sat 14</th>'));
-  assert.ok(html.includes('<div class="t">9:00 – 9:45</div><div class="s">Stand-up</div><div class="l">Room &lt;4&gt;</div>'));
+  assert.ok(html.includes('<div class="t">09:00 – 09:45</div><div class="s">Stand-up</div><div class="l">Room &lt;4&gt;</div>'));
   assert.ok(html.includes(`<div class="t">${esc(t('calendar.day-n-count', { n: 2, count: 3 }))}</div>`));
   assert.ok(!html.includes('Next week'));
 });
@@ -322,7 +322,7 @@ test('a day and the agenda print as a list under each date, and say so when ther
   for (const view of ['day', 'agenda']) {
     const empty = calendarPrintHtml({ view, from: new Date(2026, 10, 2), to: new Date(2026, 10, 3), slots, title: 'Quiet <day>' });
     assert.ok(empty.includes(`<p class="none">${esc(t('calendar.print.no-events'))}</p>`), view);
-    assert.ok(empty.includes('<h1>Quiet &lt;day&gt;</h1>'));
+    assert.ok(empty.includes(view === 'day' ? '<h1>Quiet &lt;day&gt;</h1>' : '<h1>Agenda, Monday, November 2, 2026 to Monday, November 2, 2026</h1>'), view);
   }
 });
 

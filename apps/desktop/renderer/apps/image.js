@@ -50,7 +50,9 @@ import { InsertGroups, INSERT_CSS } from './image/insert.js';
 import { CanvasSizeDialog, CANVAS_CSS } from './image/canvas-size.js';
 import { nameOf } from './image/words.js';
 import { PrintDialog, pageWords, wayOfShape } from '../print.js';
-import { imagePrintHtml } from './image/print.js';
+import { imagePrintHtml, IMAGE_PRINT_SIZES } from './image/print.js';
+import { PHOTO_SIZES_MM } from '../print-page.js';
+import { pixelsPerInch } from '@rutba/imaging/probe';
 import { usePictureText, PictureTextBar, OcrLanguagesDialog, TextOverLayer, pixelsOf, OCR_CSS } from '../ocr-ui.js';
 
 /** The opened picture, with its quick edits, as the bottom layer of a layered picture. */
@@ -1910,8 +1912,14 @@ export default function ImageTool({ app, shell, boot }) {
   // The picture is drawn once, as an export draws it, and its bytes held by the main process for the
   // print window: the dialog's choices then only lay the same picture out again.
   const [printing, setPrinting] = useState(null);
+  // While the picture is drawn for print the button turns busy and a second press (or Ctrl+P) is the
+  // same job, not a second drawing of it (B13).
+  const [readying, setReadying] = useState(false);
+  const readyingNow = useRef(false);
   const startPrint = useCallback(async () => {
-    if (!hasResult) return;
+    if (!hasResult || readyingNow.current) return;
+    readyingNow.current = true;
+    setReadying(true);
     commitDraft();
     try {
       const canvas = await renderResult(1);
@@ -1919,9 +1927,15 @@ export default function ImageTool({ app, shell, boot }) {
       if (!blob) throw new Error(t('image.formats.picture-could-not'));
       const name = basename(projectPath || path || '') || pastedName || t('common.picture');
       const held = await shell.print.picture({ bytes: new Uint8Array(await blob.arrayBuffer()), type: 'image/png', name });
-      setPrinting({ url: held.url, width: canvas.width, height: canvas.height, name });
+      // The pixels to the inch the opened file says it was made at, for its own size on paper.
+      const source = sourceRef.current;
+      const original = source?.bytes || (source?.path ? (await shell.fs.read({ path: source.path }).catch(() => null))?.bytes : null);
+      setPrinting({ url: held.url, width: canvas.width, height: canvas.height, ppi: pixelsPerInch(original), name });
     } catch (err) {
       toast(err.message, { tone: 'bad' });
+    } finally {
+      readyingNow.current = false;
+      setReadying(false);
     }
   }, [hasResult, commitDraft, renderResult, shell, toast, projectPath, path, pastedName]);
 
@@ -2076,7 +2090,7 @@ export default function ImageTool({ app, shell, boot }) {
               </>
             )}
             <Button tall icon="export" label={t('common.export')} title={t('image.export-png-jpeg')} disabled={!hasResult} onClick={() => exportPicture()} />
-            <Button tall icon="print" label={t('common.print')} title={t('image.print-picture-now')} disabled={!hasResult} onClick={startPrint} data-role="print" />
+            <Button tall icon="print" label={t('common.print')} title={readying ? t('image.getting-picture-ready') : t('image.print-picture-now')} disabled={!hasResult} busy={readying} onClick={startPrint} data-role="print" />
           </Group>
           {paging.pages > 1 && path && !editFor ? (
             <Group label={t('common.pages')}>
@@ -2665,9 +2679,13 @@ export default function ImageTool({ app, shell, boot }) {
             html: (options) => imagePrintHtml({ ...printing, size: options.size, options, ...pageWords() }),
             choices: ({ options, set }) => (
               <Field label={t('common.size')}>
-                <Select value={options.size === 'actual' ? 'actual' : 'fit'} onChange={(e) => set({ size: e.target.value })} style={{ width: 260 }}>
-                  <option value="fit">{t('image.fit-page')}</option>
+                <Select value={IMAGE_PRINT_SIZES.includes(options.size) ? options.size : 'fit'} onChange={(e) => set({ size: e.target.value })} style={{ width: 260 }}>
+                  <option value="fit">{t('image.fit-page-no')}</option>
+                  <option value="fill">{t('image.fill-the-page')}</option>
                   <option value="actual">{t('image.actual-size-over')}</option>
+                  {Object.keys(PHOTO_SIZES_MM).map((k) => (
+                    <option key={k} value={k}>{t('image.photo-size-cm', { size: k.replace('x', ' × ') })}</option>
+                  ))}
                 </Select>
               </Field>
             ),

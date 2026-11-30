@@ -273,9 +273,13 @@ const SHEET_SLACK = 0.6;
 /**
  * Pictures laid on sheets, each made to fit its place: one to a sheet, or
  * several in a grid, with their names beneath when asked. A picture is
- * `{ url, name }`. Returns the page's body and how many sheets it is.
+ * `{ url, name, width?, height?, ppi? }`. One whose pixels are known is made
+ * no larger than its own size (its pixels at the pixels to the inch it was
+ * made at, 96 when it does not say) unless `enlarge` is asked: a small
+ * picture is not blown up to a sheet's width and printed soft (B13).
+ * Returns the page's body and how many sheets it is.
  */
-export function pictureSheets({ pictures = [], perPage = 1, captions = false, options = {} } = {}) {
+export function pictureSheets({ pictures = [], perPage = 1, captions = false, enlarge = false, options = {} } = {}) {
   const setup = pageSetup(options);
   const area = printableArea(setup);
   const { cols, rows, perPage: each } = gridFor(perPage, setup.orientation);
@@ -284,7 +288,7 @@ export function pictureSheets({ pictures = [], perPage = 1, captions = false, op
   const sheets = [];
   for (let i = 0; i < pictures.length; i += each) {
     const cells = pictures.slice(i, i + each).map((p) =>
-      `<div class="cell"><div class="pic"><img src="${esc(p.url)}" alt=""></div>${captions && p.name ? `<div class="cap">${esc(p.name)}</div>` : ''}</div>`
+      `<div class="cell"><div class="pic"><img src="${esc(p.url)}" alt=""${enlarge ? '' : ownSizeCap(p)}></div>${captions && p.name ? `<div class="cap">${esc(p.name)}</div>` : ''}</div>`
     );
     sheets.push(`<section class="sheet" style="width:${mm(area.width)};height:${mm(height)};grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:${mm(gap)}">${cells.join('')}</section>`);
   }
@@ -294,11 +298,22 @@ export function pictureSheets({ pictures = [], perPage = 1, captions = false, op
 /** The most sheets a picture at its own size is cut into: past this, the dialog says so and prints nothing. */
 export const MOST_TILES = 200;
 
-/** How many sheets across and down a picture of this many pixels takes at its own size (96 pixels to the inch). */
-export function tilesFor({ width, height, options = {} }) {
+/** A picture's own size on paper, in millimetres: its pixels at the pixels to the inch it says, 96 when it says nothing. */
+export function ownSizeMm({ width, height, ppi = null }) {
+  const perMm = (Number(ppi) > 0 ? Number(ppi) : 96) / 25.4;
+  return { width: Math.max(1, Number(width) || 1) / perMm, height: Math.max(1, Number(height) || 1) / perMm };
+}
+
+const ownSizeCap = (p) => {
+  if (!(Number(p.width) > 0 && Number(p.height) > 0)) return '';
+  const own = ownSizeMm(p);
+  return ` style="max-width:${mm(own.width)};max-height:${mm(own.height)}"`;
+};
+
+/** How many sheets across and down a picture of this many pixels takes at its own size (`ppi`, 96 when not known). */
+export function tilesFor({ width, height, ppi = null, options = {} }) {
   const area = printableArea(pageSetup(options));
-  const w = Math.max(1, Number(width) || 1) / PX_PER_MM;
-  const h = Math.max(1, Number(height) || 1) / PX_PER_MM;
+  const { width: w, height: h } = ownSizeMm({ width, height, ppi });
   // A picture a breath wider than the sheet is not worth a second sheet.
   const across = Math.max(1, Math.ceil(w / area.width - 0.005));
   const down = Math.max(1, Math.ceil((h / (area.height - SHEET_SLACK)) - 0.005));
@@ -310,11 +325,11 @@ export function tilesFor({ width, height, options = {} }) {
  * 100%: on one sheet when it fits, cut across as many as it needs when it
  * does not, read left to right and then down, to be laid edge to edge.
  */
-export function posterSheets({ url, width, height, options = {} } = {}) {
+export function posterSheets({ url, width, height, ppi = null, options = {} } = {}) {
   const setup = pageSetup(options);
   const area = printableArea(setup);
   const sheetHeight = area.height - SHEET_SLACK;
-  const { across, down, width: w, height: h } = tilesFor({ width, height, options });
+  const { across, down, width: w, height: h } = tilesFor({ width, height, ppi, options });
   if (across * down > MOST_TILES) return { css: SHEET_CSS, body: '', sheets: across * down, tooMany: true };
   const sheets = [];
   for (let r = 0; r < down; r++) {
@@ -323,4 +338,35 @@ export function posterSheets({ url, width, height, options = {} } = {}) {
     }
   }
   return { css: SHEET_CSS, body: sheets.join('\n'), sheets: sheets.length, across, down };
+}
+
+/** Photo sizes in millimetres, the short side first: what a print shop calls 10 by 15 and the rest. */
+export const PHOTO_SIZES_MM = {
+  '9x13': [89, 127],
+  '10x15': [102, 152],
+  '13x18': [127, 178],
+  '15x20': [152, 203],
+  '20x25': [203, 254],
+};
+
+/**
+ * One picture printed as a photo of a set size (`size`, a key of PHOTO_SIZES_MM), turned to suit the
+ * picture's shape, its shape kept inside that size, in the middle of one sheet. On paper smaller than
+ * the size it is made as large as the sheet takes, and `shrunk` says so.
+ */
+export function photoSheet({ url, width, height, size, options = {} } = {}) {
+  const setup = pageSetup(options);
+  const area = printableArea(setup);
+  const sheetHeight = area.height - SHEET_SLACK;
+  const [short, long] = PHOTO_SIZES_MM[size] || PHOTO_SIZES_MM['10x15'];
+  const wide = Number(width) > Number(height);
+  let [bw, bh] = wide ? [long, short] : [short, long];
+  const shrunk = bw > area.width || bh > sheetHeight;
+  if (shrunk) {
+    const k = Math.min(area.width / bw, sheetHeight / bh);
+    bw *= k;
+    bh *= k;
+  }
+  const body = `<section class="sheet photo" style="width:${mm(area.width)};height:${mm(sheetHeight)};place-items:center"><img src="${esc(url)}" alt="" style="width:${mm(bw)};height:${mm(bh)};object-fit:contain"></section>`;
+  return { css: SHEET_CSS, body, sheets: 1, shrunk, box: { width: bw, height: bh } };
 }
