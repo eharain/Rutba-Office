@@ -1,8 +1,9 @@
-// The studio's settings, behind the gear on the first line, split by what they
-// belong to (A6). This setup: what is made and where it goes, kept with the
-// setup and in its file. Every setup: the countdown and Take Picture, the same
-// whichever setup is open. Back soon and Auto are in Set up; My streams opens
-// from the Live panel.
+// The studio's settings, behind the gear on the first line, in two groups by
+// topic (S18 point 6): What is made (size, frame rate, quality, the folder),
+// and How you work (the countdown, minimising, Take Picture). Where each group
+// is kept is said in the group's note: what is made with the setup, or for
+// this session with the folder chosen last used again; how you work in every
+// setup. Back soon and Auto are in Set up; My streams opens from the Live panel.
 
 import React from 'react';
 import { Dialog, Select, Button, t } from '@rutba/office-ui';
@@ -34,7 +35,7 @@ export function StudioSettings({ settings, setupName, kept = true, busy, picture
   return (
     <Dialog title={title || t('studio.settings-dialog.recorder-settings')} className="st-settings-dialog" width={620} onClose={onClose} actions={<Button primary label={t('common.done')} className="st-settings-done" onClick={onClose} />}>
       <div className="st-settings">
-        <Section title={kept ? t('studio.settings-dialog.this-setup') : t('studio.settings-dialog.this-session')} note={kept ? t('studio.settings-dialog.name-kept-setup', { name: setupName }) : t('studio.settings-dialog.session-save-session')}>
+        <Section title={t('studio.settings-dialog.what-is-made')} note={kept ? t('studio.settings-dialog.name-kept-setup', { name: setupName }) : t('studio.settings-dialog.session-folder-chosen')}>
           <Row label={t('common.size')}>
             <Select value={String(settings.size)} disabled={busy} className="rw-select st-size" aria-label={t('common.size')} onChange={(e) => change({ size: Number(e.target.value) })}>
               <option value="1080">{t('studio.settings-dialog.1920-1080-full')}</option>
@@ -55,7 +56,7 @@ export function StudioSettings({ settings, setupName, kept = true, busy, picture
           {apart ? <Row label={t('studio.settings-dialog.each-source-own')}><Toggle on={settings.isolated} className="st-isolated" label={t('studio.settings-dialog.also-keep-screen')} disabled={busy} onChange={(v) => change({ isolated: v })} /></Row> : null}
           {live ? <Row label=""><Toggle on={settings.liveCopy && !noCopy} label={t('studio.settings-dialog.record-copy-computer')} disabled={noCopy} onChange={(v) => change({ liveCopy: v })} />{noCopy ? <p className="st-no-copy" role="note">{noCopyText()}</p> : null}</Row> : null}
         </Section>
-        <Section title={t('studio.settings-dialog.every-setup')} note={t('studio.settings-dialog.same-whichever-setup')}>
+        <Section title={t('studio.settings-dialog.how-you-work')} note={t('studio.settings-dialog.same-whichever-setup')}>
           <Row label={t('studio.settings-dialog.countdown')}>
             <Seg value={settings.countdown} disabled={busy} className="st-countdown" label={t('studio.settings-dialog.countdown')} options={[[0, t('common.none')], ...[3, 5, 10].map((n) => [n, t('common.seconds-s', { seconds: n })])]} onChange={(v) => change({ countdown: v })} />
           </Row>

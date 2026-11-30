@@ -255,7 +255,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     if (setupRef.current?.clean && names.some((k) => SETUP_KEYS.includes(k) && was[k] !== next[k])) setChanged(true);
     if (names.some((k) => SETUP_KEYS.includes(k))) persist(stackRef.current, next);
     if (names.some((k) => GLOBAL_KEYS.includes(k))) {
-      globalRef.current = globalSettings(next);
+      globalRef.current = { ...globalRef.current, ...globalSettings(next) };
       store.setGlobal(globalRef.current);
     }
   }, [persist, store, setChanged]);
@@ -312,6 +312,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     const r = rematch(doc, list || [], devs.labelled ? devs : null);
     const joined = joinSettings(r.setup.settings, globalRef.current);
     const paths = pathsRef.current;
+    // A setup with no folder of its own, a new session's, uses the folder chosen last (S18 point 7), else Videos\Recordings.
+    if (!joined.folder && globalRef.current.lastFolder) joined.folder = globalRef.current.lastFolder;
     if (!joined.folder && paths?.videos) joined.folder = `${paths.videos}${paths.separator || '\\'}${RECORDINGS_FOLDER}`;
     const held = isLive && r.setup.stack.previewFirst ? r.setup.stack : null;
     history.current = emptyHistory();
@@ -1376,8 +1378,12 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
 
   const chooseFolder = useCallback(async () => {
     const picked = await shell.dialog.open({ title: t('studio.window.save-recordings-in'), directory: true, defaultPath: settings.folder });
-    if (picked?.[0]) change({ folder: picked[0] });
-  }, [shell, settings.folder, change]);
+    if (!picked?.[0]) return;
+    change({ folder: picked[0] });
+    // Remembered for the next new session, beside the settings kept in every setup; never joined into a setup's own.
+    globalRef.current = { ...globalRef.current, lastFolder: picked[0] };
+    store.setGlobal(globalRef.current);
+  }, [shell, settings.folder, change, store]);
   const choosePlaceholder = useCallback(async () => {
     const picked = await shell.dialog.open({ title: t('common.choose-a-picture'), filters: [{ name: t('common.pictures'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }] });
     if (picked?.[0]) changeStack((s) => ({ ...s, placeholder: picked[0] }));
@@ -1597,7 +1603,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       {!loaded ? null : <PanelSwitch value={panel} label={t('common.panels')} onChange={goPanel} options={[['setup', t('studio.window.set-up'), `${t('studio.window.set-up')} (Ctrl+1)`], ['main', mainLabel, `${mainLabel} (Ctrl+2)`]]} />}
       <span className="st-top-gap" />
       {loaded ? guests.button : null}
-      <button type="button" className="st-gear st-keys-btn" data-tip={t('studio.keyboard-keys')} aria-label={t('studio.keyboard-keys')} onClick={() => setKeysOpen(true)}><kbd>?</kbd></button>
+      <button type="button" className="st-keys-btn" data-tip={t('studio.keyboard-keys')} aria-label={t('studio.keyboard-keys')} onClick={() => setKeysOpen(true)}><kbd>?</kbd></button>
       <button type="button" className="st-gear" data-tip={settingsLabel.replace('…', '')} aria-label={settingsLabel.replace('…', '')} onClick={() => setSettingsOpen(true)}><Icon name="settings" size={16} /></button>
     </div>
   );

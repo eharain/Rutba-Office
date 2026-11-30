@@ -26,7 +26,9 @@ function screens() {
           "export { SourcesColumn } from './apps/desktop/renderer/studio/sources-column.js';",
           "export { PickRow, SceneStrip } from './apps/desktop/renderer/studio/scene-strip.js';",
           "export { noVoiceText } from './apps/desktop/renderer/spoken/voices.js';",
-          "export { studioKeys } from './apps/desktop/renderer/studio/keys-list.js';",
+          "export { studioKeys, KeysDialog } from './apps/desktop/renderer/studio/keys-list.js';",
+          "export { StudioSettings } from './apps/desktop/renderer/studio/settings-dialog.js';",
+          "export { normaliseStudio } from '@rutba/studio/compositor';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
         resolveDir: root,
@@ -196,7 +198,7 @@ test('point 4: the keys are listed in one place, from the menu and from the top 
   assert.match(win, /e\.key === ' ' && holding/);
   // Opened from the menu and from a button on the top line.
   assert.match(win, /\{ label: t\('studio\.keyboard-keys'\), icon: 'info', run: \(\) => setKeysOpen\(true\) \}/);
-  assert.match(win, /className="st-gear st-keys-btn"[^\n]*onClick=\{\(\) => setKeysOpen\(true\)\}/);
+  assert.match(win, /className="st-keys-btn"[^\n]*onClick=\{\(\) => setKeysOpen\(true\)\}/);
   assert.match(win, /keysOpen \? <KeysDialog isLive=\{isLive\} stopKey=\{keys\?\.stop \|\| ''\}/);
 });
 
@@ -207,4 +209,42 @@ test('point 5: Undo and Redo say they walk back changes made in Set up alone', a
   const redoTip = win.match(/st-redo-btn"[^\n]*?data-tip=\{t\('([^']+)'/)[1];
   assert.equal(t(undoTip, { panel: 'Live' }), 'Undo a change made in Set up (Ctrl+Z). Changes made on the Live panel are not undone.');
   assert.equal(t(redoTip), 'Redo a change made in Set up (Ctrl+Y).');
+});
+
+const SETTINGS = { size: 1080, fps: 30, quality: 'standard', folder: 'D:\\Videos\\Recordings', isolated: false, liveCopy: false, countdown: 3, minimise: false, shot: 'program', shotTimer: 0 };
+const drawSettings = async (more = {}) => {
+  const { StudioSettings } = await screens();
+  return renderToStaticMarkup(React.createElement(StudioSettings, { settings: SETTINGS, setupName: 'My setup', kept: true, busy: false, change: noop, chooseFolder: noop, onClose: noop, ...more }));
+};
+const heads = (html) => [...html.matchAll(/<div class="st-set-head"><h2>([^<]*)<\/h2><span>([^<]*)<\/span>/g)].map((m) => [m[1], m[2].replace(/&#x27;/g, "'")]);
+
+test('point 6: Settings are grouped by topic, What is made and How you work, with where each is kept in its note', async () => {
+  const saved = heads(await drawSettings());
+  assert.deepEqual(saved.map((h) => h[0]), ['What is made', 'How you work']);
+  assert.equal(saved[0][1], 'My setup: kept with the setup, and in its file');
+  assert.equal(saved[1][1], 'The same whichever setup is open');
+  // A new session is the same two groups, not a third name.
+  const fresh = heads(await drawSettings({ kept: false }));
+  assert.deepEqual(fresh.map((h) => h[0]), ['What is made', 'How you work']);
+  assert.equal(fresh[0][1], 'For this session; the folder chosen last is used again. Save the session as a setup to keep the rest.');
+  // What sits in each group.
+  const html = await drawSettings();
+  const [made, how] = html.split('aria-label="How you work"');
+  for (const cls of ['st-size', 'st-fps', 'st-quality']) assert.match(made, new RegExp(cls));
+  for (const cls of ['st-countdown', 'st-shot-of', 'st-shot-timer']) assert.match(how, new RegExp(cls));
+});
+
+test('point 7: a new session saves to the folder chosen last; streams stay off, as a clean session is', async () => {
+  const win = studio('window.js');
+  // Chosen: remembered beside the settings kept in every setup.
+  assert.match(win, /change\(\{ folder: picked\[0\] \}\);\s*\/\/[^\n]*\n\s*globalRef\.current = \{ \.\.\.globalRef\.current, lastFolder: picked\[0\] \};\s*store\.setGlobal\(globalRef\.current\);/);
+  // Used where a setup has no folder of its own, before the default.
+  const use = win.indexOf('if (!joined.folder && globalRef.current.lastFolder) joined.folder = globalRef.current.lastFolder;');
+  const fallback = win.indexOf('if (!joined.folder && paths?.videos)');
+  assert.ok(use > 0 && use < fallback);
+  // Settings kept in every setup no longer drop it when one of them changes.
+  assert.match(win, /globalRef\.current = \{ \.\.\.globalRef\.current, \.\.\.globalSettings\(next\) \};/);
+  // It never becomes a setup's own setting: joining drops a key it does not know.
+  const { normaliseStudio } = await screens();
+  assert.equal('lastFolder' in normaliseStudio({ ...SETTINGS, lastFolder: 'E:\\Clips' }), false);
 });

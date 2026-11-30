@@ -209,8 +209,8 @@ async function checks(h, { dir }) {
     const qualityThere = await onValue('st-quality');
     const countdownThere = await onValue('st-countdown');
     await settingsDone();
-    check('studio setups: Settings has This setup and Every setup; quality set in one setup stays with it, and the countdown is the same in the other',
-      shown && shownAgain && parts === 'This setup | Every setup' && inSetup === 'high' && inGlobal === 5 && switched && qualityThere !== 'high' && countdownThere === '5', JSON.stringify({ shown, parts, inSetup, inGlobal, switched, qualityThere, countdownThere }));
+    check('studio setups: Settings has What is made and How you work; quality set in one setup stays with it, and the countdown is the same in the other',
+      shown && shownAgain && parts === 'What is made | How you work' && inSetup === 'high' && inGlobal === 5 && switched && qualityThere !== 'high' && countdownThere === '5', JSON.stringify({ shown, parts, inSetup, inGlobal, switched, qualityThere, countdownThere }));
     await set(STORE.global, globalBefore);
 
     /* ── found again ── */
