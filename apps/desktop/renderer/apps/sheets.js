@@ -135,6 +135,9 @@ const ERROR_ELSE = msg('sheets.formula-could-not');
 const reasonIn = (reason) => t(reason);
 const errorReason = (text) => t(ERROR_REASONS[String(text || '').trim()] || ERROR_ELSE);
 
+/** The room between a cell and its note's box, which a line crosses (B67). */
+const NOTE_GAP = 14;
+
 /** What the tip layer says over a cell: its note, where its link goes, or why it shows an error. */
 const tipFor = (cell) => {
   if (cell.thread) {
@@ -142,7 +145,8 @@ const tipFor = (cell) => {
     const more = th.replies ? ` (${tn(th.replies, 'sheets.count-reply')})` : '';
     return `${th.author ? th.author + ': ' : ''}${th.text}${more}${th.done ? ` \u2014 ${t('sheets.resolved')}` : ''} \u2014 ${t('sheets.click-corner-open')}`;
   }
-  if (cell.note) return `${cell.note.author ? cell.note.author + ': ' : ''}${cell.note.text}`;
+  // A note shows in its own box beside the cell (B67), not in the tip.
+  if (cell.note) return undefined;
   if (cell.link) return `${cell.link.tooltip ? cell.link.tooltip + ' \u2014 ' : ''}${cell.link.href || cell.link.location} ${t('sheets.ctrl-click-open')}`;
   if (cell.isError) return `${cell.text}: ${errorReason(cell.text)}`;
   return undefined;
@@ -231,6 +235,8 @@ export default function Sheets({ app, shell, boot }) {
    * or the box a new thread starts in — and which comment is being edited.
    */
   const [card, setCard] = useState(null);
+  // The note under the pointer, shown in a box beside its cell as Excel shows it (B67).
+  const [noteShown, setNoteShown] = useState(null);
   /** A heading's filter arrow pressed: where it is on screen, for its menu to open under. */
   const [filterAt, setFilterAt] = useState(null);
   /** The Comments pane's filter: every thread, the open ones, or the resolved. */
@@ -681,6 +687,7 @@ export default function Sheets({ app, shell, boot }) {
     if (!el) return undefined;
     let frame = 0;
     const onScroll = () => {
+      setNoteShown(null);
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(syncViewport);
     };
@@ -2040,6 +2047,11 @@ export default function Sheets({ app, shell, boot }) {
           ])
           : menuItems(commands, ['edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteSpecial', 'edit.clear', '-', 'insert.link', 'insert.comment', 'insert.note', '-', 'sheet.insertRow', 'sheet.insertCol', '-', 'sheet.merge']))}
         data-tip={tipFor(cell)}
+        onMouseEnter={cell.note ? (e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setNoteShown({ ref: cell.ref, note: cell.note, top: r.top, left: r.left, right: r.right, rtl: Boolean(model.rtl) });
+        } : undefined}
+        onMouseLeave={cell.note ? () => setNoteShown((n) => (n?.ref === cell.ref ? null : n)) : undefined}
       >
         {spark ? sparkSvg(spark, cell.width, cell.height) : null}
         {/* Its conditional formatting's data bar, under its words, and its icon set's icon. */}
@@ -4366,6 +4378,22 @@ export default function Sheets({ app, shell, boot }) {
           onSet={async (link) => { setDialog(null); await dispatch({ op: 'setHyperlink', row: sel?.active?.row ?? 0, col: sel?.active?.col ?? 0, ...link }); }}
         />
       ) : null}
+      {noteShown ? (() => {
+        // Beside the cell, on the side the sheet reads away from; on the other side where the window has no room.
+        const width = 240;
+        const roomRight = noteShown.right + NOTE_GAP + width <= window.innerWidth;
+        const roomLeft = noteShown.left - NOTE_GAP - width >= 0;
+        const right = noteShown.rtl ? !roomLeft && roomRight : roomRight || !roomLeft;
+        const place = right
+          ? { left: noteShown.right + NOTE_GAP }
+          : { left: Math.max(4, noteShown.left - NOTE_GAP - width) };
+        return (
+          <div className={`sh-note-box${right ? '' : ' before'}`} role="note" style={{ ...place, top: Math.max(4, noteShown.top - 2), width }}>
+            {noteShown.note.author ? <b>{noteShown.note.author}:</b> : null}
+            <span>{noteShown.note.text}</span>
+          </div>
+        );
+      })() : null}
       {dialog === 'note' ? (
         <NoteDialog
           current={model?.note || null}
@@ -5100,8 +5128,12 @@ const CSS = `
 .sh-cell.sel { background: var(--selected); }
 /* A link: the accent, underlined, a hand; Ctrl+click follows it. */
 .sh-cell.link { color: var(--accent-text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); cursor: pointer; }
-/* A note: Excel's red corner, and the note itself on hover through the tip layer. */
+/* A note: Excel's red corner, and on hover the note itself in a box
+   beside the cell, a line from the corner to it (B67). */
 .sh-cell.noted::after { content: ''; position: absolute; top: 0; right: 0; border: 4px solid transparent; border-top-color: #d0362f; border-right-color: #d0362f; }
+.sh-note-box { position: fixed; z-index: 40; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow: hidden; padding: 5px 8px; border: 1px solid #5f5f5f; background: #ffffe1; color: #1f1f1f; font-size: 12px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.18); pointer-events: none; }
+.sh-note-box::before { content: ''; position: absolute; top: 6px; left: -14px; width: 14px; border-top: 1px solid #5f5f5f; }
+.sh-note-box.before::before { left: auto; right: -14px; }
 /* View → Page Break Preview: the unprinted greyed, the pages edged in blue,
    a break by hand solid and one by the paper dashed, the page numbers
    faint across each page. The breaks are handles. */
