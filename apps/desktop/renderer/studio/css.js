@@ -32,6 +32,11 @@ export const STUDIO_CSS = `
 .st-keys-btn:hover { background: var(--hover); color: var(--ink); }
 .st-keys-btn kbd { font: inherit; font-size: 14px; font-weight: 600; }
 .st-keys { width: 100%; border-collapse: collapse; font-size: 13px; }
+.st-pair-lead { margin: 0 0 10px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.st-pair { width: 100%; border-collapse: collapse; font-size: 13px; }
+.st-pair td { padding: 6px 8px; border-bottom: 1px solid var(--line-soft); }
+.st-pair td:last-child { width: 55%; }
+.st-pair .st-pair-mic { width: 100%; }
 .st-keys td { padding: 6px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
 .st-keys kbd { font: inherit; font-size: 12px; font-weight: 600; background: var(--sunken); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
 .st-keys-where { color: var(--ink-3); }

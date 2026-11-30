@@ -34,6 +34,7 @@ function screens() {
           "export { Prompter, PrompterDialog, prompterOf } from './apps/desktop/renderer/studio/prompter.js';",
           "export { normaliseStudio } from '@rutba/studio/compositor';",
           "export { StreamForm } from './apps/desktop/renderer/apps/broadcast/live-dialog.js';",
+          "export { FollowPairDialog, pairChoices } from './apps/desktop/renderer/studio/follow-pair.js';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
         resolveDir: root,
@@ -454,4 +455,37 @@ test('points 21, 22: where a click on a scene goes is one plain choice, and Keep
   // Keep a copy and its shape in one group.
   assert.match(panel, /<span className=\{`st-copy-group[\s\S]*?className="st-keep-copy"[\s\S]*?className="st-copy-shape"[\s\S]*?<\/span>/);
   assert.equal(t('studio.keys-list.panel-click-puts', { panel: 'Live' }), 'Live, when a click puts a scene In Next');
+});
+
+test('point 23: Follow the speaker not paired yet opens the pairing, shots beside microphones', async () => {
+  const { FollowPairDialog, pairChoices } = await screens();
+  const scenes = [
+    { key: 'wide', name: 'Wide', own: true },
+    { key: 'cam:a', name: 'Anna', own: true },
+    { key: 'cam:b', name: 'Bilal', own: true },
+    { key: 'cam:c', name: 'Chen', own: true },
+    { key: 'back', name: 'Back soon', own: true, back: true },
+  ];
+  const cams = scenes.slice(1, 4);
+  const mics = [{ id: 'm1', name: 'Desk mic' }, { id: 'm2', name: 'Headset' }];
+  // Three cameras, two microphones: the app no longer gives up; it guesses in order, and lists each shot.
+  const first = pairChoices(scenes, cams, mics, {});
+  assert.deepEqual(first.shots.map((x) => x.key), ['cam:a', 'cam:b', 'cam:c'], 'not the wide shot or Back soon');
+  assert.deepEqual(first.pairs, { 'cam:a': 'm1', 'cam:b': 'm2' });
+  // What was paired by hand comes first.
+  assert.deepEqual(pairChoices(scenes, cams, mics, { 'cam:c': 'm2', 'cam:x': 'm1' }).pairs, { 'cam:c': 'm2' });
+  const html = renderToStaticMarkup(React.createElement(FollowPairDialog, { ...first, mics, onStart: noop, onClose: noop }));
+  assert.match(textOf(html), /Choose whose microphone goes with each shot\. When someone speaks, their shot goes on air\./);
+  assert.equal((html.match(/class="rw-select st-pair-mic"/g) || []).length, 3);
+  assert.match(html, /aria-label="Microphone for Chen"/);
+  assert.match(html, /st-pair-start/);
+  // No microphone at all: it says what to add, and only closes.
+  const none = renderToStaticMarkup(React.createElement(FollowPairDialog, { ...first, mics: [], onStart: noop, onClose: noop }));
+  assert.match(textOf(none), /Add the microphones in Set up first\./);
+  assert.doesNotMatch(none, /st-pair-start/);
+  // Wired: the pairing replaces the message, and starting keeps the pairs.
+  const w = studio('window.js');
+  assert.match(w, /setPairAsk\(pairChoices\(scenes, cameraShots, mics, stack\.follow\)\);/);
+  assert.match(w, /changeStack\(\(s\) => \(\{ \.\.\.s, follow: \{ \.\.\.s\.follow, \.\.\.pairs \} \}\), true, \{ record: false \}\);\s*setAuto\('follow'\);/);
+  assert.doesNotMatch(w, /follow-speaker-needs/);
 });

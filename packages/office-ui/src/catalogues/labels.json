@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10206,
+"count": 10209,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -7232,6 +7232,10 @@
   "studio.flip-strip.page-starts-https": {"english":"A page that starts https://, shown at the source's size with no browser bars. Its sound stays off until you turn it on.","space":{"short":78,"medium":155,"complete":233},"source":"6152bef70949","was":"studio.flip-strip.a-page-that-starts-https-shown"},
   "studio.flip-strip.turn-pages": {"english":"Turn the page's sound on","space":{"short":12,"medium":24,"complete":48},"source":"d2af1c3fd2d7","was":"studio.flip-strip.turn-the-pages-sound-on"},
   "studio.flip-strip.turn-pages-sound": {"english":"Turn the page's sound off","space":{"short":13,"medium":25,"complete":50},"source":"213a5f8ad421","was":"studio.flip-strip.turn-the-pages-sound-off"},
+  "studio.follow-pair.choose-microphone-goes": {"english":"Choose whose microphone goes with each shot. When someone speaks, their shot goes on air.","space":{"short":58,"medium":116,"complete":174},"source":"1d43f7e2357a"},
+  "studio.follow-pair.follow-speaker-needs": {"english":"Follow the speaker needs a microphone for each person. Add the microphones in Set up first.","space":{"short":60,"medium":119,"complete":179},"source":"0ed3568284a6"},
+  "studio.follow-pair.follow-speaker-needs-shot": {"english":"Follow the speaker needs a shot of each person. Make one in Set up first.","space":{"short":48,"medium":95,"complete":143},"source":"07fc69f3ea52"},
+  "studio.follow-pair.microphone-for-name": {"english":"Microphone for {name}","space":{"short":25,"medium":42,"complete":63},"source":"c625535cc13e"},
   "studio.follow-the-speaker": {"english":"Follow the speaker","space":{"short":18,"medium":36,"complete":72},"source":"4cfa66ea8839","was":"studio.follow-the-speaker"},
   "studio.guests.all-three-seats": {"english":"All three seats are taken.","space":{"short":24,"medium":47,"complete":71},"source":"e4160c80a1bb"},
   "studio.guests.ask-three-talk": {"english":"Ask up to three of your Talk contacts in. Each stays out of the recording until you put them in a scene, and sees and hears what you record.","space":{"short":91,"medium":182,"complete":273},"source":"e9f52fe78b27"},
@@ -7559,7 +7563,6 @@
   "studio.window.drag-over-part": {"english":"Drag over the part of {name} to show.","space":{"short":36,"medium":63,"complete":95},"source":"f86501d9926c","was":"studio.window.drag-over-the-part-of-name"},
   "studio.window.end-broadcast": {"english":"End broadcast?","space":{"short":14,"medium":28,"complete":42},"source":"a83b7c024dbd","was":"studio.window.end-broadcast"},
   "studio.window.end-broadcast-close": {"english":"End broadcast and close","space":{"short":21,"medium":42,"complete":63},"source":"40ec618b3174","was":"studio.window.end-broadcast-and-close"},
-  "studio.window.follow-speaker-needs": {"english":"Follow the speaker needs a microphone for each shot: right-click a shot in Set up to pair it with one.","space":{"short":51,"medium":102,"complete":153},"source":"110f973c69b6","was":"studio.window.follow-the-speaker-needs-a-microphone"},
   "studio.window.following-the": {"english":"Following the speaker","space":{"short":19,"medium":38,"complete":57},"source":"43585f920370","was":"studio.window.following-the-speaker"},
   "studio.window.for-the-tools": {"english":"For the tools","space":{"short":13,"medium":26,"complete":52},"source":"28b5d93196d6","was":"studio.window.for-the-tools"},
   "studio.window.in-the-rotation": {"english":"In the rotation","space":{"short":15,"medium":30,"complete":60},"source":"580d491e7b78","was":"studio.window.in-the-rotation"},

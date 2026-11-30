@@ -52,6 +52,7 @@ import { STUDIO_CSS } from './css.js';
 import { createSetupStore, openSetupFile, saveSetupFile, SETUP_FILTERS } from './setups-store.js';
 import { PanelSwitch, NameDialog, ConfirmDialog } from './parts.js';
 import { KeysDialog } from './keys-list.js';
+import { FollowPairDialog, pairChoices } from './follow-pair.js';
 import { pointerAtRisk } from './record-extras.js';
 import { PrompterDialog } from './prompter.js';
 import { PROMPTER_SPEEDS } from '@rutba/studio/intro';
@@ -154,6 +155,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const recorderNow = () => copyProgram.current || program.current;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
+  const [pairAsk, setPairAsk] = useState(null); // Follow the speaker, not paired yet: { shots, pairs }
   const [sceneMenu, setSceneMenu] = useState(null);
   const [sceneAsk, setSceneAsk] = useState(null); // { what: 'rename' | 'delete', sc }
   const [pickRow, setPickRow] = useState(null);
@@ -876,10 +878,16 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       changeStack((s) => ({ ...s, follow: pairs }), true, { record: false });
       toast(cameraShots.map((sc, i) => `${sc.name}: ${mics[i].name}`).join(' · '), { ms: 6000 });
     }
+    // Not paired yet: the shots and the microphones side by side, to pair in one place (S18 point 23).
     if (!Object.keys(pairs).length) {
-      toast(t('studio.window.follow-speaker-needs'), { ms: 7000 });
+      setPairAsk(pairChoices(scenes, cameraShots, mics, stack.follow));
       return;
     }
+    setAuto('follow');
+  };
+  const startFollowWith = (pairs) => {
+    setPairAsk(null);
+    changeStack((s) => ({ ...s, follow: { ...s.follow, ...pairs } }), true, { record: false });
     setAuto('follow');
   };
   const startRotate = (every) => changeStack((s) => ({ ...s, auto: 'rotate', rotate: { ...s.rotate, every } }), true, { record: false });
@@ -1714,6 +1722,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
         onShow={(script) => { setOwnPrompter((p) => ({ title: t('studio.window.your-script'), speed: p?.speed || PROMPTER_SPEEDS.normal, script })); setPrompterAsk(false); }}
         onHide={ownPrompter ? () => { setOwnPrompter(null); setPrompterAsk(false); } : null} /> : null}
       {keysOpen ? <KeysDialog isLive={isLive} stopKey={keys?.stop || ''} onClose={() => setKeysOpen(false)} /> : null}
+      {pairAsk ? <FollowPairDialog shots={pairAsk.shots} mics={mics} pairs={pairAsk.pairs} onStart={startFollowWith} onClose={() => setPairAsk(null)} /> : null}
       <KeepSessionDialog ask={keepAsk} onName={() => setKeepAsk((a) => (a ? { ...a, naming: true } : a))} onSave={keepNamed} onDrop={keepDropped} onClose={() => setKeepAsk(null)} />
       {resetAsk ? <ConfirmDialog title={t('studio.window.reset-this-session')} body={t('studio.window.clears-sources-scenes')} okLabel={t('common.reset')} onOk={resetSession} onClose={() => setResetAsk(false)} /> : null}
       {closeAsk && liveRef.current ? <ConfirmDialog title={t('studio.window.end-broadcast')} body={t('studio.window.live-closing-window')} okLabel={t('studio.window.end-broadcast-close')} onOk={async () => { closing.current = true; await endLive(); await stopRef.current?.(); shell.win.close({ force: true }); }} onClose={() => setCloseAsk(false)} /> : null}
