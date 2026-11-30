@@ -19,8 +19,6 @@
 // Talk is on. A link to somewhere else is never opened from here: the
 // notification opens the event, where the link is.
 
-import { codeIsLive, codeIsRecorded } from './talk-notify.js';
-
 const DAY_MS = 86_400_000;
 /** How far ahead events are read: a reminder may be set two weeks before. */
 export const AHEAD_MS = 15 * DAY_MS;
@@ -39,6 +37,10 @@ export const TOLD_KEY = 'notifications.calendarTold';
 
 const CODE = '(?:live|meet|rec|lrec)-[A-Za-z0-9_-]{20}';
 const LINK = new RegExp(`https?://[^\\s/<>"']+/m/(${CODE})(?![A-Za-z0-9_-])`);
+// What a code says, as Talk reads it (talk-notify.js), kept here so the core does not lean on Talk:
+// streamed live (`live-`, `lrec-`), recorded (`rec-`, `lrec-`; B14).
+const codeIsLive = (code) => /^(?:live|lrec)-/.test(String(code || ''));
+const codeIsRecorded = (code) => /^(?:rec|lrec)-/.test(String(code || ''));
 
 /** The code of the first Talk meeting linked in some words (an event's place and notes), or null. */
 export function meetingCodeIn(...texts) {
