@@ -30,6 +30,7 @@
 
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { bareName } from '@rutba/office-ui/messages';
 
 let byEnglish = null;
 let definitions = null;
@@ -94,13 +95,17 @@ export function labelKeyed(english, { tip = false, start = false } = {}) {
 }
 
 let copyBySource = null;
+/** Every label's source hash the English copy has an entry for, worded or counted. */
+let copySources = null;
 /** The English copy Office carries (C15): its words by each label's source hash, as the window looks them up. */
 function copyWords() {
   if (copyBySource) return copyBySource;
   copyBySource = new Map();
+  copySources = new Set();
   const file = new URL('../resources/languages/lang-en/messages.json', import.meta.url);
   if (!fs.existsSync(file)) return copyBySource;
   for (const entry of Object.values(JSON.parse(fs.readFileSync(file, 'utf8')))) {
+    if (entry && typeof entry.source === 'string') copySources.add(entry.source);
     if (entry && entry.source && typeof entry.text === 'string') copyBySource.set(entry.source, entry.text);
   }
   return copyBySource;
@@ -112,14 +117,19 @@ function copyWords() {
  * each {name} filled from values as the window fills it. For a check that
  * holds a tip or a text to exact words, so it holds the words the person sees
  * ("Hide Detail: rows 2 to 4") rather than the code's, which the copy may word
- * otherwise. Words that name no label are returned as given, filled.
+ * otherwise. A label the copy has no entry for, one new since the copy was
+ * taken, is shown by its key's name, as the window shows it
+ * (D-2026-11-14-22, language-packs.js `lacks`): the checks need no English
+ * pack to pass, and hold the copy's words once it has them. Words that name
+ * no label are returned as given, filled.
  * @param {string} english
  * @param {Record<string, string | number>} [values]
  */
 export function shownAs(english, values = {}) {
   const key = keys().get(String(english ?? ''));
   const source = key ? definitions[key].source : null;
-  const words = (source && copyWords().get(source)) ?? String(english ?? '');
+  const copied = source ? copyWords().get(source) : undefined;
+  const words = copied ?? (source && !copySources.has(source) ? bareName(key) : String(english ?? ''));
   return words.replace(/\{(\w+)\}/g, (whole, name) => (Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : whole));
 }
 
