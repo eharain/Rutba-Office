@@ -17,7 +17,7 @@ import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import { findAll, includesFolded } from '@rutba/editing/find';
 import os from 'node:os';
 import path from 'node:path';
-import { SheetView, addWatches, removeWatch, resolveWatches } from '@rutba/sheet-view';
+import { SheetView, addWatches, removeWatch, resolveWatches, isDateFormat } from '@rutba/sheet-view';
 import { openDocx } from '@rutba/doc-view/backends/ooxml';
 import { buildXlsx, buildDocx, colName } from '@rutba/ooxml/build';
 /** The account's name, or nothing: a machine that refuses to say is not an error. */
@@ -74,6 +74,7 @@ import { readHtmlDocument } from '@rutba/office-formats/html-read';
 import { readRtfDocument } from '@rutba/office-formats/rtf-read';
 import { writeOds, validationToOdf, namedRangeToOdf, writeOdp } from '@rutba/office-formats/odf-write';
 import { readDelimited, writeDelimited, readMarkdown, readPlain, writeMarkdown, decodeText } from '@rutba/office-formats/text';
+import { delimitedDates } from './csv-dates.js';
 import { markdownToParagraphs, paragraphsToMarkdown } from './markdown-bridge.js';
 import { readMergeSource, writeMergeList } from './mailmerge-source.js';
 import { contactsToSource, findDuplicates, MAIN_DOCUMENT_TYPES } from '@rutba/ooxml/mailmerge';
@@ -186,10 +187,21 @@ function stillAsRead(field, value) {
   return typeof read === 'number' ? read === value : (read ?? '') === (value ?? '');
 }
 
-/** Rows of text → a one-sheet workbook, with numbers left as numbers. */
-function rowsToWorkbook(rows, name = 'Sheet1') {
-  const cells = rows.map((row) => row.map(delimitedValue));
-  return buildXlsx({ sheets: [{ name: name.slice(0, 31) || 'Sheet1', rows: cells }] });
+/**
+ * Rows of text → a one-sheet workbook, with numbers left as numbers, and
+ * dates as dates where the column or the region settles which number is the
+ * day (B95), each worn in the look the file wrote it in.
+ */
+function rowsToWorkbook(rows, name = 'Sheet1', { dates = false } = {}) {
+  const found = dates ? delimitedDates(rows) : null;
+  const styles = {};
+  const cells = rows.map((row, r) => row.map((field, c) => {
+    const date = found?.at(r, c);
+    if (!date) return delimitedValue(field);
+    styles[colName(c) + (r + 1)] = { numFmt: date.format };
+    return date.value;
+  }));
+  return buildXlsx({ sheets: [{ name: name.slice(0, 31) || 'Sheet1', rows: cells, styles }] });
 }
 
 /**
@@ -411,11 +423,19 @@ function sheetLosses(view, ext, session) {
     if (names.length > 1) lost.add('sheets');
     const name = view.activeSheet;
     const { maxRow, maxCol } = view.bounds;
+    // The workbook's own default look (its font and size) is no formatting
+    // of a cell's: a date read from the file wears it with its date format.
+    const plain = odsLookOf(view.styles?.byStyleIndex?.[0]) || {};
+    const looked = (style) => {
+      const look = odsLookOf(style);
+      return Boolean(look) && Object.keys(look).some((k) => JSON.stringify(look[k]) !== JSON.stringify(plain[k]));
+    };
     scan: for (let r = 0; r <= maxRow; r++) {
       for (let c = 0; c <= maxCol; c++) {
         if (String(view.editValue(r, c)).startsWith('=')) lost.add('formulas');
         const format = view.formatFor(r, c);
-        if (odsLookOf(view.styleFor(r, c)) || (format && format !== 'General')) lost.add('formatting');
+        // A date's format is not lost: the field is written as the date shows (B95).
+        if (looked(view.styleFor(r, c)) || (format && format !== 'General' && !isDateFormat(format))) lost.add('formatting');
         if (lost.has('formulas') && lost.has('formatting')) break scan;
       }
     }
@@ -1600,7 +1620,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
           // How the file was written, for Save to write it the same way.
           delimited: { rows, from: kind, delimiter, bom: bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf, eol: text.includes('\r\n') ? '\r\n' : '\n', finalEol: text.endsWith('\n') },
           kind: 'sheet',
-          bytes: rowsToWorkbook(rows, filePath ? path.basename(filePath, path.extname(filePath)) : 'Sheet1'),
+          bytes: rowsToWorkbook(rows, filePath ? path.basename(filePath, path.extname(filePath)) : 'Sheet1', { dates: true }),
           source: kind,
           converted: { from: kind, delimiter },
         };
