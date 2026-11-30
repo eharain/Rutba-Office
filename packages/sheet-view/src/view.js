@@ -51,7 +51,7 @@ import { Selection, ref, colName } from './selection.js';
 import { parseAddress } from './name-box.js';
 import {
   group as outlineGroup, ungroup as outlineUngroup, toggleGroup, showLevel, detail as outlineDetail,
-  clearOutline, autoOutline, outlineFrame, selectionAxis, subtotal, removeSubtotals, listFields,
+  clearOutline, autoOutline, outlineFrame, selectionAxis, subtotal, removeSubtotals, listFields, listRegion,
 } from './outline.js';
 import { advancedFilter, clearAdvancedFilter, filterNames } from './advanced-filter.js';
 import { ruleToFile, fileToRule, rulePasses, topThreshold } from './filter-rules.js';
@@ -6171,7 +6171,7 @@ export class SheetView {
     const area = parsed
       ? { ...parsed, sheet: parsed.sheet ?? this.activeSheet }
       : {
-        ...this._currentRegion(this.selection.active.row, this.selection.active.col),
+        ...listRegion(this, this.selection.active.row, this.selection.active.col),
         sheet: this.activeSheet,
       };
     const FNS = { SUM: 'sum', COUNT: 'count', AVERAGE: 'average', MAX: 'max', MIN: 'min', PRODUCT: 'product' };

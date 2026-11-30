@@ -409,11 +409,22 @@ function subtotalRows(view, r) {
   return out;
 }
 
+/**
+ * The list round a cell: the table it is in, down to its last data row
+ * (a Total row is not part of the list, as when the table's name is
+ * used), or else the block of data round it.
+ */
+export function listRegion(view, row, col) {
+  const t = view._tableAt(row, col);
+  if (t) return { top: t.top, left: t.left, right: t.right, bottom: t.bottom - (Number(t.totalsRowCount ?? 0) > 0 ? Number(t.totalsRowCount) : 0) };
+  return view._currentRegion(row, col);
+}
+
 /** The list's columns by header, for the dialog. */
 export function listFields(view) {
   const sel = view.selection.range;
   const single = sel.top === sel.bottom && sel.left === sel.right;
-  const r = single ? view._currentRegion(sel.top, sel.left) : { ...sel };
+  const r = single ? listRegion(view, sel.top, sel.left) : { ...sel };
   const columns = [];
   for (let c = r.left; c <= r.right; c++) {
     columns.push({ col: c, name: String(view.displayValue(r.top, c).text ?? '').trim() || 'Column ' + colName(c) });
