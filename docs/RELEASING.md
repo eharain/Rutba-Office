@@ -327,11 +327,17 @@ can be found before people have it.
    The install zip holds one script, `Install-Rutba-Office.cmd`, which is
    `apps/desktop/build/install.cmd.template` as it stands, with CRLF line
    ends (`apps/desktop/build/write-install-zip.js`). From 2.29.0 it has no
-   version in its name or its text and no value filled in, so every release
-   carries the same zip, byte for byte, and the download page links
+   version in its name, so every release carries a zip of the same name and
+   the download page links
    `https://github.com/eharain/Rutba-Office/releases/latest/download/rutba-office-install.zip`.
-   Each time it runs, the script asks GitHub which release is the latest,
-   downloads that release's installer and its signed checksum
+   One value is filled in: its floor, the version in `apps/desktop/package.json`
+   of the build that writes it. Every build of one version gives the same
+   zip, byte for byte; each version's zip differs only in its floor.
+   Each time it runs, the script asks GitHub which release is the latest
+   and stops before anything is downloaded when that release is older than
+   its floor, so an answer naming an old release, even one signed in its
+   day, installs nothing. Otherwise it downloads that release's installer
+   and its signed checksum
    `Rutba-Office-<version>-win-x64.exe.sha256.txt`, and starts the installer
    only when the file has the SHA-256 GitHub lists for it and the checksum
    names that version, that file and that SHA-256 under a good signature by
@@ -361,8 +367,8 @@ can be found before people have it.
    installer's signed checksum `Rutba-Office-<version>-win-x64.exe.sha256.txt`
    for the install script, and publishes. Nothing is signed while the draft
    has no install zip, or has one that the workflow did not upload or that
-   is not the fixed zip this build ships, or while GitHub lists a SHA-256 for
-   the installer that is not the file's. An installed copy installs nothing
+   is not the zip this build ships for that version, or while GitHub lists
+   no SHA-256 for the installer, or one that is not the file's. An installed copy installs nothing
    without a good `.sig` (`apps/desktop/main/update-signature.js`), and the
    install script runs nothing without a good checksum. The key is never put
    in Actions or in any repository. There are two keys, and each copy and

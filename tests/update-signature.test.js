@@ -134,17 +134,17 @@ test('electron-updater still calls the check and still refuses on an answer', ()
 const TAG = `v${VERSION}`;
 const quiet = () => {};
 
-function draftOnGitHub({ installer = Buffer.from('the installer'), feedSha = null, draft = true, feedVersion = VERSION, zip = 'built' } = {}) {
+function draftOnGitHub({ installer = Buffer.from('the installer'), feedSha = null, draft = true, feedVersion = VERSION, zip = 'built', digest = `sha256:${sha256Of(installer)}` } = {}) {
   const feed = `version: ${feedVersion}\nfiles:\n  - url: ${FILE}\n    sha512: ${feedSha ?? sha512Of(installer)}\n    size: ${installer.length}\npath: ${FILE}\nsha512: ${feedSha ?? sha512Of(installer)}\n`;
   let id = 1;
   const assets = new Map([
-    [FILE, { id: id++, name: FILE, state: 'uploaded', size: installer.length, bytes: installer, uploader: { login: 'github-actions[bot]' } }],
+    [FILE, { id: id++, name: FILE, state: 'uploaded', size: installer.length, bytes: installer, uploader: { login: 'github-actions[bot]' }, ...(digest === null ? {} : { digest }) }],
     [`${FILE}.blockmap`, { id: id++, name: `${FILE}.blockmap`, state: 'uploaded', size: 3, bytes: Buffer.from('map') }],
     ['latest.yml', { id: id++, name: 'latest.yml', state: 'uploaded', size: feed.length, bytes: Buffer.from(feed), uploader: { login: 'github-actions[bot]' } }],
   ]);
-  // The command-line install the build writes beside the installer: 'built' is the fixed zip this build ships.
+  // The command-line install the build writes beside the installer: 'built' is the zip this version's build ships.
   if (zip) {
-    const bytes = zip === 'built' ? installZip() : zip;
+    const bytes = zip === 'built' ? installZip({ version: VERSION }) : zip;
     assets.set(installZipName, { id: id++, name: installZipName, state: 'uploaded', size: bytes.length, bytes, uploader: { login: 'github-actions[bot]' } });
   }
   const release = { id: 9, tag_name: TAG, draft, html_url: 'x', body: 'N' };
@@ -193,6 +193,17 @@ test('signing: an installer whose SHA-256 GitHub lists as another is not signed 
   same.assets.get(FILE).digest = `sha256:${sha256Of(Buffer.from('the installer'))}`;
   await signAndPublish({ client: same.client, tag: TAG, sign: signer(main.key), keys: KEYS, log: quiet });
   assert.equal(same.release.draft, false);
+});
+
+test('signing: an installer GitHub lists no SHA-256 for is not signed or published, since the install script would refuse it (R7)', async () => {
+  for (const digest of [null, '', 'sha1:0123456789abcdef0123456789abcdef01234567', `sha256:${sha256Of(Buffer.from('the installer')).toUpperCase()}`, `sha256:${sha256Of(Buffer.from('the installer')).slice(1)}`]) {
+    const gh = draftOnGitHub({ digest });
+    await assert.rejects(signAndPublish({ client: gh.client, tag: TAG, sign: signer(main.key), keys: KEYS, log: quiet }), new RegExp(`GitHub lists no SHA-256 for ${FILE.replace(/\./g, '\\.')}, so the install script would refuse it: nothing was signed`), String(digest));
+    assert.deepEqual(gh.calls, [], `${digest}: nothing signed or uploaded`);
+    assert.equal(gh.release.draft, true, `${digest}: still a draft`);
+    assert.equal(gh.assets.has(`${FILE}.sig`), false);
+    assert.equal(gh.assets.has(installChecksumName(VERSION)), false);
+  }
 });
 
 test('signing: an installer that is not what the feed says is not signed or published', async () => {
@@ -293,10 +304,15 @@ test('signing refuses a draft with no install zip, one whose zip is not the fixe
   assert.deepEqual(none.calls, []);
   assert.equal(none.release.draft, true);
   // A zip whose script is another one could fetch or accept a file that is not this release's.
-  const other = draftOnGitHub({ zip: installZip({ template: 'echo another script\n' }) });
+  const other = draftOnGitHub({ zip: installZip({ template: 'set "FLOOR={{FLOOR}}"\necho another script\n', version: VERSION }) });
   await assert.rejects(signAndPublish({ client: other.client, tag: TAG, sign: signer(main.key), keys: KEYS, log: quiet }), /is not the one this build ships: it could fetch or accept another file: nothing was signed/);
   assert.deepEqual(other.calls, []);
   assert.equal(other.release.draft, true);
+  // The script as built for an older version takes that version's releases: not this release's zip (R7).
+  const older = draftOnGitHub({ zip: installZip({ version: '2.24.0' }) });
+  await assert.rejects(signAndPublish({ client: older.client, tag: TAG, sign: signer(main.key), keys: KEYS, log: quiet }), /is not the one this build ships: it could fetch or accept another file: nothing was signed/);
+  assert.deepEqual(older.calls, []);
+  assert.equal(older.release.draft, true);
   const byHand = draftOnGitHub();
   byHand.assets.get(zipName).uploader = { login: 'somebody' };
   await assert.rejects(signAndPublish({ client: byHand.client, tag: TAG, sign: signer(main.key), keys: KEYS, log: quiet }), /-install\.zip in the draft of .* did not come from the release workflow: nothing was signed/);
@@ -308,7 +324,7 @@ test('a release published before the install zip existed can still have its sign
   const old = draftOnGitHub({ draft: false, zip: null });
   await signAndPublish({ client: old.client, tag: TAG, sign: signer(main.key), keys: KEYS, log: quiet });
   assert.ok(old.assets.has(`${FILE}.sig`));
-  const wrong = draftOnGitHub({ draft: false, zip: installZip({ template: 'echo another script\n' }) });
+  const wrong = draftOnGitHub({ draft: false, zip: installZip({ template: 'set "FLOOR={{FLOOR}}"\necho another script\n', version: VERSION }) });
   await assert.rejects(signAndPublish({ client: wrong.client, tag: TAG, sign: signer(main.key), keys: KEYS, log: quiet }), /is not the one/);
   assert.deepEqual(wrong.calls, []);
 });

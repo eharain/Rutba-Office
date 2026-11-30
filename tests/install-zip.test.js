@@ -1,8 +1,9 @@
 // The command-line install, as a zip beside the Windows installer (apps/desktop/build/write-install-zip.js).
 //
-// From 2.29.0 the build makes rutba-office-install.zip, the same bytes for every release, and it goes up
-// as a file of the release, for office.rutba.io/download to link. The zip holds one fixed script,
-// Install-Rutba-Office.cmd, which asks GitHub for the latest release each time it runs (S22), downloads
+// From 2.29.0 the build makes rutba-office-install.zip, under the same name for every release, and it
+// goes up as a file of the release, for office.rutba.io/download to link. The zip holds one script,
+// Install-Rutba-Office.cmd, its one field the floor: the version of the build that wrote it, below which
+// it installs nothing (R7). It asks GitHub for the latest release each time it runs (S22), downloads
 // that installer and its signed checksum, stops unless the file has the SHA-256 GitHub lists and the
 // checksum is signed with an update key (S9), and starts it, silently with /S (S7). cmd runs the script
 // on a person's computer, so its bytes are held here, and a release is not signed unless its zip is this
@@ -28,6 +29,7 @@ const VERSION = '2.29.0';
 const INSTALLER = Buffer.from('the installer of 2.29.0, a stand-in for a hundred megabytes');
 const SHA = sha256Of(INSTALLER);
 const TEMPLATE = read('apps/desktop/build/install.cmd.template');
+const BUILD = JSON.parse(read('apps/desktop/package.json')).version;
 
 const pair = () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
@@ -40,16 +42,23 @@ const sign = (key, words) => crypto.sign(null, Buffer.from(words, 'utf8'), key).
 const checksum = (key, { version = VERSION, sha256 = SHA } = {}) => installChecksumText({ version, sha256, signature: sign(key, installChecksumWords({ version, sha256 })) });
 const spkiOf = (pem) => pem.replace(/-----[A-Z ]+-----/g, '').replace(/\s+/g, '');
 
-test('the script is the template exactly, plain ASCII, with the line ends cmd reads, and no field to fill', () => {
+test('the script is the template with its floor filled with this build\'s version, plain ASCII, with the line ends cmd reads', () => {
   const script = installScript();
   const text = script.toString('latin1');
-  assert.equal(text, TEMPLATE.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'));
+  assert.equal(TEMPLATE.split('{{FLOOR}}').length, 2, 'the template has its floor once');
+  assert.equal(text, TEMPLATE.replace(/\r\n/g, '\n').replace('{{FLOOR}}', BUILD).replace(/\n/g, '\r\n'));
   assert.doesNotMatch(text, /\{\{|\}\}/, 'no field');
   assert.doesNotMatch(text, /[^\t\r\n\x20-\x7e]/, 'plain ASCII');
   assert.doesNotMatch(text.replace(/\r\n/g, ''), /[\r\n]/, 'every line ends CRLF, and none ends any other way');
   assert.ok(text.startsWith('@echo off\r\n'));
-  // No version is written into it: it asks GitHub for the latest release each time (S22).
-  assert.doesNotMatch(text, /\b\d+\.\d+\.\d+\b/);
+  // The one version written into it is its floor: it asks GitHub for the latest release each time (S22),
+  // and refuses one older than the build that wrote it before anything is downloaded (R7).
+  assert.deepEqual(text.match(/\b\d+\.\d+\.\d+\b/g), [BUILD]);
+  assert.ok(text.includes(`\r\nset "FLOOR=${BUILD}"\r\n`));
+  assert.ok(text.includes('if ([version]$v -lt [version]$floor) { exit 6 }'));
+  assert.ok(text.includes('\r\nif errorlevel 7 goto :odd_answer\r\nif errorlevel 6 goto :too_old\r\nif errorlevel 1 goto :odd_answer\r\n'));
+  assert.ok(text.indexOf('goto :too_old') < text.indexOf('Downloading the signed checksum'), 'refused before anything is downloaded');
+  assert.ok(text.includes('if ([version]$v -lt [version]$env:FLOOR) { exit 2 }'), 'and held to it again where the signature is checked');
   assert.match(text, /set "API=https:\/\/api\.github\.com\/repos\/eharain\/Rutba-Office\/releases\/latest"\r\n/);
   // It stops unless the file has the SHA-256 GitHub lists, and unless its checksum is signed (S9).
   assert.match(text, /if \/i not "%GOT%"=="%SHA256%" goto :bad_file\r\n/);
@@ -83,14 +92,19 @@ test('cmd never runs the PowerShell part, and finds each label it goes to once',
   for (const [, label] of TEMPLATE.matchAll(/(?:goto|call) :(\w+)/g)) assert.ok(labels.includes(label.toLowerCase()), label);
 });
 
-test('a template with a field, or with a character that is not plain ASCII, is refused', () => {
-  assert.equal(installScript({ template: 'echo one\necho two\n' }).toString('latin1'), 'echo one\r\necho two\r\n');
-  assert.throws(() => installScript({ template: 'set "V={{VERSION}}"\n' }), /has a field to fill, and it is one fixed file/);
-  assert.throws(() => installScript({ template: 'rem caf\u00e9\n' }), /plain ASCII: it has U\+00E9/);
-  assert.throws(() => installScript({ template: 'rem }}\n' }), /has a field to fill/);
+test('a template without its floor once, with another field, or with a character that is not plain ASCII, is refused', () => {
+  const floor = 'set "FLOOR={{FLOOR}}"\n';
+  assert.equal(installScript({ template: `echo one\n${floor}` }).toString('latin1'), `echo one\r\nset "FLOOR=${BUILD}"\r\n`);
+  assert.equal(installScript({ template: floor, version: '2.30.1' }).toString('latin1'), 'set "FLOOR=2.30.1"\r\n');
+  assert.throws(() => installScript({ template: 'echo one\necho two\n' }), /must have its floor, \{\{FLOOR\}\}, exactly once/);
+  assert.throws(() => installScript({ template: `${floor}${floor}` }), /must have its floor, \{\{FLOOR\}\}, exactly once/);
+  assert.throws(() => installScript({ template: `${floor}set "V={{VERSION}}"\n` }), /has a field to fill besides its floor/);
+  assert.throws(() => installScript({ template: `${floor}rem caf\u00e9\n` }), /plain ASCII: it has U\+00E9/);
+  assert.throws(() => installScript({ template: `${floor}rem }}\n` }), /has a field to fill/);
+  for (const version of ['2.29', '2.29.0 & calc', 'v2.29.0', '']) assert.throws(() => installScript({ template: floor, version }), /is not a version/, version);
 });
 
-test('the zip holds the one script under a name with no version, and is the same bytes every time', () => {
+test('the zip holds the one script under a name with no version, and is the same bytes every time for one version', () => {
   const zip = installZip();
   const { entries } = readZip(zip);
   assert.equal(installZipName, 'rutba-office-install.zip');
@@ -98,10 +112,20 @@ test('the zip holds the one script under a name with no version, and is the same
   assert.deepEqual(entries.map((e) => e.name), ['Install-Rutba-Office.cmd']);
   assert.ok(Buffer.from(entries[0].data).equals(installScript()));
   assert.ok(zip.equals(installZip()), 'made again, the same bytes');
+  assert.ok(zip.equals(installZip({ version: BUILD })), 'this build\'s version is the floor');
+  // Another version's build writes its own floor, under the same names.
+  const next = installZip({ version: '2.30.0' });
+  assert.ok(!next.equals(zip));
+  assert.deepEqual(readZip(next).entries.map((e) => e.name), ['Install-Rutba-Office.cmd']);
+  assert.ok(next.equals(installZip({ version: '2.30.0' })), 'the same bytes again');
 });
 
-test('a zip is held to the fixed script, byte for byte', () => {
+test('a zip is held to this version\'s script, byte for byte', () => {
   assert.deepEqual(installZipProblems({ zip: installZip() }), []);
+  assert.deepEqual(installZipProblems({ zip: installZip({ version: '2.30.0' }), version: '2.30.0' }), []);
+  // A zip whose floor is another version's is not this release's: an older floor would take an older release.
+  assert.match(installZipProblems({ zip: installZip({ version: '2.28.0' }) })[0], /is not the one this build ships/);
+  assert.match(installZipProblems({ zip: installZip(), version: '2.30.0' })[0], /is not the one this build ships/);
   const other = installZip({ template: TEMPLATE.replace('goto :bad_file', 'rem goto :bad_file') });
   assert.match(installZipProblems({ zip: other })[0], /the script in rutba-office-install\.zip is not the one this build ships: it could fetch or accept another file/);
   assert.match(installZipProblems({ zip: Buffer.from('not a zip at all') })[0], /cannot be read as a zip/);
@@ -183,11 +207,11 @@ async function standIn(release) {
   return { base, asked, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-function releaseFor({ base, installer = INSTALLER, listed = sha256Of(installer), sums = checksum(main.key), tag = `v${VERSION}` }) {
-  const download = `${base}/download/v${VERSION}/${installerName(VERSION)}`;
-  const files = { [`/download/v${VERSION}/${installerName(VERSION)}`]: installer };
-  if (sums !== null) files[`/download/v${VERSION}/${installChecksumName(VERSION)}`] = sums;
-  return { answer: { tag_name: tag, assets: [{ name: installerName(VERSION), digest: `sha256:${listed}`, browser_download_url: download }] }, files };
+function releaseFor({ base, version = VERSION, installer = INSTALLER, listed = sha256Of(installer), sums = checksum(main.key, { version }), tag = `v${version}` }) {
+  const download = `${base}/download/v${version}/${installerName(version)}`;
+  const files = { [`/download/v${version}/${installerName(version)}`]: installer };
+  if (sums !== null) files[`/download/v${version}/${installChecksumName(version)}`] = sums;
+  return { answer: { tag_name: tag, assets: [{ name: installerName(version), digest: `sha256:${listed}`, browser_download_url: download }] }, files };
 }
 
 
@@ -196,12 +220,12 @@ function releaseFor({ base, installer = INSTALLER, listed = sha256Of(installer),
  * here in place of the update keys, and the line that starts the installer replaced by one that says
  * what it would have started. Run in a folder with a space and brackets in its name.
  */
-async function run({ installer, listed, sums, tag, args = [] } = {}) {
+async function run({ version, installer, listed, sums, tag, args = [] } = {}) {
   const release = { answer: null, files: {} };
   const server = await standIn(release);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'rutba install (test) '));
   try {
-    Object.assign(release, releaseFor({ base: server.base, installer, listed, sums, tag }));
+    Object.assign(release, releaseFor({ base: server.base, version, installer, listed, sums, tag }));
     const script = installScript().toString('latin1')
       .replaceAll('https://api.github.com/repos/eharain/Rutba-Office/releases/latest', `${server.base}/api/latest`)
       .replaceAll('https://github.com/eharain/Rutba-Office/releases/download/v', `${server.base}/download/v`)
@@ -239,6 +263,21 @@ test('run on Windows: the latest release is fetched, both checks pass, and the i
   assert.match(silent.out, /START \[\/S\] /);
   assert.match(silent.out, /Installing silently/);
   assert.deepEqual(plain.asked, ['/api/latest', `/download/v${VERSION}/${installChecksumName(VERSION)}`, `/download/v${VERSION}/${installerName(VERSION)}`]);
+});
+
+test('run on Windows: a release older than the build that wrote the script is refused before anything is downloaded, and a newer one installs', { skip: !canRun && 'needs Windows, its curl and Windows PowerShell' }, async () => {
+  assert.equal(VERSION, BUILD, 'the stand-in release is this build');
+  // 2.28.0, its checksum signed with a key the script trusts and GitHub listing its own SHA-256: still refused (R7).
+  const [older, newer] = await Promise.all([run({ version: '2.28.0' }), run({ version: '2.30.0' })]);
+  assert.equal(older.code, 1, older.out);
+  assert.match(older.out, /GitHub named a release older than 2\.29\.0, the one this script came with,/);
+  assert.match(older.out, /so nothing was downloaded/);
+  assert.doesNotMatch(older.out, /START \[|The latest release is/);
+  assert.deepEqual(older.asked, ['/api/latest'], 'nothing was downloaded');
+  assert.deepEqual(older.left, [], 'nothing left behind');
+  assert.equal(newer.code, 0, newer.out);
+  assert.match(newer.out, /The latest release is 2\.30\.0/);
+  assert.match(newer.out, /START \[\] .*Rutba-Office-2\.30\.0-win-x64\.exe/);
 });
 
 test('run on Windows: an unsigned, wrongly signed or missing checksum, or a file GitHub does not list, starts nothing', { skip: !canRun && 'needs Windows, its curl and Windows PowerShell' }, async () => {

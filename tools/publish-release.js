@@ -49,10 +49,13 @@
 //      (packagesFeedProblems). Nor while the command-line install
 //      (rutba-office-install.zip, which the download page links) is missing
 //      from the draft, did not come from the release workflow, or is not the
-//      fixed zip this build ships, byte for byte: its script asks GitHub for
-//      the latest release and names no installer, so it is held to its own
-//      bytes (installZipProblems). Signing also writes the installer's signed
-//      checksum, <installer>.sha256.txt, which that script checks under the
+//      zip this build ships for this version, byte for byte: its script asks
+//      GitHub for the latest release and names no installer, only the oldest
+//      version it takes, so it is held to its own bytes (installZipProblems).
+//      Nor while GitHub lists no SHA-256 for the main installer, the first
+//      thing that script checks the download against. Signing also writes
+//      the installer's signed checksum, <installer>.sha256.txt, which that
+//      script checks under the
 //      public update keys before it runs anything (installChecksumText).
 //
 // A release already published is never changed: what is missing is uploaded to
@@ -94,8 +97,8 @@ export function releaseAssets(names, tag) {
     // on this machine, and a release carrying the previous version's binaries
     // is one where somebody downloads the wrong file: the update feeds are the
     // exception, since they are rewritten in place and always describe the
-    // build that has just been made, and the command-line install, which is
-    // the same fixed zip for every version.
+    // build that has just been made, and the command-line install, whose
+    // name is the same for every version (only the floor in its script differs).
     .filter((name) => /^latest.*\.yml$/.test(name) || name === installZipName || name.includes(version))
     // The feeds last: an updater that finds a feed finds its files already there.
     .sort((a, b) => Number(/^latest.*\.yml$/.test(a)) - Number(/^latest.*\.yml$/.test(b)) || a.localeCompare(b));
@@ -259,9 +262,9 @@ export async function publishRelease({ client, dir, tag, notes, commit = null, p
   if (!assets.length) throw new Error('no release artefacts found: run npm run dist first');
   if (!assets.some((a) => /^latest.*\.yml$/.test(a))) throw new Error('there is no update feed (latest.yml) beside the installers, so an installed copy would never find this release');
 
-  // The command-line install, when the build made one: the zip is the fixed one this build ships.
+  // The command-line install, when the build made one: the zip is the one this build ships for this version.
   if (assets.includes(installZipName)) {
-    const wrong = installZipProblems({ zip: fs.readFileSync(path.join(dir, installZipName)) });
+    const wrong = installZipProblems({ zip: fs.readFileSync(path.join(dir, installZipName)), version: tag.replace(/^v/, '') });
     if (wrong.length) throw new Error(`${wrong.join('; ')}: build again (npm run dist:win), nothing was made`);
   }
 
@@ -462,9 +465,9 @@ export async function signAndPublish({ client, tag, sign, commit = null, keys = 
   if (lacking.length) throw new Error(`the packages are not out for this release, so nothing was signed: ${lacking.join('; ')}`);
   const installers = feed.files.filter((f) => /\.exe$/i.test(String(f.url)));
   if (!installers.length) throw new Error('latest.yml names no installer');
-  // The command-line install: a draft with the Windows installer has its zip, and the zip is the fixed
-  // one this build ships. A release published before 2.29.0 has none (2.28.0's was named for its
-  // version and stays as it was published), and one that has it is held to it.
+  // The command-line install: a draft with the Windows installer has its zip, and the zip is the
+  // one this build ships for this version. A release published before 2.29.0 has none (2.28.0's was
+  // named for its version and stays as it was published), and one that has it is held to it.
   const fetched = new Map();
   const bytesOf = async (name) => {
     if (!fetched.has(name)) fetched.set(name, await client.downloadAsset(release, byName.get(name)));
@@ -475,9 +478,12 @@ export async function signAndPublish({ client, tag, sign, commit = null, keys = 
   if (byName.has(mainInstaller)) {
     if (release.draft && !uploaded.has(installZipName)) throw new Error(`the draft of ${tag} has no ${installZipName}, the command-line install the download page links: nothing was signed`);
     if (uploaded.has(installZipName)) {
-      const wrong = installZipProblems({ zip: await client.downloadAsset(release, byName.get(installZipName)) });
+      const wrong = installZipProblems({ zip: await client.downloadAsset(release, byName.get(installZipName)), version });
       if (wrong.length) throw new Error(`${wrong.join('; ')}: nothing was signed`);
     }
+    // The script refuses an installer GitHub lists no SHA-256 for, so a checksum signed for one would
+    // vouch for a file nobody can install that way, and this run could not hold the file to GitHub's word.
+    if (!/^sha256:[0-9a-f]{64}$/.test(String(byName.get(mainInstaller).digest || ''))) throw new Error(`GitHub lists no SHA-256 for ${mainInstaller}, so the install script would refuse it: nothing was signed`);
     // The script runs nothing without the installer's signed checksum, which is written below for the installer the feed names.
     if (!installers.some((f) => fileOf(f) === mainInstaller)) throw new Error(`latest.yml does not name ${mainInstaller}, so its checksum could not be signed and the install script would refuse it: nothing was signed`);
   }
@@ -502,9 +508,10 @@ export async function signAndPublish({ client, tag, sign, commit = null, keys = 
       // under the public update keys before it runs anything (apps/desktop/build/install.cmd.template).
       if (file === mainInstaller) {
         const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
-        // The script checks the SHA-256 GitHub lists first: where GitHub lists one, it is this file's.
+        // The script checks the SHA-256 GitHub lists first: GitHub lists one, and it is this file's.
         const listed = /^sha256:([0-9a-f]{64})$/.exec(byName.get(file)?.digest || '');
-        if (listed && listed[1] !== sha256) throw new Error(`GitHub lists another SHA-256 for ${file} than the file it gives, so the install script would refuse it: nothing was signed`);
+        if (!listed) throw new Error(`GitHub lists no SHA-256 for ${file}, so the install script would refuse it: nothing was signed`);
+        if (listed[1] !== sha256) throw new Error(`GitHub lists another SHA-256 for ${file} than the file it gives, so the install script would refuse it: nothing was signed`);
         const name = installChecksumName(version);
         const have = byName.get(name);
         if (have && installChecksumHolds({ text: await client.downloadAsset(release, have), version, sha256, keys })) {

@@ -11,12 +11,17 @@
 //
 // From 2.29.0 the script asks GitHub for the latest release each time it runs
 // (owner, 27 Nov 2026: "it should always pole the latest build before
-// installing"; row S22). So the zip, rutba-office-install.zip, holds one fixed
-// file, Install-Rutba-Office.cmd, which is build/install.cmd.template exactly:
-// no field is filled, no version is in either name, and every release carries
-// the same bytes. A script saved last month still installs the newest release,
-// and https://github.com/eharain/Rutba-Office/releases/latest/download/rutba-office-install.zip
-// is one address that always gives it.
+// installing"; row S22). So the zip, rutba-office-install.zip, holds one
+// file, Install-Rutba-Office.cmd, which is build/install.cmd.template with one
+// field filled: {{FLOOR}}, the version of the build that writes the zip (from
+// package.json). No version is in either name, so a script saved last month
+// still installs the newest release, and
+// https://github.com/eharain/Rutba-Office/releases/latest/download/rutba-office-install.zip
+// is one address that always gives it. The floor stops a downgrade: an answer
+// from GitHub (or anything standing in for it) that names an older release,
+// even one validly signed in its day, is refused before anything is
+// downloaded. Every build of one version gives the same bytes; each version's
+// zip differs only in its floor.
 //
 // The script takes /S, passed to the installer, for a silent install (S7).
 // And it does not rest on GitHub alone (S9): beside the installer the release
@@ -43,10 +48,12 @@ import { UPDATE_KEYS, signatureHolds } from '../main/update-signature.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMPLATE = path.join(HERE, 'install.cmd.template');
+const VERSION = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).version;
+const FLOOR_FIELD = '{{FLOOR}}';
 
 export const installerName = (version) => `Rutba-Office-${version}-win-x64.exe`;
 export const installerUrl = (version) => `https://github.com/eharain/Rutba-Office/releases/download/v${version}/${installerName(version)}`;
-/** The zip and the one script in it: no version in either name, since every release carries the same one. */
+/** The zip and the one script in it: no version in either name, since the script fetches the latest release. */
 export const installZipName = 'rutba-office-install.zip';
 export const installScriptName = 'Install-Rutba-Office.cmd';
 /** The signed checksum of a version's installer, beside it in the release. */
@@ -56,34 +63,40 @@ export const installChecksumName = (version) => `${installerName(version)}.sha25
 export const sha256Of = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 /**
- * The install script, as the bytes cmd reads: the template with CRLF line
- * ends. Throws on anything left of a field to fill, or a character that is
- * not plain ASCII.
+ * The install script, as the bytes cmd reads: the template with its one
+ * field, {{FLOOR}}, filled with `version` (this build's, from package.json),
+ * and CRLF line ends. Throws when the field is not there exactly once, on
+ * anything else left of a field to fill, or on a character that is not plain
+ * ASCII.
  */
-export function installScript({ template = fs.readFileSync(TEMPLATE, 'utf8') } = {}) {
-  const text = String(template).replace(/\r\n/g, '\n');
+export function installScript({ template = fs.readFileSync(TEMPLATE, 'utf8'), version = VERSION } = {}) {
+  if (!/^\d+\.\d+\.\d+$/.test(String(version))) throw new Error(`"${version}" is not a version: digits and two dots`);
+  const raw = String(template).replace(/\r\n/g, '\n');
+  if (raw.split(FLOOR_FIELD).length !== 2) throw new Error('the install script must have its floor, {{FLOOR}}, exactly once: it refuses any release older than the build that wrote it');
+  const text = raw.replace(FLOOR_FIELD, String(version));
   const field = /\{\{|\}\}/.exec(text);
-  if (field) throw new Error('the install script has a field to fill, and it is one fixed file: it asks GitHub for the latest release itself');
+  if (field) throw new Error('the install script has a field to fill besides its floor, and it asks GitHub for the latest release itself');
   const odd = /[^\t\n\x20-\x7e]/.exec(text);
   if (odd) throw new Error(`the install script must be plain ASCII: it has U+${odd[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
   return Buffer.from(text.replace(/\n/g, '\r\n'), 'ascii');
 }
 
-/** The zip that holds the one script. */
-export function installZip({ template } = {}) {
+/** The zip that holds the one script, its floor `version` (this build's by default). */
+export function installZip({ template, version } = {}) {
   const entry = new ZipEntry({ name: installScriptName, method: 8, crc: 0, compressedSize: 0, uncompressedSize: 0, compressed: Buffer.alloc(0), dosTime: 0, dosDate: 0x21, flags: 0, externalAttrs: 0, comment: Buffer.alloc(0) });
-  entry.data = installScript({ template });
+  entry.data = installScript({ template, version });
   return writeZip([entry]);
 }
 
 /**
  * What is wrong with an install zip, as sentences; empty when it is the zip
- * this build makes, byte for byte. It names no installer, so it is held to
- * the fixed script instead: another script could fetch or accept anything.
+ * this build makes for `version`, byte for byte. It names no installer, so it
+ * is held to the script instead: another script could fetch or accept
+ * anything, or take an older release.
  *
- * @param {{ zip: Buffer, template?: string }} given
+ * @param {{ zip: Buffer, template?: string, version?: string }} given
  */
-export function installZipProblems({ zip, template }) {
+export function installZipProblems({ zip, template, version }) {
   let entries;
   try {
     ({ entries } = readZip(zip));
@@ -99,8 +112,8 @@ export function installZipProblems({ zip, template }) {
   } catch (err) {
     return [`the script in ${installZipName} cannot be read (${err.message})`];
   }
-  if (!Buffer.from(script).equals(installScript({ template }))) return [`the script in ${installZipName} is not the one this build ships: it could fetch or accept another file`];
-  if (!Buffer.from(zip).equals(installZip({ template }))) return [`${installZipName} is not the zip this build makes, byte for byte`];
+  if (!Buffer.from(script).equals(installScript({ template, version }))) return [`the script in ${installZipName} is not the one this build ships: it could fetch or accept another file`];
+  if (!Buffer.from(zip).equals(installZip({ template, version }))) return [`${installZipName} is not the zip this build makes, byte for byte`];
   return [];
 }
 
@@ -136,7 +149,7 @@ export function installChecksumHolds({ text, version, sha256, keys = UPDATE_KEYS
   return Boolean(line) && signatureHolds(words, line[1], keys);
 }
 
-/** Write the zip into the release folder `dir`; answers its path. */
+/** Write the zip, its floor this build's version, into the release folder `dir`; answers its path. */
 export function writeInstallZip(dir) {
   if (!fs.existsSync(dir)) throw new Error(`${dir} does not exist: the install zip is written beside the installer`);
   const out = path.join(dir, installZipName);

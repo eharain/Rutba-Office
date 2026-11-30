@@ -11,6 +11,10 @@ rem
 rem What this does, in order:
 rem   1. asks GitHub which release of Rutba Office is the latest, and reads
 rem      that release's version and the SHA-256 GitHub lists for its installer;
+rem      it stops there, before anything is downloaded, if that version is
+rem      older than the release this script came with (FLOOR below), so an
+rem      answer that names an old release, however validly signed, installs
+rem      nothing;
 rem   2. downloads that installer, the one https://office.rutba.io/download
 rem      links to, from the project's release on GitHub, into your temporary
 rem      folder, with the checksum the makers of Rutba Office signed for it;
@@ -29,6 +33,9 @@ rem It changes no Windows setting and turns no protection off.
 rem Source of Rutba Office: https://github.com/eharain/Rutba-Office
 
 set "SELF=%~f0"
+rem The release this script came with, written in when it was built: no
+rem release older than it is installed.
+set "FLOOR={{FLOOR}}"
 set "API=https://api.github.com/repos/eharain/Rutba-Office/releases/latest"
 set "DIR=%TEMP%\rutba-office-install"
 set "JSON=%DIR%\latest.json"
@@ -72,7 +79,10 @@ if not exist "%JSON%" goto :no_answer
 rem Read the answer. Nothing is written unless every value has its exact
 rem shape: a version of digits and two dots, one installer of that version's
 rem name at its address in the release, and a SHA-256 of 64 hex characters.
-"%PS%" -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; $r = Get-Content -Raw -LiteralPath $env:JSON | ConvertFrom-Json; $t = [string]$r.tag_name; if ($t -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { exit 2 }; $v = $t.Substring(1); $n = 'Rutba-Office-' + $v + '-win-x64.exe'; $a = @($r.assets | Where-Object { $_.name -ceq $n }); if ($a.Count -ne 1) { exit 3 }; $d = [string]$a[0].digest; if ($d -cnotmatch '^sha256:[0-9a-f]{64}$') { exit 4 }; $u = 'https://github.com/eharain/Rutba-Office/releases/download/v' + $v + '/' + $n; if ([string]$a[0].browser_download_url -cne $u) { exit 5 }; Set-Content -LiteralPath $env:INFO -Value $v, $d.Substring(7) -Encoding Ascii"
+rem A version older than FLOOR stops it with 6, before anything is downloaded.
+"%PS%" -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; $r = Get-Content -Raw -LiteralPath $env:JSON | ConvertFrom-Json; $t = [string]$r.tag_name; if ($t -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { exit 2 }; $v = $t.Substring(1); $floor = [string]$env:FLOOR; if ($floor -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { exit 2 }; if ([version]$v -lt [version]$floor) { exit 6 }; $n = 'Rutba-Office-' + $v + '-win-x64.exe'; $a = @($r.assets | Where-Object { $_.name -ceq $n }); if ($a.Count -ne 1) { exit 3 }; $d = [string]$a[0].digest; if ($d -cnotmatch '^sha256:[0-9a-f]{64}$') { exit 4 }; $u = 'https://github.com/eharain/Rutba-Office/releases/download/v' + $v + '/' + $n; if ([string]$a[0].browser_download_url -cne $u) { exit 5 }; Set-Content -LiteralPath $env:INFO -Value $v, $d.Substring(7) -Encoding Ascii"
+if errorlevel 7 goto :odd_answer
+if errorlevel 6 goto :too_old
 if errorlevel 1 goto :odd_answer
 if not exist "%INFO%" goto :odd_answer
 
@@ -180,6 +190,12 @@ echo Use the download button at https://office.rutba.io/download
 call :tidy
 exit /b 1
 
+:too_old
+echo GitHub named a release older than %FLOOR%, the one this script came with,
+echo so nothing was downloaded. Use the download button at https://office.rutba.io/download
+call :tidy
+exit /b 1
+
 :no_checksum
 echo The signed checksum of %FILE% could not be downloaded, so nothing was.
 echo Check the connection and run this again, or use https://office.rutba.io/download
@@ -226,6 +242,8 @@ $v = [string]$env:VERSION
 $f = [string]$env:FILE
 $want = [string]$env:SHA256
 if ($v -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { exit 2 }
+if ([string]$env:FLOOR -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { exit 2 }
+if ([version]$v -lt [version]$env:FLOOR) { exit 2 }
 if ($f -cne ('Rutba-Office-' + $v + '-win-x64.exe')) { exit 2 }
 if ($want -cnotmatch '^[0-9a-f]{64}$') { exit 2 }
 
