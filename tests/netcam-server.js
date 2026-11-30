@@ -5,6 +5,7 @@
 // under test. It is never part of Office: Office listens on nothing.
 
 import net from 'node:net';
+import tls from 'node:tls';
 import crypto from 'node:crypto';
 
 const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
@@ -79,15 +80,17 @@ function paramsOf(text) {
  *   chop        send every answer and packet in pieces of this many bytes
  *   publicLine  what OPTIONS says the camera can do
  *   mode        packetization-mode in the SDP ('1')
+ *   tls         { key, cert } to answer on rtsps, with that certificate
  */
 export async function startCamera(options = {}) {
-  const opt = { path: '/stream1', auth: null, codec: 'H264', sprop: null, sound: false, base: 'header', absolute: false, channels: 0, setup: 200, moved: null, noCseq: false, timeout: 60, chop: 0, publicLine: 'OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER', mode: '1', ...options };
+  const opt = { tls: null, path: '/stream1', auth: null, codec: 'H264', sprop: null, sound: false, base: 'header', absolute: false, channels: 0, setup: 200, moved: null, noCseq: false, timeout: 60, chop: 0, publicLine: 'OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER', mode: '1', ...options };
   const requests = [];
   const players = new Set();
   const sockets = new Set();
   const nonce = crypto.randomBytes(8).toString('hex');
   let sequence = 100;
   let port = 0;
+  const scheme = opt.tls ? 'rtsps' : 'rtsp';
 
   const write = (socket, bytes) => {
     if (socket.destroyed) return;
@@ -126,7 +129,7 @@ export async function startCamera(options = {}) {
   };
 
   const sdp = () => {
-    const self = `rtsp://127.0.0.1:${port}${opt.path}`;
+    const self = `${scheme}://127.0.0.1:${port}${opt.path}`;
     const control = (name) => (opt.absolute ? `${self}/${name}` : name);
     const lines = ['v=0', 'o=- 1 1 IN IP4 127.0.0.1', 's=Test camera', 't=0 0', 'a=control:*'];
     if (opt.codec === 'JPEG') lines.push('m=video 0 RTP/AVP 26', `a=control:${control('trackID=0')}`);
@@ -140,7 +143,7 @@ export async function startCamera(options = {}) {
     return `${lines.join('\r\n')}\r\n`;
   };
 
-  const server = net.createServer((socket) => {
+  const server = (opt.tls ? (fn) => tls.createServer({ key: opt.tls.key, cert: opt.tls.cert }, fn) : (fn) => net.createServer(fn))((socket) => {
     sockets.add(socket);
     const state = { socket, playing: false, channel: opt.channels, session: '' };
     let buf = Buffer.alloc(0);
@@ -175,7 +178,7 @@ export async function startCamera(options = {}) {
           const to = /^rtsps?:/i.test(opt.moved.to) ? opt.moved.to : `rtsp://127.0.0.1:${port}${opt.moved.to}`;
           answer(req, 302, 'Moved Temporarily', [`Location: ${to}`]);
         } else if (path !== opt.path) answer(req, 404, 'Not Found');
-        else answer(req, 200, 'OK', ['Content-Type: application/sdp', ...(opt.base === 'header' ? [`Content-Base: rtsp://127.0.0.1:${port}${opt.path}/`] : [])], sdp());
+        else answer(req, 200, 'OK', ['Content-Type: application/sdp', ...(opt.base === 'header' ? [`Content-Base: ${scheme}://127.0.0.1:${port}${opt.path}/`] : [])], sdp());
       } else if (req.method === 'SETUP') {
         if (opt.setup !== 200) {
           answer(req, opt.setup, opt.setup === 461 ? 'Unsupported Transport' : 'No');
@@ -224,7 +227,7 @@ export async function startCamera(options = {}) {
 
   const camera = {
     port,
-    url: `rtsp://127.0.0.1:${port}${opt.path}`,
+    url: `${scheme}://127.0.0.1:${port}${opt.path}`,
     options: opt,
     requests,
     players,
@@ -241,6 +244,10 @@ export async function startCamera(options = {}) {
     /** Sends raw bytes to everyone playing (a report on the other channel, a question from the camera). */
     raw(bytes) {
       for (const state of players) write(state.socket, Buffer.from(bytes));
+    },
+    /** The certificate shown from the next connection on, as a camera given a new one shows it. */
+    setCertificate({ key, cert }) {
+      server.setSecureContext({ key, cert });
     },
     /** Drops every connection, as a camera that loses power does. */
     cut() {

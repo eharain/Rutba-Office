@@ -19,6 +19,14 @@
 // not have) is not asked again until its details are saved again: asking a
 // camera over and over with a password it refused can lock its account.
 //
+// A camera on rtsps whose certificate this computer cannot check (most make
+// their own) is not read until the person says yes to that certificate (B24).
+// They are shown whose it is and its fingerprint, and asked once; a yes is
+// kept with that camera, for that certificate alone. A camera that shows
+// another certificate afterwards is asked about again, and told that it
+// changed. Nothing is trusted without the person, and never every
+// certificate at once.
+//
 // Office connects out to the camera, on the one connection. Nothing here
 // listens.
 //
@@ -40,7 +48,20 @@ const MAX_ADDRESS = 400;
 const RETRY_S = [2, 5, 10, 20, 30];
 
 /** What a camera says that asking again will not change. */
-const FINAL = new Set(['address', 'missing', 'sign-in-needed', 'sign-in-refused', 'sign-in-unsupported', 'not-found', 'refused', 'redirect', 'no-video', 'h265', 'codec', 'no-tcp', 'certificate']);
+const FINAL = new Set(['address', 'missing', 'sign-in-needed', 'sign-in-refused', 'sign-in-unsupported', 'not-found', 'refused', 'redirect', 'no-video', 'h265', 'codec', 'no-tcp', 'certificate', 'certificate-unknown', 'certificate-changed']);
+
+/** The codes that come with a certificate for the person to be asked about. */
+const ASK = new Set(['certificate-unknown', 'certificate-changed']);
+const FINGERPRINT = /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/;
+
+/** A certificate as a window is shown it: short strings only. */
+const shownCertificate = (c) => (c && FINGERPRINT.test(String(c.fingerprint || '')) ? {
+  fingerprint: c.fingerprint,
+  subject: String(c.subject || '').slice(0, 200),
+  issuer: String(c.issuer || '').slice(0, 200),
+  validFrom: String(c.validFrom || '').slice(0, 60),
+  validTo: String(c.validTo || '').slice(0, 60),
+} : null);
 
 /**
  * How the network is asked which cameras are on it.
@@ -70,7 +91,11 @@ export function createNetCameras({ stores, send, checkRun = false, makeReader = 
     return Array.isArray(list) ? list.filter((c) => c && ID.test(String(c.id || '')) && typeof c.url === 'string') : [];
   };
   const write = (list) => settings.set(LIST_KEY, list);
-  const shown = (c) => ({ id: c.id, name: c.name || '', url: c.url, user: c.user || '', hasPassword: Boolean(secrets.get(passName(c.id))) });
+  const shown = (c) => {
+    const s = sessions.get(c.id);
+    const asking = s && s.status === 'failed' && ASK.has(s.code) ? s.certificate : null;
+    return { id: c.id, name: c.name || '', url: c.url, user: c.user || '', hasPassword: Boolean(secrets.get(passName(c.id))), ...(c.cert ? { trusted: true } : {}), ...(asking ? { certificate: asking, changed: s.code === 'certificate-changed' } : {}) };
+  };
 
   /** camera id -> the one reading of it, and the windows it is for */
   const sessions = new Map();
@@ -82,7 +107,7 @@ export function createNetCameras({ stores, send, checkRun = false, makeReader = 
   let finding = null;
   const hostOf = (url) => parseCameraAddress(url)?.host || '';
 
-  const stateOf = (s) => ({ id: s.id, status: s.status, code: s.code, width: s.width, height: s.height, sound: s.sound });
+  const stateOf = (s) => ({ id: s.id, status: s.status, code: s.code, width: s.width, height: s.height, sound: s.sound, ...(ASK.has(s.code) && s.certificate ? { certificate: s.certificate } : {}) });
   const alive = (win) => win && !win.isDestroyed?.();
   const tell = (s) => {
     for (const win of s.owners) if (alive(win)) send(win, 'camera:state', stateOf(s));
@@ -101,9 +126,12 @@ export function createNetCameras({ stores, send, checkRun = false, makeReader = 
     }
   }
 
-  function ended(s, code) {
+  function ended(s, code, err = null) {
     s.reader = null;
     s.code = code;
+    s.certificate = ASK.has(code) ? shownCertificate(err?.certificate) : null;
+    // A certificate to ask about that came with nothing to show is one that could not be checked.
+    if (ASK.has(code) && !s.certificate) s.code = 'certificate';
     if (FINAL.has(code)) {
       s.status = 'failed';
       tell(s);
@@ -132,11 +160,12 @@ export function createNetCameras({ stores, send, checkRun = false, makeReader = 
     }
     s.status = 'connecting';
     s.code = '';
+    s.certificate = null;
     tell(s);
     const current = () => run === s.run && sessions.get(s.id) === s;
     let reader;
     try {
-      reader = makeReader({ url: camera.url, user: camera.user || '', password: secrets.get(passName(camera.id)) || '' });
+      reader = makeReader({ url: camera.url, user: camera.user || '', password: secrets.get(passName(camera.id)) || '', trusted: camera.cert || '' });
     } catch {
       ended(s, 'address');
       return;
@@ -162,14 +191,14 @@ export function createNetCameras({ stores, send, checkRun = false, makeReader = 
       for (const win of s.owners) if (alive(win)) send(win, 'camera:frame', frame);
     });
     reader.on('end', (err) => {
-      if (current()) ended(s, err?.code || 'closed');
+      if (current()) ended(s, err?.code || 'closed', err);
     });
     reader.start().then(
       (info) => {
         if (current()) s.sound = Boolean(info?.sound);
       },
       (err) => {
-        if (current()) ended(s, err?.code || 'closed');
+        if (current()) ended(s, err?.code || 'closed', err);
       },
     );
   }
@@ -223,6 +252,8 @@ export function createNetCameras({ stores, send, checkRun = false, makeReader = 
         name: String(name || was?.name || cameraNameFrom(address.url)).trim().slice(0, 80),
         url: address.url,
         user: who,
+        // A certificate trusted is kept for the same camera at the same address; another address is another camera's.
+        ...(was?.cert && was.url === address.url ? { cert: was.cert } : {}),
       };
       if (pass) secrets.set(passName(entry.id), pass);
       else if (!who) secrets.delete(passName(entry.id));
@@ -236,6 +267,26 @@ export function createNetCameras({ stores, send, checkRun = false, makeReader = 
         begin(s);
       }
       return { ok: true, camera: shown(entry), cameras: read().map(shown) };
+    },
+
+    /**
+     * ({ id, fingerprint }) -> { ok: true, cameras } or { ok: false, reason: 'missing' | 'changed' }:
+     * the person said yes to the certificate the camera showed, so it is trusted for this camera
+     * and read again. Only the certificate this computer was shown last for that camera, and only
+     * with the fingerprint the person was shown: one that changed meanwhile is asked about again.
+     */
+    cameraTrust: ({ id, fingerprint } = {}) => {
+      const list = read();
+      const at = list.findIndex((c) => c.id === id);
+      if (at < 0) return { ok: false, reason: 'missing' };
+      const s = sessions.get(id);
+      const shownNow = s && s.status === 'failed' && ASK.has(s.code) ? s.certificate : null;
+      if (!shownNow || typeof fingerprint !== 'string' || fingerprint.toUpperCase() !== shownNow.fingerprint) return { ok: false, reason: 'changed' };
+      list[at] = { ...list[at], cert: shownNow.fingerprint };
+      write(list);
+      s.tries = 0;
+      begin(s);
+      return { ok: true, cameras: read().map(shown) };
     },
 
     /** ({ id }) -> cameras: the camera forgotten, its password with it, and its reading stopped. */

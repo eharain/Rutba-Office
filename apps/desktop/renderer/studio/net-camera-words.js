@@ -30,6 +30,10 @@ export function netCameraTrouble(code) {
       return t('studio.net-camera-words.camera-does-not');
     case 'certificate':
       return t('studio.net-camera-words.cameras-certificate');
+    case 'certificate-unknown':
+      return t('studio.net-camera-words.camera-certificate');
+    case 'certificate-changed':
+      return t('studio.net-camera-words.cameras-certificate-changed');
     case 'missing':
       return t('studio.net-camera-words.camera-not-set');
     case 'address':

@@ -662,8 +662,9 @@ export const METHODS = {
     'webFlip',      // ({ id, verb: 'next' | 'previous' | 'first' | 'last' | 'go', index? }) -> { sent, via }
     'webSound',     // ({ id, on }) -> { on }   the page's own sound, off until turned on
     'webPages',     // () -> [state]
-    'cameraList',   // () -> [{ id, name, url, user, hasPassword }]   the network cameras added on this computer; never a password
+    'cameraList',   // () -> [{ id, name, url, user, hasPassword, trusted?, certificate?, changed? }]   the network cameras added on this computer; never a password; `certificate` is one waiting for the person's yes
     'cameraSave',   // ({ id?, name?, url?, user?, password? }) -> { ok: true, camera, cameras } | { ok: false, reason: 'address' | 'no-keystore' }   the password goes to the keystore and is not handed back
+    'cameraTrust',  // ({ id, fingerprint }) -> { ok: true, cameras } | { ok: false, reason: 'missing' | 'changed' }   the person said yes to the certificate the camera showed (rtsps): trusted for that camera and that certificate only
     'cameraRemove', // ({ id }) -> cameras   the camera forgotten, its password with it
     'cameraOpen',   // ({ id }) -> state   this window shows the camera, so it is read (RTSP, over the one connection out); frames come as camera:frame
     'cameraClose',  // ({ id }) -> { closed }   this window no longer shows it; with no window left the reading stops

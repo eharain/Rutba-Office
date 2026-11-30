@@ -58,7 +58,7 @@ export class NetCameras {
       this.shell.capture.cameraOpen({ id }).then((s) => {
         // What the camera has said since is newer than what opening it answered.
         if (this.cams.get(id) !== cam || cam.told || !s) return;
-        cam.state = { status: s.status, code: s.code || '' };
+        cam.state = { status: s.status, code: s.code || '', certificate: s.certificate || null };
         this.changed();
       }, () => {
         if (this.cams.get(id) !== cam) return;
@@ -177,11 +177,11 @@ export class NetCameras {
     }
   }
 
-  state({ id, status, code }) {
+  state({ id, status, code, certificate = null }) {
     const cam = this.cams.get(id);
     if (!cam) return;
     cam.told = true;
-    cam.state = { status, code: code || '' };
+    cam.state = { status, code: code || '', certificate };
     // Read afresh, the camera starts at a key frame, and so does a new decoder; its sign-in or address may have been put right.
     if (status === 'connecting') {
       this.closeDecoder(cam);
@@ -209,6 +209,13 @@ export class NetCameras {
     const cam = this.cams.get(item.ref);
     if (!cam) return '';
     return cam.trouble || (cam.state.status === 'waiting' || cam.state.status === 'failed' ? cam.state.code || 'closed' : '');
+  }
+
+  /** The certificate a camera showed that the person is to be asked about (rtsps, B24), or null. */
+  certificateOf(item) {
+    const cam = this.cams.get(item.ref);
+    if (!cam || cam.trouble || cam.state.status !== 'failed') return null;
+    return cam.state.code === 'certificate-unknown' || cam.state.code === 'certificate-changed' ? cam.state.certificate || null : null;
   }
 
   /** The source list's word for it: live, opening, error or off. */

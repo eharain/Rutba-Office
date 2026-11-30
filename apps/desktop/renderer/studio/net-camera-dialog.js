@@ -10,6 +10,11 @@
 //
 // Cameras added before are offered again, since the same camera is wanted in
 // more than one scene.
+//
+// A camera on rtsps whose certificate this computer cannot check waits here
+// for the person (B24): its details show whose certificate it is, who issued
+// it, until when, and its fingerprint, with one button to trust that
+// certificate for this camera. A certificate that changed since says so.
 
 import React, { useEffect, useState } from 'react';
 import { Button, Dialog, Field, Input, t } from '@rutba/office-ui';
@@ -67,6 +72,23 @@ export function NetCameraDialog({ shell, editId = null, onDone, onClose }) {
     }
     setBusy(false);
   };
+  const trust = async () => {
+    const cert = known?.certificate;
+    if (!cert || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await shell.capture.cameraTrust({ id: known.id, fingerprint: cert.fingerprint });
+      if (r?.ok) {
+        onDone({ id: known.id, name: known.name });
+        return;
+      }
+      setError(t('studio.net-camera-dialog.cameras-certificate'));
+    } catch {
+      setError(t('studio.net-camera-dialog.cameras-certificate'));
+    }
+    setBusy(false);
+  };
   const forget = async (c) => {
     try {
       setCameras(await shell.capture.cameraRemove({ id: c.id }));
@@ -100,6 +122,21 @@ export function NetCameraDialog({ shell, editId = null, onDone, onClose }) {
         </div>
       ) : null}
       {editId && cameras && !known ? <p className="st-cam-note">{t('studio.net-camera-dialog.camera-set-another')}</p> : null}
+      {known?.certificate ? (
+        <section className={`st-cam-cert${known.changed ? ' changed' : ''}`} role="group" aria-label={known.changed ? t('studio.net-camera-dialog.cameras-certificate-changed') : t('studio.net-camera-dialog.check-cameras')}>
+          <h4>{known.changed ? t('studio.net-camera-dialog.cameras-certificate-changed') : t('studio.net-camera-dialog.check-cameras')}</h4>
+          <p>{known.changed
+            ? t('studio.net-camera-dialog.camera-shows-different')
+            : t('studio.net-camera-dialog.computer-cannot-check')}</p>
+          <dl>
+            <dt>{t('studio.net-camera-dialog.issued-to')}</dt><dd>{known.certificate.subject || t('studio.net-camera-dialog.no-name-given')}</dd>
+            <dt>{t('mail.smime.issued-by')}</dt><dd>{known.certificate.issuer || t('studio.net-camera-dialog.no-name-given')}</dd>
+            {known.certificate.validTo ? <><dt>{t('studio.net-camera-dialog.valid-until')}</dt><dd>{known.certificate.validTo}</dd></> : null}
+            <dt>{t('studio.net-camera-dialog.fingerprint-sha-256')}</dt><dd className="st-cam-fp">{known.certificate.fingerprint}</dd>
+          </dl>
+          <Button label={t('studio.net-camera-dialog.trust-certificate-camera')} className="st-cam-trust" disabled={busy} onClick={trust} />
+        </section>
+      ) : null}
       <Field label={t('common.address')} hint={t('studio.net-camera-dialog.address-starts-rtsp')}>
         {/* words-ok: how a camera address starts */}
         <Input className="st-web-url st-cam-url" value={url} placeholder="rtsp://" autoFocus={!others.length} onChange={(e) => setUrl(e.target.value)} onKeyDown={enter} aria-label={t('common.address')} />

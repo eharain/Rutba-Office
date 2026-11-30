@@ -12,6 +12,7 @@
 //
 // A failure is a CameraError whose `code` says what went wrong, for the
 // window to word: address, unreachable, timeout, closed, certificate,
+// certificate-unknown and certificate-changed (both with `certificate`),
 // sign-in-needed, sign-in-refused, sign-in-unsupported, not-found, refused,
 // redirect, no-video, h265, codec, no-tcp, protocol, stalled, stopped.
 
@@ -37,7 +38,11 @@ const MAX_HEAD = 64 * 1024;
 const MAX_BODY = 1024 * 1024;
 const MAX_HOPS = 3;
 
-const defaultConnect = ({ secure, host, port }) => (secure ? tls.connect({ host, port, servername: net.isIP(host) ? undefined : host }) : net.connect({ host, port }));
+// A protected connection is not refused by TLS itself: most cameras carry a certificate they made
+// themselves, which no authority on this computer vouches for. The reader looks at it before it sends
+// anything (B24): one this computer can check goes ahead, as does the one the person trusted for this
+// camera; any other ends the reading, with whose it is and its fingerprint, for the person to be asked.
+const defaultConnect = ({ secure, host, port }) => (secure ? tls.connect({ host, port, servername: net.isIP(host) ? undefined : host, rejectUnauthorized: false }) : net.connect({ host, port }));
 
 const UNREACHABLE = new Set(['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'EADDRNOTAVAIL', 'EHOSTDOWN']);
 
@@ -50,6 +55,42 @@ function socketError(err) {
 }
 
 const first = (res, name) => res.headers[name]?.[0] || '';
+
+/** A name in a certificate as a person reads it: its common name, else its organisation. */
+const nameIn = (n) => String((n && (n.CN || n.O || n.OU)) || '').slice(0, 200);
+
+/**
+ * The certificate a camera showed, as the person is shown it: { fingerprint (SHA-256, the pairs
+ * of hex digits apart by colons), subject, issuer, validFrom, validTo, why }.
+ */
+export function certificateOf(socket) {
+  const cert = socket.getPeerCertificate?.() || null;
+  if (!cert || !cert.fingerprint256) return null;
+  return {
+    fingerprint: String(cert.fingerprint256).toUpperCase(),
+    subject: nameIn(cert.subject),
+    issuer: nameIn(cert.issuer),
+    validFrom: String(cert.valid_from || ''),
+    validTo: String(cert.valid_to || ''),
+    why: String(socket.authorizationError || ''),
+  };
+}
+
+/**
+ * Whether a protected connection may be used: null when it may, or the CameraError that ends the
+ * reading. `trusted` is the fingerprint the person said yes to for this camera, or ''.
+ */
+export function checkCertificate(socket, trusted = '') {
+  if (socket.authorized === true) return null;
+  const cert = certificateOf(socket);
+  if (!cert) return new CameraError('certificate', 'The camera’s certificate could not be checked.');
+  if (trusted && cert.fingerprint === String(trusted).toUpperCase()) return null;
+  const err = trusted
+    ? new CameraError('certificate-changed', 'The camera’s certificate is not the one trusted for it.')
+    : new CameraError('certificate-unknown', 'The camera’s certificate is not one this computer can check.');
+  err.certificate = cert;
+  return err;
+}
 
 export class RtspReader extends EventEmitter {
   #opt;
@@ -74,14 +115,15 @@ export class RtspReader extends EventEmitter {
 
   /**
    * `url` is the camera's address (rtsp:// or rtsps://); a sign-in typed
-   * inside it is used when `user` and `password` are not given. `connect` is
+   * inside it is used when `user` and `password` are not given. `trusted` is
+   * the fingerprint of the certificate the person trusted for this camera. `connect` is
    * the socket maker ({ secure, host, port }) the tests replace. `timeoutMs`
    * is how long the camera has to connect and to answer each question;
    * `quietMs` is how long its picture may stop before the reader gives up.
    */
-  constructor({ url, user, password, connect = defaultConnect, timeoutMs = 8000, quietMs = 10000, agent = 'Rutba Office' } = {}) {
+  constructor({ url, user, password, trusted = '', connect = defaultConnect, timeoutMs = 8000, quietMs = 10000, agent = 'Rutba Office' } = {}) {
     super();
-    this.#opt = { url, user, password, connect, timeoutMs, quietMs, agent };
+    this.#opt = { url, user, password, trusted, connect, timeoutMs, quietMs, agent };
   }
 
   /**
@@ -161,6 +203,12 @@ export class RtspReader extends EventEmitter {
       };
       const timer = setTimeout(() => fail(new CameraError('unreachable', 'The camera did not answer at that address.')), this.#opt.timeoutMs);
       socket.once(addr.secure ? 'secureConnect' : 'connect', () => {
+        // Nothing is sent, not even the first question, over a connection whose certificate is not one to use.
+        const refused = addr.secure ? checkCertificate(socket, this.#opt.trusted) : null;
+        if (refused) {
+          fail(refused);
+          return;
+        }
         open = true;
         clearTimeout(timer);
         socket.setNoDelay?.(true);

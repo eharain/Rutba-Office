@@ -245,6 +245,24 @@ test('what the camera says reaches the source list by its code', async () => {
   assert.ok(cams.drawable(a));
 });
 
+test('a certificate to ask about reaches the source list, and goes once the camera is read again', async () => {
+  const cert = { fingerprint: 'AB:'.repeat(31) + 'AB', subject: 'porch-camera', issuer: 'porch-camera', validFrom: '', validTo: 'Dec  2 10:00:00 2026 GMT' };
+  const { shell, cams } = rig({ open: () => ({ status: 'failed', code: 'certificate-unknown', certificate: cert }) });
+  const a = source('cam-a');
+  cams.sync([a]);
+  await tick();
+  assert.equal(cams.rowState(a), 'error');
+  assert.equal(cams.codeOf(a), 'certificate-unknown');
+  assert.deepEqual(cams.certificateOf(a), cert, 'from what opening it answered');
+  shell.emit('camera:state', { id: 'cam-a', status: 'connecting', code: '' });
+  assert.equal(cams.certificateOf(a), null, 'trusted and read again: nothing to ask');
+  shell.emit('camera:state', { id: 'cam-a', status: 'failed', code: 'certificate-changed', certificate: { ...cert, fingerprint: 'CD:'.repeat(31) + 'CD' } });
+  assert.equal(cams.certificateOf(a).fingerprint.slice(0, 2), 'CD', 'a changed one, from what the camera said');
+  shell.emit('camera:state', { id: 'cam-a', status: 'failed', code: 'unreachable' });
+  assert.equal(cams.certificateOf(a), null, 'no other trouble asks about a certificate');
+  assert.equal(cams.certificateOf(source('cam-b')), null);
+});
+
 test('what opening a camera answers never overwrites what the camera has said since', async () => {
   let answer;
   const { shell, cams } = rig({ open: () => new Promise((r) => { answer = r; }) });
