@@ -9,7 +9,7 @@ import {
   TRANSITIONS, setTransition, clearTransition, transitionAfter,
   ANIMATIONS, TEXT_ANIMATIONS, animationName, animationsFor, animationEnvelope, animationMost, animationLasting,
   motionProps, motionTimes, isMoving, motionPointAt, motionValue, clipAtTime, changeAtTime, patchAtTime,
-  addMotionPoint, removeMotionPoint, moveMotionPoint, motionEase, setMotionEase, clearMotion, MOTION_EASES,
+  addMotionPoint, removeMotionPoint, moveMotionPoint, MOTION_GAP, motionEase, setMotionEase, clearMotion, MOTION_EASES,
 } from '../packages/studio/src/project.js';
 
 const A = { url: 'D:/clips/a.webm', name: 'a.webm', kind: 'video', duration: 6, hasAudio: true, width: 320, height: 240 };
@@ -223,7 +223,7 @@ test('the numbers shown for a moving clip are the ones at the playhead', () => {
   assert.equal(clipAtTime(still, 2), still, 'a clip with no points is itself');
 });
 
-test('a point is moved along the clip, held inside it, and replaces a point it lands on', () => {
+test('a point is moved along the clip, held inside it, and never takes the place of another', () => {
   const { doc, id } = withShape();
   let x = addMotionPoint(doc, id, 2);
   x = patchAtTime(x, id, 4, { fx: 0.5 });
@@ -234,9 +234,19 @@ test('a point is moved along the clip, held inside it, and replaces a point it l
   near(motionValue(clipById(moved, id), 'fx', 3), 0.5, 'it carries what it held');
   const out = moveMotionPoint(x, id, 4, 99);
   assert.deepEqual(motionTimes(clipById(out, id)), [0, 2, 5], 'held at the clip\'s end');
+  // Dropped onto another point, it stops just short of it and neither is lost (B11).
   const onto = moveMotionPoint(x, id, 2, 4.01);
-  assert.deepEqual(motionTimes(clipById(onto, id)), [0, 4.01]);
-  near(motionValue(clipById(onto, id), 'fx', 4.01), 0.5, 'the point moved there is the one kept');
+  assert.deepEqual(motionTimes(clipById(onto, id)), [0, 4 - MOTION_GAP, 4]);
+  near(motionValue(clipById(onto, id), 'fx', 4 - MOTION_GAP), 0.5, 'the point moved keeps what it held');
+  near(motionValue(clipById(onto, id), 'fx', 4), 0.7, 'and the one it met keeps its own');
+  const back = moveMotionPoint(x, id, 4, 1.99);
+  assert.deepEqual(motionTimes(clipById(back, id)), [0, 2, 2 + MOTION_GAP], 'from the other side it stops after it');
+  // Between two points with no room, it stays where it was.
+  // (The clip starts at two seconds, so a point two seconds into it is at four on the timeline.)
+  const tight = patchAtTime(addMotionPoint(x, id, 4 + MOTION_GAP * 1.2), id, 4 + MOTION_GAP * 1.2, { fx: 0.6 });
+  assert.equal(motionTimes(clipById(tight, id)).length, 4);
+  const crowded = moveMotionPoint(tight, id, 4, 2.01);
+  assert.equal(crowded, tight, 'nothing changes and nothing is lost');
   assert.equal(moveMotionPoint(x, id, 1, 3), x, 'there is no point at one second');
 });
 

@@ -378,6 +378,21 @@ function MotionProps({ stored, clip, time, local, set, edit, onSeek }) {
             <span className="vd-motion-count">{index >= 0 ? t('video.inspector.movement-point-n', { n: index + 1, count: times.length }) : tn(times.length, 'video.inspector.count-point', { count: times.length })}</span>
             <Button icon="chevronRight" title={t('video.inspector.next-movement-point')} className="vd-motion-next" disabled={after === undefined} onClick={() => onSeek(stored.timing.start + after)} />
           </div>
+          {/* Each point's time on the timeline, as the diamonds there stand (B11): a press goes to it. */}
+          <div className="vd-motion-times" role="group" aria-label={t('video.inspector.times-movement-points')}>
+            {times.map((x, i) => (
+              <button
+                key={x}
+                type="button"
+                className={`vd-marker-time vd-motion-time${i === index ? ' on' : ''}`}
+                aria-pressed={i === index}
+                title={t('video.inspector.go-movement-point')}
+                onClick={() => onSeek(stored.timing.start + x)}
+              >
+                {timecode(stored.timing.start + x)}
+              </button>
+            ))}
+          </div>
           {props.includes('zoom') ? (
             <>
               <Row label={t('common.zoom')}>
@@ -392,7 +407,7 @@ function MotionProps({ stored, clip, time, local, set, edit, onSeek }) {
             </>
           ) : null}
           {index > 0 ? (
-            <Row label={t('video.inspector.arrives')}>
+            <Row label={t('video.inspector.how-gets')}>
               <Select className="vd-motion-ease" value={motionEase(stored, at)} onChange={(e) => edit(t('video.inspector.movement'), (d) => setMotionEase(d, stored.id, at, e.target.value))}>
                 {MOTION_EASES.map((k) => <option key={k} value={k}>{words[k]}</option>)}
               </Select>

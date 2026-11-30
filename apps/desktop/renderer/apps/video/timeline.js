@@ -15,7 +15,9 @@
 //
 // A clip that moves over time wears its points along its foot, one diamond
 // for each (D-2026-11-22-14): a diamond drags along the clip to change when
-// the clip is there, and a press on one takes the playhead to it.
+// the clip is there, and a press on one takes the playhead to it. Each is
+// reached with Tab too (B11): Enter goes to it, the arrow keys move it a
+// frame (with Shift a second) and Delete removes it.
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon, t } from '@rutba/office-ui';
@@ -23,7 +25,7 @@ import { timecode } from '@rutba/media/timeline';
 import { KIND_ICONS, layerLabel } from './layer-names.js';
 import {
   laneCount, laneOf, sectionOf, clipsOf, lengthOf, moveClip, trimStart, trimEnd, snapTime, withPartners, setRange, updateMarker, MIN_CLIP,
-  motionTimes, moveMotionPoint, MOTION_SNAP, stretchWhole,
+  motionTimes, moveMotionPoint, removeMotionPoint, MOTION_SNAP, stretchWhole,
 } from '@rutba/studio/project';
 
 export const HEADER_W = 120;
@@ -206,6 +208,31 @@ export default function Timeline({
       return;
     }
     dragPoint(e, t('video.timeline.move-movement-point'), (d, to) => moveMotionPoint(d, clip.id, at, to - clip.timing.start), { onClick: show });
+  };
+
+  /**
+   * A point of a clip's movement from the keyboard: Enter or the space bar
+   * goes to it as a press does; the arrow keys move it a frame, or a second
+   * with Shift, each one undo step; Delete or Backspace removes this point
+   * only, never the clip. On a locked track it is only gone to.
+   */
+  const keyMotion = (e, clip, at) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const locked = (doc.lanes?.[sectionOf(clip)] || {})[laneOf(clip)]?.locked;
+    const go = () => { onSelect([clip.id]); onSeek(clip.timing.start + at); };
+    let next = null;
+    let label = '';
+    if (e.key === 'Enter' || e.key === ' ') go();
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const step = (e.shiftKey ? 1 : 1 / (doc.options?.fps || 30)) * (e.key === 'ArrowLeft' ? -1 : 1);
+      if (!locked) { next = moveMotionPoint(doc, clip.id, at, at + step); label = t('video.timeline.move-movement-point'); }
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (!locked) { next = removeMotionPoint(doc, clip.id, at); label = t('video.remove-movement-point'); }
+    } else return;
+    // The keys are the point's own: Delete here never removes the clip, nor the space bar play.
+    e.preventDefault();
+    e.stopPropagation();
+    if (next && next !== doc) { onBegin(label); onLive(next); }
   };
 
   /* ── dragging clips: move, trim either end, change lanes ───────────── */
@@ -415,6 +442,7 @@ export default function Timeline({
                     onDown={startDrag}
                     onContext={onContext}
                     onPoint={dragMotion}
+                    onPointKey={keyMotion}
                     time={time}
                   />
                 ))}
@@ -437,7 +465,7 @@ const RTL_TEXT = /[\u0590-\u08FF\uFB50-\uFDFF\uFE70-\uFEFC]/;
 const TAKE_ICON = { screen: 'screen', camera: 'camera', voice: 'mic', computer: 'speaker' };
 
 /** One clip: its picture strip, waveform or words, its name and length, its handles. */
-function Clip({ clip, pps, h, selected, media, mediaVersion, missing, source, onDown, onContext, onPoint, time = 0 }) {
+function Clip({ clip, pps, h, selected, media, mediaVersion, missing, source, onDown, onContext, onPoint, onPointKey, time = 0 }) {
   const w = Math.max(4, lengthOf(clip) * pps);
   // The points it moves by, each a time from its start.
   const points = motionTimes(clip);
@@ -481,15 +509,20 @@ function Clip({ clip, pps, h, selected, media, mediaVersion, missing, source, on
           <Icon name={tr.kind.startsWith('wipe') ? 'trWipe' : tr.kind.startsWith('push') || tr.kind.startsWith('slide') ? 'trPush' : 'trFade'} size={12} />
         </div>
       ) : null}
-      {points.map((at) => (
+      {points.map((at, i) => (
         <div
-          key={at}
+          // Kept by its place in the row, so a point moved by the keyboard keeps the focus.
+          key={i}
           className={`vd-key${Math.abs(time - clip.timing.start - at) <= MOTION_SNAP ? ' on' : ''}`}
           data-at={at}
+          role="button"
+          tabIndex={0}
+          aria-label={t('video.timeline.movement-point-time-enter', { time: timecode(clip.timing.start + at) })}
           // Held inside the clip, so the first and the last can be seen and caught.
           style={{ left: Math.max(6, Math.min(w - 6, at * pps)) }}
           data-tip={t('video.timeline.movement-point-time', { time: timecode(clip.timing.start + at) })}
           onPointerDown={(e) => onPoint?.(e, clip, at)}
+          onKeyDown={(e) => onPointKey?.(e, clip, at)}
         />
       ))}
       <div className="vd-trim start" onPointerDown={(e) => onDown(e, clip, 'start')} />

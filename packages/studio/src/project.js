@@ -1497,19 +1497,31 @@ export function removeMotionPoint(doc, id, t) {
     return rewrite(doc, new Map([[id, withKeys({ ...clip, ...still }, keys)]]));
 }
 
-/** Move a clip's point from `from` to `to` (both from the clip's start), held inside the clip. A point it lands on is replaced. */
+/** How far apart a point dropped against another is left, so both diamonds can still be seen and caught. */
+export const MOTION_GAP = MOTION_SNAP * 2;
+
+/**
+ * Move a clip's point from `from` to `to` (both from the clip's start), held
+ * inside the clip. A point is never lost by a move (B11): dropped onto
+ * another, or nearer it than MOTION_GAP, it stops that gap short of it on the
+ * side it came from, and where there is no room it stays where it was.
+ */
 export function moveMotionPoint(doc, id, from, to) {
     const clip = clipById(doc, id);
     const at = clip ? motionPointAt(clip, from) : null;
     if (at === null) return doc;
-    const target = localTime(clip, to);
-    if (Math.abs(target - at) <= EPS) return doc;
+    const others = motionTimes(clip).filter((x) => Math.abs(x - at) > EPS);
+    const clash = (x) => others.find((o) => Math.abs(o - x) < MOTION_GAP - EPS);
+    let target = localTime(clip, to);
+    const hit = clash(target);
+    if (hit !== undefined) target = localTime(clip, hit + (at < hit ? -MOTION_GAP : MOTION_GAP));
+    if (clash(target) !== undefined || Math.abs(target - at) <= EPS) return doc;
     const keys = { ...(clip.keys || {}) };
     for (const prop of motionProps(clip)) {
         const list = keyList(clip, prop);
         const own = list.find((k) => Math.abs(k.t - at) <= EPS);
         if (!own) continue;
-        keys[prop] = [...list.filter((k) => k !== own && Math.abs(k.t - target) > MOTION_SNAP), { ...own, t: target }].sort((a, b) => a.t - b.t);
+        keys[prop] = [...list.filter((k) => k !== own), { ...own, t: target }].sort((a, b) => a.t - b.t);
     }
     return rewrite(doc, new Map([[id, withKeys(clip, keys)]]));
 }

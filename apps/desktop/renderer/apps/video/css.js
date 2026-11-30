@@ -184,6 +184,7 @@ export const CSS = `
 .vd-key { position: absolute; bottom: 3px; width: 9px; height: 9px; margin-left: -5px; box-sizing: border-box; transform: rotate(45deg); cursor: ew-resize; z-index: 4;
   background: #ffd54a; border: 1px solid rgba(0,0,0,0.75); box-shadow: 0 0 0 1px rgba(255,255,255,0.35); }
 .vd-key:hover, .vd-key.on { background: #fff; }
+.vd-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; background: #fff; }
 .vd-trim.start { left: 0; }
 .vd-trim.end { right: 0; }
 .vd-clip:hover .vd-trim, .vd-clip.selected .vd-trim { background: rgba(255, 213, 74, 0.55); }
@@ -221,6 +222,8 @@ export const CSS = `
 .vd-motion-points { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .vd-motion-count { flex: 1; min-width: 0; text-align: center; font-variant-numeric: tabular-nums; }
 .vd-motion .rw-btn { margin-top: 6px; }
+.vd-motion-times { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+.vd-motion-time.on { background: var(--accent); color: #fff; }
 .vd-motion-points .rw-btn { margin-top: 0; }
 .vd-num { width: 76px; }
 .vd-num-unit { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
