@@ -22,6 +22,7 @@ import { withScreenStandIn } from './verify-recorder.js';
 import { seedSetup, restoreSetup, readSetup, CHECK_SETUP, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { SIGNAL_WAIT } from './verify-waits.js';
+import { shownAs } from './verify-keys.js';
 
 const SOUNDS = [{ id: 'mic-1', kind: 'mic', ref: '', name: '', live: true, muted: false, gain: 1 }, { id: 'system-1', kind: 'system', ref: '', name: '', live: false, muted: false, gain: 1 }];
 
@@ -75,9 +76,17 @@ async function checks(h, { dir }) {
     const firstSetup = await ok(until(() => js(IN_PANEL('setup')), 'Set up the first time', 8000));
     const quick = await js(`[...document.querySelectorAll('.st-scene[data-scene]')].map((n) => n.dataset.scene).join(' ')`);
     const sayName = await js(`document.querySelector('.st-setup-btn')?.textContent || ''`);
-    const unchosen = await js(`Boolean([...document.querySelectorAll('.st-src')].find((n) => n.dataset.kind === 'window' && /not chosen/.test(n.textContent)))`);
+    // A window not chosen yet reads as waiting for a choice, not as broken (1ab2a3ba, S18 point 2): its row
+    // keeps its name, says it is chosen when first shown, offers Choose, and is not marked missing.
+    const unchosen = await js(`(() => {
+      const row = [...document.querySelectorAll('.st-src')].find((n) => n.dataset.kind === 'window');
+      if (!row) return null;
+      return { name: row.querySelector('.st-src-name')?.textContent ?? '', unset: row.classList.contains('unset'), miss: row.classList.contains('miss'), wait: row.querySelector('.st-src-wait')?.textContent ?? null,
+        choose: Boolean(row.querySelector('.st-src-choose')), broken: /not chosen/.test(row.textContent) };
+    })()`);
+    const waits = Boolean(unchosen) && Boolean(unchosen.name) && unchosen.unset && !unchosen.miss && unchosen.wait === shownAs('Chosen when you first show it.') && unchosen.choose && !unchosen.broken;
     check('studio setups: the first time it opens on Set up in a new session, with Screen, A window, Screen and camera, Camera and Sound only, and the window not chosen yet',
-      firstSetup && quick === 'screen window screen-camera camera sound-only' && /New session/.test(sayName) && unchosen, JSON.stringify({ firstSetup, quick, sayName, unchosen }));
+      firstSetup && quick === 'screen window screen-camera camera sound-only' && /New session/.test(sayName) && waits, JSON.stringify({ firstSetup, quick, sayName, unchosen }));
 
     const index = () => get(STORE.index);
     const currentId = async () => (await index())?.current?.recorder;
@@ -210,7 +219,7 @@ async function checks(h, { dir }) {
     const countdownThere = await onValue('st-countdown');
     await settingsDone();
     check('studio setups: Settings has What is made and How you work; quality set in one setup stays with it, and the countdown is the same in the other',
-      shown && shownAgain && parts === 'What is made | How you work' && inSetup === 'high' && inGlobal === 5 && switched && qualityThere !== 'high' && countdownThere === '5', JSON.stringify({ shown, parts, inSetup, inGlobal, switched, qualityThere, countdownThere }));
+      shown && shownAgain && parts === `${shownAs('What is made')} | ${shownAs('How you work')}` && inSetup === 'high' && inGlobal === 5 && switched && qualityThere !== 'high' && countdownThere === '5', JSON.stringify({ shown, parts, inSetup, inGlobal, switched, qualityThere, countdownThere }));
     await set(STORE.global, globalBefore);
 
     /* ── found again ── */
