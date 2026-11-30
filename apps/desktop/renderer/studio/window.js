@@ -1632,7 +1632,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       </div>
       {guides.map((g, i) => <div key={i} className={`st-guide ${g.axis}`} style={g.axis === 'x' ? { left: `${g.at * 100}%` } : { top: `${g.at * 100}%` }} />)}
       {drawing ? (
-        <div className="rec-region st-drawn" style={{ left: `${Math.min(drawing.a.fx, drawing.b.fx) * 100}%`, top: `${Math.min(drawing.a.fy, drawing.b.fy) * 100}%`, width: `${Math.abs(drawing.b.fx - drawing.a.fx) * 100}%`, height: `${Math.abs(drawing.b.fy - drawing.a.fy) * 100}%` }}><span>{t('common.clip')}</span></div>
+        <div className="rec-region st-drawn" style={{ left: `${Math.min(drawing.a.fx, drawing.b.fx) * 100}%`, top: `${Math.min(drawing.a.fy, drawing.b.fy) * 100}%`, width: `${Math.abs(drawing.b.fx - drawing.a.fx) * 100}%`, height: `${Math.abs(drawing.b.fy - drawing.a.fy) * 100}%` }}><span>{t('common.crop')}</span></div>
       ) : null}
       {clipping && selBox && !drawing ? <div className="rec-hint">{t('studio.window.drag-over-part', { name: itemName(selItem) })}</div> : null}
       {stack.video === 'on' && !anyShown && loaded ? <div className="st-empty">{sources == null ? t('common.looking-open') : t('studio.window.show-screen-window')}</div> : null}

@@ -54,6 +54,13 @@ export function useAddedVoices(shell) {
 }
 
 /** The voice to use: the one asked for when it is there, else the first. */
+/**
+ * Said when a line is to be read and no voice is added: where one is added,
+ * so the message is not a dead end (S18 point 11). Voices and languages is
+ * on every window's menu (shell.js).
+ */
+export const noVoiceText = () => t('spoken.voices.no-voice-added');
+
 export function voiceOrFirst(voices, id) {
   return voices.find((v) => v.id === id) || voices[0] || null;
 }
@@ -63,7 +70,7 @@ export function voiceOrFirst(voices, id) {
  * joined with a little quiet. Answers { samples, rate, seconds }.
  */
 export async function makeLine(shell, { text, voice, speed = 1, language = null }) {
-  if (!shell?.speech?.say) throw new Error(t('common.no-voice-added'));
+  if (!shell?.speech?.say) throw new Error(noVoiceText());
   const parts = [];
   for (const sentence of sentencesOfLine(text, language)) {
     let out = await shell.speech.say({ text: sentence, voice, speed });

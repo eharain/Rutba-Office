@@ -74,8 +74,9 @@ function ItemProps({ s, item }) {
         <Seg value={item.shape} options={shapes} label={t('common.shape')} className="st-shapes" onChange={barAct.shape} />
       </Field>
       <div className="st-col-actions">
-        {item.kind !== 'title' ? <Button icon="crop" label={t('studio.properties.edit-crop')} className="st-clip" pressed={clipping} title={t('studio.properties.edit-crop-drag')} onClick={barAct.clip} /> : null}
-        {item.crop ? <Button label={t('studio.properties.whole')} className="st-whole" onClick={barAct.whole} /> : null}
+        {/* One word for one job (S18 point 10): Crop, and Remove crop beside it, there before a crop is made and greyed until then. */}
+        {item.kind !== 'title' ? <Button icon="crop" label={t('common.crop')} className="st-clip" pressed={clipping} title={t('studio.properties.crop-drag-over')} onClick={barAct.clip} /> : null}
+        {item.kind !== 'title' ? <Button label={t('studio.properties.remove-crop')} className="st-whole" disabled={!item.crop} title={item.crop ? t('studio.properties.show-whole-picture') : t('studio.properties.nothing-cropped-yet')} onClick={barAct.whole} /> : null}
         {item.kind !== 'title' ? <Button icon="flip" label={t('common.mirror')} className="st-mirror-btn" pressed={item.mirror} onClick={barAct.mirror} /> : null}
       </div>
       {item.kind === 'camera' ? (

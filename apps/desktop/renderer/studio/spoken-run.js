@@ -33,7 +33,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Icon, Select, t, tn } from '@rutba/office-ui';
 import { linesOf, typedLinesOf, LINE_GAP, spokenCueLog, readingSeconds, TYPED_LINE, studioTyping, typedShownSeconds, TYPING_TIMINGS } from '@rutba/studio/spoken';
-import { useAddedVoices, voiceOrFirst, makeLine, useLinePlayer, AddVoiceButton, VoiceFields, SpeakChoice, SpeakBox, LineList } from '../spoken/voices.js';
+import { noVoiceText, useAddedVoices, voiceOrFirst, makeLine, useLinePlayer, AddVoiceButton, VoiceFields, SpeakChoice, SpeakBox, LineList } from '../spoken/voices.js';
 import { wait, sayLine } from './say-line.js';
 import { lineIndexAt } from '../read-aloud/start.js';
 
@@ -101,7 +101,7 @@ export function useSpokenRun({ shell, media, itemNow, clock }) {
         const seconds = itemId === TYPED_LINE ? typedShownSeconds(lines[i], { speed: it.spoken?.speed || 1, typewriter: it.spoken?.typewriter === true }) : readingSeconds(lines[i], { speed: it.spoken?.speed || 1 });
         return Promise.resolve({ samples: new Float32Array(0), rate: 24000, seconds });
       }
-      if (!voice) return Promise.reject(new Error(t('common.no-voice-added')));
+      if (!voice) return Promise.reject(new Error(noVoiceText()));
       return makeLine(shell, { text: lines[i], voice: voice.id, speed: it.spoken?.speed || 1, language: voice.language });
     };
     setState({ itemId, index: from, count: lines.length, lengths: [], lines, making: true });

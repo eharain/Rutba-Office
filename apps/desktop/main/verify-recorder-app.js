@@ -100,7 +100,7 @@ async function appChecks(h, { dir }) {
       listed && camSpare && live && look.size[0] === 1280 && look.size[1] === 720 && look.scenes === 5 && look.mid > 60 && look.shown === 2,
       JSON.stringify({ listed, camSpare, live, ...look }));
 
-    // Clip, the same for the window and the camera: Clip on the bar, then a drag over the source's box.
+    // Crop, the same for the window and the camera: Crop on the bar, then a drag over the source's box.
     const drag = (x0, y0, x1, y1) => js(`(async () => {
       const f = document.querySelector('.st-frame');
       const r = f.getBoundingClientRect();
@@ -131,7 +131,7 @@ async function appChecks(h, { dir }) {
     await select('window');
     await js(`document.querySelector('.st-bar .st-whole')?.click(), 1`);
     const whole = await ok(until(async () => !(await itemOf('window'))?.crop, 'the window whole', 4000));
-    check('recorder app: the window and the camera are clipped the same way, Clip on the bar and a drag over the part to show, and Whole picture shows all of it again',
+    check('recorder app: the window and the camera are cropped the same way, Crop on the bar and a drag over the part to keep, and Remove crop shows all of it again',
       near(winCrop) && nearCircle(camCrop) && winBar && whole, JSON.stringify({ winCrop, camCrop, winBar, whole }));
 
     // Shape and mirror the camera, and reorder: the window brought over it from the list.
