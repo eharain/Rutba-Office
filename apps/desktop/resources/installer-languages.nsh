@@ -79,6 +79,12 @@ Function rutbaPackForTag
     Return
   ${EndIf}
   StrCpy $R4 $R1 3
+  ${If} $R1 == "el"
+  ${OrIf} $R4 == "el-"
+    StrCpy $R2 "lang-el"
+    Return
+  ${EndIf}
+  StrCpy $R4 $R1 3
   ${If} $R1 == "es"
   ${OrIf} $R4 == "es-"
     StrCpy $R2 "lang-es"
@@ -94,6 +100,12 @@ Function rutbaPackForTag
   ${If} $R1 == "hi"
   ${OrIf} $R4 == "hi-"
     StrCpy $R2 "lang-hi"
+    Return
+  ${EndIf}
+  StrCpy $R4 $R1 3
+  ${If} $R1 == "hu"
+  ${OrIf} $R4 == "hu-"
+    StrCpy $R2 "lang-hu"
     Return
   ${EndIf}
   StrCpy $R4 $R1 3
@@ -208,6 +220,14 @@ Function rutbaLanguageLabel
   ${EndIf}
   ${If} $R2 == "lang-cs"
     StrCpy $R5 "Čeština · Czech"
+    StrCpy $R8 "draft"
+  ${EndIf}
+  ${If} $R2 == "lang-el"
+    StrCpy $R5 "Ελληνικά · Greek"
+    StrCpy $R8 "draft"
+  ${EndIf}
+  ${If} $R2 == "lang-hu"
+    StrCpy $R5 "Magyar · Hungarian"
     StrCpy $R8 "draft"
   ${EndIf}
 FunctionEnd

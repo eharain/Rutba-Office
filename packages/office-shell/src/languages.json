@@ -168,7 +168,8 @@
       "nativeName": "Ελληνικά",
       "script": "Grek",
       "direction": "ltr",
-      "region": "el-GR"
+      "region": "el-GR",
+      "status": "draft"
     },
     {
       "tag": "hu",
@@ -177,7 +178,8 @@
       "nativeName": "Magyar",
       "script": "Latn",
       "direction": "ltr",
-      "region": "hu-HU"
+      "region": "hu-HU",
+      "status": "draft"
     },
     {
       "tag": "sv",
