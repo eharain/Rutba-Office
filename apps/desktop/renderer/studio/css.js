@@ -28,6 +28,11 @@ export const STUDIO_CSS = `
 .st-top-gap { flex: 1; }
 .st-gear { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-2); border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer; }
 .st-gear:hover { background: var(--hover); color: var(--ink); }
+.st-keys-btn kbd { font: inherit; font-size: 14px; font-weight: 600; }
+.st-keys { width: 100%; border-collapse: collapse; font-size: 13px; }
+.st-keys td { padding: 6px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.st-keys kbd { font: inherit; font-size: 12px; font-weight: 600; background: var(--sunken); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+.st-keys-where { color: var(--ink-3); }
 
 .st-panel { height: 100%; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--window); }
 .st-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 16px; background: var(--window); min-width: 0; }

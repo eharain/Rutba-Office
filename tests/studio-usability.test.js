@@ -26,6 +26,7 @@ function screens() {
           "export { SourcesColumn } from './apps/desktop/renderer/studio/sources-column.js';",
           "export { PickRow, SceneStrip } from './apps/desktop/renderer/studio/scene-strip.js';",
           "export { noVoiceText } from './apps/desktop/renderer/spoken/voices.js';",
+          "export { studioKeys } from './apps/desktop/renderer/studio/keys-list.js';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
         resolveDir: root,
@@ -174,4 +175,36 @@ test('point 25: Back soon is reached from its scene card and from any source in 
   assert.match(live, /st-to-extras/);
   const rec = await drawProps(S({ selItem: ITEM, isLive: false }));
   assert.doesNotMatch(rec, /st-to-extras/, 'the Recorder has no Back soon');
+});
+
+test('point 4: the keys are listed in one place, from the menu and from the top line', async () => {
+  const { studioKeys } = await screens();
+  const live = studioKeys({ isLive: true });
+  const rec = studioKeys({ isLive: false, stopKey: 'Ctrl+Shift+F9' });
+  const keysOf = (list) => list.map((k) => k.keys);
+  assert.deepEqual(keysOf(live), ['Ctrl+1', 'Ctrl+2', '1 … 9', 'B', 'Space', 'Ctrl+Z', 'Ctrl+Y']);
+  assert.deepEqual(keysOf(rec), ['Ctrl+1', 'Ctrl+2', '1 … 9', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+F9']);
+  assert.equal(live.find((k) => k.keys === 'B').what, 'Back soon');
+  assert.match(live.find((k) => k.keys === 'Space').what, /^Take/);
+  assert.equal(live.find((k) => k.keys === 'Ctrl+2').what, 'Open the Live panel');
+  assert.equal(rec.at(-1).what, 'Stop the recording');
+  for (const k of [...live, ...rec]) assert.ok(k.what && k.where, k.keys);
+  // Each key listed is one the window answers (window.js, the keys).
+  const win = studio('window.js');
+  assert.match(win, /e\.key === '1'\) \{ e\.preventDefault\(\); goPanel\('setup'\)/);
+  assert.match(win, /isLive && e\.key\.toLowerCase\(\) === 'b'/);
+  assert.match(win, /e\.key === ' ' && holding/);
+  // Opened from the menu and from a button on the top line.
+  assert.match(win, /\{ label: t\('studio\.keyboard-keys'\), icon: 'info', run: \(\) => setKeysOpen\(true\) \}/);
+  assert.match(win, /className="st-gear st-keys-btn"[^\n]*onClick=\{\(\) => setKeysOpen\(true\)\}/);
+  assert.match(win, /keysOpen \? <KeysDialog isLive=\{isLive\} stopKey=\{keys\?\.stop \|\| ''\}/);
+});
+
+test('point 5: Undo and Redo say they walk back changes made in Set up alone', async () => {
+  const { t } = await screens();
+  const win = studio('window.js');
+  const undoTip = win.match(/st-undo-btn"[^\n]*?data-tip=\{t\('([^']+)'/)[1];
+  const redoTip = win.match(/st-redo-btn"[^\n]*?data-tip=\{t\('([^']+)'/)[1];
+  assert.equal(t(undoTip, { panel: 'Live' }), 'Undo a change made in Set up (Ctrl+Z). Changes made on the Live panel are not undone.');
+  assert.equal(t(redoTip), 'Redo a change made in Set up (Ctrl+Y).');
 });

@@ -51,6 +51,7 @@ import { StudioSettings } from './settings-dialog.js';
 import { STUDIO_CSS } from './css.js';
 import { createSetupStore, openSetupFile, saveSetupFile, SETUP_FILTERS } from './setups-store.js';
 import { PanelSwitch, NameDialog, ConfirmDialog } from './parts.js';
+import { KeysDialog } from './keys-list.js';
 import { SetupsButton, OpenSetupDialog, KeepSessionDialog, SavedSetupsBand } from './setups-menu.js';
 import { RecordPanel } from './record-panel.js';
 import { LivePanel } from './live-panel.js';
@@ -149,6 +150,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const copyProgram = useRef(null);
   const recorderNow = () => copyProgram.current || program.current;
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [sceneMenu, setSceneMenu] = useState(null);
   const [sceneAsk, setSceneAsk] = useState(null); // { what: 'rename' | 'delete', sc }
   const [pickRow, setPickRow] = useState(null);
@@ -1551,6 +1553,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       // Left out while recording, live or in the tools' hands, as the Setups button is locked then.
       ...(phase !== 'setup' || live || !setup || setup.tools ? [] : [{ label: t('studio.reset-new-session'), icon: 'refresh', run: askReset }]),
       { label: settingsLabel, icon: 'settings', run: () => setSettingsOpen(true) },
+      { label: t('studio.keyboard-keys'), icon: 'info', run: () => setKeysOpen(true) },
     ],
   });
 
@@ -1586,14 +1589,15 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       {into ? <span className="st-into"><Icon name="record" size={13} />{into.title ? t('studio.window.recording-into-name', { name: into.title }) : t('studio.window.recording-slide')}</span> : null}
       {panel === 'setup' ? (
         <span className="st-undo">
-          <button type="button" className="st-hist st-undo-btn" disabled={!history.current.back.length} aria-label={t('common.undo')} data-tip={t('common.undo')} onClick={undo}><Icon name="undo" size={15} /></button>
-          <button type="button" className="st-hist st-redo-btn" disabled={!history.current.ahead.length} aria-label={t('common.redo')} data-tip={t('common.redo')} onClick={redo}><Icon name="redo" size={15} /></button>
+          <button type="button" className="st-hist st-undo-btn" disabled={!history.current.back.length} aria-label={t('common.undo')} data-tip={t('studio.window.undo-change-made', { panel: mainLabel })} onClick={undo}><Icon name="undo" size={15} /></button>
+          <button type="button" className="st-hist st-redo-btn" disabled={!history.current.ahead.length} aria-label={t('common.redo')} data-tip={t('studio.window.redo-change-made')} onClick={redo}><Icon name="redo" size={15} /></button>
         </span>
       ) : null}
       <span className="st-top-gap" />
       {!loaded ? null : <PanelSwitch value={panel} label={t('common.panels')} onChange={goPanel} options={[['setup', t('studio.window.set-up'), `${t('studio.window.set-up')} (Ctrl+1)`], ['main', mainLabel, `${mainLabel} (Ctrl+2)`]]} />}
       <span className="st-top-gap" />
       {loaded ? guests.button : null}
+      <button type="button" className="st-gear st-keys-btn" data-tip={t('studio.keyboard-keys')} aria-label={t('studio.keyboard-keys')} onClick={() => setKeysOpen(true)}><kbd>?</kbd></button>
       <button type="button" className="st-gear" data-tip={settingsLabel.replace('…', '')} aria-label={settingsLabel.replace('…', '')} onClick={() => setSettingsOpen(true)}><Icon name="settings" size={16} /></button>
     </div>
   );
@@ -1682,6 +1686,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
         <StudioSettings settings={settings} setupName={setup.name} kept={!setup.clean} busy={busy} live={isLive} noCopy={noCopy} pictureKey={pictureKey} apart={!isLive && !into} title={settingsLabel.replace('…', '')} change={change} chooseFolder={chooseFolder} onClose={() => setSettingsOpen(false)} />
       ) : null}
       <OpenSetupDialog s={s} />
+      {keysOpen ? <KeysDialog isLive={isLive} stopKey={keys?.stop || ''} onClose={() => setKeysOpen(false)} /> : null}
       <KeepSessionDialog ask={keepAsk} onName={() => setKeepAsk((a) => (a ? { ...a, naming: true } : a))} onSave={keepNamed} onDrop={keepDropped} onClose={() => setKeepAsk(null)} />
       {resetAsk ? <ConfirmDialog title={t('studio.window.reset-this-session')} body={t('studio.window.clears-sources-scenes')} okLabel={t('common.reset')} onOk={resetSession} onClose={() => setResetAsk(false)} /> : null}
       {closeAsk && liveRef.current ? <ConfirmDialog title={t('studio.window.end-broadcast')} body={t('studio.window.live-closing-window')} okLabel={t('studio.window.end-broadcast-close')} onOk={async () => { closing.current = true; await endLive(); await stopRef.current?.(); shell.win.close({ force: true }); }} onClose={() => setCloseAsk(false)} /> : null}
