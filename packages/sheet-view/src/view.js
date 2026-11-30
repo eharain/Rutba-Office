@@ -8313,8 +8313,23 @@ export class SheetView {
    * the pages printed. The choice is arithmetic over every row of the sheet,
    * so it is kept until the setup, the sizes or the reach change.
    */
+  /**
+   * The paper a sheet whose file names none is paged on in the page-break
+   * and page layout views: the one a print here starts on, the one last
+   * chosen or else the region's, as the window says (B66). Unset, A4.
+   */
+  setUnstatedPaper(paper) {
+    const next = PAPER[paper] ? paper : null;
+    if (next === (this._unstatedPaper ?? null)) return this;
+    this._unstatedPaper = next;
+    this._breakPlan = null;
+    this._wayCache = null;
+    return this;
+  }
+
   _pagedSetup(sheet) {
-    const read = readPageSetup(this, sheet);
+    let read = readPageSetup(this, sheet);
+    if (!read.paperStated && this._unstatedPaper) read = { ...read, paper: this._unstatedPaper };
     if (read.orientationStated) return pageSetup(read);
     const geo = this.geometry.get(sheet);
     const bounds = this.calc.usedBounds(sheet);

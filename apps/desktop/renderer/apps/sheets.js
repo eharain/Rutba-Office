@@ -349,6 +349,21 @@ export default function Sheets({ app, shell, boot }) {
     [doc, shell, toast]
   );
 
+  // The page-break and page layout views page a file that names no paper on the paper a print
+  // here starts on: the one last chosen, else the region's (B66; 2.28.0 paged it on A4). Asked
+  // when the workbook opens and again when the print dialog closes, where a paper may be chosen.
+  const dispatchRef = useRef(null);
+  dispatchRef.current = dispatch;
+  const printOpen = dialog === 'print';
+  useEffect(() => {
+    if (!doc?.id || printOpen) return undefined;
+    let gone = false;
+    paperToStartOn(shell)
+      .then((paper) => { if (!gone && paper) dispatchRef.current?.({ op: 'unstatedPaper', paper }); })
+      .catch(() => {});
+    return () => { gone = true; };
+  }, [doc?.id, printOpen, shell]);
+
   // What a sort did, said: the column it sorted by, by its heading where the list has one.
   const sortSaid = (next, ascending) => {
     let said = null;
