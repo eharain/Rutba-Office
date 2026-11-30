@@ -160,11 +160,11 @@ test('sign-in: none given, a wrong one, one typed inside the address, and a kind
   }
 });
 
-test('what a camera may answer instead of a picture: no such stream, H.265 only, another kind of video, no picture over this connection', async () => {
+test('what a camera may answer instead of a picture: no such stream, H.265 in a form not read, Motion JPEG, another kind of video, no picture over this connection', async () => {
   const cases = [
     [{}, { path: '/nothing' }, 'not-found'],
-    [{ codec: 'H265' }, {}, 'h265'],
-    [{ codec: 'JPEG' }, {}, 'codec'],
+    [{ codec: 'H265', fmtpExtra: 'sprop-max-don-diff=2' }, {}, 'h265'],
+    [{ codec: 'JPEG' }, {}, 'mjpeg'],
     [{ mode: '2' }, {}, 'codec'],
     [{ setup: 461 }, {}, 'no-tcp'],
     [{ setup: 500 }, {}, 'protocol'],

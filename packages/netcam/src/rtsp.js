@@ -1,4 +1,4 @@
-// Reads one camera over RTSP (RFC 2326) and hands back its H.264 picture.
+// Reads one camera over RTSP (RFC 2326) and hands back its H.264 or H.265 picture.
 //
 // One connection carries everything: the camera is asked to send its picture
 // down the same TCP (or TLS) connection the questions go up, interleaved with
@@ -8,13 +8,15 @@
 // The reader asks, in order: what the camera can do (OPTIONS), what it sends
 // (DESCRIBE), for its H.264 video over this connection (SETUP), and to start
 // (PLAY). It then keeps the session awake and reads until it is stopped or
-// the camera goes quiet. Camera sound and H.265 are not read.
+// the camera goes quiet. H.264 is taken where the camera offers it, else
+// H.265 (B10); camera sound and other kinds of video are not read.
 //
 // A failure is a CameraError whose `code` says what went wrong, for the
 // window to word: address, unreachable, timeout, closed, certificate,
 // certificate-unknown and certificate-changed (both with `certificate`),
 // sign-in-needed, sign-in-refused, sign-in-unsupported, not-found, refused,
-// redirect, no-video, h265, codec, no-tcp, protocol, stalled, stopped.
+// redirect, no-video, h265 (H.265 in a form not read), mjpeg, codec, no-tcp,
+// protocol, stalled, stopped.
 
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
@@ -22,6 +24,7 @@ import tls from 'node:tls';
 import { parseCameraAddress } from './address.js';
 import { authorization, chooseChallenge, parseChallenges } from './auth.js';
 import { H264Assembler } from './h264.js';
+import { H265Assembler, hevcReadable, hevcSpropSets } from './h265.js';
 import { parseRtp } from './rtp.js';
 import { controlUrl, parseSdp, spropSets } from './sdp.js';
 
@@ -104,6 +107,7 @@ export class RtspReader extends EventEmitter {
   #channel = 0;
   #payload = -1;
   #assembler = null;
+  #codec = 'H264';
   #started = false;
   #playing = false;
   #dead = null;
@@ -128,7 +132,7 @@ export class RtspReader extends EventEmitter {
 
   /**
    * Connects and starts the camera's picture. Resolves once the camera is
-   * playing, with { codec: 'H264', sound } (`sound` says whether the camera
+   * playing, with { codec: 'H264' | 'H265', sound } (`sound` says whether the camera
    * also offers sound, which is not read). Rejects with a CameraError.
    *
    * Events from then on: 'config' ({ codec, width, height }) before the
@@ -160,7 +164,7 @@ export class RtspReader extends EventEmitter {
       const res = await this.#request('PLAY', found.aggregate, { Range: 'npt=0.000-' });
       if (res.status !== 200) throw new CameraError('protocol', `The camera would not start its picture (${res.status}).`);
       this.#play(found);
-      return { codec: 'H264', sound: found.sound };
+      return { codec: this.#codec, sound: found.sound };
     } catch (err) {
       const error = this.#dead || socketError(err);
       this.#fail(error);
@@ -250,14 +254,18 @@ export class RtspReader extends EventEmitter {
     const sdp = parseSdp(res.body.toString('utf8'));
     const base = first(res, 'content-base') || first(res, 'content-location') || addr.url;
     const videos = sdp.tracks.filter((t) => t.kind === 'video' && t.transport.toUpperCase().startsWith('RTP/AVP'));
-    const track = videos.find((t) => t.codec === 'H264');
+    // H.264 where the camera offers it, which every computer shows; else H.265 (B10), which the window finds out whether it can.
+    const hevc = (t) => t.codec === 'H265' || t.codec === 'HEVC';
+    const track = videos.find((t) => t.codec === 'H264') || videos.find(hevc);
     if (!track) {
-      if (videos.some((t) => t.codec === 'H265' || t.codec === 'HEVC')) throw new CameraError('h265', 'The camera sends H.265 only at that address.');
+      if (videos.some((t) => t.codec === 'JPEG')) throw new CameraError('mjpeg', 'The camera sends Motion JPEG at that address, which is not read.');
       if (videos.length) throw new CameraError('codec', 'The camera sends a kind of video that is not read.');
       throw new CameraError('no-video', 'The camera offers no picture at that address.');
     }
+    // H.265 numbered for decoding out of order is not put back together here.
+    if (hevc(track) && !hevcReadable(track)) throw new CameraError('h265', 'The camera sends H.265 in a form that is not read.');
     // Mode 2 sends frames out of order in packet kinds that are not put back together here.
-    if (String(track.fmtp['packetization-mode'] || '0') === '2') throw new CameraError('codec', 'The camera sends a kind of video that is not read.');
+    if (!hevc(track) && String(track.fmtp['packetization-mode'] || '0') === '2') throw new CameraError('codec', 'The camera sends a kind of video that is not read.');
     return { track, can, base, aggregate: controlUrl(base, sdp.control), sound: sdp.tracks.some((t) => t.kind === 'audio') };
   }
 
@@ -275,7 +283,10 @@ export class RtspReader extends EventEmitter {
     const timeout = /timeout\s*=\s*(\d+)/i.exec(session);
     this.#sessionSeconds = timeout ? Number(timeout[1]) : 60;
     this.#payload = track.payload;
-    this.#assembler = new H264Assembler({ sets: spropSets(track), clock: track.clock || 90000 });
+    this.#codec = track.codec === 'H264' ? 'H264' : 'H265';
+    this.#assembler = this.#codec === 'H264'
+      ? new H264Assembler({ sets: spropSets(track), clock: track.clock || 90000 })
+      : new H265Assembler({ sets: hevcSpropSets(track), clock: track.clock || 90000 });
   }
 
   #play({ aggregate, can }) {

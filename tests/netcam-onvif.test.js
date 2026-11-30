@@ -94,12 +94,14 @@ test('the user name token is the digest ONVIF lays down, never the password', ()
   assert.equal(textOf(parseXml(`<e:Envelope xmlns:e="s">${odd}</e:Envelope>`), 'Username'), 'a<b>&');
 });
 
-test('of the streams a camera offers, the largest H.264 picture up to full HD is read', () => {
+test('of the streams a camera offers, the largest H.264 picture up to full HD is read, and H.265 the same way when there is no H.264', () => {
   const p = (token, encoding, width, height) => ({ token, encoding, width, height });
   assert.equal(chooseProfile([p('4k', 'H264', 3840, 2160), p('hd', 'H264', 1920, 1080), p('sd', 'H264', 640, 360)]).token, 'hd');
   assert.equal(chooseProfile([p('4k', 'H264', 3840, 2160), p('qhd', 'H264', 2560, 1440)]).token, 'qhd');
   assert.equal(chooseProfile([p('hevc', 'H265', 1920, 1080), p('sd', 'H264', 640, 360), p('jpeg', 'JPEG', 1280, 720)]).token, 'sd');
-  assert.equal(chooseProfile([p('hevc', 'H265', 1920, 1080), p('none', '', 0, 0)]), null);
+  assert.equal(chooseProfile([p('hevc', 'H265', 1920, 1080), p('none', '', 0, 0)]).token, 'hevc');
+  assert.equal(chooseProfile([p('4k', 'HEVC', 3840, 2160), p('hd', 'H265', 1920, 1080)]).token, 'hd');
+  assert.equal(chooseProfile([p('jpeg', 'JPEG', 1280, 720), p('none', '', 0, 0)]), null);
   assert.equal(chooseProfile([]), null);
   assert.equal(chooseProfile(null), null);
 });
@@ -193,8 +195,9 @@ test('cameras that ask in other ways, and what they offer', async () => {
     assert.deepEqual(open.asked.map((a) => a.action), ['GetSystemDateAndTime', 'GetCapabilities', 'GetServices', 'GetProfiles', 'GetStreamUri']);
     assert.equal(open.asked.some((a) => a.signed), false);
 
-    assert.equal(await code(readCameraService({ service: hevc.service })), 'h265');
-    assert.equal(await code(readCameraService({ service: jpeg.service })), 'no-video');
+    // H.265 only: its stream is given, and whether this computer can show it is found when it is read.
+    assert.equal((await readCameraService({ service: hevc.service })).profile.token, 'h');
+    assert.equal(await code(readCameraService({ service: jpeg.service })), 'mjpeg');
   } finally {
     for (const c of [digest, basic, open, hevc, jpeg]) await c.close();
   }

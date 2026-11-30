@@ -48,7 +48,7 @@ const MAX_ADDRESS = 400;
 const RETRY_S = [2, 5, 10, 20, 30];
 
 /** What a camera says that asking again will not change. */
-const FINAL = new Set(['address', 'missing', 'sign-in-needed', 'sign-in-refused', 'sign-in-unsupported', 'not-found', 'refused', 'redirect', 'no-video', 'h265', 'codec', 'no-tcp', 'certificate', 'certificate-unknown', 'certificate-changed']);
+const FINAL = new Set(['address', 'missing', 'sign-in-needed', 'sign-in-refused', 'sign-in-unsupported', 'not-found', 'refused', 'redirect', 'no-video', 'h265', 'mjpeg', 'codec', 'no-tcp', 'certificate', 'certificate-unknown', 'certificate-changed']);
 
 /** The codes that come with a certificate for the person to be asked about. */
 const ASK = new Set(['certificate-unknown', 'certificate-changed']);
@@ -376,7 +376,7 @@ export function createNetCameras({ stores, send, checkRun = false, makeReader = 
      * with that sign-in, and added as a camera by address is. reason: 'gone'
      * (not in the list any more), 'no-keystore', or what the camera said:
      * 'sign-in-needed', 'sign-in-refused', 'unreachable', 'timeout',
-     * 'no-video', 'h265', 'protocol', 'certificate'.
+     * 'no-video', 'mjpeg', 'protocol', 'certificate'.
      */
     cameraAdopt: async ({ key, user, password, name } = {}) => {
       const found = foundNow.get(String(key || ''));

@@ -290,7 +290,7 @@ const refusedSignIn = (answer) => answer.status === 401 || /NotAuthorized|Failed
  * @param {Function} [o.post]  httpPost, or a stand-in
  * @param {() => number} [o.now]
  * @returns {Promise<{ url: string, profile: object, profiles: object[] }>} `url` is rtsp:// with no sign-in in it
- * @throws {CameraError} sign-in-needed, sign-in-refused, unreachable, timeout, certificate, protocol, no-video, h265
+ * @throws {CameraError} sign-in-needed, sign-in-refused, unreachable, timeout, certificate, protocol, no-video, mjpeg
  */
 export async function readCameraService({ service, user = '', password = '', post = httpPost, now = Date.now, timeoutMs = 5000 }) {
   let device;
@@ -374,8 +374,8 @@ export async function readCameraService({ service, user = '', password = '', pos
   }).filter((p) => p.token && p.token.length <= 200);
   const profile = chooseProfile(profiles);
   if (!profile) {
-    const other = profiles.some((p) => p.encoding === 'H265' || p.encoding === 'HEVC');
-    throw new CameraError(other ? 'h265' : 'no-video', other ? 'The camera sends H.265 only.' : 'The camera sends no H.264 picture.');
+    const jpeg = profiles.some((p) => p.encoding === 'JPEG');
+    throw new CameraError(jpeg ? 'mjpeg' : 'no-video', jpeg ? 'The camera sends Motion JPEG only.' : 'The camera sends no H.264 or H.265 picture.');
   }
 
   const uri = await ask(mediaUrl, '<trt:GetStreamUri><trt:StreamSetup><tt:Stream>RTP-Unicast</tt:Stream><tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport></trt:StreamSetup>'
@@ -387,11 +387,14 @@ export async function readCameraService({ service, user = '', password = '', pos
 
 /**
  * The stream Office reads of those a camera offers: H.264, the largest picture
- * up to full HD; when every one is larger, the smallest. Null when none is
- * H.264.
+ * up to full HD; when every one is larger, the smallest. With no H.264, H.265
+ * the same way (B10): whether this computer can show it is found when it is
+ * read. Null when none is either.
  */
 export function chooseProfile(profiles) {
-  const usable = (profiles || []).filter((p) => p.encoding === 'H264');
+  const list = profiles || [];
+  const h264 = list.filter((p) => p.encoding === 'H264');
+  const usable = h264.length ? h264 : list.filter((p) => p.encoding === 'H265' || p.encoding === 'HEVC');
   if (!usable.length) return null;
   const area = (p) => p.width * p.height;
   const within = usable.filter((p) => area(p) <= FULL_HD);

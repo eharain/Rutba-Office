@@ -47,6 +47,43 @@ export function packetise(nals, { timestamp, sequence, payloadType = 96, mtu = 1
   });
 }
 
+/** The RTP packets one H.265 frame's NAL units go out in (RFC 7798): small ones whole, large ones cut (FU), the first three in one packet when `aggregate` is asked. */
+export function packetiseHevc(nals, { timestamp, sequence, payloadType = 96, mtu = 1200, aggregate = false, ssrc = 0x1234abcd }) {
+  const payloads = [];
+  let list = nals;
+  if (aggregate && nals.length >= 2) {
+    const parts = [Buffer.from([48 << 1, 1])];
+    for (const nal of nals.slice(0, 3)) {
+      const size = Buffer.alloc(2);
+      size.writeUInt16BE(nal.length);
+      parts.push(size, nal);
+    }
+    payloads.push(Buffer.concat(parts));
+    list = nals.slice(3);
+  }
+  for (const nal of list) {
+    if (nal.length <= mtu) payloads.push(nal);
+    else {
+      const type = (nal[0] >> 1) & 0x3f;
+      const body = nal.subarray(2);
+      for (let at = 0; at < body.length; at += mtu) {
+        const end = at + mtu >= body.length;
+        const head = Buffer.from([(nal[0] & 0x81) | (49 << 1), nal[1], (at === 0 ? 0x80 : 0) | (end ? 0x40 : 0) | type]);
+        payloads.push(Buffer.concat([head, body.subarray(at, at + mtu)]));
+      }
+    }
+  }
+  return payloads.map((payload, i) => {
+    const head = Buffer.alloc(12);
+    head[0] = 0x80;
+    head[1] = payloadType | (i === payloads.length - 1 ? 0x80 : 0);
+    head.writeUInt16BE((sequence + i) & 0xffff, 2);
+    head.writeUInt32BE(timestamp >>> 0, 4);
+    head.writeUInt32BE(ssrc, 8);
+    return Buffer.concat([head, payload]);
+  });
+}
+
 /** A packet as it travels inside the RTSP connection: `$`, the channel, the length, the packet. */
 export function interleave(channel, packet) {
   const head = Buffer.alloc(4);
@@ -81,6 +118,7 @@ function paramsOf(text) {
  *   publicLine  what OPTIONS says the camera can do
  *   mode        packetization-mode in the SDP ('1')
  *   tls         { key, cert } to answer on rtsps, with that certificate
+ *   fmtpExtra   more parameters for the SDP's fmtp line ('sprop-max-don-diff=2')
  */
 export async function startCamera(options = {}) {
   const opt = { tls: null, path: '/stream1', auth: null, codec: 'H264', sprop: null, sound: false, base: 'header', absolute: false, channels: 0, setup: 200, moved: null, noCseq: false, timeout: 60, chop: 0, publicLine: 'OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER', mode: '1', ...options };
@@ -135,7 +173,8 @@ export async function startCamera(options = {}) {
     if (opt.codec === 'JPEG') lines.push('m=video 0 RTP/AVP 26', `a=control:${control('trackID=0')}`);
     else {
       lines.push('m=video 0 RTP/AVP 96', `a=rtpmap:96 ${opt.codec}/90000`);
-      const fmtp = [`packetization-mode=${opt.mode}`];
+      const fmtp = opt.codec === 'H265' ? [] : [`packetization-mode=${opt.mode}`];
+      if (opt.fmtpExtra) fmtp.push(opt.fmtpExtra);
       if (opt.sprop) fmtp.push(`sprop-parameter-sets=${opt.sprop.map((b) => Buffer.from(b).toString('base64')).join(',')}`);
       lines.push(`a=fmtp:96 ${fmtp.join(';')}`, `a=control:${control('trackID=0')}`);
     }
@@ -236,7 +275,7 @@ export async function startCamera(options = {}) {
     /** Sends one frame (its NAL units) to everyone playing. `skip` leaves that many sequence numbers out before it, as a lost packet does. */
     send(nals, { timestamp, stap = false, mtu = 1200, skip = 0, marker = true } = {}) {
       sequence = (sequence + skip) & 0xffff;
-      const packets = packetise(nals, { timestamp, sequence, stap, mtu });
+      const packets = opt.codec === 'H265' ? packetiseHevc(nals, { timestamp, sequence, aggregate: stap, mtu }) : packetise(nals, { timestamp, sequence, stap, mtu });
       if (!marker) packets[packets.length - 1][1] &= 0x7f;
       sequence = (sequence + packets.length) & 0xffff;
       for (const state of players) for (const packet of packets) write(state.socket, interleave(state.channel, packet));
@@ -261,7 +300,7 @@ export async function startCamera(options = {}) {
   return camera;
 }
 
-class BitWriter {
+export class BitWriter {
   constructor() {
     this.bits = [];
   }

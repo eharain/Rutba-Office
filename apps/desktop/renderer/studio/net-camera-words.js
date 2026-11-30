@@ -22,10 +22,10 @@ export function netCameraTrouble(code) {
     case 'redirect':
       return t('studio.net-camera-words.camera-sent-office');
     case 'h265':
-      return t('studio.net-camera-words.address-sends-h');
+      return t('studio.net-camera-words.camera-sends-h');
     case 'codec':
     case 'no-video':
-      return t('studio.net-camera-words.camera-sends-no');
+      return t('studio.net-camera-words.camera-sends-no-h');
     case 'no-tcp':
       return t('studio.net-camera-words.camera-does-not');
     case 'certificate':
@@ -40,6 +40,10 @@ export function netCameraTrouble(code) {
       return t('studio.net-camera-words.not-camera-address');
     case 'decode':
       return t('studio.net-camera-words.computer-could-not');
+    case 'decode-h265':
+      return t('studio.net-camera-words.computer-cannot-show');
+    case 'mjpeg':
+      return t('studio.net-camera-words.camera-sends-motion');
     case 'protocol':
       return t('studio.net-camera-words.answers-address-not');
     default:

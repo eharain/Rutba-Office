@@ -293,6 +293,23 @@ test('a computer that cannot decode the picture says so, once, and without stopp
     assert.equal(cams.codeOf(a), '');
   }
 
+  // H.265 that this computer cannot show is said apart, with what to set on the camera (B10): when no decoder can be
+  // made, and when the one made gives up on the first picture, as Chromium's does on a computer with no H.265 decoding.
+  for (const options of [{ refuse: true }, {}]) {
+    const { shell, decoders, cams } = rig(options);
+    const a = source('cam-a');
+    cams.sync([a]);
+    await tick();
+    shell.emit('camera:state', { id: 'cam-a', status: 'live', code: '' });
+    shell.emit('camera:frame', { id: 'cam-a', key: true, codec: 'hev1.1.6.L93.90', timestamp: 0, bytes: bytes() });
+    if (!options.refuse) {
+      assert.equal(decoders.made[0].config.codec, 'hev1.1.6.L93.90', 'the decoder is asked for the codec the camera named');
+      decoders.made[0].init.error(new Error('NotSupportedError'));
+    }
+    assert.equal(cams.codeOf(a), 'decode-h265');
+    assert.equal(cams.rowState(a), 'error');
+  }
+
   // A decoder that gives up in the middle is started again at the next key frame, and the picture stays.
   const { shell, decoders, cams } = rig();
   const a = source('cam-a');

@@ -1,5 +1,5 @@
 // The window's half of a network camera source (main/net-cameras.js reads the
-// camera): a canvas per camera, painted from the H.264 frames the main process
+// camera): a canvas per camera, painted from the H.264 or H.265 frames the main process
 // sends, which the program draws from as it draws a web page or a camera.
 //
 // The frames are decoded here by the browser's own decoder (WebCodecs), which
@@ -87,18 +87,22 @@ export class NetCameras {
     }
   }
 
-  /** The decoder could not be made or would not take the picture: said once a camera has shown nothing at all. */
-  failed(cam) {
+  /**
+   * The decoder could not be made or would not take the picture: said once a camera has shown nothing at all.
+   * H.265 is said apart (B10): most computers show it only with a graphics card that decodes it, and the
+   * camera can usually be set to send H.264 instead.
+   */
+  failed(cam, codec = '') {
     cam.failures += 1;
     if (cam.painted || cam.trouble) return;
-    cam.trouble = 'decode';
+    cam.trouble = /^(hev1|hvc1)\./.test(codec) ? 'decode-h265' : 'decode';
     this.changed();
   }
 
   configure(cam, codec) {
     this.closeDecoder(cam);
     if (!this.Decoder || !this.Chunk) {
-      this.failed(cam);
+      this.failed(cam, codec);
       return;
     }
     let decoder;
@@ -114,12 +118,12 @@ export class NetCameras {
         error: () => {
           if (cam.decoder !== decoder) return;
           this.closeDecoder(cam);
-          this.failed(cam);
+          this.failed(cam, codec);
         },
       });
       decoder.configure({ codec, optimizeForLatency: true });
     } catch {
-      this.failed(cam);
+      this.failed(cam, codec);
       return;
     }
     cam.decoder = decoder;
@@ -143,8 +147,9 @@ export class NetCameras {
     try {
       decoder.decode(new this.Chunk({ type: key ? 'key' : 'delta', timestamp, data: bytes }));
     } catch {
+      const was = cam.codec;
       this.closeDecoder(cam);
-      this.failed(cam);
+      this.failed(cam, was);
     }
   }
 
@@ -204,7 +209,7 @@ export class NetCameras {
     return cam.trouble ? 'failed' : cam.state.status;
   }
 
-  /** Why a camera is waiting or failed: the reader's code, 'decode' when this computer could not show its picture, or ''. */
+  /** Why a camera is waiting or failed: the reader's code, 'decode' (or 'decode-h265') when this computer could not show its picture, or ''. */
   codeOf(item) {
     const cam = this.cams.get(item.ref);
     if (!cam) return '';

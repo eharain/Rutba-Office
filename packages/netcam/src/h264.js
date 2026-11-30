@@ -31,11 +31,11 @@ const FU_A = 28;
 
 const typeOf = (nal) => nal[0] & 0x1f;
 
-/** Reads the bits of a parameter set: the bytes after the NAL header, with the escape bytes (00 00 03) taken out. */
-class Bits {
-  constructor(nal) {
+/** Reads the bits of a parameter set: the bytes after the NAL header (`head` bytes: 1 for H.264, 2 for H.265), with the escape bytes (00 00 03) taken out. */
+export class Bits {
+  constructor(nal, head = 1) {
     const out = [];
-    for (let i = 1; i < nal.length; i += 1) {
+    for (let i = head; i < nal.length; i += 1) {
       if (i >= 3 && nal[i] === 3 && nal[i - 1] === 0 && nal[i - 2] === 0) continue;
       out.push(nal[i]);
     }
