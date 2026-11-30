@@ -52,6 +52,8 @@ import { STUDIO_CSS } from './css.js';
 import { createSetupStore, openSetupFile, saveSetupFile, SETUP_FILTERS } from './setups-store.js';
 import { PanelSwitch, NameDialog, ConfirmDialog } from './parts.js';
 import { KeysDialog } from './keys-list.js';
+import { PrompterDialog } from './prompter.js';
+import { PROMPTER_SPEEDS } from '@rutba/studio/intro';
 import { SetupsButton, OpenSetupDialog, KeepSessionDialog, SavedSetupsBand } from './setups-menu.js';
 import { RecordPanel } from './record-panel.js';
 import { LivePanel } from './live-panel.js';
@@ -214,6 +216,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   // Opened for another window (A7): what for, what it sent, the line back to it, and the answer waited for at Stop.
   const into = useMemo(() => (kind === 'recorder' ? readInto() : null), [kind]);
   const [brief, setBrief] = useState(null);
+  // A script of the person's own for the prompter, when no slide gave one (S18 point 16): { title, script, speed }.
+  const [ownPrompter, setOwnPrompter] = useState(null);
+  const [prompterAsk, setPrompterAsk] = useState(false);
   const link = useRef(null);
   const handed = useRef(null);
   const finished = useRef(false);
@@ -1174,9 +1179,10 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   }), [shell, canvases]);
 
   const setPrompterSpeed = useCallback((speed) => {
+    if (!brief?.prompter) { setOwnPrompter((p) => (p ? { ...p, speed } : p)); return; }
     setBrief((b) => ({ ...b, prompter: { ...b.prompter, speed } }));
     link.current?.post({ type: 'speed', value: speed });
-  }, []);
+  }, [brief]);
 
   const stop = useCallback(async () => {
     if (phaseRef.current === 'countdown') { setPhase('setup'); return; }
@@ -1659,7 +1665,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   // Everything the panels draw from and act on.
   const s = {
     savedBand,
-    into, brief, setPrompterSpeed,
+    into, brief, setPrompterSpeed, ownPrompter, editPrompter: () => setPrompterAsk(true),
     shell, media, program: program.current, canvases, isLive, stack, named, scenes, sources, devices, settings, setup, missing, loaded,
     holding, air, airStack, onAirKey: airStack.scene, nextKey: stack.scene, anyShown,
     phase, recording, paused, elapsed, count, busy, canRecord, recordLabel, stopTip, record, stop, togglePause,
@@ -1677,7 +1683,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   return (
     <AppFrame app={app} shell={shell} title={live ? `${t('common.live')} ${clock(liveFor)}` : recording ? `${paused ? t('common.paused') : t('common.recording')} ${clock(elapsed)}` : appName} menu={appMenu} ribbon={top} status={status}>
       <style>{RECORDER_CSS}</style>
-      {brief?.prompter ? <style>{PROMPTER_CSS}</style> : null}
+      {brief?.prompter || ownPrompter ? <style>{PROMPTER_CSS}</style> : null}
       <style>{STUDIO_CSS}</style>
       <style>{SPOKEN_CSS + STUDIO_SPOKEN_CSS}</style>
       {isLive ? <style>{liveKit.LIVE_CSS}</style> : null}
@@ -1693,6 +1699,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
         <StudioSettings settings={settings} setupName={setup.name} kept={!setup.clean} busy={busy} live={isLive} noCopy={noCopy} pictureKey={pictureKey} apart={!isLive && !into} title={settingsLabel.replace('…', '')} change={change} chooseFolder={chooseFolder} onClose={() => setSettingsOpen(false)} />
       ) : null}
       <OpenSetupDialog s={s} />
+      {prompterAsk ? <PrompterDialog script={ownPrompter?.script || ''} onClose={() => setPrompterAsk(false)}
+        onShow={(script) => { setOwnPrompter((p) => ({ title: t('studio.window.your-script'), speed: p?.speed || PROMPTER_SPEEDS.normal, script })); setPrompterAsk(false); }}
+        onHide={ownPrompter ? () => { setOwnPrompter(null); setPrompterAsk(false); } : null} /> : null}
       {keysOpen ? <KeysDialog isLive={isLive} stopKey={keys?.stop || ''} onClose={() => setKeysOpen(false)} /> : null}
       <KeepSessionDialog ask={keepAsk} onName={() => setKeepAsk((a) => (a ? { ...a, naming: true } : a))} onSave={keepNamed} onDrop={keepDropped} onClose={() => setKeepAsk(null)} />
       {resetAsk ? <ConfirmDialog title={t('studio.window.reset-this-session')} body={t('studio.window.clears-sources-scenes')} okLabel={t('common.reset')} onOk={resetSession} onClose={() => setResetAsk(false)} /> : null}

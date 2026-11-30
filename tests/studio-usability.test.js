@@ -31,6 +31,7 @@ function screens() {
           "export { SetupsButton } from './apps/desktop/renderer/studio/setups-menu.js';",
           "export { PictureButton, pictureChoices } from './apps/desktop/renderer/studio/shared.js';",
           "export { MadeRow, madeSummary, recordingsMenu } from './apps/desktop/renderer/studio/record-extras.js';",
+          "export { Prompter, PrompterDialog, prompterOf } from './apps/desktop/renderer/studio/prompter.js';",
           "export { normaliseStudio } from '@rutba/studio/compositor';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
@@ -336,4 +337,34 @@ test('point 15: Keep sources apart is a switch on the Record panel too, with the
   const settings = await drawSettings({ apart: true });
   assert.match(textOf(settings), /Keep sources apart/);
   assert.doesNotMatch(textOf(settings), /Each source as its own file/);
+});
+
+test('point 16: a person recording on their own brings up the prompter with a script of their own', async () => {
+  const { Prompter, PrompterDialog, prompterOf } = await screens();
+  // The Record panel offers it when no slide gave a script, and not when one did.
+  assert.match(await drawMade(), /class="st-made st-prompter-btn"[^>]*aria-pressed="false"/);
+  assert.match(await drawMade({ ownPrompter: { title: 'Your script', script: 'Hello', speed: 2.5 } }), /class="st-made st-prompter-btn on"/);
+  assert.doesNotMatch(await drawMade({ brief: { prompter: { title: 'Slide 2', script: 'x', speed: 2.5 } } }), /st-prompter-btn/);
+  // The dialog: type or paste, Show above the picture, and Hide once there is one.
+  const ask = renderToStaticMarkup(React.createElement(PrompterDialog, { script: '', onShow: noop, onHide: null, onClose: noop }));
+  assert.match(ask, /st-prompter-script/);
+  assert.match(textOf(ask), /Show above the picture/);
+  assert.doesNotMatch(ask, /st-prompter-hide/);
+  assert.match(renderToStaticMarkup(React.createElement(PrompterDialog, { script: 'Hi', onShow: noop, onHide: noop, onClose: noop })), /st-prompter-hide/);
+  // Shown as a slide's is, with Edit for one's own; a slide's script comes first, as before.
+  const own = { title: 'Your script', script: 'Good morning, and welcome.', speed: 2.5 };
+  const shown = renderToStaticMarkup(React.createElement(Prompter, { s: { ownPrompter: own, recording: false, elapsed: 0, editPrompter: noop, setPrompterSpeed: noop } }));
+  assert.match(shown, /class="rec-prompter"/);
+  assert.match(textOf(shown), /Your script/);
+  assert.match(textOf(shown), /Good morning, and welcome\./);
+  assert.match(shown, /rec-prompter-edit/);
+  const slide = { title: 'Slide 2', script: 'From the slide.', speed: 2.5 };
+  assert.equal(prompterOf({ brief: { prompter: slide }, ownPrompter: own }), slide);
+  assert.equal(prompterOf({ brief: null, ownPrompter: null }), null);
+  const fromSlide = renderToStaticMarkup(React.createElement(Prompter, { s: { brief: { prompter: slide }, ownPrompter: own, recording: false, elapsed: 0, editPrompter: noop, setPrompterSpeed: noop } }));
+  assert.doesNotMatch(fromSlide, /rec-prompter-edit/);
+  // The speed of one's own is kept here; a slide's still goes back to the session that asked.
+  const win = studio('window.js');
+  assert.match(win, /if \(!brief\?\.prompter\) \{ setOwnPrompter\(\(p\) => \(p \? \{ \.\.\.p, speed \} : p\)\); return; \}\s*setBrief[^\n]*\n\s*link\.current\?\.post\(\{ type: 'speed', value: speed \}\);/);
+  assert.match(win, /\{brief\?\.prompter \|\| ownPrompter \? <style>\{PROMPTER_CSS\}<\/style> : null\}/);
 });

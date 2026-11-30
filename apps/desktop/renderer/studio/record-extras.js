@@ -45,6 +45,12 @@ export function MadeRow({ s }) {
         </span>
       ) : null}
       <span className="st-dock-gap" />
+      {/* The prompter for a person on their own; a slide that asked for the recording brings its own (S18 point 16). */}
+      {!s.brief?.prompter ? (
+        <button type="button" className={`st-made st-prompter-btn${s.ownPrompter ? ' on' : ''}`} aria-pressed={Boolean(s.ownPrompter)} data-tip={t('studio.record-extras.script-own-scrolled')} onClick={s.editPrompter}>
+          <Icon name="prompter" size={13} /><span>{t('studio.prompter.teleprompter')}</span>
+        </button>
+      ) : null}
       <button type="button" className="st-made st-recordings" aria-haspopup="menu" data-tip={t('studio.record-extras.recordings-made-last')} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }}>
         <Icon name="clock" size={13} /><span>{t('studio.record-extras.recordings')}</span><Icon name="chevronDown" size={11} />
       </button>
