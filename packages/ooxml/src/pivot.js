@@ -310,17 +310,28 @@ function readPivotPart(wb, sheetName, tablePart) {
 
   const dataBlock = /<dataFields\b[^>]*>([\s\S]*?)<\/dataFields>/.exec(xml);
   if (dataBlock) {
-    for (const m of dataBlock[1].matchAll(/<dataField\b([^>]*?)\/?>/g)) {
+    for (const m of dataBlock[1].matchAll(/<dataField\b([^>]*?)(?:\/>|>([\s\S]*?)<\/dataField>)/g)) {
       const a = attrsOf(m[1]);
       const subtotal = a.subtotal ?? 'sum';
       if (!SUBTOTALS.has(subtotal)) {
         pivot.unsupported = 'it summarises with "' + subtotal + '", which this editor cannot compute';
         return pivot;
       }
-      // A calculation this editor does not work out is shown as the plain
-      // value, as it always was; a difference is worked out from the item before.
+      // Show Values As: no calculation, a share of a total, or the difference
+      // from the item before. Any other way Excel shows a value (a running
+      // total, a rank, % of a parent or of an item; Excel 2010's are in the
+      // field's extension as pivotShowAs) this editor cannot work out: the
+      // pivot keeps the figures Excel wrote and is not recomputed, as with a
+      // summary it cannot compute, where before a refresh put plain sums in
+      // their place without a word (B70).
       const asked = a.showDataAs ?? 'normal';
-      const showAs = SHARES.has(asked) || (asked === 'difference' && a.baseItem === PREVIOUS_ITEM) ? asked : 'normal';
+      const later = /\bpivotShowAs="([^"]*)"/.exec(m[2] ?? '')?.[1] ?? 'normal';
+      const known = (asked === 'normal' || SHARES.has(asked) || (asked === 'difference' && a.baseItem === PREVIOUS_ITEM)) && later === 'normal';
+      if (!known) {
+        pivot.unsupported = 'it shows a value as "' + (later !== 'normal' ? later : asked) + '", which this editor cannot compute';
+        return pivot;
+      }
+      const showAs = asked;
       pivot.dataFields.push({
         fld: Number(a.fld),
         subtotal,
