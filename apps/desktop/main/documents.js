@@ -139,6 +139,8 @@ const KIND_APP = { doc: APPS.word.short, sheet: APPS.sheets.short, deck: APPS.sl
  * a .docx, and neither got one.
  */
 const EXPORTS = { doc: ['pdf', 'rtf', 'odt', 'txt', 'md', 'html'], sheet: ['csv', 'tsv', 'ods'], deck: ['odp'] };
+/** What a workbook saved as becomes: the file the window has open from then on (B91). */
+const SHEET_SAVES_AS = new Set(['csv', 'tsv', 'ods']);
 
 /** Blocks in the neutral reader shape → paragraphs `buildDocx` understands. */
 function blocksToParagraphs(blocks) {
@@ -3671,6 +3673,26 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
   }
 
   /** One window Save (`saveAsync`), in its turn: the bytes taken now, compressed off the main thread, then written. */
+  /**
+   * Save, or Save As, to a format the engine does not write as its own: an
+   * export. A workbook saved as a .csv, .tsv or .ods becomes that file, as in
+   * Excel: the window takes its name, the unsaved mark goes, and the next
+   * Save writes it again (B91: in 2.28.0 the window kept the .xlsx name and
+   * its mark, so the save looked as if it had done nothing). A PDF stays an
+   * export, as Excel's does.
+   */
+  function savedAsOther(session, to, format) {
+    const version = session.version;
+    const { delimited, ...done } = exportTo(session, to, format);
+    if (session.kind !== 'sheet' || !SHEET_SAVES_AS.has(format)) return done;
+    session.path = to;
+    if (session.version === version) session.dirty = false;
+    session.converted = { from: format, writesBack: true, ...(delimited ? { delimiter: delimited.delimiter } : {}) };
+    if (delimited) session.delimited = delimited;
+    forgetRecovery(session);
+    return { ...session.meta(), ...done, path: to };
+  }
+
   async function saveAsyncNow(session, { path: target, conformance = null }) {
     if (conformance) session.conformance = conformance;
     const to = target || session.path;
@@ -3679,7 +3701,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     const ext = path.extname(to).toLowerCase();
     const native = { sheet: ['.xlsx', '.xlsm', '.xltx'], doc: ['.docx', '.docm', '.dotx'], deck: ['.pptx', '.pptm', '.potx', '.ppsx'] }[session.kind];
     if (inMemory(to)) return saveToMemory(session, to, ext, native.includes(ext));
-    if (!native.includes(ext)) return writing(to, () => exportTo(session, to, ext.replace('.', '')));
+    if (!native.includes(ext)) return writing(to, () => savedAsOther(session, to, ext.replace('.', '')));
     const version = session.version;
     const bytes = await session.fileBytesAsync(ext);
     await writingAsync(to, () => writeWholeAsync(to, bytes));
@@ -4249,7 +4271,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       const native = { sheet: ['.xlsx', '.xlsm', '.xltx'], doc: ['.docx', '.docm', '.dotx'], deck: ['.pptx', '.pptm', '.potx', '.ppsx'] }[session.kind];
       if (inMemory(to)) return saveToMemory(session, to, ext, native.includes(ext));
       if (!native.includes(ext)) {
-        return writing(to, () => exportTo(session, to, ext.replace('.', '')));
+        return writing(to, () => savedAsOther(session, to, ext.replace('.', '')));
       }
 
       // Labelled for the name it goes under — a show, a template, a
@@ -4301,7 +4323,10 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     export: ({ id, format, path: target, warmed = false }) => {
       staysInLocker(get(id), null);
       if (!warmed && !get(id).keyReady()) return get(id).warmKey().then(() => service.export({ id, format, path: target, warmed: true }));
-      return writing(target, () => exportTo(get(id), target, format));
+      return writing(target, () => {
+        const { delimited, ...done } = exportTo(get(id), target, format);
+        return done;
+      });
     },
 
     /* ── printing ─────────────────────────────────────────────────────────
@@ -4739,7 +4764,9 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       const eol = was?.eol || '\r\n';
       writeWhole(target, `${was?.bom ? '\uFEFF' : ''}${writeDelimited(rows, { delimiter, eol })}${was?.finalEol ? eol : ''}`, 'utf8');
       if (was) session.delimited = { ...was, rows };
-      return { path: target, format: ext, rows: rows.length };
+      // How it was written, for a Save As that makes this file the window's own (B91).
+      const written = { rows, from: ext, delimiter, bom: Boolean(was?.bom), eol, finalEol: Boolean(was?.finalEol) };
+      return { path: target, format: ext, rows: rows.length, delimited: written };
     }
 
     if (session.kind === 'doc' && (ext === 'txt' || ext === 'md' || ext === 'html' || ext === 'rtf' || ext === 'odt')) {

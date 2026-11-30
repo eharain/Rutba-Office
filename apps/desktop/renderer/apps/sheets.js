@@ -571,7 +571,9 @@ export default function Sheets({ app, shell, boot }) {
         // `conformance` is a Save As's choice of form; left out, the file keeps its own.
         const saved = await shell.doc.save({ id: doc.id, path: target, ...(conformance ? { conformance } : {}) });
         // Written as a workbook, the file is no longer the old one it was opened from.
-        setDoc((d) => ({ ...d, ...saved, dirty: false, converted: /\.(xlsx|xlsm|xltx)$/i.test(saved.path || '') ? null : d.converted }));
+        // Saved as a .csv, .tsv or .ods it is that file now, with its name (B91); a PDF
+        // is a copy made, and the window keeps its own file and its unsaved mark.
+        if (saved.id) setDoc((d) => ({ ...d, ...saved, dirty: false, converted: /\.(xlsx|xlsm|xltx)$/i.test(saved.path || '') ? null : saved.converted !== undefined ? saved.converted : d.converted }));
         shell.app.addRecent({ path: saved.path, app: 'sheets' }).catch(() => {});
         toast(t('common.saved-name', { name: saved.path.split(/[\\/]/).pop() }), { tone: 'good' });
         return true;
