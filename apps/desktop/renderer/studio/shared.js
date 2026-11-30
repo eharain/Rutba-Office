@@ -1,7 +1,7 @@
 // Two small pieces both the Record and the Live panel show.
 
-import React from 'react';
-import { Button, Icon, basename, t } from '@rutba/office-ui';
+import React, { useState } from 'react';
+import { Button, Icon, Menu, basename, t } from '@rutba/office-ui';
 
 /** A length as a clock: 1:02:03 or 2:03; with `long`, always hours, as a recording's Stop shows it. */
 export const clock = (ms, long = false) => {
@@ -13,12 +13,36 @@ export const clock = (ms, long = false) => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 };
 
-/** Take Picture, as today: the button, and the key. */
+/**
+ * What Take Picture takes and after how long, as menu entries: the same two
+ * settings as in Settings, How you work, here beside the button (S18 point 12).
+ */
+export function pictureChoices(settings, change) {
+  const of = settings.shot === 'program' ? 'program' : 'selected';
+  return [
+    { label: t('studio.settings-dialog.take-picture-of'), icon: 'picture', items: [
+      { label: t('studio.settings-dialog.what-is-shown'), checked: of === 'program', run: () => change({ shot: 'program' }) },
+      { label: t('studio.settings-dialog.the-selected-source'), checked: of === 'selected', run: () => change({ shot: 'selected' }) },
+    ] },
+    { label: t('studio.settings-dialog.picture-timer'), icon: 'clock', items: [0, 3, 5, 10].map((n) => ({
+      label: n ? t('studio.settings-dialog.after-seconds-s', { seconds: n }) : t('studio.settings-dialog.at-once'),
+      checked: settings.shotTimer === n,
+      run: () => change({ shotTimer: n }),
+    })) },
+  ];
+}
+
+/** Take Picture: the button, the key, and beside it what it takes and when. */
 export function PictureButton({ s }) {
+  const [menu, setMenu] = useState(null);
   return (
-    <button type="button" className="st-bb st-shoot" data-tip={`${t('studio.shared.take-picture')}${s.pictureKey ? ` (${s.pictureKey})` : ''}`} disabled={s.shotCount != null || !s.settings.folder} onClick={s.takePicture}>
-      <Icon name="picture" size={16} />{s.shotCount != null ? t('studio.shared.in-seconds-s', { seconds: s.shotCount }) : t('common.picture')}
-    </button>
+    <span className="st-bb-split">
+      <button type="button" className="st-bb st-shoot" data-tip={`${t('studio.shared.take-picture')}${s.pictureKey ? ` (${s.pictureKey})` : ''}`} disabled={s.shotCount != null || !s.settings.folder} onClick={s.takePicture}>
+        <Icon name="picture" size={16} />{s.shotCount != null ? t('studio.shared.in-seconds-s', { seconds: s.shotCount }) : t('common.picture')}
+      </button>
+      <button type="button" className="st-bb icon st-shoot-pick" aria-haspopup="menu" aria-label={t('studio.shared.take-picture-of-what-and-when')} data-tip={t('studio.shared.take-picture-of-what-and-when')} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 4}); }}><Icon name="chevronDown" size={11} /></button>
+      {menu ? <Menu x={menu.x} y={menu.y} items={pictureChoices(s.settings, s.change)} onClose={() => setMenu(null)} /> : null}
+    </span>
   );
 }
 

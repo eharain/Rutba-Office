@@ -7230,6 +7230,7 @@ export default {
   "studio.setups-store.rutba-studio-setups": "Rutba Studio setups",
   "studio.shared.in-seconds-s": "In {seconds} s",
   "studio.shared.take-picture": "Take Picture",
+  "studio.shared.take-picture-of-what-and-when": "Take Picture: of what, and when",
   "studio.sharper": "Sharper",
   "studio.smaller-files": "Smaller files",
   "studio.sources-column.air": "It is on air",

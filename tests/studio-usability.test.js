@@ -29,6 +29,7 @@ function screens() {
           "export { studioKeys, KeysDialog } from './apps/desktop/renderer/studio/keys-list.js';",
           "export { StudioSettings } from './apps/desktop/renderer/studio/settings-dialog.js';",
           "export { SetupsButton } from './apps/desktop/renderer/studio/setups-menu.js';",
+          "export { PictureButton, pictureChoices } from './apps/desktop/renderer/studio/shared.js';",
           "export { normaliseStudio } from '@rutba/studio/compositor';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
@@ -263,4 +264,24 @@ test('point 8: the locked Setup button says on the screen why its menu is gone',
   const { t } = await screens();
   assert.equal(t('studio.window.locked-while'), 'locked while recording');
   assert.equal(t('studio.window.kept-opened-window'), 'kept for what opened this window');
+});
+
+test('point 12: what Take Picture takes, and when, are chosen beside its button', async () => {
+  const { PictureButton, pictureChoices } = await screens();
+  const html = renderToStaticMarkup(React.createElement(PictureButton, { s: { settings: SETTINGS, change: noop, takePicture: noop, shotCount: null, pictureKey: 'F8' } }));
+  assert.match(html, /class="st-bb st-shoot"/, 'the button the window checks press is still there');
+  assert.match(html, /class="st-bb icon st-shoot-pick"[^>]*aria-label="Take Picture: of what, and when"/);
+  const changed = [];
+  const items = pictureChoices({ ...SETTINGS, shot: 'program', shotTimer: 3 }, (p) => changed.push(p));
+  assert.deepEqual(items.map((i) => i.label), ['Take Picture of', 'Picture timer']);
+  const [of, timer] = items;
+  assert.deepEqual(of.items.map((i) => [i.label, i.checked]), [['What is shown', true], ['The selected source', false]]);
+  assert.deepEqual(timer.items.map((i) => [i.label, i.checked]), [['At once', false], ['After 3 s', true], ['After 5 s', false], ['After 10 s', false]]);
+  of.items[1].run();
+  timer.items[3].run();
+  assert.deepEqual(changed, [{ shot: 'selected' }, { shotTimer: 10 }]);
+  // The same two settings as in Settings, so both places stay one.
+  const dialog = studio('settings-dialog.js');
+  assert.match(dialog, /change\(\{ shot: v \}\)/);
+  assert.match(dialog, /change\(\{ shotTimer: v \}\)/);
 });
