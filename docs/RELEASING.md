@@ -331,9 +331,12 @@ can be found before people have it.
    carries the same zip, byte for byte, and the download page links
    `https://github.com/eharain/Rutba-Office/releases/latest/download/rutba-office-install.zip`.
    Each time it runs, the script asks GitHub which release is the latest,
-   downloads that release's installer, and starts it only when the file has
-   the SHA-256 GitHub lists for it. `Install-Rutba-Office.cmd /S` passes
-   `/S` to the installer, for a silent install. The download page
+   downloads that release's installer and its signed checksum
+   `Rutba-Office-<version>-win-x64.exe.sha256.txt`, and starts the installer
+   only when the file has the SHA-256 GitHub lists for it and the checksum
+   names that version, that file and that SHA-256 under a good signature by
+   one of the two update keys written into the script. `Install-Rutba-Office.cmd /S`
+   passes `/S` to the installer, for a silent install. The download page
    links the zip as a file of the release and makes none of its own. (In
    2.28.0 the zip was `rutba-office-2.28.0-install.zip`, its script filled
    with that installer's SHA-256.)
@@ -354,14 +357,18 @@ can be found before people have it.
    ```
 
    It reads each installer back from the draft, holds it to `latest.yml`,
-   signs it, uploads the `.sig` beside it and publishes. Nothing is signed
-   while the draft has no install zip, or has one that the workflow did not
-   upload or that is not the fixed zip this build ships. An installed copy
-   installs nothing without a good `.sig`
-   (`apps/desktop/main/update-signature.js`). The key is never put in
-   Actions or in any repository. There are two keys, and each copy accepts
-   either: losing both means no copy can update again, so both are backed
-   up away from this PC. A release can be signed again if a `.sig` is lost.
+   signs it, uploads the `.sig` beside it, writes and uploads the
+   installer's signed checksum `Rutba-Office-<version>-win-x64.exe.sha256.txt`
+   for the install script, and publishes. Nothing is signed while the draft
+   has no install zip, or has one that the workflow did not upload or that
+   is not the fixed zip this build ships, or while GitHub lists a SHA-256 for
+   the installer that is not the file's. An installed copy installs nothing
+   without a good `.sig` (`apps/desktop/main/update-signature.js`), and the
+   install script runs nothing without a good checksum. The key is never put
+   in Actions or in any repository. There are two keys, and each copy and
+   the install script accept either: losing both means no copy can update
+   again, so both are backed up away from this PC. A release can be signed
+   again if a `.sig` or the checksum is lost.
 
    Steps 3 and 4 can leave the tag out: push `main` and `dev`, then
    `gh workflow run release.yml --ref main`. The release then makes the

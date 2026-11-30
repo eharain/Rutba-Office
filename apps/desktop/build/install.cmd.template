@@ -13,19 +13,27 @@ rem   1. asks GitHub which release of Rutba Office is the latest, and reads
 rem      that release's version and the SHA-256 GitHub lists for its installer;
 rem   2. downloads that installer, the one https://office.rutba.io/download
 rem      links to, from the project's release on GitHub, into your temporary
-rem      folder;
+rem      folder, with the checksum the makers of Rutba Office signed for it;
 rem   3. checks the file against that SHA-256 and stops if they differ;
-rem   4. starts that installer, the same one the download button gives you;
-rem   5. removes what it downloaded once the installer has closed.
+rem   4. checks the signed checksum: it must name this version, this file and
+rem      this SHA-256, and its signature must be good under one of the two
+rem      public keys at the end of this script, the keys every installed copy
+rem      of Rutba Office checks its updates with. GitHub holds neither private
+rem      key, so this shows the file is the one the makers signed, and not
+rem      only the one GitHub lists. It stops if the signature is not good;
+rem   5. starts that installer, the same one the download button gives you;
+rem   6. removes what it downloaded once the installer has closed.
 rem
 rem It asks afresh each time it runs, so it never installs an old version.
 rem It changes no Windows setting and turns no protection off.
 rem Source of Rutba Office: https://github.com/eharain/Rutba-Office
 
+set "SELF=%~f0"
 set "API=https://api.github.com/repos/eharain/Rutba-Office/releases/latest"
 set "DIR=%TEMP%\rutba-office-install"
 set "JSON=%DIR%\latest.json"
 set "INFO=%DIR%\latest.txt"
+set "SIGNED=%DIR%\signed.txt"
 set "CURL=%SystemRoot%\System32\curl.exe"
 set "CERTUTIL=%SystemRoot%\System32\certutil.exe"
 set "FINDSTR=%SystemRoot%\System32\findstr.exe"
@@ -54,7 +62,7 @@ if not exist "%PS%" goto :no_tools
 
 if not exist "%DIR%" mkdir "%DIR%"
 if not exist "%DIR%" goto :no_folder
-del /q "%JSON%" "%INFO%" >nul 2>nul
+del /q "%JSON%" "%INFO%" "%SIGNED%" >nul 2>nul
 
 echo Asking GitHub for the latest release
 "%CURL%" -fsSL --retry 3 -H "Accept: application/vnd.github+json" -o "%JSON%" "%API%"
@@ -83,8 +91,14 @@ if not "%SHA256:~64,1%"=="" goto :odd_answer
 set "FILE=Rutba-Office-%VERSION%-win-x64.exe"
 set "URL=https://github.com/eharain/Rutba-Office/releases/download/v%VERSION%/%FILE%"
 set "OUT=%DIR%\%FILE%"
+set "SUMS=%DIR%\%FILE%.sha256.txt"
 
 echo The latest release is %VERSION%
+echo Downloading the signed checksum of %FILE%
+"%CURL%" -fsSL --retry 3 -o "%SUMS%" "%URL%.sha256.txt"
+if errorlevel 1 goto :no_checksum
+if not exist "%SUMS%" goto :no_checksum
+
 echo Downloading %FILE%
 "%CURL%" -fL --retry 3 --progress-bar -o "%OUT%" "%URL%"
 if errorlevel 1 goto :no_download
@@ -97,8 +111,22 @@ if not defined GOT goto :bad_file
 set "GOT=%GOT: =%"
 if /i not "%GOT%"=="%SHA256%" goto :bad_file
 
-if defined SILENT echo The file matches. Installing silently; this window waits until it has finished.
-if not defined SILENT echo The file matches. Starting the installer; this window waits until it closes.
+rem The signature check is the Windows PowerShell at the end of this file,
+rem after the line :signature_check. The next line but one reads it from this
+rem file and runs it. It writes the SHA-256 it found signed to signed.txt in
+rem the temporary folder, and only when the signature is good.
+echo Checking the signature of the checksum
+"%PS%" -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; $s = [IO.File]::ReadAllText($env:SELF); $m = [regex]::Match($s, '(?ms)^:signature_check\r?\n(.*)\z'); if (-not $m.Success) { exit 9 }; & ([scriptblock]::Create($m.Groups[1].Value)); exit 9"
+if errorlevel 1 goto :not_signed
+if not exist "%SIGNED%" goto :not_signed
+"%FINDSTR%" /v /r /x "[0-9a-f]*" "%SIGNED%" >nul 2>nul
+if not errorlevel 1 goto :not_signed
+set "VOUCHED="
+for /f "usebackq delims=" %%L in ("%SIGNED%") do if not defined VOUCHED set "VOUCHED=%%L"
+if not "%VOUCHED%"=="%SHA256%" goto :not_signed
+
+if defined SILENT echo The file matches and its checksum is signed. Installing silently; this window waits until it has finished.
+if not defined SILENT echo The file matches and its checksum is signed. Starting the installer; this window waits until it closes.
 start "" /wait "%OUT%" %SILENT%
 set "CODE=%ERRORLEVEL%"
 call :tidy
@@ -109,7 +137,8 @@ exit /b %CODE%
 
 :tidy
 if defined OUT del /q "%OUT%" >nul 2>nul
-del /q "%JSON%" "%INFO%" >nul 2>nul
+if defined SUMS del /q "%SUMS%" >nul 2>nul
+del /q "%JSON%" "%INFO%" "%SIGNED%" >nul 2>nul
 rmdir "%DIR%" >nul 2>nul
 exit /b 0
 
@@ -151,6 +180,12 @@ echo Use the download button at https://office.rutba.io/download
 call :tidy
 exit /b 1
 
+:no_checksum
+echo The signed checksum of %FILE% could not be downloaded, so nothing was.
+echo Check the connection and run this again, or use https://office.rutba.io/download
+call :tidy
+exit /b 1
+
 :no_download
 echo The download did not finish. Check the connection and run this again.
 call :tidy
@@ -163,3 +198,138 @@ echo Got      %GOT%
 call :tidy
 echo Nothing was installed. Try again, or use https://office.rutba.io/download
 exit /b 1
+
+:not_signed
+echo The checksum of %FILE% is not signed by the makers of Rutba Office,
+echo or it does not name this file, so the file was not run.
+call :tidy
+echo Nothing was installed. Use https://office.rutba.io/download
+exit /b 1
+
+rem Every way through the script ends at an exit /b above this line, so cmd
+rem never runs what follows. It is Windows PowerShell 5.1, which the line
+rem after "echo Checking the signature of the checksum" runs. It checks an
+rem Ed25519 signature (RFC 8032) with the arithmetic written out below, since
+rem the .NET that comes with Windows has no Ed25519 of its own.
+:signature_check
+$ErrorActionPreference = 'Stop'
+
+# The public halves of the two update keys, as every installed copy holds
+# them (apps/desktop/main/update-signature.js). Either one may sign.
+$keys = @(
+  'MCowBQYDK2VwAyEAmrWY1Hy8mJmgCEYIJ/JpRb2qO98h3Lcb2l14XJkytsk=',
+  'MCowBQYDK2VwAyEAon9gQlBB+rusUwVXhIXcwzZc3hiqBGjtiQx3HNc4WnA='
+)
+
+# The values cmd read, held to their shapes once more.
+$v = [string]$env:VERSION
+$f = [string]$env:FILE
+$want = [string]$env:SHA256
+if ($v -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { exit 2 }
+if ($f -cne ('Rutba-Office-' + $v + '-win-x64.exe')) { exit 2 }
+if ($want -cnotmatch '^[0-9a-f]{64}$') { exit 2 }
+
+# The SHA-256 of the file that was downloaded, worked out here again.
+$hasher = New-Object Security.Cryptography.SHA256CryptoServiceProvider
+$stream = [IO.File]::OpenRead($env:OUT)
+try { $digest = $hasher.ComputeHash($stream) } finally { $stream.Dispose() }
+$sha256 = -join ($digest | ForEach-Object { $_.ToString('x2') })
+if ($sha256 -cne $want) { exit 3 }
+
+# The checksum file: these words exactly, then one line with the signature.
+$words = "Rutba Office installer checksum`nversion: $v`nfile: $f`nsha256: $sha256`n"
+$bytes = [IO.File]::ReadAllBytes($env:SUMS)
+if ($bytes.Length -gt 1024) { exit 4 }
+$text = [Text.Encoding]::ASCII.GetString($bytes)
+if (-not $text.StartsWith($words, [StringComparison]::Ordinal)) { exit 4 }
+if ($text.Substring($words.Length) -cnotmatch '^signature: ([A-Za-z0-9+/]{86}==)\n\z') { exit 4 }
+$signature = [Convert]::FromBase64String($Matches[1])
+$message = [Text.Encoding]::ASCII.GetBytes($words)
+
+# Ed25519 over the field of 2^255 - 19, in extended coordinates.
+Add-Type -AssemblyName System.Numerics
+$P = [Numerics.BigInteger]::Pow(2, 255) - 19
+$L = [Numerics.BigInteger]::Pow(2, 252) + [Numerics.BigInteger]::Parse('27742317777372353535851937790883648493')
+function Get-Mod($a, $m) { $r = $a % $m; if ($r.Sign -lt 0) { $r += $m }; $r }
+function Get-Inverse($a) { [Numerics.BigInteger]::ModPow($a, $P - 2, $P) }
+$D = Get-Mod ([Numerics.BigInteger]-121665 * (Get-Inverse 121666)) $P
+$D2 = Get-Mod ($D * 2) $P
+$SqrtM1 = [Numerics.BigInteger]::ModPow(2, ($P - 1) / 4, $P)
+function Get-Number([byte[]]$b) {
+  $x = New-Object byte[] ($b.Length + 1)
+  [Array]::Copy($b, $x, $b.Length)
+  [Numerics.BigInteger]::new($x)
+}
+function Add-Point($p1, $p2) {
+  $a = Get-Mod (($p1[1] - $p1[0]) * ($p2[1] - $p2[0])) $P
+  $b = Get-Mod (($p1[1] + $p1[0]) * ($p2[1] + $p2[0])) $P
+  $c = Get-Mod ($p1[3] * $D2 * $p2[3]) $P
+  $d = Get-Mod ($p1[2] * 2 * $p2[2]) $P
+  $e = $b - $a; $g = $d + $c; $h = $b + $a; $k = $d - $c
+  @((Get-Mod ($e * $k) $P), (Get-Mod ($g * $h) $P), (Get-Mod ($k * $g) $P), (Get-Mod ($e * $h) $P))
+}
+function Get-Multiple($s, $pt) {
+  $q = @([Numerics.BigInteger]::Zero, [Numerics.BigInteger]::One, [Numerics.BigInteger]::One, [Numerics.BigInteger]::Zero)
+  while ($s.Sign -gt 0) {
+    if (-not $s.IsEven) { $q = Add-Point $q $pt }
+    $pt = Add-Point $pt $pt
+    $s = $s -shr 1
+  }
+  $q
+}
+function Get-Point([byte[]]$bytes) {
+  $b = [byte[]]$bytes.Clone()
+  $odd = ($b[31] -shr 7) -band 1
+  $b[31] = $b[31] -band 127
+  $y = Get-Number $b
+  if ($y -ge $P) { return $null }
+  $u = Get-Mod ($y * $y - 1) $P
+  $w = Get-Mod ($D * $y * $y + 1) $P
+  $x2 = Get-Mod ($u * (Get-Inverse $w)) $P
+  $x = [Numerics.BigInteger]::ModPow($x2, ($P + 3) / 8, $P)
+  if ((Get-Mod ($x * $x - $x2) $P).Sign -ne 0) { $x = Get-Mod ($x * $SqrtM1) $P }
+  if ((Get-Mod ($x * $x - $x2) $P).Sign -ne 0) { return $null }
+  if ($x.IsZero -and $odd -eq 1) { return $null }
+  if ($x.IsEven -eq ($odd -eq 1)) { $x = $P - $x }
+  @($x, $y, [Numerics.BigInteger]::One, (Get-Mod ($x * $y) $P))
+}
+function Get-Encoding($pt) {
+  $zi = Get-Inverse $pt[2]
+  $x = Get-Mod ($pt[0] * $zi) $P
+  $y = Get-Mod ($pt[1] * $zi) $P
+  $b = $y.ToByteArray()
+  $out = New-Object byte[] 32
+  [Array]::Copy($b, $out, [Math]::Min($b.Length, 32))
+  if (-not $x.IsEven) { $out[31] = $out[31] -bor 128 }
+  $out
+}
+$Bx = [Numerics.BigInteger]::Parse('15112221349535400772501151409588531511454012693041857206046113283949847762202')
+$By = [Numerics.BigInteger]::Parse('46316835694926478169428394003475163141307993866256225615783033603165251855960')
+$Base = @($Bx, $By, [Numerics.BigInteger]::One, (Get-Mod ($Bx * $By) $P))
+function Test-Signature([byte[]]$pub, [byte[]]$msg, [byte[]]$sig) {
+  if ($pub.Length -ne 32 -or $sig.Length -ne 64) { return $false }
+  $A = Get-Point $pub
+  if ($null -eq $A) { return $false }
+  $R = [byte[]]$sig[0..31]
+  $S = Get-Number ([byte[]]$sig[32..63])
+  if ($S -ge $L) { return $false }
+  $sha512 = New-Object Security.Cryptography.SHA512CryptoServiceProvider
+  $hash = Get-Mod (Get-Number $sha512.ComputeHash([byte[]]($R + $pub + $msg))) $L
+  $minusA = @((Get-Mod (-$A[0]) $P), $A[1], $A[2], (Get-Mod (-$A[3]) $P))
+  $check = Get-Encoding (Add-Point (Get-Multiple $S $Base) (Get-Multiple $hash $minusA))
+  for ($i = 0; $i -lt 32; $i++) { if ($check[$i] -ne $R[$i]) { return $false } }
+  $true
+}
+
+# An Ed25519 public key as the keys above write it: 12 bytes that say so, then the key.
+$spki = [byte[]](0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
+$good = $false
+foreach ($key in $keys) {
+  $der = [Convert]::FromBase64String($key)
+  if ($der.Length -ne 44) { exit 5 }
+  for ($i = 0; $i -lt 12; $i++) { if ($der[$i] -ne $spki[$i]) { exit 5 } }
+  if (Test-Signature ([byte[]]$der[12..43]) $message $signature) { $good = $true; break }
+}
+if (-not $good) { exit 6 }
+Set-Content -LiteralPath $env:SIGNED -Value $sha256 -Encoding Ascii
+exit 0

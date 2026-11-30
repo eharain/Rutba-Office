@@ -51,7 +51,9 @@
 //      from the draft, did not come from the release workflow, or is not the
 //      fixed zip this build ships, byte for byte: its script asks GitHub for
 //      the latest release and names no installer, so it is held to its own
-//      bytes (installZipProblems).
+//      bytes (installZipProblems). Signing also writes the installer's signed
+//      checksum, <installer>.sha256.txt, which that script checks under the
+//      public update keys before it runs anything (installChecksumText).
 //
 // A release already published is never changed: what is missing is uploaded to
 // it and it is checked the same way, and a file there that is not the one built
@@ -75,7 +77,7 @@ import { UPDATE_KEYS, signedWords, signatureHolds } from '../apps/desktop/main/u
 import { contractLeftCore, CONTRACT } from '../apps/desktop/build/write-left-core.js';
 import { verifyFeed, acceptFeed } from '../packages/office-shell/src/electron/addons-compat.js';
 import { releaseUrl } from '../apps/desktop/main/addons-download.js';
-import { installerName, installZipName, installZipProblems } from '../apps/desktop/build/write-install-zip.js';
+import { installerName, installZipName, installZipProblems, installChecksumName, installChecksumWords, installChecksumText, installChecksumHolds } from '../apps/desktop/build/write-install-zip.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OWNER = 'eharain';
@@ -476,6 +478,8 @@ export async function signAndPublish({ client, tag, sign, commit = null, keys = 
       const wrong = installZipProblems({ zip: await client.downloadAsset(release, byName.get(installZipName)) });
       if (wrong.length) throw new Error(`${wrong.join('; ')}: nothing was signed`);
     }
+    // The script runs nothing without the installer's signed checksum, which is written below for the installer the feed names.
+    if (!installers.some((f) => fileOf(f) === mainInstaller)) throw new Error(`latest.yml does not name ${mainInstaller}, so its checksum could not be signed and the install script would refuse it: nothing was signed`);
   }
   // An app pack is signed with the same key: the key the release workflow holds is not enough to put code on a person's computer.
   const packs = listed.filter((a) => /\.pack$/i.test(a.name));
@@ -494,6 +498,30 @@ export async function signAndPublish({ client, tag, sign, commit = null, keys = 
       fetched.delete(file);
       const sha512 = sha512Of(bytes);
       if (sha512 !== f.sha512) throw new Error(`${file} in the release is not what latest.yml says it is`);
+      // The command-line install's signed checksum of the main installer, which the fixed script checks
+      // under the public update keys before it runs anything (apps/desktop/build/install.cmd.template).
+      if (file === mainInstaller) {
+        const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+        // The script checks the SHA-256 GitHub lists first: where GitHub lists one, it is this file's.
+        const listed = /^sha256:([0-9a-f]{64})$/.exec(byName.get(file)?.digest || '');
+        if (listed && listed[1] !== sha256) throw new Error(`GitHub lists another SHA-256 for ${file} than the file it gives, so the install script would refuse it: nothing was signed`);
+        const name = installChecksumName(version);
+        const have = byName.get(name);
+        if (have && installChecksumHolds({ text: await client.downloadAsset(release, have), version, sha256, keys })) {
+          log(`${name} is already good`);
+        } else {
+          const words = installChecksumWords({ version, sha256 });
+          const signature = sign(words);
+          if (!signatureHolds(words, signature, keys)) throw new Error(`this key is not one the program trusts, so the install script would refuse ${file}`);
+          const text = installChecksumText({ version, sha256, signature });
+          if (!installChecksumHolds({ text, version, sha256, keys })) throw new Error(`${name} as written is not one the install script takes`);
+          if (have) await client.deleteAsset(release, have);
+          const out = path.join(scratch, name);
+          fs.writeFileSync(out, text);
+          await client.uploadAsset(release, name, out, fs.statSync(out).size);
+          log(`signed the checksum of ${file}`);
+        }
+      }
       const words = signedWords({ version, file, sha512 });
       if (await stillGood(`${file}.sig`, words)) continue;
       const text = sign(words);

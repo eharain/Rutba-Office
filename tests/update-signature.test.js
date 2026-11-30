@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { UPDATE_KEYS, signedWords, sha512OfFile, signatureHolds, whyNotOurs, guardDownloads, installerIn, signatureAddress } from '../apps/desktop/main/update-signature.js';
 import { sha512Of, signAndPublish, publishRelease, parseFeed } from '../tools/publish-release.js';
-import { installZip, installZipName } from '../apps/desktop/build/write-install-zip.js';
+import { installZip, installZipName, installChecksumName, installChecksumHolds, sha256Of } from '../apps/desktop/build/write-install-zip.js';
 import { FEED_WORDS } from '../packages/office-shell/src/electron/addons-compat.js';
 import { canonical } from '../packages/office-shell/src/electron/packs.js';
 
@@ -172,10 +172,27 @@ const signer = (key) => (words) => sign(key, words);
 test('signing: the installer is read back from the draft, signed, and only then published', async () => {
   const gh = draftOnGitHub();
   await signAndPublish({ client: gh.client, tag: TAG, sign: signer(main.key), keys: KEYS, log: quiet });
-  assert.deepEqual(gh.calls.map((c) => c.split(' ')[0]), ['upload', 'update']);
+  assert.deepEqual(gh.calls, [`upload ${installChecksumName(VERSION)}`, `upload ${FILE}.sig`, 'update {"draft":false,"tag_name":"v2.25.0"}']);
   assert.equal(gh.release.draft, false);
   const text = gh.assets.get(`${FILE}.sig`).bytes.toString();
   assert.equal(signatureHolds(signedWords({ version: VERSION, file: FILE, sha512: sha512Of(Buffer.from('the installer')) }), text, KEYS), true);
+  // The command-line install's checksum, signed with the same key, which the fixed script checks before it runs anything.
+  const sums = gh.assets.get(installChecksumName(VERSION)).bytes;
+  assert.equal(installChecksumHolds({ text: sums, version: VERSION, sha256: sha256Of(Buffer.from('the installer')), keys: KEYS }), true);
+  assert.equal(installChecksumHolds({ text: sums, version: VERSION, sha256: sha256Of(Buffer.from('another file')), keys: KEYS }), false);
+  assert.match(sums.toString(), new RegExp(`^Rutba Office installer checksum\nversion: ${VERSION}\nfile: ${FILE}\nsha256: ${sha256Of(Buffer.from('the installer'))}\nsignature: [A-Za-z0-9+/]{86}==\n$`.replace(/\./g, '\\.')));
+});
+
+test('signing: an installer whose SHA-256 GitHub lists as another is not signed or published, since the install script would refuse it', async () => {
+  const gh = draftOnGitHub();
+  gh.assets.get(FILE).digest = `sha256:${sha256Of(Buffer.from('another file'))}`;
+  await assert.rejects(signAndPublish({ client: gh.client, tag: TAG, sign: signer(main.key), keys: KEYS, log: quiet }), /GitHub lists another SHA-256 for .* nothing was signed/);
+  assert.deepEqual(gh.calls, []);
+  assert.equal(gh.release.draft, true);
+  const same = draftOnGitHub();
+  same.assets.get(FILE).digest = `sha256:${sha256Of(Buffer.from('the installer'))}`;
+  await signAndPublish({ client: same.client, tag: TAG, sign: signer(main.key), keys: KEYS, log: quiet });
+  assert.equal(same.release.draft, false);
 });
 
 test('signing: an installer that is not what the feed says is not signed or published', async () => {
@@ -241,10 +258,16 @@ test('a lost signature can be put back on a published release, and a good one is
   const gh = draftOnGitHub({ draft: false });
   await signAndPublish({ client: gh.client, tag: TAG, sign: signer(main.key), keys: KEYS, log: quiet });
   await signAndPublish({ client: gh.client, tag: TAG, sign: signer(recovery.key), keys: KEYS, log: quiet });
-  assert.deepEqual(gh.calls.map((c) => c.split(' ')[0]), ['upload']);
+  assert.deepEqual(gh.calls, [`upload ${installChecksumName(VERSION)}`, `upload ${FILE}.sig`]);
   gh.assets.get(`${FILE}.sig`).bytes = Buffer.from('spoiled');
   await signAndPublish({ client: gh.client, tag: TAG, sign: signer(recovery.key), keys: KEYS, log: quiet });
-  assert.deepEqual(gh.calls.map((c) => c.split(' ')[0]), ['upload', 'delete', 'upload']);
+  assert.deepEqual(gh.calls.slice(2), [`delete ${FILE}.sig`, `upload ${FILE}.sig`]);
+  // The checksum the same: a good one stays, a spoiled one is signed again.
+  const sums = gh.assets.get(installChecksumName(VERSION));
+  sums.bytes = Buffer.from(sums.bytes.toString().replace(/signature: ./, (s) => (s.endsWith('A') ? 'signature: B' : 'signature: A')));
+  await signAndPublish({ client: gh.client, tag: TAG, sign: signer(recovery.key), keys: KEYS, log: quiet });
+  assert.deepEqual(gh.calls.slice(4), [`delete ${installChecksumName(VERSION)}`, `upload ${installChecksumName(VERSION)}`]);
+  assert.equal(installChecksumHolds({ text: gh.assets.get(installChecksumName(VERSION)).bytes, version: VERSION, sha256: sha256Of(Buffer.from('the installer')), keys: KEYS }), true);
 });
 
 test('signing refuses a draft built from another commit, and says which', async () => {

@@ -24,8 +24,8 @@
 // And on Windows the command-line install is written beside the installer
 // (build/write-install-zip.js): a zip holding the one fixed script that asks
 // GitHub for the latest release, fetches its installer, checks it against its
-// SHA-256 and starts it. It goes up as a file of the release, and a build that
-// cannot make it stops.
+// SHA-256 and its signed checksum, and starts it. It goes up as a file of the
+// release, and a build that cannot make it stops.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
