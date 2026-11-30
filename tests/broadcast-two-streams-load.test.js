@@ -279,7 +279,9 @@ test('the second stream turned on and off many times on a busy computer never st
     assert.ok(bStarts.filter((s) => s === 'config key').length >= 6, `most of the second stream's connections were sent pictures: ${detail}`);
     assert.equal(bConns.filter((c) => !c.closedAt).length, 0, `every connection of the second stream is closed once it is off: ${detail}`);
     assert.equal(bNow, undefined, `the second stream is off the broadcast at the end: ${detail}`);
-    assert.ok(bConns.filter((c) => c.publishedAt).every((c) => c.commands.includes('FCUnpublish')), `each published connection of the second is unpublished: ${detail}`);
+    // Unpublished politely once live (it was sent pictures). One turned off between asking to publish and the
+    // server's answer is not live yet, and is closed without it (packages/stream/src/rtmp.js close).
+    assert.ok(bConns.filter((c) => c.video.length).every((c) => c.commands.includes('FCUnpublish')), `each connection of the second that went live is unpublished: ${detail}`);
   } finally {
     await session?.end().catch(() => {});
     await stopLoad();
