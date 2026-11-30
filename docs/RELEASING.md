@@ -332,7 +332,8 @@ can be found before people have it.
    `https://github.com/eharain/Rutba-Office/releases/latest/download/rutba-office-install.zip`.
    Each time it runs, the script asks GitHub which release is the latest,
    downloads that release's installer, and starts it only when the file has
-   the SHA-256 GitHub lists for it. The download page
+   the SHA-256 GitHub lists for it. `Install-Rutba-Office.cmd /S` passes
+   `/S` to the installer, for a silent install. The download page
    links the zip as a file of the release and makes none of its own. (In
    2.28.0 the zip was `rutba-office-2.28.0-install.zip`, its script filled
    with that installer's SHA-256.)

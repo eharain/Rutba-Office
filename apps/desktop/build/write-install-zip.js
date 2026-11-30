@@ -18,6 +18,8 @@
 // and https://github.com/eharain/Rutba-Office/releases/latest/download/rutba-office-install.zip
 // is one address that always gives it.
 //
+// The script takes /S, passed to the installer, for a silent install (S7).
+//
 // The script is plain ASCII with CRLF line ends (cmd reads labels wrongly with
 // LF); the template is LF on disk. The zip's entry has a fixed date, so the
 // zip is the same bytes on every build, and what is signed and published can

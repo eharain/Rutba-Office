@@ -3,10 +3,11 @@
 // From 2.29.0 the build makes rutba-office-install.zip, the same bytes for every release, and it goes up
 // as a file of the release, for office.rutba.io/download to link. The zip holds one fixed script,
 // Install-Rutba-Office.cmd, which asks GitHub for the latest release each time it runs (S22), downloads
-// that installer, stops unless the file has the SHA-256 GitHub lists, and starts it. cmd runs the
-// script on a person's computer, so its bytes are held here, and a release is not signed unless its
-// zip is this one (tests/update-signature.test.js). On Windows the script itself is run against a
-// stand-in for GitHub on this computer, the installer's start replaced by a line that says so.
+// that installer, stops unless the file has the SHA-256 GitHub lists, and starts it, silently with /S
+// (S7). cmd runs the script on a person's computer, so its bytes are held here, and a release is not
+// signed unless its zip is this one (tests/update-signature.test.js). On Windows the script itself is
+// run against a stand-in for GitHub on this computer, the installer's start replaced by a line that
+// says so.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -39,9 +40,12 @@ test('the script is the template exactly, plain ASCII, with the line ends cmd re
   assert.match(text, /set "API=https:\/\/api\.github\.com\/repos\/eharain\/Rutba-Office\/releases\/latest"\r\n/);
   // It stops unless the file has the SHA-256 GitHub lists.
   assert.match(text, /if \/i not "%GOT%"=="%SHA256%" goto :bad_file\r\n/);
-  // The installer starts after the check and only there.
+  // The installer starts after the check and only there, with /S when the person asked for it (S7).
   assert.equal(text.match(/^start .*$/gm).length, 1);
-  assert.ok(text.indexOf('start "" /wait "%OUT%"\r\n') > text.indexOf('goto :bad_file'));
+  assert.ok(text.indexOf('start "" /wait "%OUT%" %SILENT%') > text.indexOf('goto :bad_file'));
+  assert.match(text, /if \/i not "%~1"=="\/S" goto :bad_switch\r\nif not "%~2"=="" goto :bad_switch\r\nset "SILENT=\/S"\r\n/);
+  // A refused switch stops before anything is asked or downloaded.
+  assert.ok(text.indexOf('goto :bad_switch') < text.indexOf('"%CURL%"'));
 });
 
 test('cmd finds each label it goes to once', () => {
@@ -151,7 +155,7 @@ async function run({ installer, listed, tag, args = [] } = {}) {
     const script = installScript().toString('latin1')
       .replaceAll('https://api.github.com/repos/eharain/Rutba-Office/releases/latest', `${server.base}/api/latest`)
       .replaceAll('https://github.com/eharain/Rutba-Office/releases/download/v', `${server.base}/download/v`)
-      .replace('start "" /wait "%OUT%"', 'echo START [] %OUT%');
+      .replace('start "" /wait "%OUT%" %SILENT%', 'echo START [%SILENT%] %OUT%');
     assert.doesNotMatch(script, /api\.github\.com|https:\/\/github\.com\/eharain\/Rutba-Office\/releases\/download/, 'every address is the stand-in');
     const file = path.join(work, installScriptName);
     fs.writeFileSync(file, script, 'latin1');
@@ -171,21 +175,27 @@ async function run({ installer, listed, tag, args = [] } = {}) {
   }
 }
 
-test('run on Windows: the latest release is fetched, the check passes, and the installer starts', { skip: !canRun && 'needs Windows, its curl and Windows PowerShell' }, async () => {
-  const plain = await run();
-  assert.equal(plain.code, 0, plain.out);
-  assert.match(plain.out, /The latest release is 2\.29\.0/);
-  assert.match(plain.out, /The file matches\./);
-  assert.deepEqual(plain.left, [], 'nothing left behind');
+test('run on Windows: the latest release is fetched, the check passes, and the installer starts, silently with /S', { skip: !canRun && 'needs Windows, its curl and Windows PowerShell' }, async () => {
+  const [plain, silent] = await Promise.all([run(), run({ args: ['/S'] })]);
+  for (const r of [plain, silent]) {
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /The latest release is 2\.29\.0/);
+    assert.match(r.out, /The file matches\./);
+    assert.deepEqual(r.left, [], 'nothing left behind');
+  }
   assert.match(plain.out, /START \[\] .*rutba-office-install\\Rutba-Office-2\.29\.0-win-x64\.exe/);
+  assert.match(silent.out, /START \[\/S\] /);
+  assert.match(silent.out, /Installing silently/);
   assert.deepEqual(plain.asked, ['/api/latest', `/download/v${VERSION}/${installerName(VERSION)}`]);
 });
 
-test('run on Windows: a file GitHub does not list, or an odd answer, starts nothing', { skip: !canRun && 'needs Windows, its curl and Windows PowerShell' }, async () => {
+test('run on Windows: a file GitHub does not list, an odd answer or a switch it does not know starts nothing', { skip: !canRun && 'needs Windows, its curl and Windows PowerShell' }, async () => {
   const cases = {
     'not the file listed': [{ installer: Buffer.from('a changed installer'), listed: SHA }, /does not match the SHA-256 GitHub lists for it/],
     // The PM's checks of GitHub's answer stand: a tag with a command joined to it runs nothing of it.
     'an odd tag': [{ tag: `v${VERSION}&echo JOINED` }, /GitHub's answer was not what this script expects/],
+    'a switch it does not know': [{ args: ['/D=C:\\x'] }, /takes one switch at most, \/S/],
+    'two switches': [{ args: ['/S', '/S'] }, /takes one switch at most, \/S/],
   };
   const results = await Promise.all(Object.values(cases).map(([given]) => run(given)));
   Object.keys(cases).forEach((name, i) => {
@@ -195,4 +205,6 @@ test('run on Windows: a file GitHub does not list, or an odd answer, starts noth
     assert.doesNotMatch(r.out, /START \[|JOINED/, `${name}: nothing started`);
     assert.deepEqual(r.left, [], `${name}: nothing left behind`);
   });
+  // A switch it does not know stops before GitHub is asked anything.
+  assert.deepEqual(results[Object.keys(cases).indexOf('a switch it does not know')].asked, []);
 });

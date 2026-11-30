@@ -2,6 +2,12 @@
 setlocal EnableExtensions DisableDelayedExpansion
 rem Rutba Office: install the latest release from the command line on Windows.
 rem
+rem   Install-Rutba-Office.cmd       installs with the installer's own pages
+rem   Install-Rutba-Office.cmd /S    installs silently, with no pages and no
+rem                                  questions, for a person who looks after
+rem                                  many computers: for this Windows account,
+rem                                  or over a copy for all users already there
+rem
 rem What this does, in order:
 rem   1. asks GitHub which release of Rutba Office is the latest, and reads
 rem      that release's version and the SHA-256 GitHub lists for its installer;
@@ -24,6 +30,15 @@ set "CURL=%SystemRoot%\System32\curl.exe"
 set "CERTUTIL=%SystemRoot%\System32\certutil.exe"
 set "FINDSTR=%SystemRoot%\System32\findstr.exe"
 set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+
+rem One switch at most: /S, which goes to the installer as /S. Nothing else
+rem typed after the script's name reaches the installer.
+set "SILENT="
+if "%~1"=="" goto :switches_read
+if /i not "%~1"=="/S" goto :bad_switch
+if not "%~2"=="" goto :bad_switch
+set "SILENT=/S"
+:switches_read
 
 echo.
 echo Rutba Office
@@ -82,8 +97,9 @@ if not defined GOT goto :bad_file
 set "GOT=%GOT: =%"
 if /i not "%GOT%"=="%SHA256%" goto :bad_file
 
-echo The file matches. Starting the installer; this window waits until it closes.
-start "" /wait "%OUT%"
+if defined SILENT echo The file matches. Installing silently; this window waits until it has finished.
+if not defined SILENT echo The file matches. Starting the installer; this window waits until it closes.
+start "" /wait "%OUT%" %SILENT%
 set "CODE=%ERRORLEVEL%"
 call :tidy
 echo.
@@ -96,6 +112,13 @@ if defined OUT del /q "%OUT%" >nul 2>nul
 del /q "%JSON%" "%INFO%" >nul 2>nul
 rmdir "%DIR%" >nul 2>nul
 exit /b 0
+
+:bad_switch
+echo This script takes one switch at most, /S, to install silently:
+echo   Install-Rutba-Office.cmd       installs with the installer's own pages
+echo   Install-Rutba-Office.cmd /S    installs silently
+echo Nothing was downloaded or installed.
+exit /b 1
 
 :no_64bit
 echo Rutba Office needs 64-bit Windows, and this computer runs 32-bit Windows.
