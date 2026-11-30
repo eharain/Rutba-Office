@@ -89,3 +89,15 @@ test('a bank CSV opens with its dates as dates, and saves as it was', () => {
   assert.equal(fs.readFileSync(p, 'utf8'), text, 'the same file back');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a file of hundreds of thousands of rows has its dates read, and its widest row counts (R8)', () => {
+  // 2.29.0's first candidate spread every row into Math.max to find the widest, which overflows the
+  // stack at about 125,000 rows: such a file did not open at all.
+  const rows = Array.from({ length: 300_000 }, (_, i) => [i % 2 ? '02/12/2026' : 'text']);
+  rows.push(['13/02/2026', 'x', '25/12/2026']);
+  const found = delimitedDates(rows, { order: 'dmy' });
+  assert.equal(found.at(1, 0).value, DEC_2);
+  assert.equal(found.at(rows.length - 1, 0).value, 46066);
+  assert.equal(found.at(rows.length - 1, 2).value, 46381, 'the third field, only in the last row, is read too');
+  assert.equal(found.at(0, 0), null);
+});

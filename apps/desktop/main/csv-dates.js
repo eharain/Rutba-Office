@@ -56,7 +56,10 @@ function formatOf(first, sep, second, dayFirst) {
  * @param {{ order?: 'dmy'|'mdy'|'ymd'|null }} [opts] the region's order; this computer's when not given
  */
 export function delimitedDates(rows, { order = dateOrderOf() } = {}) {
-  const width = Math.max(0, ...rows.map((r) => r.length));
+  // A loop, not Math.max(...rows): spreading a file of some 125,000 rows or
+  // more as arguments overflows the stack, and the file does not open.
+  let width = 0;
+  for (const r of rows) if (r.length > width) width = r.length;
   const dayFirstOf = [];
   for (let c = 0; c < width; c++) {
     let firstOver = false;
