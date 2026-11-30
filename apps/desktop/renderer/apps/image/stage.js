@@ -15,12 +15,14 @@
 //
 // A layer just inserted is placed by the next press on the picture: dragged
 // out to its place and size, or put where a plain click lands at the size it
-// came in. Esc, or a press on the layer itself, leaves it in the middle.
+// came in. Esc, or a press on the layer itself, leaves it in the middle. A
+// text box is placed the same way, its width dragged out, and is then typed
+// in (S26).
 
 import React, { useEffect, useRef, useState } from 'react';
-import { boxHandles, resizeBox, outerBox, snapLines, snapMove, handleLines, boxFractions, nudgeOf, placedBox, FREE_BOX_TYPES } from './geometry.js';
+import { boxHandles, resizeBox, outerBox, snapLines, snapMove, handleLines, boxFractions, nudgeOf, placedBox, placedTextBox, FREE_BOX_TYPES } from './geometry.js';
 import { t } from '@rutba/office-ui';
-import { layerBounds, layerHandles, scaleFromDrag, resizePatch, wordArtResize } from '@rutba/studio/host';
+import { layerBounds, layerHandles, scaleFromDrag, resizePatch, wordArtResize, unleanPoint } from '@rutba/studio/host';
 import { resizeCentred, rotationAt } from '@rutba/studio/layers';
 import { keepTurnedCorner } from '../../turned-corner.js';
 
@@ -77,6 +79,8 @@ export function layerAt(plan, x, y, isLocked) {
       px = cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a);
       py = cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a);
     }
+    // A leaned shape (Skew, S26) is found where it is drawn.
+    ({ x: px, y: py } = unleanPoint(layer, b, px, py));
     if (!(px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h)) continue;
     if ((layer.type === 'photo' || layer.type === 'video') && !layer.fw) { cover = cover || layer; continue; }
     if (!showsAt(layer, b, px, py)) continue;
@@ -132,7 +136,7 @@ export function scaledAboutMiddle(plan, layer, b, k) {
 const EDGES = ['n', 'e', 's', 'w'];
 const isEdge = (kind) => EDGES.includes(kind);
 
-export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, onBegin, onLive, onOpenText, snap = true, placing = null, onPlaced }) {
+export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, onBegin, onLive, onOpenText, snap = true, placing = null, onPlaced, onPlacedDone }) {
   const ref = useRef(null);
   const [guides, setGuides] = useState([]);
   const nudged = useRef(0);
@@ -167,13 +171,13 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
     return list;
   };
 
-  // Esc leaves a layer being placed where it is.
+  // Esc leaves a layer being placed where it is (and a text box is then typed in).
   useEffect(() => {
     if (!placing) return undefined;
-    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); onPlaced?.(); } };
+    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); onPlaced?.(); onPlacedDone?.(placing); } };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [placing, onPlaced]);
+  }, [placing, onPlaced, onPlacedDone]);
 
   // The arrow keys nudge the chosen layers; a run of presses close together is one undo step.
   useEffect(() => {
@@ -213,7 +217,8 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
   /**
    * The press that places a layer just inserted: a drag makes its box, a
    * click puts its middle there. A press on its handles or on the layer
-   * itself is an ordinary one, and ends the placing as any press does.
+   * itself is an ordinary one, and ends the placing as any press does; on
+   * a text box it leaves the box where it is to be typed in.
    */
   const place = (e, at) => {
     const id = placing;
@@ -223,9 +228,12 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
     const b = layer ? layerBounds(ctx, plan, layer) : null;
     if (!layer || !patch || !b || !b.w || !b.h) return false;
     const tol = 9 / cssPerPx;
-    if (handles && primary === id && handles.handles.some((h) => tol >= Math.hypot(at.x - h.x, at.y - h.y))) return false;
-    if (layerAt(plan, at.x, at.y, isLocked)?.id === id) return false;
-    const freeBox = FREE_BOX_TYPES.has(layer.type);
+    const words = layer.type === 'textblock';
+    const self = (handles && primary === id && handles.handles.some((h) => tol >= Math.hypot(at.x - h.x, at.y - h.y)))
+      || layerAt(plan, at.x, at.y, isLocked)?.id === id;
+    if (self && words) { onPlacedDone?.(id); return true; }
+    if (self) return false;
+    const freeBox = FREE_BOX_TYPES.has(layer.type) || words;
     const size = { w: b.w, h: b.h };
     const middle = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
     onBegin('place');
@@ -233,7 +241,8 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
     const apply = (now, ev) => {
       const box = placedBox(at, now, size, { keep: !freeBox || ev.shiftKey, centre: ev.altKey, click: 4 / cssPerPx, min: 8 / cssPerPx });
       let change;
-      if (freeBox) change = boxFractions(box, plan.W, plan.H);
+      if (words) change = placedTextBox(box, size, { W: plan.W, H: plan.H, fw: patch.fw ?? layer.fw });
+      else if (freeBox) change = boxFractions(box, plan.W, plan.H);
       else {
         const k = box.w / b.w;
         const scaled = Math.abs(k - 1) > 1e-3 ? scaledAboutMiddle(plan, layer, b, k) : {};
@@ -248,6 +257,7 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
       apply(toPlan(ev), ev);
+      onPlacedDone?.(id);
     };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);

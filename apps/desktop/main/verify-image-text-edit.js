@@ -1,9 +1,12 @@
 // Image: typing on the canvas (docs/STUDIO.md 7.2, I8).
 //
 // Over the picture of flat colours the tools check uses: Insert, Text puts a
-// text layer on the picture and starts typing in it at once, its words
-// selected, in a text box standing exactly over the layer (the type bar
-// above the picture, no dialog). Words typed replace them; the caret moves
+// text layer on the picture to be placed, as every inserted layer is (S26,
+// 2.29.0; until then it was typed in at once): a drag on the picture sets
+// the box's width and where its words start, and typing then starts in it,
+// its words selected, in a text box standing exactly over the layer (the
+// type bar above the picture, no dialog). Esc instead leaves it in the
+// middle and types in it there. Words typed replace them; the caret moves
 // with End, a selection is made with Shift+Home and typed over, and a second
 // line grows the box. The type bar's size and font and Ctrl+B restyle the
 // layer while the caret stays in the words. Escape finishes and the engine
@@ -55,17 +58,36 @@ export async function verifyImageTextEdit(h, { dir }) {
   })()`);
   const panelText = () => js(`document.querySelector('[data-role="layer-text"]')?.value ?? null`);
 
-  // Insert, Text: typing at once, the words selected, the type bar above the picture.
+  // A drag on the picture, from one share of its width and height to another, as a person drags out a box.
+  const dragOn = (x0, y0, x1, y1) => js(`(() => {
+    const s = document.querySelector('.im-stage-layers');
+    if (!s) return 'no stage';
+    const c = document.querySelector('.im-canvas').getBoundingClientRect();
+    const at = (px, py) => ({ bubbles: true, cancelable: true, button: 0, detail: 1, clientX: c.left + c.width * px, clientY: c.top + c.height * py });
+    s.dispatchEvent(new MouseEvent('mousedown', at(${x0}, ${y0})));
+    window.dispatchEvent(new MouseEvent('mousemove', at(${(x0 + x1) / 2}, ${(y0 + y1) / 2})));
+    window.dispatchEvent(new MouseEvent('mouseup', at(${x1}, ${y1})));
+    return 'dragged';
+  })()`);
+
+  // Insert, Text: the box waits to be dragged out, not typed in yet; dragged, it is typed in, the words selected, the type bar above.
   await d.tab('Insert');
   await d.press('[data-insert="text"]');
+  const waiting = await until(() => js(`Boolean(document.querySelector('.im-stage-layers[data-placing]'))`), 'the text box waiting to be placed', 6000).then(() => true).catch(() => false);
+  const typedAtOnce = Boolean(await box());
+  await d.acted();
+  const dragged = await dragOn(0.25, 0.45, 0.65, 0.6);
   const opened = await until(async () => { const b = await box(); return b && b.focused && b.start === 0 && b.end === b.value.length && b.value.length > 0; }, 'the text box with its words selected', 6000).then(() => true).catch(() => false);
   const b0 = await box();
+  const wide = b0 ? b0.w / (b0.k * W) : null;
+  const top = b0 ? b0.y - b0.h / 2 / (b0.k * H) : null;
   const bar = await js(`(() => { const b = document.querySelector('[data-role="type-bar"]'); return b ? [...b.querySelectorAll('[data-role]')].map((n) => n.dataset.role) : null; })()`);
   const dialog = await js(`Boolean(document.querySelector('.rw-dialog'))`);
   await d.capture('image-text-edit-1-new.png');
-  check('image text edit: Insert, Text starts typing on the picture at once: a text box over the new layer, its words selected, the type bar above, no dialog',
-    opened && !dialog && Array.isArray(bar) && ['type-font', 'type-size', 'type-bold', 'type-italic', 'type-colour', 'type-done'].every((r) => bar.includes(r)) && Math.abs(b0.x - 0.5) < 0.03 && Math.abs(b0.y - 0.5) < 0.05,
-    JSON.stringify({ box: b0, bar, dialog }));
+  check('image text edit: Insert, Text waits for the box to be dragged out; dragged, typing starts in it: a text box over the new layer as wide as the drag, its words at its top, selected, the type bar above, no dialog',
+    waiting && !typedAtOnce && dragged === 'dragged' && opened && !dialog && Array.isArray(bar) && ['type-font', 'type-size', 'type-bold', 'type-italic', 'type-colour', 'type-done'].every((r) => bar.includes(r))
+      && Math.abs(b0.x - 0.45) < 0.03 && Math.abs(wide - 0.4) < 0.06 && Math.abs(top - 0.45) < 0.05,
+    JSON.stringify({ waiting, typedAtOnce, dragged, box: b0, wide, top, bar, dialog }));
   const id = b0?.layer;
 
   // Typed over; the caret moved with End; Shift+Home selects the line and typing replaces it; a second line grows the box.
@@ -161,6 +183,9 @@ export async function verifyImageTextEdit(h, { dir }) {
   const layersBefore = await d.layers();
   await d.tab('Insert');
   await d.press('[data-insert="text"]');
+  // Esc leaves it in the middle, and typing starts in it there.
+  await until(() => js(`Boolean(document.querySelector('.im-stage-layers[data-placing]'))`), 'the second text box waiting to be placed', 5000).catch(() => {});
+  await key('Escape');
   await until(async () => (await box())?.focused, 'a second text box', 5000).catch(() => {});
   await key('Delete');
   await until(async () => (await box())?.value === '', 'its words out', 3000).catch(() => {});

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   DASHES, CAPS, HEADS, canvasCap, dashPattern, smoothPoints, controlThrough, curveMiddle, curvePoints, headPoints,
   HANDLES, boxHandles, resizeBox, outerBox, snapLines, boxLines, handleLines, nudgeOf, toSegment, markPath, markHit,
-  FREE_BOX_TYPES, boxFractions, snapMove, placedBox, shapeOutline, outlineStroke, ZOOM_LEVELS, zoomStep, viewScale, scrollToKeep, skewCorners,
+  FREE_BOX_TYPES, boxFractions, snapMove, placedBox, placedTextBox, shapeOutline, outlineStroke, ZOOM_LEVELS, zoomStep, viewScale, scrollToKeep, skewCorners,
 } from '../apps/desktop/renderer/apps/image/geometry.js';
 import {
   TOOLS, HEAD_TOOLS, markBox, markIsSomething, movedMark, fittedMark, snapAngle, newMark, markHandles, dragHandle, finishedMark,
@@ -342,6 +342,20 @@ test('a layer just inserted is placed: a click puts its middle there at its own 
   assert.deepEqual(placedBox({ x: 50, y: 50 }, { x: 80, y: 60 }, size, { centre: true }), { cx: 50, cy: 50, w: 60, h: 20 });
   // A drag too thin keeps the smallest size.
   assert.equal(placedBox({ x: 0, y: 0 }, { x: 40, y: 1 }, size, { min: 8 }).h, 8);
+});
+
+test('a text box just inserted is placed before it is typed in: a drag sets its width and where its words start, a click where its middle goes', () => {
+  // A text box 360 wide and 48 high on a 600 by 400 picture, as Insert, Text puts it.
+  const size = { w: 360, h: 48 };
+  const opts = { W: 600, H: 400, fw: 0.6 };
+  // Dragged from (60, 40) to (300, 200): 240 wide, its words from the top of the drag, the size of the words unchanged.
+  const dragged = placedTextBox(placedBox({ x: 60, y: 40 }, { x: 300, y: 200 }, size), size, opts);
+  assert.deepEqual(dragged, { fx: 0.3, fy: +((40 + 24) / 400).toFixed(4), fw: 0.4 });
+  assert.ok(!('sizeFrac' in dragged), 'the words keep their size');
+  // A click: as wide as it came, its middle where it was clicked.
+  assert.deepEqual(placedTextBox(placedBox({ x: 150, y: 300 }, { x: 151, y: 300 }, size), size, opts), { fx: 0.25, fy: 0.75, fw: 0.6 });
+  // A drag wider than tall still sets the width: a text box is never held to its first shape.
+  assert.equal(placedTextBox(placedBox({ x: 0, y: 100 }, { x: 540, y: 110 }, size, { min: 8 }), size, opts).fw, 0.9);
 });
 
 test('a shape outline: on or off, its width in pixels and its line type, kept as parts of the canvas width', () => {

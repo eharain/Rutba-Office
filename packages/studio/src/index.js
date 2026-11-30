@@ -991,6 +991,15 @@ export function applyLayerPatches(plan, patches) {
         if (patch.rev !== undefined) layer.rev = patch.rev;
         const pm = compilePaintMask(patch.paintMask, plan);
         if (pm) layer.paintMask = pm;
+        // A lean by degrees, across and down (the Image editor's Skew, S26),
+        // for a layer that is not a picture on four corners: the wrapper owns
+        // it beside the turn, so every kind of layer leans without its
+        // painter knowing. A picture leans through its corners instead.
+        if (patch.skewX !== undefined || patch.skewY !== undefined) {
+            const sx = skewDegrees(patch.skewX);
+            const sy = skewDegrees(patch.skewY);
+            if (sx || sy) { layer.skewX = sx; layer.skewY = sy; } else { delete layer.skewX; delete layer.skewY; }
+        }
         if (layer.type === 'image' && Array.isArray(patch.corners) && patch.corners.length === 4
             && patch.corners.every((c) => Array.isArray(c) && Number.isFinite(Number(c[0])) && Number.isFinite(Number(c[1])))) {
             layer.corners = patch.corners.map(([x, y]) => [W * Number(x), H * Number(y)]);
@@ -3199,6 +3208,37 @@ export function layerBounds(ctx, plan, layer) {
 }
 
 /** Rotate point (x, y) about (cx, cy) by `deg` degrees. */
+/** A lean in degrees as kept: a number, held to 80 either way; 0 when there is none. */
+function skewDegrees(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.round(Math.max(-80, Math.min(80, n)) * 100) / 100 : 0;
+}
+
+/**
+ * A layer's lean as the tangents the canvas takes: `across` leans its upright
+ * sides (the top slides right for a positive angle), `down` its level ones
+ * (the right side drops), as the Image editor's skewCorners does for a picture.
+ */
+function skewTans(layer) {
+    return { tx: Math.tan((skewDegrees(layer.skewX) * Math.PI) / 180), ty: Math.tan((skewDegrees(layer.skewY) * Math.PI) / 180) };
+}
+
+/**
+ * A point (canvas pixels, already turned back) taken back through a layer's
+ * lean about the middle of its box `b`, so it can be tested against the
+ * upright box. A layer with no lean gives the point as it is.
+ */
+export function unleanPoint(layer, b, x, y) {
+    if (!layer?.skewX && !layer?.skewY) return { x, y };
+    const { tx, ty } = skewTans(layer);
+    const cx = b.x + b.w / 2;
+    const cy = b.y + b.h / 2;
+    const dx = x - cx;
+    const dy = y - cy;
+    const det = 1 + tx * ty;
+    return { x: cx + (dx + tx * dy) / det, y: cy + (dy - ty * dx) / det };
+}
+
 function rotatePoint(x, y, cx, cy, deg) {
     const a = (deg * Math.PI) / 180;
     const dx = x - cx;
@@ -3225,6 +3265,8 @@ export function hitTestLayers(ctx, plan, x, y) {
         let px = x;
         let py = y;
         if (layer.rot) ({ x: px, y: py } = rotatePoint(x, y, b.x + b.w / 2, b.y + b.h / 2, -layer.rot));
+        // A leaned layer is found where it is drawn: the point is taken back through the lean.
+        ({ x: px, y: py } = unleanPoint(layer, b, px, py));
         if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return { layer, bounds: b };
     }
     return null;
@@ -3470,13 +3512,16 @@ export function paintFrame(ctx, plan, t) {
         // gets it without its painter knowing.
         const kRot = layer.keys ? keyValueAt(layer.keys.rot, localT) : null;
         const rot = kRot !== null ? kRot : layer.rot;
-        if (rot) {
+        // A lean (skewX, skewY) is about the same middle, leaned first and then turned.
+        const lean = layer.skewX || layer.skewY ? skewTans(layer) : null;
+        if (rot || lean) {
             const b = layerBounds(g, plan, layer);
             if (b) {
                 const cx = b.x + b.w / 2;
                 const cy = b.y + b.h / 2;
                 g.translate(cx, cy);
-                g.rotate((rot * Math.PI) / 180);
+                if (rot) g.rotate((rot * Math.PI) / 180);
+                if (lean) g.transform(1, lean.ty, -lean.tx, 1, 0, 0);
                 g.translate(-cx, -cy);
             }
         }

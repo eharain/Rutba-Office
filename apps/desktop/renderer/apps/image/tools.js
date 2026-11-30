@@ -308,6 +308,17 @@ export function OptionsBar({ tool, options: o, onOptions: set, act, state }) {
         <Button icon="refresh" label={t('common.reset')} title={t('image.tools.reset-picture-back')} disabled={!state.transformed} onClick={act.resetTransform} data-role="reset-transform" />
         <Button icon="check" label={t('common.done')} title={t('image.tools.done-put-tool')} onClick={act.done} data-role="transform-done" />
       </>
+    ) : state.canLean ? (
+      // A shape leans by degrees and keeps its outline; its corners are dragged only on a picture (S26).
+      <>
+        <span className="im-opt-note" data-role="lean-note">{t('image.tools.shape-leaned-degrees')}</span>
+        <Sep />
+        <NumBox label={t('image.tools.skew-across')} value={state.lean?.x || 0} unit="°" role="skew-x" min={-80} max={80} onChange={(v) => act.skew?.(v, state.lean?.y || 0)} tip={t('image.tools.lean-shape-sideways')} />
+        <NumBox label={t('image.tools.skew-down')} value={state.lean?.y || 0} unit="°" role="skew-y" min={-80} max={80} onChange={(v) => act.skew?.(state.lean?.x || 0, v)} tip={t('image.tools.lean-shape-down')} />
+        <Sep />
+        <Button icon="refresh" label={t('common.reset')} title={t('image.tools.reset-shape-upright')} disabled={!state.transformed} onClick={act.resetTransform} data-role="reset-transform" />
+        <Button icon="check" label={t('common.done')} title={t('image.tools.done-put-tool')} onClick={act.done} data-role="transform-done" />
+      </>
     ) : <span className="im-opt-note">{t('image.tools.choose-picture-paint')}</span>;
   } else if (tool === 'zoom') {
     body = (

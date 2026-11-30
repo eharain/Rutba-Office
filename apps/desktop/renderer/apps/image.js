@@ -59,7 +59,9 @@ import { usePictureText, PictureTextBar, OcrLanguagesDialog, TextOverLayer, pixe
 /** The opened picture, with its quick edits, as the bottom layer of a layered picture. */
 const BACKGROUND = 'rimg:bitmaps/background.png';
 /** The layers an Insert places with the next press: dragged out to a box, or put where the click lands. */
-const PLACED_TYPES = new Set(['shape', 'icon', 'chart', 'wordart']);
+const PLACED_TYPES = new Set(['shape', 'icon', 'chart', 'wordart', 'textblock']);
+/** The layers Skew leans by degrees as they stay (S26): a shape keeps its own outline and is drawn leaned, never turned into pixels. */
+const LEANED_TYPES = new Set(['shape']);
 const AUTOSAVE_FIRST_MS = 1500;
 const AUTOSAVE_EVERY_MS = 30000;
 const round4 = (n) => +Number(n).toFixed(4);
@@ -1062,7 +1064,7 @@ export default function ImageTool({ app, shell, boot }) {
       setSelected([id]);
       setSide('layers');
       setTool(null);
-      // A shape, an icon, a chart or word art is then dragged out to its place, or put where a click lands.
+      // A shape, an icon, a chart, word art or a text box is then dragged out to its place, or put where a click lands.
       if (PLACED_TYPES.has(patch.type)) { setPtool('move'); setPlacing(id); }
     }
     return id;
@@ -1249,11 +1251,16 @@ export default function ImageTool({ app, shell, boot }) {
     setTyping(null);
     setCrop(null);
     setTool(null);
-    if (id !== 'move' && !layeredRef.current) enterLayers();
+    const entered = id !== 'move' && !layeredRef.current ? enterLayers() : null;
+    // A picture with no layers is one picture: Free Transform and Perspective take it at once (S26), as Paint's Skew does.
+    if ((id === 'transform' || id === 'perspective') && !selected.length) {
+      const d = entered || layeredRef.current;
+      if (d?.patches.length === 1) setSelected([d.patches[0].id]);
+    }
     setPtool(id);
     setPins(null);
     if (id === 'transform' || id === 'perspective') setSide('layers');
-  }, [commitDraft, enterLayers, plan, markStyle.pencilWidth]);
+  }, [commitDraft, enterLayers, plan, markStyle.pencilWidth, selected]);
 
   // The selection belongs to one canvas size: a new size lets it go.
   useEffect(() => {
@@ -1749,6 +1756,11 @@ export default function ImageTool({ app, shell, boot }) {
     const d = layeredRef.current;
     const p = chosenNow();
     if (!d || !p || isLocked(d, p.id)) return;
+    // A shape leans as it is, its outline kept: the engine draws it leaned.
+    if (LEANED_TYPES.has(p.type)) {
+      editLayers((x) => setLayer(x, p.id, { skewX: across || undefined, skewY: down || undefined }), `skew:${p.id}:${Date.now()}`);
+      return;
+    }
     const bitmap = p.url === BACKGROUND ? bgRef.current : media.current.get(p.url);
     if (!bitmap) return;
     const { box, rot } = layerBox(d, p, bitmap);
@@ -1761,6 +1773,7 @@ export default function ImageTool({ app, shell, boot }) {
   const resetTransform = useCallback(() => {
     const p = chosenNow();
     if (p?.corners) editLayers((x) => setLayer(x, p.id, { corners: undefined }));
+    if (p?.skewX || p?.skewY) editLayers((x) => setLayer(x, p.id, { skewX: undefined, skewY: undefined }));
     setToolOpts((o) => (o.skewX || o.skewY ? { ...o, skewX: 0, skewY: 0 } : o));
   }, [editLayers, selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2485,7 +2498,7 @@ export default function ImageTool({ app, shell, boot }) {
           </Group>
         </>
       ) : tab === 'insert' ? (
-        <InsertGroups onAdd={(patch) => { const id = addLayerPatch(patch); if (id && patch.type === 'textblock') startTyping(id, { all: true }); }} onPicture={insertPicture} disabled={false} />
+        <InsertGroups onAdd={(patch) => addLayerPatch(patch)} onPicture={insertPicture} disabled={false} />
       ) : tab === 'layers' ? (
         <>
           <Group label={t('image.panel')}>
@@ -2860,7 +2873,7 @@ export default function ImageTool({ app, shell, boot }) {
                   skew: skewBy,
                   zoomIn: () => zoomIn(null), zoomOut: () => zoomOut(null), zoomFit: () => zoomTo(null), zoomActual: () => zoomTo(1),
                 }}
-                state={{ box: boxNow, selection, source: cloneSrc, target: paintNote, canTransform: Boolean(layered && chosen && quadOf(layered, chosen)), transformed: Boolean(chosen?.corners) }}
+                state={{ box: boxNow, selection, source: cloneSrc, target: paintNote, canTransform: Boolean(layered && chosen && quadOf(layered, chosen)), canLean: Boolean(chosen && LEANED_TYPES.has(chosen.type) && !lockedNow(chosen.id)), lean: chosen && LEANED_TYPES.has(chosen.type) ? { x: chosen.skewX || 0, y: chosen.skewY || 0 } : null, transformed: Boolean(chosen?.corners || chosen?.skewX || chosen?.skewY) }}
               />
             )}
             <div className="im-stage" ref={stageRef} onMouseMove={showPointer} onMouseLeave={showPointer}>
@@ -2924,6 +2937,8 @@ export default function ImageTool({ app, shell, boot }) {
                     snap={toolOpts.snap !== false}
                     placing={placing}
                     onPlaced={() => setPlacing(null)}
+                    // A text box placed (dragged out, clicked in, or left in the middle with Esc) is then typed in, its words selected to type over.
+                    onPlacedDone={(id) => { if (layeredRef.current?.patches.find((p) => p.id === id)?.type === 'textblock') startTyping(id, { all: true }); }}
                     onBegin={(kind) => { dragKey.current = `drag:${kind}:${Date.now()}`; }}
                     onLive={(id, change) => editLayers((d) => liveChange(d, id, change), dragKey.current)}
                     onOpenText={(id) => {

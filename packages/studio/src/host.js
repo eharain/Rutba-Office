@@ -31,7 +31,7 @@ export {
   loadAudioTrack, audioContext, isAudioFile, isVideoFile,
   configureMediaFetch,
   // editor primitives
-  layerBounds, hitTestLayers, layerHandles, hitTestHandles, scaleFromDrag, resizePatch,
+  layerBounds, hitTestLayers, layerHandles, hitTestHandles, scaleFromDrag, resizePatch, unleanPoint,
   withLayerStateAt, paintMaskSurface,
   // video output
   renderVideo, startAudioPreview, soundLayers, clipFromSoundLayer,

@@ -306,6 +306,24 @@ export function placedBox(a, b, size, { keep = false, centre = false, click = 4,
 }
 
 /**
+ * Where a text box just inserted goes when it is placed (S26): `box` is
+ * what placedBox gave, `size` the box it came in at. A drag sets how wide
+ * the box is and where its words start, at the top of what was dragged, and
+ * the size of the words stays as it was, as a text box drawn in a slide
+ * does; the words wrap to the width. A click keeps its width and puts its
+ * middle where it was clicked. Returns the layer's fx, fy and fw.
+ */
+export function placedTextBox(box, size, { W, H, fw }) {
+  const dragged = Math.abs(box.w - size.w) > 0.5 || Math.abs(box.h - size.h) > 0.5;
+  const top = box.cy - box.h / 2;
+  return {
+    fx: +(box.cx / W).toFixed(4),
+    fy: +((dragged ? top + size.h / 2 : box.cy) / H).toFixed(4),
+    fw: dragged ? +(box.w / W).toFixed(4) : fw,
+  };
+}
+
+/**
  * A shape layer's outline as the Layers panel shows it: on or off, its
  * colour, its width in the canvas's pixels and its line type. The engine
  * keeps the width and the dashes as parts of the canvas's width (`W`); the
