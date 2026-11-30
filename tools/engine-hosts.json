@@ -82,6 +82,7 @@
   "tests/windows-toasts.test.js": "what reg.exe would print is test data and the system is handed in; nothing of the computer is read",
   "tests/gate-hosts.test.js": "its Windows paths are test data, read as text the same on any system",
   "tests/video-export-steps.test.js": "its Windows paths are test data, joined as text by Export's own rules the same on any system",
+  "tests/video-text-marks.test.js": "it paints on a stand-in canvas and reads the Video sources as text, the same on any system",
   "tests/studio-audio-library.test.js": "its Windows paths are test data, file names read as text the same on any system",
   "tests/talk-meeting-screen.test.js": "its clipboard is a stand-in object and \"platform\" is the bundler's own setting, the same on any system",
   "tests/video-remote-media.test.js": "its Windows path and platform names are test data handed to a stand-in disk, read the same on any system",
