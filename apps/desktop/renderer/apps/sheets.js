@@ -15,7 +15,7 @@ import { InspectDialog } from '../inspect.js';
 import { Button, Icon, Spacer, Chip, Empty, Spinner, Dialog, ZoomSlider, Panel, useToast, useMenu, useCommands, useWheelZoom, useTheme, menuItems, Input, t, tn, msg } from '@rutba/office-ui';
 import { cellInk, edgeInk } from '@rutba/office-ui/contrast';
 import { StartPage, START_PAGE_CSS, wantsStart } from '../start-page.js';
-import { AppFrame, useAppMenu, pickOpen, pickSave, pickSaveTemplate, pickSaveOtherForm, otherFormLabel, confirmDiscard, useFileDrop, openInApp , useDirtyGuard, arrangeWindows, openWindowMenu } from '../shell.js';
+import { AppFrame, useAppMenu, pickOpen, pickSave, pickSaveTemplate, pickSaveOtherForm, otherFormLabel, useFileDrop, openInApp , useDirtyGuard, arrangeWindows, openWindowMenu } from '../shell.js';
 import { TemplateHelp } from '../template-help.js';
 import { PrintDialog, defaultPrintOptions, paperToStartOn } from '../print.js';
 import { usePasswordGate, openProtected, LockedAction, useProtection } from '../protect.js';
@@ -521,17 +521,13 @@ export default function Sheets({ app, shell, boot }) {
 
   // Closing a window with unsaved work must ask, not discard.
   useDirtyGuard({ shell, dirty: doc?.dirty, name: doc?.name, onSave: () => save(false) });
+  // The file chosen opens in a window of its own, as in Word and Excel: this
+  // window and its unsaved work stay as they are, so there is nothing to ask
+  // (B94: 2.28.0 asked first and, with changes unsaved, opened nothing).
   const openFile = useCallback(async () => {
     const file = await pickOpen(shell, 'sheets');
-    if (!file) return;
-    if (doc?.dirty) {
-      const choice = await confirmDiscard(shell, doc.name);
-      if (choice === 'cancel') return;
-      if (choice === 'save') await save();
-    }
-    openInApp(shell, file, 'sheets');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shell, doc]);
+    if (file) openInApp(shell, file, 'sheets');
+  }, [shell]);
 
   const save = useCallback(
     async (as = false, given = null, conformance = null) => {
