@@ -21,12 +21,13 @@ const random = (n) => crypto.randomBytes(n);
 const tmp = (pre = 'rl-') => tempDir(pre);
 
 async function make(choices = {}, hooks = null) {
+  const { large, ...folderChoices } = choices;
   const profile = tmp();
   const folder = tmp('rl-folder-');
   const keep = tmp('rl-keep-');
-  const locker = createLocker({ dir: profile, cost: CHEAP, hooks });
+  const locker = createLocker({ dir: profile, cost: CHEAP, hooks, large });
   const { recovery } = await locker.setup('pw');
-  const { id } = await locker.addFolder(folder, { afterLock: 'delete', hidden: false, keepVersions: 3, ...choices });
+  const { id } = await locker.addFolder(folder, { afterLock: 'delete', hidden: false, keepVersions: 3, ...folderChoices });
   return { locker, folder, keep, id, recovery, profile };
 }
 
@@ -45,11 +46,22 @@ const lockedBytes = async (locker, id, rel) => {
   return fs.readFileSync(out);
 };
 
+// Putting a version back reads it from the pieces and seals it again as the
+// newest, which takes the same steps whatever size makes a file large. At the
+// app's 50 MB it sealed a 51 MB file three times, 10 s alone and over 120 s on a
+// busy computer (B63, 1 Dec 2026), so this locker keeps files over 4 MB as
+// pieces, as the other Locker tests do, and the file is 3 MB over that: three
+// or so pieces, the first of them changed by the edit. The 50 MB itself is
+// proved by the tests below.
+const SMALL = 4 * 1024 * 1024;
+
 test('an earlier version of a large file can be put back', { timeout: 120000 }, async () => {
-  const { locker, folder, id } = await make({ keepVersions: 3 });
-  const base = random(LARGE + 1024 * 1024);
-  fs.writeFileSync(path.join(folder, 'film.mp4'), base);
+  const { locker, folder, id } = await make({ keepVersions: 3, large: SMALL });
+  const base = random(SMALL + 3 * 1024 * 1024);
+  const p = write(folder, 'film.mp4', base);
   await locker.lockWaiting(id);
+  assert.ok(fs.statSync(`${p}.rlock.d`).isDirectory(), 'kept as pieces');
+  assert.ok(fs.readdirSync(path.join(`${p}.rlock.d`, 'p')).length > 1, 'in more than one piece');
   const edited = Buffer.from(base);
   edited.fill(7, 0, 4096);
   const src = path.join(tmp(), 'film.mp4');
