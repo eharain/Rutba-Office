@@ -100,3 +100,47 @@ test('the engine: date items carry the format, other numbers and month names do 
   assert.deepEqual(byMonth.formats, [], 'By month keeps the months\' names');
   assert.equal(byMonth.cells.find((c) => c.row === 0 && c.col === 6).value, 'Jan');
 });
+
+test('a date format given to the values stays through a refresh, a sort, a move and a grouping (R2)', () => {
+  // Max of a date field: the values are dates, which the pivot does not format; the person does.
+  const view = SheetView.open(buildXlsx({ sheets: [{ name: 'Data', rows: [
+    ['Week ending', 'Department', 'Ordered', 'Cases'],
+    [46025, 'Tins', 46020, 100],
+    [46025, 'Drinks', 46021, 12],
+    [46032, 'Tins', 46027, 47],
+    [46032, 'Drinks', 46030, 20],
+  ] }] }));
+  for (let r = 1; r <= 4; r++) {
+    for (const c of [0, 2]) {
+      view.select(r, c);
+      view.setFormat({ numberFormat: 'dd/mm/yyyy' });
+    }
+  }
+  view.createPivot({
+    name: 'Orders', source: 'Data!A1:D5', target: { sheet: 'Data', row: 0, col: 6 },
+    rowFields: ['Department'], dataFields: [{ field: 'Ordered', subtotal: 'max' }],
+  });
+  const values = () => [1, 2, 3].map((r) => shown(view, r, 7));
+  assert.deepEqual(values(), ['46030', '46027', '46030'], 'the pivot leaves its values unformatted');
+  for (let r = 1; r <= 3; r++) {
+    view.select(r, 7);
+    view.setFormat({ numberFormat: 'dd/mm/yyyy' });
+  }
+  assert.deepEqual(values(), ['08/01/2026', '05/01/2026', '08/01/2026']);
+
+  view.refreshPivot('Orders');
+  assert.deepEqual(values(), ['08/01/2026', '05/01/2026', '08/01/2026'], 'after Refresh');
+  view.sortPivotField('Orders', 'Department', { descending: true });
+  assert.deepEqual(values(), ['05/01/2026', '08/01/2026', '08/01/2026'], 'after a sort');
+  view.setPivotLayout('Orders', { rows: ['Department'], values: [{ field: 'Ordered', subtotal: 'max' }] });
+  assert.deepEqual(values(), ['05/01/2026', '08/01/2026', '08/01/2026'], 'after a move, still sorted');
+  view.groupPivotField('Orders', 'Week ending', 'months');
+  assert.deepEqual(values(), ['05/01/2026', '08/01/2026', '08/01/2026'], 'after a grouping');
+
+  // The headings the pivot itself dated still lose the date format when it moves away.
+  view.setPivotLayout('Orders', { rows: ['Department'], cols: ['Ordered'], values: [{ field: 'Cases', subtotal: 'sum' }] });
+  assert.deepEqual([7, 8, 9, 10].map((c) => shown(view, 0, c)), ['29/12/2025', '30/12/2025', '05/01/2026', '08/01/2026']);
+  view.setPivotLayout('Orders', { rows: ['Department'], values: [{ field: 'Cases', subtotal: 'sum' }] });
+  assert.deepEqual([8, 9, 10].map((c) => view.formatFor(0, c)), ['General', 'General', 'General']);
+  assert.equal(view.formatFor(1, 7), 'dd/mm/yyyy', 'the format the person gave is still there');
+});

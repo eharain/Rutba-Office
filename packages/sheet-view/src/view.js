@@ -25,7 +25,7 @@ import {
   createPivot, planPivot, parseArea as parsePivotArea,
   pivotChartXml, readPivotChart, pivotSourceName, PIVOT_CHART_KINDS,
   sourceValues, ensureSharedItems, setPivotItemsShown, itemLabel, pivotKey, setPivotLayout,
-  groupPivotField, setPivotSort, SHARE_FORMAT,
+  groupPivotField, setPivotSort,
 } from '@rutba/ooxml/pivot';
 import {
   readSlicers, addSlicer, removeSlicer, slicerAnchorXml, writeSlicerCacheItems, setSlicerProps as writeSlicerProps,
@@ -6319,6 +6319,7 @@ export class SheetView {
         this.workbook.setCell(where.sheet, ref(c.row, c.col), c.value === '' ? null : c.value);
       }
       this._wearPivotShares([], grid.formats, where.sheet);
+      this._keepPivotFormats(created.part, grid.formats);
       this._flushStyledCells();
       updatePivotLocation(this.workbook, created, grid.area, {
         headerRows: grid.firstHeaderRow,
@@ -6400,6 +6401,7 @@ export class SheetView {
         this._setCell(row, col, value === '' ? '' : value);
       }
       this._wearPivotShares(shares, grid.formats);
+      this._keepPivotFormats(pivot.part, grid.formats);
       updatePivotLocation(this.workbook, pivot, grid.area, {
         headerRows: grid.firstHeaderRow,
         dataRow: grid.firstDataRow,
@@ -6467,19 +6469,32 @@ export class SheetView {
     return this._layOutPivot(pivot, 'sort ' + pivot.cacheFields[fld].name, preview, () => setPivotSort(this.workbook, pivot, fld, sort));
   }
 
-  /** The cells of a pivot that are shown as a share now: its percentages, before it is laid out again. */
+  /**
+   * The cells a pivot's own layout formatted, before it is laid out again: a share's percent, a date
+   * heading's date (B68). They are the formats of the layout this view last wrote of it, and of the
+   * layout its definition gives now (for a pivot as it came in the file), each only where the cell
+   * still wears it. A format the person gave a cell (a date format on Max of a date field's values)
+   * is not the pivot's, and stays through a refresh, a move, a sort and a grouping (R2).
+   */
   _pivotShareCells(pivot) {
-    const out = [];
-    const at = pivot.location;
     const sheet = pivot.sheet ?? this.activeSheet;
-    for (let r = at.top; r <= at.bottom; r++) {
-      for (let c = at.left; c <= at.right; c++) {
-        const code = this._numberFormatAt(sheet, r, c);
-        // A share's percent, or a date heading's date (B68): what the pivot itself wore.
-        if (code === SHARE_FORMAT || (code !== 'General' && isDateFormat(code))) out.push({ row: r, col: c });
-      }
+    const laid = [...(this._pivotFormatsLaid?.get(pivot.part) ?? [])];
+    try {
+      laid.push(...computePivot(pivot, (s, r, c) => this.calc.getValue(s, r, c), this._pivotOptions).formats);
+    } catch {
+      /* a pivot that cannot be laid out formatted nothing */
     }
-    return out;
+    const out = new Map();
+    for (const f of laid) {
+      if (this._numberFormatAt(sheet, f.row, f.col) === f.format) out.set(f.row + ':' + f.col, { row: f.row, col: f.col });
+    }
+    return [...out.values()];
+  }
+
+  /** The formats a pivot's layout put on its cells, kept for the next time it is laid out (R2). */
+  _keepPivotFormats(part, formats = []) {
+    if (!part) return;
+    (this._pivotFormatsLaid ||= new Map()).set(part, formats.map((f) => ({ row: f.row, col: f.col, format: f.format })));
   }
 
   /** The number format a cell on any sheet is shown in. */
@@ -6601,6 +6616,7 @@ export class SheetView {
         this._setCell(row, col, value === '' ? '' : value);
       }
       this._wearPivotShares(shares, laid.formats);
+      this._keepPivotFormats(next.part, laid.formats);
       updatePivotLocation(this.workbook, next, laid.area, { headerRows: laid.firstHeaderRow, dataRow: laid.firstDataRow, dataCol: laid.firstDataCol });
       this._updatePivotCharts(next, laid);
       this._pivots = null;
@@ -7050,6 +7066,7 @@ export class SheetView {
     for (let r = old.top; r <= old.bottom; r++) for (let c = old.left; c <= old.right; c++) clear(r, c);
     for (const c of grid.cells) this.workbook.setCell(pivot.sheet, ref(c.row, c.col), c.value === '' ? null : c.value);
     this._wearPivotShares(before, grid.formats, pivot.sheet);
+    this._keepPivotFormats(pivot.part, grid.formats);
     this._flushStyledCells();
     updatePivotLocation(this.workbook, pivot, grid.area, {
       headerRows: grid.firstHeaderRow, dataRow: grid.firstDataRow, dataCol: grid.firstDataCol,
