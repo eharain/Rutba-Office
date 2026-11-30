@@ -1671,6 +1671,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     selected, setSelected, selItem, selSound, thumbs, chooseSource, withItem, withBox, onAirIds: live ? airStack.items.filter((it) => it.on).map((it) => it.id) : [], clipping, overlay, editFrameRef, onFramePointer, onFrameKey, setGuides,
     fileOpening, setFileOpening, addOpenedFile, chooseFolder, choosePlaceholder, chooseMusic,
     spoken, toast, guests,
+    openSettings: () => setSettingsOpen(true), recent,
   };
 
   return (

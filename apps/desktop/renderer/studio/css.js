@@ -76,6 +76,11 @@ export const STUDIO_CSS = `
 .st-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; color: rgba(255,255,255,0.78); font-size: 13px; text-align: center; padding: 24px; pointer-events: none; }
 
 .st-under-frame { flex: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.st-made-row { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+.st-made { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-soft); background: transparent; color: var(--ink-2); font: inherit; font-size: 12.5px; cursor: pointer; min-width: 0; }
+.st-made > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-made:hover { border-color: var(--accent-line); color: var(--ink); }
+.st-apart-wrap { display: inline-flex; font-size: 12.5px; }
 .st-scenes { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; padding: 2px 2px 6px; }
 .st-scenes-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
 .st-scenes-hint { color: var(--ink-3); font-size: 12px; }

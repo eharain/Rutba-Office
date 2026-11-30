@@ -40,7 +40,7 @@ export function PictureButton({ s }) {
       <button type="button" className="st-bb st-shoot" data-tip={`${t('studio.shared.take-picture')}${s.pictureKey ? ` (${s.pictureKey})` : ''}`} disabled={s.shotCount != null || !s.settings.folder} onClick={s.takePicture}>
         <Icon name="picture" size={16} />{s.shotCount != null ? t('studio.shared.in-seconds-s', { seconds: s.shotCount }) : t('common.picture')}
       </button>
-      <button type="button" className="st-bb icon st-shoot-pick" aria-haspopup="menu" aria-label={t('studio.shared.take-picture-of-what-and-when')} data-tip={t('studio.shared.take-picture-of-what-and-when')} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 4}); }}><Icon name="chevronDown" size={11} /></button>
+      <button type="button" className="st-bb icon st-shoot-pick" aria-haspopup="menu" aria-label={t('studio.shared.take-picture-of-what-and-when')} data-tip={t('studio.shared.take-picture-of-what-and-when')} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: Math.max(40, r.top - 4 - 2 * 32 - 8) }); }}><Icon name="chevronDown" size={11} /></button>
       {menu ? <Menu x={menu.x} y={menu.y} items={pictureChoices(s.settings, s.change)} onClose={() => setMenu(null)} /> : null}
     </span>
   );

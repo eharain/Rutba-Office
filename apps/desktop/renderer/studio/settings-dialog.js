@@ -53,7 +53,7 @@ export function StudioSettings({ settings, setupName, kept = true, busy, picture
           <Row label={t('studio.settings-dialog.recordings-saved')}>
             <div className="st-settings-row"><span title={settings.folder}>{settings.folder || '…'}</span><Button label={t('common.change-2')} disabled={busy} onClick={chooseFolder} /></div>
           </Row>
-          {apart ? <Row label={t('studio.settings-dialog.each-source-own')}><Toggle on={settings.isolated} className="st-isolated" label={t('studio.settings-dialog.also-keep-screen')} disabled={busy} onChange={(v) => change({ isolated: v })} /></Row> : null}
+          {apart ? <Row label={t('studio.keep-sources-apart')}><Toggle on={settings.isolated} className="st-isolated" label={t('studio.settings-dialog.also-keep-screen')} disabled={busy} onChange={(v) => change({ isolated: v })} /></Row> : null}
           {live ? <Row label=""><Toggle on={settings.liveCopy && !noCopy} label={t('studio.settings-dialog.record-copy-computer')} disabled={noCopy} onChange={(v) => change({ liveCopy: v })} />{noCopy ? <p className="st-no-copy" role="note">{noCopyText()}</p> : null}</Row> : null}
         </Section>
         <Section title={t('studio.settings-dialog.how-you-work')} note={t('studio.settings-dialog.same-whichever-setup')}>

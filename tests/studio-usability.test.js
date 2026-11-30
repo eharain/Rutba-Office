@@ -30,6 +30,7 @@ function screens() {
           "export { StudioSettings } from './apps/desktop/renderer/studio/settings-dialog.js';",
           "export { SetupsButton } from './apps/desktop/renderer/studio/setups-menu.js';",
           "export { PictureButton, pictureChoices } from './apps/desktop/renderer/studio/shared.js';",
+          "export { MadeRow, madeSummary, recordingsMenu } from './apps/desktop/renderer/studio/record-extras.js';",
           "export { normaliseStudio } from '@rutba/studio/compositor';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
@@ -284,4 +285,55 @@ test('point 12: what Take Picture takes, and when, are chosen beside its button'
   const dialog = studio('settings-dialog.js');
   assert.match(dialog, /change\(\{ shot: v \}\)/);
   assert.match(dialog, /change\(\{ shotTimer: v \}\)/);
+});
+
+const drawMade = async (more = {}) => {
+  const { MadeRow } = await screens();
+  return renderToStaticMarkup(React.createElement(MadeRow, { s: { settings: SETTINGS, busy: false, into: null, recent: [], shell: {}, change: noop, openSettings: noop, ...more } }));
+};
+
+test('point 13: what will be made, and where, is a button on the Record panel that opens Settings', async () => {
+  const { madeSummary } = await screens();
+  assert.equal(madeSummary(SETTINGS), '1920 × 1080 · 30 frames a second · Standard · Saves to Videos\\Recordings');
+  assert.equal(madeSummary({ ...SETTINGS, size: 720, fps: 60, quality: 'high', folder: '' }), '1280 × 720 · 60 frames a second · Sharper');
+  const html = await drawMade();
+  assert.match(html, /class="st-made"[^>]*data-tip="What will be made, and where\. Change it in Settings\."/);
+  assert.match(textOf(html), /1920 × 1080 · 30 frames a second · Standard/);
+  assert.match(studio('record-panel.js'), /<div className="st-under-frame">\s*<MadeRow s=\{s\} \/>/);
+  assert.match(studio('window.js'), /openSettings: \(\) => setSettingsOpen\(true\), recent,/);
+});
+
+test('point 14: the recent recordings, each with Play, Edit in Video and Show in folder, from the Record panel', async () => {
+  const { recordingsMenu } = await screens();
+  const calls = [];
+  const shell = { win: { create: (a) => calls.push(['open', a]) }, shell: { showInFolder: (a) => calls.push(['show', a]), openPath: (a) => { calls.push(['folder', a]); return Promise.resolve(); } } };
+  const items = recordingsMenu([{ name: 'Demo.mp4', path: 'D:\\Rec\\Demo.mp4' }], shell, 'D:\\Rec');
+  assert.equal(items[0].label, 'Demo.mp4');
+  assert.deepEqual(items[0].items.map((i) => i.label), ['Play', 'Edit in Video', 'Show in folder']);
+  for (const i of items[0].items) i.run();
+  items.at(-1).run();
+  assert.deepEqual(calls, [
+    ['open', { app: 'video', file: 'D:\\Rec\\Demo.mp4' }],
+    ['open', { app: 'video', file: 'D:\\Rec\\Demo.mp4', query: { edit: 1 } }],
+    ['show', { path: 'D:\\Rec\\Demo.mp4' }],
+    ['folder', { path: 'D:\\Rec' }],
+  ]);
+  const none = recordingsMenu([], shell, '');
+  assert.equal(none[0].label, 'No recordings yet');
+  assert.equal(none.at(-1).disabled, true);
+  assert.match(await drawMade(), /class="st-made st-recordings" aria-haspopup="menu"/);
+});
+
+test('point 15: Keep sources apart is a switch on the Record panel too, with the same short name in Settings', async () => {
+  const changed = [];
+  const html = await drawMade({ change: (p) => changed.push(p) });
+  assert.match(html, /rec-toggle st-apart/);
+  assert.match(textOf(html), /Keep sources apart/);
+  assert.match(html, /data-tip="Also save the screen, camera and sound as their own files, to edit as layers in Video\. Set before recording\."/);
+  // Off while recording, and not in a Recorder opened for a slide.
+  assert.match(await drawMade({ busy: true }), /rec-toggle off st-apart/);
+  assert.doesNotMatch(await drawMade({ into: { title: 'Slide 3' } }), /st-apart/);
+  const settings = await drawSettings({ apart: true });
+  assert.match(textOf(settings), /Keep sources apart/);
+  assert.doesNotMatch(textOf(settings), /Each source as its own file/);
 });
