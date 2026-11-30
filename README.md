@@ -197,18 +197,19 @@ the specific places we choose to touch, which are also the places we test.
 
 ## Formats
 
-**Read and write:** `.docx` `.xlsx` `.pptx` `.csv` `.tsv` `.txt` `.md` `.html`
-`.pdf` (export) `.png` `.jpg` `.webp` `.webm` `.eml` `.mbox`
+**Read and write:** `.docx` `.xlsx` `.pptx` `.odt` `.ods` `.odp` `.rtf` `.csv`
+`.tsv` `.txt` `.md` `.html` `.pdf` (export) `.png` `.jpg` `.webp` `.webm` `.eml`
+`.mbox`
 
-**Read:** `.doc` `.xls` `.ppt` `.odt` `.ods` `.odp` `.rtf` `.pst` `.ost` `.olm`
-`.msg` `.emlx` and every image and video format the browser engine decodes.
+**Read:** `.doc` `.xls` `.ppt` `.pst` `.ost` `.olm` `.msg` `.emlx` and every
+image and video format the browser engine decodes.
 
 **Data Files:** `.rbase`, one SQLite file in an open format that anyone may implement, specified in [docs/DATA-FILES-FORMAT.md](docs/DATA-FILES-FORMAT.md).
 
 **Strict Open XML:** `.docx`, `.xlsx` and `.pptx` in the ISO/IEC 29500 Strict form open as the usual form does and stay Strict when saved; Save as Strict Open XML in each app writes one. What real files do that the standard does not describe is in [docs/OOXML-NOTES.md](docs/OOXML-NOTES.md).
 
 A format we can read but not write is opened by converting it into one we can
-(an `.odt` becomes a document, an `.ods` a workbook), and the title bar says so,
+(a `.doc` becomes a document, an `.xls` a workbook), and the title bar says so,
 so Save As is never a surprise.
 
 ### Outlook data files
