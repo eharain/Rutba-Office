@@ -154,26 +154,34 @@ export async function verifyPdfExport(h, { dir }) {
   await capture('pdf-export-03-reduced.png');
   check('pdf-export: Reduce File Size writes a new file a fraction of the size, its photograph drawn at the page\'s need as JPEG, its words as they were, and leaves this one alone', wroteSmall
     && back.after < back.before / 5 && back.pages === 2 && back.words && back.width === 450 && back.filter === 'DCTDecode' && back.unchanged, JSON.stringify(back));
-  // Print: every page goes to the printer, one to a sheet. The sheets are written as a PDF here in place of
-  // the system's dialog (the shell's print, in a check run) and read back.
-  const printed = path.join(root, 'printed.pdf');
+  // Print: Office's own print dialog, as in the other apps (B9), handed the file's own pages: it counts them,
+  // and Print sends both, one to a sheet (kept for the check in a check run, where no printer is called).
+  // On a computer with no printer the dialog's Save as PDF takes the same sheets.
   await js(`((list) => list.find((t) => ${labelKeyed("Home")}(t)) || list.find((t) => t.textContent.trim() === 'Home'))([...document.querySelectorAll('.rw-tab')])?.click(), 1`);
-  answer('print', printed);
+  const sentBefore = (globalThis.__rutbaPrints ||= []).length;
   const pressedPrint = await role('print');
-  const wrotePrint = await until(() => fs.existsSync(printed) && fs.statSync(printed).size > 0, 'the printed sheets', 30000).then(() => true).catch(() => false);
+  const opened = await until(() => js(`Boolean(document.querySelector('.rw-print-what'))`), 'the print dialog', 8000).then(() => true).catch(() => false);
+  const counted = await until(() => js(`(() => { const n = document.querySelector('.rw-print-what .chip'); return (n?.textContent.match(/[0-9]+/g) || []).includes('2') || null; })()`), 'the sheets counted', 20000).then(() => true).catch(() => false);
+  const ownPaper = await js(`Boolean(document.querySelector('.rw-print-own-paper'))`);
+  const PRINT = '.rw-dialog-foot .rw-btn.primary';
+  const canPrint = await until(() => js(`(() => { const b = document.querySelector(${JSON.stringify(PRINT)}); return Boolean(b) && !b.disabled; })()`), 'Print to be pressable', 30000).then(() => true).catch(() => false);
   let sheets = {};
-  if (wrotePrint) {
-    const pdf = openPdf(fs.readFileSync(printed));
-    const pictureOn = (page) => {
-      const res = pdf.resolve(page.dict.get('Resources'));
-      const xo = res ? pdf.resolve(res.get('XObject')) : null;
-      return Boolean(xo && [...xo.keys()].length);
-    };
-    sheets = { count: pdf.pageCount, pictures: pdf.pages().map(pictureOn) };
+  if (canPrint) {
+    await js(`document.querySelector(${JSON.stringify(PRINT)}).click(), 1`);
+    const went = await until(() => globalThis.__rutbaPrints.length > sentBefore || null, 'the job handed on', 30000).then(() => true).catch(() => false);
+    const job = globalThis.__rutbaPrints[sentBefore] || {};
+    sheets = { went, count: job.sheets, silent: job.silent };
+  } else {
+    const printed = path.join(root, 'printed.pdf');
+    answer('save', printed);
+    // Save as PDF is the first button along the dialog's foot.
+    await js(`document.querySelector('.rw-dialog-foot .rw-btn')?.click(), 1`);
+    const wrote = await until(() => fs.existsSync(printed) && fs.statSync(printed).size > 0, 'the saved sheets', 30000).then(() => true).catch(() => false);
+    sheets = { went: wrote, count: wrote ? openPdf(fs.readFileSync(printed)).pageCount : 0, saved: true };
   }
-  const cleared = await until(() => js(`!document.querySelector('.pdf-print-root')`), 'the print pictures cleared', 6000).then(() => true).catch(() => false);
-  check('pdf-export: Print sends every page to the printer, one to a sheet, and leaves nothing of it in the window', pressedPrint === 'clicked' && wrotePrint
-    && sheets.count === 2 && sheets.pictures.every(Boolean) && cleared, JSON.stringify({ pressedPrint, wrotePrint, sheets, cleared }));
+  const closed = await until(() => js(`!document.querySelector('.rw-print-what')`), 'the dialog to close', 8000).then(() => true).catch(() => false);
+  check('pdf-export: Print opens Office\'s print dialog on the file\'s own pages (its paper their own), and both pages go, one to a sheet', pressedPrint === 'clicked' && opened
+    && counted && ownPaper && sheets.went && sheets.count === 2 && closed, JSON.stringify({ pressedPrint, opened, counted, ownPaper, sheets, closed }));
   const errors = await errorsIn(win);
   check('pdf-export: no error was shown', !errors.length, errors.join(' | '));
 }

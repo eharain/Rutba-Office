@@ -202,12 +202,4 @@ body.pdf-dragging, body.pdf-dragging * { cursor: grabbing !important; }
 .pdf-redact-pictures { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: var(--r-2); background: color-mix(in srgb, var(--bad) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--bad) 28%, var(--line)); }
 .pdf-redact-pictures svg { flex: none; margin-top: 2px; color: var(--bad); }
 
-.pdf-print-root { display: none; }
-@media print {
-  #root { display: none !important; }
-  .pdf-print-root { display: block !important; }
-  .pdf-print-root img { display: block; break-after: page; max-width: 100vw; max-height: 100vh; margin: 0 auto; object-fit: contain; }
-  .pdf-print-root img:last-child { break-after: auto; }
-  @page { margin: 0; }
-}
 `;

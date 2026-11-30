@@ -55,8 +55,8 @@ import {
 import { findAll } from '@rutba/editing/find';
 import { AppFrame, useAppMenu, useDirtyGuard, useFileDrop } from '../../shell.js';
 import { usePasswordGate } from '../../protect.js';
-import { openDocument, pageText, pageImage } from '../../pdfjs.js';
-import { drawForPrint, printCancelled } from './print-draw.js';
+import { openDocument, pageText } from '../../pdfjs.js';
+import { PrintDialog } from '../../print.js';
 import {
   pagesOf, rotatePages, deletePages, insertPages, movePages, rangeKeys, rangeText, chosenKeys, shownSize, splitGroups,
 } from './pages.js';
@@ -185,10 +185,8 @@ export default function PdfApp({ app, shell, boot }) {
   // The words the hits were found for, on the count as data-for: a check waits for its own search to finish rather than reading the last one's count.
   const [hitsFor, setHitsFor] = useState('');
   const [splitOpen, setSplitOpen] = useState(false);
+  // The print dialog's job while it is open: the pages, handed to it as one PDF.
   const [printing, setPrinting] = useState(null);
-  // Work that can be stopped while the window waits on it (drawing the pages for a print): its Cancel.
-  const [busyStop, setBusyStop] = useState(null);
-  const printDrawing = useRef(false);
   // Recognise Text: null, { } while its dialog asks, { progress } while it reads.
   const [ocr, setOcr] = useState(null);
   const ocrStop = useRef(false);
@@ -1157,42 +1155,18 @@ export default function PdfApp({ app, shell, boot }) {
   }, [guardLocked, path, name, shell, toast]);
 
   /**
-   * Print: every page drawn at print resolution, handed to the system's print dialog. A long file takes
-   * a while to draw, so the window says which page it is on and can be told to stop; and what became
-   * of the print is said, as the other apps say it.
+   * Print: Office's own print dialog, as in the other apps (B9). It is handed the pages as they stand,
+   * as one PDF made from the file's own pages (not pictures of them, drawn one by one before anything
+   * could be chosen), so it opens at once, counts them, shows page one, and takes a range, the copies
+   * and the printer. What became of the print is said there, as the other apps say it.
    */
-  const print = useCallback(async () => {
-    const list = pagesRef.current;
-    if (!list.length || printing || printDrawing.current) return;
-    let stop = false;
-    printDrawing.current = true;
-    setBusyStop(() => () => { stop = true; });
-    let images = null;
-    const drop = (img) => URL.revokeObjectURL(img.url);
-    try {
-      images = await drawForPrint(list, (p) => pageImage(sourcesRef.current[p.source].doc, p.page, { rotate: p.rotate, dpi: 150 }), {
-        onPage: (page, count) => setBusy(t('pdf.preparing-print-page', { page, count })),
-        stopped: () => stop,
-        drop,
-      });
-      if (!images) return;
-      setBusyStop(null);
-      setBusy(t('pdf.preparing-to-print'));
-      setPrinting(images);
-      await new Promise((r) => setTimeout(r, 120));
-      const answer = await shell.print.print({ silent: false });
-      if (answer?.ok) toast(t('pdf.sent-printer'), { tone: 'good' });
-      else if (!printCancelled(answer)) toast(t('pdf.pages-could-not', { reason: answer.reason }), { tone: 'bad', ms: 8000 });
-    } catch (err) {
-      toast(t('pdf.pages-could-not', { reason: err.message }), { tone: 'bad', ms: 8000 });
-    } finally {
-      printDrawing.current = false;
-      setBusy(null);
-      setBusyStop(null);
-      setPrinting(null);
-      for (const img of images || []) drop(img);
-    }
-  }, [printing, shell, toast]);
+  const print = useCallback(() => {
+    if (!pagesRef.current.length) return;
+    setPrinting({
+      name,
+      pdf: () => shell.pdf.printPages({ pages: pagesRef.current.map((p) => ({ source: p.source, page: p.page, rotate: p.rotate })) }),
+    });
+  }, [name, shell]);
 
   /* ── selection and the page in view ──────────────────────────────────── */
 
@@ -1587,10 +1561,8 @@ export default function PdfApp({ app, shell, boot }) {
           <Group label={t('common.file')}>
             <Button tall icon="open" label={t('common.open')} title={t('pdf.open-pdf-window')} onClick={openFile} />
             <Button tall icon="save" label={t('common.save')} title={t('pdf.save-pages-now')} disabled={!canEdit} onClick={save} />
-            <Rows>
-              <Button icon="save" label={t('common.save-as')} title={t('pdf.save-pages-new')} disabled={!canEdit} onClick={saveAs} />
-              <Button icon="print" label={t('common.print')} title={t('pdf.print-every-page')} disabled={!hasDoc} onClick={print} data-role="print" />
-            </Rows>
+            <Button tall icon="save" label={t('common.save-as')} title={t('pdf.save-pages-new')} disabled={!canEdit} onClick={saveAs} />
+            <Button tall icon="print" label={t('common.print')} title={t('pdf.print-every-page')} disabled={!hasDoc} onClick={print} data-role="print" />
           </Group>
           <Group label={t('common.zoom')}>
             <Rows>
@@ -1909,7 +1881,6 @@ export default function PdfApp({ app, shell, boot }) {
                 <div className="pdf-busy-box" role="status">
                   <Spinner />
                   <span className="pdf-busy-words">{busy}</span>
-                  {busyStop ? <Button label={t('common.cancel')} onClick={busyStop} /> : null}
                 </div>
               </div>
             ) : null}
@@ -1966,30 +1937,8 @@ export default function PdfApp({ app, shell, boot }) {
         />
       ) : null}
       {gate.node}
-      {printing ? (
-        <PrintPages images={printing} />
-      ) : null}
+      {printing ? <PrintDialog shell={shell} job={printing} app="pdf" onClose={() => setPrinting(null)} /> : null}
       {menu.node}
     </AppFrame>
   );
-}
-
-/** The pages as pictures, outside the window's own root, for the printer and nothing else. */
-function PrintPages({ images }) {
-  const [host] = useState(() => {
-    const div = document.createElement('div');
-    div.className = 'pdf-print-root';
-    document.body.append(div);
-    return div;
-  });
-  useEffect(() => () => host.remove(), [host]);
-  useEffect(() => {
-    host.replaceChildren(...images.map((img) => {
-      const el = document.createElement('img');
-      el.src = img.url;
-      el.alt = '';
-      return el;
-    }));
-  }, [host, images]);
-  return null;
 }

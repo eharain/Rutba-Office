@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom';
 import { Button, Icon, Input, Select, t, tn } from '@rutba/office-ui';
 import { shown } from './reports.js';
 import { canDesign } from './people.js';
+import { PrintDialog } from '../../print.js';
 
 const PAPER = () => [['a4', t('base.documents.a4')], ['letter', t('common.letter')], ['a5', t('base.documents.a5')], ['receipt-80', t('base.documents.till-roll-80')], ['receipt-58', t('base.documents.till-roll-58')]];
 const BLOCK_KINDS = () => [['heading', t('common.heading')], ['fields', t('common.fields')], ['lines', t('base.lines')], ['totals', t('base.totals')], ['text', t('common.text')], ['signatures', t('base.documents.signatures')], ['spacer', t('common.space')]];
@@ -85,15 +86,24 @@ function DocumentPages({ data }) {
 /**
  * The printer a template view and a form share: the pages alone, outside the
  * window's root, at the paper's size, while the printer or the PDF takes them.
+ * Print opens Office's own print dialog, as the other apps do (B9): it is
+ * handed the pages as the window draws them, as one PDF on the template's
+ * paper, and asks for the printer, the copies and a range.
  */
 export function usePrinter(shell, toast) {
   const [job, setJob] = useState(null);
+  const [asking, setAsking] = useState(null);
   const run = useCallback(async (data, work) => {
     setJob(data);
     await new Promise((r) => setTimeout(r, 120));
     try { return await work(); } finally { setJob(null); }
   }, []);
-  const print = useCallback((data) => run(data, () => shell.print.print({ silent: false })).catch((e) => toast(e.message, { tone: 'bad' })), [run, shell, toast]);
+  const print = useCallback((data, name = '') => {
+    setAsking({
+      name: name || data?.layout?.name || '',
+      pdf: async () => (await run(data, () => shell.print.toPDF({ margins: { marginType: 'none' }, preferCSSPageSize: true }))).bytes,
+    });
+  }, [run, shell]);
   const savePdf = useCallback(async (data, name) => {
     const file = await shell.dialog.save({ title: t('common.save-as-pdf'), defaultPath: `${name}.pdf`, filters: [{ name: t('base.pdf-pdf'), extensions: ['pdf'] }] });
     if (!file) return null;
@@ -107,7 +117,12 @@ export function usePrinter(shell, toast) {
       return null;
     }
   }, [run, shell, toast]);
-  const portal = job ? createPortal(<PrintRoot data={job} />, document.body) : null;
+  const portal = (
+    <>
+      {job ? createPortal(<PrintRoot data={job} />, document.body) : null}
+      {asking ? <PrintDialog shell={shell} job={asking} app="base" onClose={() => setAsking(null)} /> : null}
+    </>
+  );
   return { print, savePdf, portal, busy: Boolean(job) };
 }
 
@@ -360,7 +375,7 @@ export function DocumentView({ shell, db, name, onChanged, onRemoved, toast }) {
         <RecordPicker shell={shell} db={db} table={layout.table} value={which} onPick={setWhich} />
         <span className="bs-doc-count">{tn(count, 'common.count-page')}</span>
         <span className="grow" />
-        <Button icon="print" label={t('common.print')} className="bs-doc-print" disabled={!count} onClick={() => printer.print(data)} />
+        <Button icon="print" label={t('common.print')} className="bs-doc-print" disabled={!count} onClick={() => printer.print(data, layout.name)} />
         <Button icon="pdf" label={t('common.save-as-pdf')} className="bs-doc-pdf" disabled={!count} onClick={() => printer.savePdf(data, layout.name)} />
         {canDesign(db) ? <Button icon="pen" label={t('common.design')} className={`bs-doc-design${design ? ' on' : ''}`} aria-pressed={design} onClick={() => setDesign(!design)} /> : null}
         {canDesign(db) ? <Button icon="trash" label="" title={t('base.documents.delete-print-template')} className="bs-doc-delete" onClick={async () => {

@@ -1,0 +1,137 @@
+// B9, the rest (2.29.0): the PDF app and Data Files print through Office's own print dialog, as the
+// other apps do, and not the system's.
+//
+// The PDF app drew every page as a picture before the system's dialog could open (a 300-page file
+// said "Preparing to print…" with no count and no way to choose a range), and Data Files handed its
+// window to the system's dialog. Now each hands the dialog a PDF: the PDF app its pages as they stand,
+// made from the file's own pages; Data Files the template as the window draws it. The dialog counts
+// it, shows page one, takes a range, copies and printer, and sends it as it sends every other job.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pdfDocument from '@rutba/pdf/document';
+import pdfRead from '@rutba/pdf/reader';
+import { tempDir } from './temp-dirs.js';
+import { createPrintService } from '../apps/desktop/main/print.js';
+import { createPdfService } from '../apps/desktop/main/pdf.js';
+import { createMemoryFiles, setMemoryFiles, memoryFiles } from '../apps/desktop/main/memory-files.js';
+
+const { PdfDocument } = pdfDocument;
+const { openPdf } = pdfRead;
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const read = (rel) => fs.readFileSync(path.join(HERE, '..', rel), 'utf8');
+
+after(() => setMemoryFiles(null));
+
+function pdfOf(pages) {
+  const doc = new PdfDocument({ title: 'Invoices', created: '2026-11-30T09:00:00Z' });
+  for (let i = 0; i < pages; i++) doc.addPage().text(`Sheet ${i + 1}`, 72, 100, { font: 'Helvetica', size: 12 });
+  return doc.toBuffer();
+}
+const wordsOf = (bytes) => {
+  const file = openPdf(new Uint8Array(bytes));
+  return Array.from({ length: file.pageCount }, (_, i) => file.pageText(i).trim());
+};
+
+/** An Electron that only prints: a PDF job needs no window to be laid out in, only one to print from. */
+function printingElectron() {
+  const seen = { prints: [], laidOut: 0 };
+  class BrowserWindow {
+    constructor() {
+      this.webContents = {
+        on: () => {},
+        setWindowOpenHandler: () => {},
+        printToPDF: async () => { seen.laidOut += 1; throw new Error('a PDF is not laid out again'); },
+        print: (options, done) => { seen.prints.push(options); done(true, ''); },
+      };
+    }
+    async loadFile() {}
+    async loadURL() {}
+    isDestroyed() { return false; }
+    destroy() {}
+  }
+  return { seen, electron: { BrowserWindow } };
+}
+
+test('a PDF a window hands the dialog is counted as it is, with page one for the small picture', async () => {
+  const { seen, electron } = printingElectron();
+  const print = createPrintService({ docs: {}, electron });
+  const got = await print.pageSummary({ pdf: new Uint8Array(pdfOf(3)), name: 'Invoices', preview: true });
+  assert.equal(got.kind, 'page');
+  assert.equal(got.pages, 3);
+  assert.deepEqual(wordsOf(got.first), ['Sheet 1']);
+  assert.equal(seen.laidOut, 0, 'nothing laid out a second time');
+  await assert.rejects(print.pageSummary({ pdf: new Uint8Array(0), name: 'Nothing' }), /nothing to print/);
+});
+
+test('Print sends the PDF straight to the printer chosen, all of it or the pages typed', async () => {
+  const { seen, electron } = printingElectron();
+  const print = createPrintService({ docs: {}, electron });
+  const all = await print.page({ pdf: pdfOf(3), name: 'Invoices', options: { paper: 'A4' }, printer: 'Office Laser', copies: 2, silent: true });
+  assert.equal(all.ok, true);
+  assert.equal(seen.prints[0].silent, true);
+  assert.equal(seen.prints[0].deviceName, 'Office Laser');
+  assert.equal(seen.prints[0].copies, 2);
+
+  const dir = tempDir('rl-printpdf-');
+  const target = path.join(dir, 'two.pdf');
+  const saved = await print.pagePdf({ pdf: pdfOf(3), name: 'Invoices', path: target, pages: [3, 1] });
+  assert.equal(saved.pages, 2);
+  assert.deepEqual(wordsOf(fs.readFileSync(target)), ['Sheet 3', 'Sheet 1']);
+  assert.equal(seen.laidOut, 0);
+});
+
+test('a PDF from the Locker is not saved as a PDF outside it, and goes to the printer from memory', async () => {
+  const { electron } = printingElectron();
+  const print = createPrintService({ docs: {}, electron });
+  const dir = tempDir('rl-printpdf-');
+  await assert.rejects(print.pagePdf({ pdf: pdfOf(1), locked: true, name: 'Payslip', path: path.join(dir, 'out.pdf') }), (err) => err.code === 'LOCKER_ONLY');
+  assert.ok(!fs.existsSync(path.join(dir, 'out.pdf')));
+  setMemoryFiles(null);
+  await assert.rejects(print.page({ pdf: pdfOf(1), locked: true, name: 'Payslip', printer: 'Office Laser', silent: true }), /in the Locker, and could not be printed without writing it out/);
+});
+
+test('the PDF app hands the dialog its pages as they stand, and says when they come from the Locker', async () => {
+  const home = tempDir('rl-printpdf-');
+  const plain = path.join(home, 'Invoices.pdf');
+  fs.writeFileSync(plain, pdfOf(3));
+  const pdf = createPdfService({ memoryFiles });
+  const opened = await pdf.open({ path: plain });
+  // Page three turned and put first, page two taken out: what the window shows is what prints.
+  const got = await pdf.printPages({ pages: [{ source: opened.id, page: 2, rotate: 90 }, { source: opened.id, page: 0, rotate: 0 }] });
+  assert.equal(got.locked, false);
+  assert.deepEqual(wordsOf(got.bytes), ['Sheet 3', 'Sheet 1']);
+  await assert.rejects(pdf.printPages({ pages: [] }), /nothing to print/);
+
+  const table = createMemoryFiles({ root: path.join(home, 'mem') });
+  setMemoryFiles(table);
+  const inLocker = table.add({ name: 'Payslip.pdf', bytes: pdfOf(1), save: async () => {} });
+  const held = await pdf.open({ path: inLocker });
+  const fromLocker = await pdf.printPages({ pages: [{ source: held.id, page: 0 }] });
+  assert.equal(fromLocker.locked, true, 'the print service then keeps it in memory');
+  assert.deepEqual(wordsOf(fromLocker.bytes), ['Sheet 1']);
+  setMemoryFiles(null);
+});
+
+test('the PDF app and Data Files open the shared print dialog, and not the system one', () => {
+  const app = read('apps/desktop/renderer/apps/pdf/index.js');
+  assert.match(app, /import \{ PrintDialog \} from '\.\.\/\.\.\/print\.js';/);
+  assert.match(app, /pdf: \(\) => shell\.pdf\.printPages\(/);
+  assert.match(app, /<PrintDialog shell=\{shell\} job=\{printing\}/);
+  assert.doesNotMatch(app, /shell\.print\.print\(/, 'the system dialog is not opened by Print');
+  assert.ok(!fs.existsSync(path.join(HERE, '..', 'apps', 'desktop', 'renderer', 'apps', 'pdf', 'print-draw.js')), 'pages are no longer drawn as pictures to print');
+
+  const base = read('apps/desktop/renderer/apps/base/documents.js');
+  assert.match(base, /import \{ PrintDialog \} from '\.\.\/\.\.\/print\.js';/);
+  assert.match(base, /<PrintDialog shell=\{shell\} job=\{asking\}/);
+  assert.match(base, /pdf: async \(\) => \(await run\(data, \(\) => shell\.print\.toPDF\(/);
+  assert.doesNotMatch(base, /shell\.print\.print\(/);
+
+  // The dialog asks a PDF job for its bytes once, hides the paper it cannot change, and sends the bytes.
+  const dialog = read('apps/desktop/renderer/print.js');
+  assert.match(dialog, /jobPdf\.current \|\|= Promise\.resolve\(\)\.then\(\(\) => now\.pdf\(\)\)/);
+  assert.match(dialog, /rw-print-own-paper/);
+  assert.match(dialog, /shell\.print\.page\(\{ \.\.\.\(await jobBody\(laid\)\)/);
+});

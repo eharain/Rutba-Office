@@ -254,7 +254,7 @@ export function FormView({ shell, db, name, onChanged, onMakeTemplate = null, to
     try {
       const data = await shell.base.documentData({ id: db.id, name: chosen, keys: [key] });
       if (how === 'pdf') await printer.savePdf(data, `${chosen} ${key}`);
-      else await printer.print(data);
+      else printer.print(data, `${chosen} ${key}`);
     } catch (e) {
       toast(e.message, { tone: 'bad', ms: 7000 });
     }

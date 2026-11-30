@@ -270,6 +270,19 @@ export function createPdfService({ memoryFiles: table } = {}) {
     close: ({ id }) => ({ closed: open.delete(id) }),
 
     /**
+     * The pages as they stand, as one PDF for Office's print dialog (B9): the file's own pages, not
+     * pictures of them. `locked` says one of them is in the Locker: the print service then hands them
+     * to the printer from memory, and never writes a PDF of them outside the Locker.
+     */
+    printPages: async ({ pages, title }) => {
+      const items = (pages || []).map((p) => ({ file: get(p.source).file, page: Number(p.page), rotate: p.rotate }));
+      if (!items.length) throw new Error('There is nothing to print.');
+      const own = open.get(pages[0].source)?.updated && wholeSource(items);
+      const bytes = own ? items[0].file.buf : assemble(items, { title });
+      return { bytes: new Uint8Array(bytes), locked: lockedSources(pages).length > 0 };
+    },
+
+    /**
      * A new PDF of the pages named, in order: [{ source, page, rotate }],
      * `page` 0-based and `rotate` the page's rotation in degrees. Written to
      * `path` when one is given (whole or not at all), else handed back.
