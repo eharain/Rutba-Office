@@ -25,7 +25,63 @@ const DATE_MAKERS = new Set(['DATE', 'TODAY', 'EDATE', 'EOMONTH', 'WORKDAY', 'WO
 /** The functions whose answer is an amount of money: a payment, its parts, a value now or later. */
 const MONEY_MAKERS = new Set(['PMT', 'IPMT', 'PPMT', 'CUMIPMT', 'CUMPRINC', 'PV', 'FV', 'NPV']);
 /** An amount of money where no currency is known: thousands grouped, two decimals. */
-const MONEY_FORMAT = '#,##0.00';
+const PLAIN_MONEY = '#,##0.00';
+
+const EURO = 'AT BE CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK'.split(' ');
+/** The money of a region, by its two-letter code. A region not here gets no symbol. */
+const CURRENCY_OF = {
+  ...Object.fromEntries(EURO.map((r) => [r, 'EUR'])),
+  GB: 'GBP', IM: 'GBP', JE: 'GBP', GG: 'GBP', US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD',
+  CH: 'CHF', SE: 'SEK', NO: 'NOK', DK: 'DKK', PL: 'PLN', CZ: 'CZK', HU: 'HUF', RO: 'RON',
+  TR: 'TRY', RU: 'RUB', IN: 'INR', PK: 'PKR', BD: 'BDT', LK: 'LKR', NP: 'NPR', AE: 'AED',
+  SA: 'SAR', QA: 'QAR', KW: 'KWD', OM: 'OMR', BH: 'BHD', EG: 'EGP', ZA: 'ZAR', NG: 'NGN',
+  KE: 'KES', JP: 'JPY', CN: 'CNY', HK: 'HKD', SG: 'SGD', MY: 'MYR', ID: 'IDR', PH: 'PHP',
+  TH: 'THB', KR: 'KRW', BR: 'BRL', MX: 'MXN',
+};
+
+/**
+ * The money format of a region, as Excel's Currency format writes it there:
+ * the region's symbol before or after the amount as the region puts it,
+ * thousands grouped, two decimals (none for the yen and the won), a
+ * negative in red with its minus (`"£"#,##0.00;[Red]-"£"#,##0.00` in
+ * Britain). A locale whose region's money is not known gets thousands and
+ * two decimals with no symbol.
+ */
+export function moneyFormatFor(locale = undefined) {
+  try {
+    const tag = locale ?? new Intl.NumberFormat().resolvedOptions().locale;
+    const region = new Intl.Locale(tag).maximize().region;
+    const currency = CURRENCY_OF[region];
+    if (!currency) return PLAIN_MONEY;
+    const shape = new Intl.NumberFormat(tag, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' });
+    const parts = shape.formatToParts(1234.5);
+    const symbol = parts.find((p) => p.type === 'currency')?.value;
+    if (!symbol) return PLAIN_MONEY;
+    // Two decimals, as Excel's Currency format has them, but for the yen and the won, which have none.
+    const decimals = currency === 'JPY' || currency === 'KRW' ? 0 : 2;
+    const amount = '#,##0' + (decimals > 0 ? '.' + '0'.repeat(decimals) : '');
+    const after = parts.findIndex((p) => p.type === 'currency') > parts.findIndex((p) => p.type === 'integer');
+    const quoted = '"' + symbol.replace(/"/g, '') + '"';
+    const one = after ? amount + ' ' + quoted : quoted + amount;
+    return one + ';[Red]-' + one;
+  } catch {
+    return PLAIN_MONEY;
+  }
+}
+
+let moneyHere = null;
+/**
+ * The money format loan and investment formulas bring from here on: that
+ * of `locale`'s region, or, with none given, this computer's. For tests and
+ * answers made elsewhere.
+ */
+export function writeMoneyAs(locale = null) {
+  moneyHere = locale === null ? null : moneyFormatFor(locale);
+}
+const moneyFormat = () => {
+  if (moneyHere === null) moneyHere = moneyFormatFor();
+  return moneyHere;
+};
 
 /** The function a formula is one call of (its closing bracket ends the formula), in capitals; else null. */
 function outerCall(body) {
@@ -51,9 +107,9 @@ function outerCall(body) {
  * own, as Excel gives one: `=DATE(2026,11,30)` and `=TODAY()` are shown as
  * dates, `=NOW()` as a date and a time, `=TIME(9,30,0)` as a time, a loan
  * or investment function (`=PMT(5%/12,60,10000)`, with or without a sign
- * in front) as money with two decimals, and a formula that is one cell, or
- * one cell with days added or taken away (`=A5`, `=A5+7`), takes that
- * cell's date format. Null for everything else.
+ * in front) as money in the region's currency (moneyFormatFor), and a
+ * formula that is one cell, or one cell with days added or taken away
+ * (`=A5`, `=A5+7`), takes that cell's date format. Null for everything else.
  *
  * `formatOf(ref)` gives the format of a cell on the same sheet by its
  * reference (A5), for the last kind.
@@ -67,12 +123,12 @@ export function formulaFormat(input, formatOf = null) {
     if (DATE_MAKERS.has(call)) return shortDate;
     if (call === 'NOW') return shortDate + ' hh:mm';
     if (call === 'TIME' || call === 'TIMEVALUE') return 'hh:mm';
-    if (MONEY_MAKERS.has(call)) return MONEY_FORMAT;
+    if (MONEY_MAKERS.has(call)) return moneyFormat();
     return null;
   }
   // A payment is often typed with its sign turned: =-PMT(5%/12,60,10000).
   const signed = /^[-+]\s*/.test(body) ? outerCall(body.replace(/^[-+]\s*/, '')) : null;
-  if (signed && MONEY_MAKERS.has(signed)) return MONEY_FORMAT;
+  if (signed && MONEY_MAKERS.has(signed)) return moneyFormat();
   const m = /^\$?([A-Z]{1,3})\$?(\d{1,7})(?:\s*[+-]\s*\d+(?:\.\d+)?)?$/i.exec(body);
   if (!m || !formatOf) return null;
   const code = formatOf(m[1].toUpperCase() + m[2]);
