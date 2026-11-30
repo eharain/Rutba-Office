@@ -829,6 +829,28 @@ function VideoEditor({ app, shell, boot }) {
     }
   }, [edit, setPanel]);
   const awaitsAddress = useRef(null);
+  // The log of what was done in a recording, copied or saved as text (S31).
+  const textOut = useMemo(() => ({
+    copy: async (text) => {
+      try {
+        await shell.clipboard.writeText({ text });
+        toast(t('video.copied'), { ms: 2500 });
+      } catch (err) {
+        toast(err?.message || String(err), { tone: 'bad', ms: 6000 });
+      }
+    },
+    save: async (text, name) => {
+      const target = await shell.dialog.save({ title: t('video.save-as-text'), defaultPath: name, filters: [{ name: t('common.text'), extensions: ['txt'] }] }).catch(() => null);
+      if (!target) return;
+      const file = /\.txt$/i.test(target) ? target : `${target}.txt`;
+      try {
+        await shell.fs.write({ path: file, bytes: new TextEncoder().encode(`${text}\n`) });
+        toast(t('common.saved-name', { name: basename(file) }), { tone: 'good', ms: 5000 });
+      } catch (err) {
+        toast(err?.message || String(err), { tone: 'bad', ms: 8000 });
+      }
+    },
+  }), [shell, toast]);
   // Which point of a picture's source is drawn at a point of the frame (fractions), the picture as it is without its zoom: what "Zoom to this" aims at (S41).
   const pointOnPicture = useCallback((pictureId, fx, fy) => {
     const p = planRef.current;
@@ -1764,6 +1786,7 @@ function VideoEditor({ app, shell, boot }) {
                   doc={doc} selected={selected} edit={edit} onSeek={seek} missing={missing} kindName={kindName} time={time}
                   pickPicture={pickPicture} brandLogo={brand.logo?.url || doc.intro?.brand?.logo?.url || null}
                   toSource={pointOnPicture}
+                  textOut={textOut}
                   renderSpoken={(clip, Row) => <SpokenLines key={clip.id} shell={shell} doc={doc} clip={clip} edit={edit} madeFolder={madeFolder} media={media} toast={toast} Row={Row} />}
                 />
               </Panel>

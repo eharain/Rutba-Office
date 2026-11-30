@@ -18,10 +18,16 @@
  * keys are made from that list, so a zoom can be made stronger, weaker or
  * taken away after.
  *
+ * The keys and what was clicked (S31): the shortcuts pressed while it was
+ * recorded (Ctrl+Shift+S, F2, Alt+Down; never what was typed) are drawn as
+ * a badge of keys at the foot of the frame, and with what each click hit
+ * ("cell L1", "the Save button") they make a log of what was done, read as
+ * text in the properties.
+ *
  * Pure apart from the painter, which draws with a canvas it is handed.
  */
 
-import { registerLayerType, sourcePointToFrame } from './index.js';
+import { registerLayerType, sourcePointToFrame, fontCss } from './index.js';
 import { clipById, clipsOf } from './project.js';
 
 const round3 = (n) => Math.round(n * 1000) / 1000;
@@ -35,7 +41,7 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
  * dropped, keeping the last before a move so a move starts where it did,
  * and the very last so a rest runs to the end.
  */
-export function compactPointer({ samples = [], clicks = [] } = {}) {
+export function compactPointer({ samples = [], clicks = [], keys = [], hits = [] } = {}) {
     const ok = (s) => Array.isArray(s) && s.length >= 3 && s.slice(0, 3).every((v) => Number.isFinite(Number(v)));
     const pts = samples.filter(ok).map((s) => [round3(Number(s[0])), round3(Number(s[1])), round3(Number(s[2]))]).sort((a, b) => a[0] - b[0]);
     const out = [];
@@ -49,8 +55,13 @@ export function compactPointer({ samples = [], clicks = [] } = {}) {
         if (same && next && next[1] === p[1] && next[2] === p[2]) continue;
         out.push(p);
     }
-    const hits = clicks.filter(ok).map((c) => [round3(Number(c[0])), round3(Number(c[1])), round3(Number(c[2]))]).sort((a, b) => a[0] - b[0]);
-    return { samples: out, clicks: hits };
+    const pressed = clicks.filter(ok).map((c) => [round3(Number(c[0])), round3(Number(c[1])), round3(Number(c[2]))]).sort((a, b) => a[0] - b[0]);
+    // The shortcuts pressed and what each click hit: [t, words], words cut short.
+    const said = (list, longest) => (Array.isArray(list) ? list : [])
+        .filter((k) => Array.isArray(k) && Number.isFinite(Number(k[0])) && typeof k[1] === 'string' && k[1].trim())
+        .map((k) => [round3(Number(k[0])), k[1].trim().slice(0, longest)])
+        .sort((a, b) => a[0] - b[0]);
+    return { samples: out, clicks: pressed, presses: said(keys, 40), hits: said(hits, 80) };
 }
 
 /**
@@ -91,8 +102,47 @@ export function ringsAt(clicks, t, seconds = RING_SECONDS) {
 /** How long a click's ring shows. */
 export const RING_SECONDS = 0.6;
 
-/** The pointer layer's look, as it starts: a soft highlight round it and rings where it clicks; the drawn arrow off (the recording has the system's own). */
-export const POINTER_LOOK = Object.freeze({ highlight: true, rings: true, arrow: false, size: 1, color: '#ffd54a' });
+/** The pointer layer's look, as it starts: a soft highlight round it, rings where it clicks and a badge for the keys pressed; the drawn arrow off (the recording has the system's own). */
+export const POINTER_LOOK = Object.freeze({ highlight: true, rings: true, badges: true, arrow: false, size: 1, color: '#ffd54a' });
+
+/** How long a badge of keys shows, and how long it takes to fade at the end. */
+export const BADGE_SECONDS = 1.4;
+const BADGE_FADE = 0.3;
+
+/** The shortcut a badge shows at source time `t`, with how far through its time it is (0 to 1), or null. */
+export function badgeAt(presses, t, seconds = BADGE_SECONDS) {
+    let shown = null;
+    for (const k of presses || []) {
+        const age = t - k[0];
+        if (age >= 0 && age <= seconds) shown = { keys: k[1], p: age / seconds };
+    }
+    return shown;
+}
+
+/**
+ * What was done in a pointer layer's stretch, in the film's time: each
+ * click with what it hit (null when nothing named), and each shortcut
+ * pressed, in order. [{ at, kind: 'click', what } | { at, kind: 'key', keys }].
+ */
+export function pointerActions(layer) {
+    if (!layer?.timing) return [];
+    const offset = Number(layer.offset) || 0;
+    const speed = Number(layer.speed) > 0 ? Number(layer.speed) : 1;
+    const { start, end } = layer.timing;
+    const filmAt = (t) => (layer.backward ? end - (t - offset) / speed : start + (t - offset) / speed);
+    const inside = (at) => at >= start - 1e-6 && at <= end + 1e-6;
+    const hitAt = new Map((layer.hits || []).map((h) => [h[0], h[1]]));
+    const out = [];
+    for (const c of layer.clicks || []) {
+        const at = filmAt(c[0]);
+        if (inside(at)) out.push({ at: round3(at), kind: 'click', what: hitAt.get(c[0]) || null });
+    }
+    for (const k of layer.presses || []) {
+        const at = filmAt(k[0]);
+        if (inside(at)) out.push({ at: round3(at), kind: 'key', keys: k[1] });
+    }
+    return out.sort((a, b) => a.at - b.at);
+}
 
 // ── the layer ───────────────────────────────────────────────────────────────
 
@@ -111,8 +161,10 @@ function compilePointer(patch, cx) {
         screenUrl: patch.screenUrl || null,
         samples: Array.isArray(patch.samples) ? patch.samples : [],
         clicks: Array.isArray(patch.clicks) ? patch.clicks : [],
+        presses: Array.isArray(patch.presses) ? patch.presses : [],
         highlight: patch.highlight !== false,
         rings: patch.rings !== false,
+        badges: patch.badges !== false,
         arrow: Boolean(patch.arrow),
         size: Number(patch.size) > 0 ? Number(patch.size) : 1,
         color: patch.color || POINTER_LOOK.color,
@@ -152,12 +204,68 @@ function drawArrow(ctx, x, y, s) {
     ctx.stroke();
 }
 
+/** A badge of keys, each part on a key of its own, at the foot of the frame: Ctrl + Shift + S. */
+function paintBadge(ctx, plan, layer, badge) {
+    const parts = String(badge.keys).split('+').filter(Boolean);
+    if (!parts.length) return;
+    const size = Math.max(10, Math.round(plan.H * 0.034 * (layer.size || 1)));
+    const pad = size * 0.45;
+    const gap = size * 0.5;
+    ctx.save();
+    ctx.font = fontCss(700, size);
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    const widths = parts.map((p) => Math.max(size * 1.1, ctx.measureText(p).width + pad * 2));
+    const capH = size * 1.7;
+    const whole = widths.reduce((n, w) => n + w, 0) + gap * (parts.length - 1);
+    const left = (plan.W - whole) / 2;
+    const top = plan.H * 0.88 - capH / 2;
+    const fade = badge.p > 1 - BADGE_FADE / BADGE_SECONDS ? (1 - badge.p) / (BADGE_FADE / BADGE_SECONDS) : 1;
+    ctx.globalAlpha *= Math.max(0, Math.min(1, fade));
+    // A dark plate behind the keys, so they read over any screen.
+    const plate = size * 0.35;
+    ctx.fillStyle = 'rgba(17,17,17,0.78)';
+    roundBox(ctx, left - plate, top - plate, whole + plate * 2, capH + plate * 2, size * 0.4);
+    ctx.fill();
+    let x = left;
+    parts.forEach((p, i) => {
+        const w = widths[i];
+        ctx.fillStyle = '#fafafa';
+        roundBox(ctx, x, top, w, capH, size * 0.25);
+        ctx.fill();
+        ctx.strokeStyle = layer.color;
+        ctx.lineWidth = Math.max(1.5, size * 0.08);
+        ctx.stroke();
+        ctx.fillStyle = '#111111';
+        ctx.fillText(p, x + w / 2, top + capH / 2);
+        if (i < parts.length - 1) {
+            ctx.fillStyle = '#fafafa';
+            ctx.fillText('+', x + w + gap / 2, top + capH / 2);
+        }
+        x += w + gap;
+    });
+    ctx.restore();
+}
+
+function roundBox(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+}
+
 function paintPointer(ctx, plan, layer, time) {
-    const screen = screenFor(plan, layer, time);
-    if (!screen) return;
     // A pointer recorded with a clip that was reversed is drawn backward with it.
     const into = layer.backward && layer.timing ? layer.timing.end - time : time - (layer.timing ? layer.timing.start : 0);
     const t = (layer.offset || 0) + into * (layer.speed || 1);
+    // The keys pressed show whether or not the pointer is over the screen.
+    const badge = layer.badges ? badgeAt(layer.presses, t) : null;
+    if (badge) paintBadge(ctx, plan, layer, badge);
+    const screen = screenFor(plan, layer, time);
+    if (!screen) return;
     const r = plan.W * 0.022 * (layer.size || 1);
     if (layer.rings) {
         for (const ring of ringsAt(layer.clicks, t)) {

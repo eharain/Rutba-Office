@@ -191,6 +191,9 @@ export const CSS = `
 .vd-insp-kind.k-shape { background: #b7792a; }
 .vd-insp-kind.k-icon { background: #8a4fb8; }
 .vd-insp-kind.k-highlight { background: #c9a227; }
+.vd-actions-lines { list-style: none; margin: 0 0 6px; padding: 0; max-height: 220px; overflow: auto; font-size: 12px; }
+.vd-actions-lines li { display: flex; gap: 8px; align-items: baseline; padding: 1px 0; }
+.vd-actions-out { display: flex; gap: 6px; flex-wrap: wrap; }
 .vd-region-zoom-row { border-top: 1px solid var(--rw-border, rgba(127,127,127,0.25)); padding-top: 6px; margin-top: 6px; }
 .vd-insp-kind.k-wordart { background: #c2477a; }
 .vd-insp-kind.k-textblock { background: #6a55c9; }

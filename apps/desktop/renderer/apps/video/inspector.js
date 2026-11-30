@@ -34,6 +34,7 @@ import { composeIntro } from '@rutba/studio/intro';
 import { fillsWhole, focusFromPointer } from '@rutba/studio/reshape';
 import { transitionName } from './timeline.js';
 import { hasSpokenLines } from './spoken.js';
+import { actionLines, actionsText } from './actions-log.js';
 
 const COLOURS = ['#ffffff', '#111111', '#ffc107', '#e2445c', '#2bb673', '#3b82f6', '#c2408f'];
 
@@ -450,12 +451,43 @@ function InsetProps({ clip, set, aspect = 9 / 16 }) {
 
 const POINTER_COLOURS = ['#ffd54a', '#ff5c8a', '#4cc9f0', '#7ee081', '#ffffff'];
 
+/** The log of what was done while the screen was recorded (S31): each click with what it hit, each shortcut, a line each. */
+function ActionsLog({ pointer, onSeek, textOut }) {
+  const lines = actionLines(pointer);
+  const name = `${String(pointer.name || pointer.screenUrl || '').split(/[\\/]/).pop().replace(/\.[^.]+$/, '') || t('video.video-clip')} ${t('video.inspector.what-was-done-2')}.txt`;
+  return (
+    <section className="vd-insp-section vd-actions-log">
+      <h3>{t('video.inspector.what-was-done')}</h3>
+      {lines.length ? (
+        <>
+          <ol className="vd-actions-lines">
+            {lines.map((a, i) => (
+              <li key={i}>
+                <button type="button" className="vd-marker-time" onClick={() => onSeek(a.at)}>{timecode(a.at)}</button>
+                <span>{a.line}</span>
+              </li>
+            ))}
+          </ol>
+          {textOut ? (
+            <span className="vd-actions-out">
+              <Button icon="copy" label={t('video.inspector.copy-as-text')} className="vd-actions-copy" onClick={() => textOut.copy(actionsText(pointer))} />
+              <Button icon="save" label={t('video.save-as-text')} className="vd-actions-save" onClick={() => textOut.save(actionsText(pointer), name)} />
+            </span>
+          ) : null}
+        </>
+      ) : <div className="vd-prop-note">{t('video.inspector.no-clicks-shortcuts')}</div>}
+    </section>
+  );
+}
+
 /**
  * A screen recording's pointer (R7) and its automatic zoom (X5): the look of
  * the highlight and the rings, and the zooms found from the clicks, each
- * made stronger, weaker or taken away.
+ * made stronger, weaker or taken away. With them the keys pressed, shown as
+ * a badge or not, and the log of what was done (S31), copied or saved as
+ * text.
  */
-function PointerProps({ doc, screen, pointer, edit, onSeek }) {
+function PointerProps({ doc, screen, pointer, edit, onSeek, textOut = null }) {
   const setPointer = (label, change, group) => edit(label, (d) => ({ ...d, patches: d.patches.map((p) => (p.id === pointer.id ? { ...p, ...change } : p)) }), group);
   const zooms = screen?.autoZoom || [];
   const levels = [1.4, 1.8, 2.2, 2.6];
@@ -472,6 +504,9 @@ function PointerProps({ doc, screen, pointer, edit, onSeek }) {
         <Row label={t('video.inspector.larger-pointer')}>
           <input type="checkbox" checked={Boolean(pointer.arrow)} onChange={(e) => setPointer(t('video.inspector.larger-pointer'), { arrow: e.target.checked })} />
         </Row>
+        <Row label={t('video.inspector.keys-pressed')}>
+          <input type="checkbox" className="vd-pointer-badges" checked={pointer.badges !== false} onChange={(e) => setPointer(t('video.inspector.keys-pressed'), { badges: e.target.checked })} />
+        </Row>
         <Row label={t('common.size')}>
           <Slider value={pointer.size || 1} min={0.5} max={2.5} step={0.1} onChange={(x) => setPointer(t('common.size'), { size: x }, `ptr-size-${pointer.id}`)} format={(x) => `${Math.round(x * 100)}%`} />
         </Row>
@@ -484,6 +519,7 @@ function PointerProps({ doc, screen, pointer, edit, onSeek }) {
         </Row>
         <div className="vd-prop-note">{tn((pointer.clicks || []).length, 'video.inspector.count-click-recorded')}</div>
       </section>
+      <ActionsLog pointer={pointer} onSeek={onSeek} textOut={textOut} />
       {screen ? (
         <section className="vd-insp-section vd-zoom-props">
           <h3>{t('video.inspector.automatic-zoom')}</h3>
@@ -608,7 +644,7 @@ function RegionZoomProps({ clip, edit, onSeek, local }) {
   );
 }
 
-export default function Inspector({ doc, selected, edit, onSeek, missing, kindName, renderSpoken = null, time = 0, pickPicture = null, brandLogo = null, toSource = null }) {
+export default function Inspector({ doc, selected, edit, onSeek, missing, kindName, renderSpoken = null, time = 0, pickPicture = null, brandLogo = null, toSource = null, textOut = null }) {
   const stored = selected.length ? clipById(doc, selected[0]) : null;
   if (!stored) return <ProjectProps doc={doc} edit={edit} onSeek={onSeek} missing={missing} />;
 
@@ -845,7 +881,7 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
         // A screen recording with its pointer, or the pointer itself: its look and the zoom on its clicks.
         const screen = clip.type === 'video' ? clip : clip.type === 'pointer' ? doc.patches.find((p) => p.type === 'video' && p.url === clip.screenUrl && p.timing && p.timing.start < clip.timing.end && p.timing.end > clip.timing.start && (!clip.group || p.group === clip.group)) || null : null;
         const pointer = clip.type === 'pointer' ? clip : clip.type === 'video' ? pointerOf(doc, clip.id) : null;
-        return pointer ? <PointerProps doc={doc} screen={screen} pointer={pointer} edit={edit} onSeek={onSeek} /> : null;
+        return pointer ? <PointerProps doc={doc} screen={screen} pointer={pointer} edit={edit} onSeek={onSeek} textOut={textOut} /> : null;
       })()}
 
       {/* A zoom to a part of any picture; a screen recording with its pointer has its zooms above, with the clicks'. */}

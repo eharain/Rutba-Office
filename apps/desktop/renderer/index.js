@@ -16,6 +16,7 @@ import { ThemeProvider, ToastProvider } from '@rutba/office-ui';
 import { APPS } from '@rutba/office-formats/registry';
 import '@rutba/office-ui/theme.css';
 import { installLostMouseupGuard } from './lost-mouseup.js';
+import { installHitDescriber } from './hit-describe.js';
 
 const APP_LOADERS = {
   home: () => import('./apps/home.js'),
@@ -77,6 +78,8 @@ function Root({ start, App, appKey: key }) {
 
 // A drag whose mouseup is lost — let go outside the window, or the window left mid-drag — still ends.
 installLostMouseupGuard(window);
+// What a click hit, for a recording of the screen's log of what was done (S31).
+installHitDescriber(window);
 
 // The stored theme is read before the first paint so a dark-mode window never
 // flashes white on the way up, and the window's app is loaded meanwhile. (The

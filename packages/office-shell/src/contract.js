@@ -655,7 +655,7 @@ export const METHODS = {
     'pictureKey',   // ({ on }) -> { key }   while Recorder is open: a global key for Take Picture, sent back as capture:command 'picture'
     'space',        // ({ path }) -> { free, total }   bytes on the disk that holds path
     'take',         // ({ dir, name }) -> { path }   a new file in dir for a recording, written to by fs.append and let go of by fs.dropTemp
-    'pointer',      // ({ on, id, fps, paused }) -> on: { tracking } | off: { samples, clicks }   the pointer over the source being recorded, a sample a frame, as fractions of it
+    'pointer',      // ({ on, id, fps, paused }) -> on: { tracking } | off: { samples, clicks, keys, hits }   the pointer over the source being recorded, a sample a frame, as fractions of it; keys [t, 'Ctrl+S'] the shortcuts pressed (never typing), hits [t, what] what a click hit
     'remoteListen', // ({ on }) -> void   the Recorder window takes the AI tools' requests (capture:command 'remote'), or no longer does
     'remoteReply',  // ({ reply, result, error }) -> { delivered }   its answer to one of them
     'webOpen',      // ({ id, url, width, height, sound, loop }) -> state   a web page opened out of sight, https only (or, the same page, asked to send its picture again)

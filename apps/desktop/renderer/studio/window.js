@@ -1138,7 +1138,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   /** The takes given to the window that asked. Answers false if nobody took them: they are then shown here, as a recording is. */
   const handOver = useCallback((done, pointer, spokenCues = []) => new Promise((resolve) => {
     if (!link.current) { resolve(false); return; }
-    const marks = pointer && (pointer.samples?.length || pointer.clicks?.length) ? pointer : null;
+    // The pointer's moves and clicks, the shortcuts pressed and what each click hit (S31).
+    const marks = pointer && (pointer.samples?.length || pointer.clicks?.length || pointer.keys?.length) ? pointer : null;
     const firstScreen = done.takes.findIndex((k) => k.role === 'screen');
     const takes = done.takes.length ? done.takes.map((k, i) => (i === firstScreen && marks ? { ...k, pointer: marks } : k)) : [{
       role: 'screen', path: done.path, contentType: done.type.split(';')[0], ext: done.path.split('.').pop(), carrier: true, hasAudio: done.heard,

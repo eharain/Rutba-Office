@@ -25,6 +25,7 @@ import { grantPlace, mayServe } from './grants.js';
 import { speakAs, t } from './words.js';
 import { readHTML, readImage, writeImage, writeParts, readText, writeText } from './clipboard.js';
 import { shortcuts } from './shortcuts.js';
+import { shortcutLabel } from '../key-label.js';
 
 const isMac = process.platform === 'darwin';
 
@@ -699,15 +700,29 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
   // suite's own windows only: nothing outside them is listened to. A check
   // run reads no mouse: it hands the positions and the presses in
   // (globalThis.__rutbaPointerFeed).
-  let tracking = null; // { timer, samples, clicks, started, heldAt, held, toSource, listeners }
+  //
+  // With the press, what it hit (S31): the window pressed in is asked
+  // (globalThis.__rutbaDescribeHit, renderer/hit-describe.js) and answers
+  // with the name of the control or cell, never what is typed in it. And the
+  // shortcuts pressed in the suite's windows, as Ctrl+Shift+S or F2: what is
+  // typed is never written down (key-label.js).
+  let tracking = null; // { timer, samples, clicks, keys, hits, started, heldAt, held, toSource, listeners }
   const stopTracking = () => {
     const tr = tracking;
     tracking = null;
     if (!tr) return null;
     clearInterval(tr.timer);
-    for (const [wc, fn] of tr.listeners) { try { if (!wc.isDestroyed()) wc.removeListener('input-event', fn); } catch { /* gone */ } }
+    for (const [wc, event, fn] of tr.listeners) { try { if (!wc.isDestroyed()) wc.removeListener(event, fn); } catch { /* gone */ } }
     if (CHECK) globalThis.__rutbaPointerFeed = null;
-    return { samples: tr.samples, clicks: tr.clicks };
+    return { samples: tr.samples, clicks: tr.clicks, keys: tr.keys, hits: tr.hits };
+  };
+  // What a window says a press at (x, y) of its page hit: a short name, or nothing.
+  const askWhatWasHit = (wc, x, y) => {
+    if (typeof wc.executeJavaScript !== 'function') return Promise.resolve(null);
+    const js = `(typeof globalThis.__rutbaDescribeHit === 'function' ? globalThis.__rutbaDescribeHit(${Number(x) || 0}, ${Number(y) || 0}) : null)`;
+    return wc.executeJavaScript(js, false)
+      .then((what) => (typeof what === 'string' && what.trim() ? what.trim().slice(0, 80) : null))
+      .catch(() => null);
   };
   const pointerClock = (tr) => {
     const now = Date.now();
@@ -749,7 +764,7 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
 
   impl.capture = {
     pointer: async ({ on = false, id = '', fps = 30, paused = undefined } = {}) => {
-      if (!on) return stopTracking() || { samples: [], clicks: [] };
+      if (!on) return stopTracking() || { samples: [], clicks: [], keys: [], hits: [] };
       if (tracking && paused !== undefined && !id) {
         // Pause and resume: the clock holds while paused, and nothing is written down.
         if (paused && tracking.heldAt == null) tracking.heldAt = Date.now();
@@ -770,10 +785,28 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
         if (w) toSource = (p) => { if (w.isDestroyed()) return null; const b = w.getBounds(); return { x: (p.x - b.x) / b.width, y: (p.y - b.y) / b.height }; };
       }
       if (!toSource && !CHECK) return { tracking: false };
-      const tr = { timer: null, samples: [], clicks: [], started: Date.now(), heldAt: null, held: 0, listeners: [] };
+      const tr = { timer: null, samples: [], clicks: [], keys: [], hits: [], started: Date.now(), heldAt: null, held: 0, listeners: [] };
       tracking = tr;
       const r3 = (n) => Math.round(n * 1000) / 1000;
-      const feed = CHECK ? { at: null, move(x, y) { feed.at = { x, y }; return true; }, click(x, y) { if (tr.heldAt == null) tr.clicks.push([r3(pointerClock(tr)), r3(x), r3(y)]); return true; } } : null;
+      // A shortcut pressed, on the recording's clock; typing is not written down.
+      const pressed = (input) => {
+        if (tr.heldAt != null) return false;
+        const label = shortcutLabel(input, process.platform);
+        if (label) tr.keys.push([r3(pointerClock(tr)), label]);
+        return Boolean(label);
+      };
+      const feed = CHECK ? {
+        at: null,
+        move(x, y) { feed.at = { x, y }; return true; },
+        click(x, y, what = null) {
+          if (tr.heldAt != null) return true;
+          const at = r3(pointerClock(tr));
+          tr.clicks.push([at, r3(x), r3(y)]);
+          if (typeof what === 'string' && what.trim()) tr.hits.push([at, what.trim().slice(0, 80)]);
+          return true;
+        },
+        key: (input) => pressed(input),
+      } : null;
       if (CHECK) globalThis.__rutbaPointerFeed = feed;
       tr.timer = setInterval(() => {
         if (tr.heldAt != null) return;
@@ -792,10 +825,16 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
             if (input?.type !== 'mouseDown' || tr.heldAt != null) return;
             const b = w.getContentBounds();
             const p = toSource({ x: b.x + (input.x || 0), y: b.y + (input.y || 0) });
-            if (p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) tr.clicks.push([r3(pointerClock(tr)), r3(p.x), r3(p.y)]);
+            if (!(p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)) return;
+            const at = r3(pointerClock(tr));
+            tr.clicks.push([at, r3(p.x), r3(p.y)]);
+            askWhatWasHit(wc, input.x, input.y).then((what) => { if (what && tracking === tr) tr.hits.push([at, what]); });
           };
           wc.on('input-event', fn);
-          tr.listeners.push([wc, fn]);
+          tr.listeners.push([wc, 'input-event', fn]);
+          const keyFn = (_e, input) => { pressed(input); };
+          wc.on('before-input-event', keyFn);
+          tr.listeners.push([wc, 'before-input-event', keyFn]);
         }
       }
       return { tracking: true };

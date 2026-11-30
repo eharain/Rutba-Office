@@ -386,11 +386,11 @@ export function placeTakes(doc, takes, { at = null, unfinished = false } = {}) {
         ids.push(...r.ids);
         // The pointer, as data beside the screen: a layer of its own over it.
         const data = take.role === 'screen' && take.pointer ? compactPointer(take.pointer) : null;
-        if (data && (data.samples.length || data.clicks.length)) {
+        if (data && (data.samples.length || data.clicks.length || data.presses.length)) {
             const pl = freeLane(next, 'v', screenLane + 1, start, end);
             pointerLane = pl;
             const id = nextId(next, 'pointer');
-            next = { ...next, patches: [...next.patches, { id, type: 'pointer', name: take.name || '', take: 'pointer', screenUrl: take.url, offset: 0, timing: { start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000 }, lane: pl, group, ...POINTER_LOOK, samples: data.samples, clicks: data.clicks }] };
+            next = { ...next, patches: [...next.patches, { id, type: 'pointer', name: take.name || '', take: 'pointer', screenUrl: take.url, offset: 0, timing: { start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000 }, lane: pl, group, ...POINTER_LOOK, samples: data.samples, clicks: data.clicks, ...(data.presses.length ? { presses: data.presses } : {}), ...(data.hits.length ? { hits: data.hits } : {}) }] };
             ids.push(id);
         }
     }

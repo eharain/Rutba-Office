@@ -48,6 +48,7 @@ import { InkSurface, INK_CSS, DEFAULT_PENS, PEN_COLOURS, PEN_WIDTHS, strokeLook,
 import { EquationDialog, EQUATION_CSS } from '../equations.js';
 import { ShapeWordsDialog, WORDS_CSS } from './sheets/words.js';
 import { cellUnder, pressedCell, listDropAt } from './sheets/press.js';
+import { addHitDescriber } from '../hit-describe.js';
 import { goalSeekSaid } from './sheets/what-if.js';
 import { fillOps } from './sheets/fill-keys.js';
 import { FindBox, FindPanel, FIND_CSS } from './sheets/find.js';
@@ -58,6 +59,7 @@ import { filterHeads, FilterArrow, FilterMenu, FILTER_CSS } from './sheets/filte
 import { SmartArtDialog, SMARTART_CSS } from '../smartart-dialog.js';
 import { layoutSmartArt } from '../smartart.js';
 import { formulaReferences, pointSpan, rangeText, rangeOf, cycleAbsolute, REF_COLOURS } from '@rutba/sheet-view/formula-refs';
+import { ref as cellRef } from '@rutba/sheet-view/selection';
 import {
   ConditionalDialog, ValidationDialog, GoalSeekDialog, DataTableDialog, NameManager, PivotDialog,
 } from './sheets/dialogs.js';
@@ -1707,6 +1709,17 @@ export default function Sheets({ app, shell, boot }) {
     const y = (clientY - rect.top) / z + Number(pin?.dataset.oy || 0);
     return cellUnder(model, x, y);
   };
+
+  // What a press on the cells hit, for a recording's log of what was done (S31): the cell's address, never what is in it.
+  const describeCell = useRef(null);
+  describeCell.current = (el, clientX, clientY) => {
+    const pin = el?.closest?.('.sh-pin');
+    const cells = el?.closest?.('.sh-cells');
+    if ((!pin && !cells) || (pin && /heads/.test(pin.className))) return null;
+    const at = cellAtPoint(el, cells, clientX, clientY);
+    return at ? t('sheets.cell-cell', { cell: cellRef(at.row, at.col) }) : null;
+  };
+  useEffect(() => addHitDescriber((el, x, y) => describeCell.current?.(el, x, y)), []);
 
   /**
    * What floats over the cells: charts, pictures and shapes as the engine
