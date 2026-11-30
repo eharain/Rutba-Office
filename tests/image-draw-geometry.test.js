@@ -358,6 +358,22 @@ test('a text box just inserted is placed before it is typed in: a drag sets its 
   assert.equal(placedTextBox(placedBox({ x: 0, y: 100 }, { x: 540, y: 110 }, size, { min: 8 }), size, opts).fw, 0.9);
 });
 
+test('a text box dragged narrower than its words wraps them and still starts at the top of the drag', () => {
+  const size = { w: 360, h: 48 };
+  // At 240 wide the words take two lines: the box is 96 high, its middle 48 below the top of the drag.
+  const asked = [];
+  const heightAt = (fw) => { asked.push(fw); return fw < 0.6 ? 96 : 48; };
+  const placed = placedTextBox(placedBox({ x: 60, y: 40 }, { x: 300, y: 200 }, size), size, { W: 600, H: 400, fw: 0.6, heightAt });
+  assert.deepEqual(placed, { fx: 0.3, fy: +((40 + 48) / 400).toFixed(4), fw: 0.4 });
+  assert.deepEqual(asked, [0.4], 'measured at the width it is dragged to');
+  // A click keeps its width and its middle where it was clicked; nothing is measured.
+  asked.length = 0;
+  assert.deepEqual(placedTextBox(placedBox({ x: 150, y: 300 }, { x: 151, y: 300 }, size), size, { W: 600, H: 400, fw: 0.6, heightAt }), { fx: 0.25, fy: 0.75, fw: 0.6 });
+  assert.deepEqual(asked, []);
+  // No height to be had: the height it came in at, as before.
+  assert.equal(placedTextBox(placedBox({ x: 60, y: 40 }, { x: 300, y: 200 }, size), size, { W: 600, H: 400, fw: 0.6, heightAt: () => undefined }).fy, +((40 + 24) / 400).toFixed(4));
+});
+
 test('a shape outline: on or off, its width in pixels and its line type, kept as parts of the canvas width', () => {
   assert.equal(outlineStroke({ on: false, px: 4 }, 1000), null);
   const solid = outlineStroke({ on: true, colour: '#ff0000', px: 5, dash: 'solid' }, 1000);

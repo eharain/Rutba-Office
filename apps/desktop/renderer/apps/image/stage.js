@@ -241,7 +241,7 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
     const apply = (now, ev) => {
       const box = placedBox(at, now, size, { keep: !freeBox || ev.shiftKey, centre: ev.altKey, click: 4 / cssPerPx, min: 8 / cssPerPx });
       let change;
-      if (words) change = placedTextBox(box, size, { W: plan.W, H: plan.H, fw: patch.fw ?? layer.fw });
+      if (words) change = placedTextBox(box, size, { W: plan.W, H: plan.H, fw: patch.fw ?? layer.fw, heightAt: (fw) => layerBounds(ctx, plan, { ...layer, fw })?.h });
       else if (freeBox) change = boxFractions(box, plan.W, plan.H);
       else {
         const k = box.w / b.w;

@@ -312,14 +312,22 @@ export function placedBox(a, b, size, { keep = false, centre = false, click = 4,
  * the size of the words stays as it was, as a text box drawn in a slide
  * does; the words wrap to the width. A click keeps its width and puts its
  * middle where it was clicked. Returns the layer's fx, fy and fw.
+ *
+ * The box is as tall as its words and stands about its middle, so where the
+ * words wrap onto more lines at the new width it is taller than it came in:
+ * `heightAt(fw)`, the box's height at that width, puts its middle half that
+ * below the top of the drag, and its top stays where the drag began.
  */
-export function placedTextBox(box, size, { W, H, fw }) {
+export function placedTextBox(box, size, { W, H, fw, heightAt = null }) {
   const dragged = Math.abs(box.w - size.w) > 0.5 || Math.abs(box.h - size.h) > 0.5;
   const top = box.cy - box.h / 2;
+  const width = dragged ? +(box.w / W).toFixed(4) : fw;
+  const tall = dragged && heightAt ? Number(heightAt(width)) : NaN;
+  const h = tall > 0 ? tall : size.h;
   return {
     fx: +(box.cx / W).toFixed(4),
-    fy: +((dragged ? top + size.h / 2 : box.cy) / H).toFixed(4),
-    fw: dragged ? +(box.w / W).toFixed(4) : fw,
+    fy: +((dragged ? top + h / 2 : box.cy) / H).toFixed(4),
+    fw: width,
   };
 }
 
