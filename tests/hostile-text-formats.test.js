@@ -12,11 +12,53 @@ import { exceptionsOf, occurrences } from '../packages/calendar/src/recur.js';
 import { readOdf } from '../packages/office-formats/src/odf.js';
 import { writeZip, ZipEntry } from '../packages/ooxml/src/zip.js';
 
-/** Runs it and says how long it took, against a limit generous enough for a loaded machine. */
-function within(ms, fn) {
+// The limits below are a test's measure, not the readers': no reader here
+// watches the clock. What they prove is that a hostile file is read in one
+// pass, not once for every character, which is far slower than any busy
+// computer explains. So each limit is in milliseconds on a
+// quiet computer, and the same run measures how much slower this computer is
+// just now with a fixed piece of work that uses none of the code under test:
+// once before and once after, the limit stretched by their average, and never
+// shortened. On a quiet computer the limits are what they always were; at
+// 100% from other work one of them was missed (B73, 1 Dec 2026).
+//
+// The calibration takes 52 to 122 ms on the office PC, about 65 ms most often;
+// QUIET is put a little above that, so a quiet computer gets no stretch.
+const QUIET = 80;
+function calibration() {
   const t = performance.now();
-  const out = fn();
-  assert.ok(performance.now() - t < ms, `took ${(performance.now() - t).toFixed(0)} ms`);
+  const words = [];
+  for (let i = 0; i < 100000; i++) words.push(`w${i % 997}:${i}`);
+  const text = words.join(' ');
+  const seen = new Map();
+  for (const m of text.matchAll(/w(\d+):(\d+)/g)) {
+    const key = `${m[1]}/${m[2].length}`;
+    seen.set(key, (seen.get(key) || 0) + Number(m[2]));
+  }
+  JSON.parse(JSON.stringify([...seen, ...text.split(' ', 20000)]));
+  return performance.now() - t;
+}
+calibration();
+
+/**
+ * Runs it and says how long it took, against a limit in milliseconds on a
+ * quiet computer. A reader that refuses is timed too: "refused, quickly"
+ * means both, and a refusal that took too long is the failure reported.
+ */
+function within(ms, fn) {
+  const before = calibration();
+  const t = performance.now();
+  let out;
+  let refused = null;
+  try {
+    out = fn();
+  } catch (err) {
+    refused = err;
+  }
+  const took = performance.now() - t;
+  const slower = Math.max(1, (before + calibration()) / 2 / QUIET);
+  assert.ok(took < ms * slower, `took ${took.toFixed(0)} ms, over ${ms} ms on a quiet computer (the calibration ran ${slower.toFixed(1)} times as long as on a quiet one)`);
+  if (refused) throw refused;
   return out;
 }
 const sentence = /^This (file|page|document) [a-z ]+\.$/;
