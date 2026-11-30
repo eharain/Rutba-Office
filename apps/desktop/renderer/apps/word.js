@@ -1470,9 +1470,11 @@ export default function Word({ app, shell, boot }) {
         box = { left: Math.min(x, x0), top: Math.min(y, y0), width: Math.abs(x - x0), height: Math.abs(y - y0) };
         setDrawBox(box);
       };
-      const up = () => {
+      const up = (ev) => {
         window.removeEventListener('mousemove', move, true);
         window.removeEventListener('mouseup', up, true);
+        // The box ends where the button was let go, not only where the last move left it (B78).
+        if (Number.isFinite(ev?.clientX) && Number.isFinite(ev?.clientY)) move(ev);
         setDrawBox(null);
         patchView({ drawBox: false });
         setTimeout(() => { pictureDrag.current = false; }, 0);

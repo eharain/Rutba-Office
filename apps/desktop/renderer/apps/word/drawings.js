@@ -471,6 +471,39 @@ export function boxOnPage(page, el) {
  * Word. Everything happens on the page first — the drawing follows the
  * pointer — and the engine is told once, on release.
  */
+/**
+ * A drag of any kind (move, resize): the pointer's travel from the press in
+ * page px, `{ dx, dy, shift }`, handed to `step` as it moves and to `done`
+ * once, on release. The release counts where the button was let go (B78): a
+ * drop is where the mouse is when released, though no move was heard there.
+ */
+export function followDrag(e, { zoom = 1, step = () => {}, done = () => {}, onDrag, target = globalThis.window } = {}) {
+  if (e.button !== 0) return;
+  e.preventDefault?.();
+  e.stopPropagation?.();
+  const x0 = e.clientX;
+  const y0 = e.clientY;
+  onDrag?.(true);
+  let last = { dx: 0, dy: 0, shift: false };
+  const at = (ev) => ({ dx: (ev.clientX - x0) / zoom, dy: (ev.clientY - y0) / zoom, shift: Boolean(ev.shiftKey) });
+  const move = (ev) => {
+    last = at(ev);
+    step(last);
+  };
+  const up = (ev) => {
+    target.removeEventListener('mousemove', move);
+    target.removeEventListener('mouseup', up);
+    if (Number.isFinite(ev?.clientX) && Number.isFinite(ev?.clientY)) {
+      const end = at(ev);
+      if (end.dx !== last.dx || end.dy !== last.dy) move(ev);
+    }
+    setTimeout(() => onDrag?.(false), 0);
+    done(last);
+  };
+  target.addEventListener('mousemove', move);
+  target.addEventListener('mouseup', up);
+}
+
 export function DrawingFrame({ page, ids, editingId = null, drawings, deps, onMove, onResize, onRotate, onDrag, zoom = 1 }) {
   const [boxes, setBoxes] = React.useState([]);
   const [live, setLive] = React.useState(null);
@@ -508,28 +541,7 @@ export function DrawingFrame({ page, ids, editingId = null, drawings, deps, onMo
   if (!boxes.length) return null;
   const single = boxes.length === 1 ? boxes[0] : null;
 
-  /** A drag of any kind: the pointer's travel in page px, handed to `step` and then to `done`. */
-  const drag = (e, step, done) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const x0 = e.clientX;
-    const y0 = e.clientY;
-    onDrag?.(true);
-    let last = { dx: 0, dy: 0, shift: false };
-    const move = (ev) => {
-      last = { dx: (ev.clientX - x0) / zoom, dy: (ev.clientY - y0) / zoom, shift: ev.shiftKey };
-      step(last);
-    };
-    const up = () => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
-      setTimeout(() => onDrag?.(false), 0);
-      done(last);
-    };
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
-  };
+  const drag = (e, step, done) => followDrag(e, { zoom, step, done, onDrag });
 
   const startMove = (e, b) => {
     if (!b.anchored) return;
@@ -600,9 +612,11 @@ export function DrawingFrame({ page, ids, editingId = null, drawings, deps, onMo
       if (el) el.style.rotate = `${deg - (b.rot || 0)}deg`;
       setLive({ id: b.id, left: b.left, top: b.top, width: b.width, height: b.height, rot: deg });
     };
-    const up = () => {
+    const up = (ev) => {
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
+      // Turned to where the button was let go, not only to where the last move left it (B78).
+      if (Number.isFinite(ev?.clientX) && Number.isFinite(ev?.clientY)) move(ev);
       setTimeout(() => onDrag?.(false), 0);
       if (el) el.style.rotate = was;
       setLive(null);
