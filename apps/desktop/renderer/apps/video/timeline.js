@@ -23,7 +23,7 @@ import { timecode } from '@rutba/media/timeline';
 import { KIND_ICONS, layerLabel } from './layer-names.js';
 import {
   laneCount, laneOf, sectionOf, clipsOf, lengthOf, moveClip, trimStart, trimEnd, snapTime, withPartners, setRange, updateMarker, MIN_CLIP,
-  motionTimes, moveMotionPoint, MOTION_SNAP,
+  motionTimes, moveMotionPoint, MOTION_SNAP, stretchWhole,
 } from '@rutba/studio/project';
 
 export const HEADER_W = 120;
@@ -90,7 +90,9 @@ export default function Timeline({
     return next;
   });
   const rows = useMemo(() => rowsOf(doc, layout.lanes), [doc, layout.lanes]);
-  const duration = useMemo(() => clipsOf(doc).reduce((m, p) => Math.max(m, p.timing.end), 0), [doc]);
+  // A bar over the whole film is drawn to the film's end, where the export ends it (B82).
+  const shown = useMemo(() => stretchWhole(doc), [doc]);
+  const duration = useMemo(() => clipsOf(shown).reduce((m, p) => Math.max(m, p.timing.end), 0), [shown]);
   const span = Math.max(duration + 8, (width - headW) / pps);
   const trackW = Math.ceil(span * pps);
 
@@ -219,7 +221,7 @@ export default function Timeline({
     }
     if (!selected.includes(clip.id)) onSelect([clip.id]);
     const locked = (doc.lanes?.[sectionOf(clip)] || {})[laneOf(clip)]?.locked;
-    drag.current = { mode, id: clip.id, x0: e.clientX, y0: e.clientY, start: doc, clip, moved: false, locked };
+    drag.current = { mode, id: clip.id, x0: e.clientX, y0: e.clientY, start: shown, clip, moved: false, locked };
     const move = (ev) => {
       const d = drag.current;
       if (!d || d.locked) return;
@@ -374,7 +376,7 @@ export default function Timeline({
 
         {rows.map((row) => {
           const state = (doc.lanes?.[row.section] || {})[row.lane] || {};
-          const clips = clipsOf(doc).filter((p) => sectionOf(p) === row.section && laneOf(p) === row.lane);
+          const clips = clipsOf(shown).filter((p) => sectionOf(p) === row.section && laneOf(p) === row.lane);
           const label = row.section === 'v' ? `V${row.lane + 1}` : `A${row.lane + 1}`;
           return (
             <div key={`${row.section}${row.lane}`} data-track={label} className={`vd-row ${row.section === 'v' ? 'pic' : 'snd'}${clips.length ? '' : ' empty'}${row.section === 'a' && row.lane === 0 ? ' first-sound' : ''}`} style={{ height: row.h }}>

@@ -1680,7 +1680,47 @@ export function captionSpeed(doc) {
 /** The typing speed changed, for every caption of the film at once (clamped to CAPTION_SPEED). */
 export function setCaptionSpeed(doc, cps) {
     const v = Math.max(CAPTION_SPEED.min, Math.min(CAPTION_SPEED.max, Math.round(Number(cps) || CAPTION_SPEED.standard)));
-    return { ...doc, options: { ...(doc.options || {}), charsPerSecond: v } };
+    const was = captionSpeed(doc);
+    // Captions that are as long as their words need follow the new speed (B80).
+    const patches = (doc.patches || []).map((p) => (followsWords(p, was) ? fitCaption(doc, p, captionSeconds(p.text, { cps: v, leadIn: p.leadIn })) : p));
+    return { ...doc, patches, options: { ...(doc.options || {}), charsPerSecond: v } };
+}
+
+/**
+ * Whether a caption is the length its words were given (B80): as long as
+ * captionSeconds says at the film's typing speed. One whose length was set by
+ * hand, or by the spoken line read over it, keeps that length.
+ */
+export function followsWords(p, cps) {
+    if (p?.type !== 'caption' || !p.timing) return false;
+    return Math.abs(lengthOf(p) - captionSeconds(p.text, { cps, leadIn: p.leadIn })) < 0.01;
+}
+
+/** A caption made `seconds` long from where it starts, stopping short of the next clip on its track. */
+function fitCaption(doc, p, seconds) {
+    const start = p.timing.start;
+    let end = round(start + seconds);
+    for (const o of laneClips(doc, sectionOf(p), laneOf(p))) {
+        if (o.id !== p.id && o.timing.start >= start + EPS && o.timing.start < end) end = o.timing.start;
+    }
+    return { ...p, timing: { start, end: round(Math.max(start + MIN_CLIP, end)) } };
+}
+
+/**
+ * A caption's words changed (B80). While it is the length its old words were
+ * given, its length follows the new ones, so a caption added and then typed
+ * into stays on screen as long as its words need.
+ */
+export function setCaptionText(doc, id, text) {
+    const cps = captionSpeed(doc);
+    return {
+        ...doc,
+        patches: (doc.patches || []).map((p) => {
+            if (p.id !== id) return p;
+            const next = { ...p, text: String(text ?? '') };
+            return followsWords(p, cps) ? fitCaption(doc, next, captionSeconds(next.text, { cps, leadIn: p.leadIn })) : next;
+        }),
+    };
 }
 
 /** How long a caption needs on screen: its lead-in, its words typed at `cps`, and a second and a half to read the end. */

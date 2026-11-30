@@ -1462,16 +1462,27 @@ function drawImageLayer(ctx, plan, entry, index, p, alpha, stageRect, kbOverride
     ctx.restore();
 }
 
-/** Which source line is being typed right now, as a float (for smooth scroll). */
-function revealPosition(lines, n) {
+/** Letters over which the panel grows into a new line, so it opens smoothly. */
+const GROW_LETTERS = 4;
+
+/**
+ * How many lines are in view once `n` letters are shown, as a float (for a
+ * panel that grows and scrolls smoothly): line i being typed counts as i
+ * lines plus the part of its first few letters shown, so a line fully shown
+ * is that many lines and no more (B79). It was the line's index plus how
+ * far through it the typing was, read as a count of lines, which made every
+ * panel a line taller than its words and scrolled a full two-line caption's
+ * first line out of a two-line panel.
+ */
+export function revealPosition(lines, n) {
     for (let i = 0; i < lines.length; i++) {
         const l = lines[i];
         if (n < l.end || i === lines.length - 1) {
-            const span = Math.max(1, l.end - l.start);
+            const span = Math.max(1, Math.min(GROW_LETTERS, l.end - l.start));
             return i + Math.max(0, Math.min(1, (n - l.start) / span));
         }
     }
-    return lines.length - 1;
+    return lines.length;
 }
 
 // ── layer painters ───────────────────────────────────────────────────────────
@@ -1867,7 +1878,8 @@ function paintCaption(ctx, plan, layer, time) {
     // Karaoke sizes its box for the whole text, not for what has been sung —
     // a box that grew line by line would defeat the point of showing ahead.
     const posF = revealPosition(lines, karaoke ? totalChars : n);
-    const shownLines = Math.max(1, Math.min(maxLines, posF + 1));
+    // As tall as the lines in view, no taller, and never under one line (B79).
+    const shownLines = Math.max(1, Math.min(maxLines, posF));
     const boxH = Math.round(shownLines * lh + pad * 2);
     const boxW = W - margin * 2;
     const boxX = margin;
@@ -1897,7 +1909,8 @@ function paintCaption(ctx, plan, layer, time) {
         ctx.shadowBlur = Math.round(W * 0.008);
     }
 
-    const scroll = Math.max(0, posF - (maxLines - 1)) * lh;
+    // Scrolled only once there are more lines in view than the panel holds: the newest line at its foot.
+    const scroll = Math.max(0, posF - maxLines) * lh;
     const textX = rtl ? boxX + boxW - pad : boxX + pad;
     const textTop = boxY + pad - scroll;
 

@@ -20,7 +20,7 @@ import {
   clipById, partnersOf, previousOnLane, lengthOf, animationName, TRANSITIONS, setTransition, trimEnd, moveClip, updateMarker, removeMarker, SPEEDS, speedOf, setSpeed,
   animationsFor, animationEnvelope, animationMost, animationLasting, transitionAfter, motionProps, motionTimes, motionPointAt, motionEase, setMotionEase, clipAtTime, changeAtTime,
   addMotionPoint, removeMotionPoint, clearMotion, MOTION_EASES, MOTION_SNAP,
-  CAPTION_REVEALS, CAPTION_POSITIONS, CAPTION_STYLES, CAPTION_COLOURS, CAPTION_SPEED, captionSpeed, setCaptionSpeed, splitCaption, captionSegments,
+  CAPTION_REVEALS, CAPTION_POSITIONS, CAPTION_STYLES, CAPTION_COLOURS, CAPTION_SPEED, captionSpeed, setCaptionSpeed, setCaptionText, splitCaption, captionSegments,
 } from '@rutba/studio/project';
 import { PITCH_STEPS } from '@rutba/studio/stretch';
 import { WORDART_PRESETS, CHART_KINDS, ADJUST_PRESETS } from '@rutba/studio/host';
@@ -853,7 +853,7 @@ function CaptionProps({ doc, clip, set, edit }) {
   return (
     <section className="vd-insp-section vd-caption-props">
       <h3>{t('common.words')}</h3>
-      <textarea className="rw-input vd-text vd-caption-text" dir="auto" rows={4} value={clip.text || ''} onChange={(e) => set(t('video.inspector.typing'), { text: e.target.value }, `text-${clip.id}`)} />
+      <textarea className="rw-input vd-text vd-caption-text" dir="auto" rows={4} value={clip.text || ''} onChange={(e) => { const words = e.target.value; edit(t('video.inspector.typing'), (d) => setCaptionText(d, clip.id, words), `text-${clip.id}`); }} />
       <Row label={t('pictures.reveal')}>
         <Select value={clip.reveal || 'type'} className="vd-caption-reveal" onChange={(e) => set(t('pictures.reveal'), { reveal: e.target.value })}>
           {CAPTION_REVEALS.map((k) => <option key={k} value={k}>{reveals[k]}</option>)}

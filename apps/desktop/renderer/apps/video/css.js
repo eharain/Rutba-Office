@@ -205,7 +205,7 @@ export const CSS = `
 .vd-num { width: 76px; }
 .vd-slider { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .vd-slider input { flex: 1; width: 0; accent-color: var(--accent); min-width: 0; }
-.vd-slider-value { width: 38px; text-align: end; font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 11.5px; }
+.vd-slider-value { flex: none; min-width: 38px; white-space: nowrap; text-align: end; font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 11.5px; }
 .vd-text { width: 100%; resize: vertical; margin-bottom: 6px; font: inherit; box-sizing: border-box; }
 .vd-swatches { display: flex; gap: 4px; flex-wrap: wrap; }
 .vd-swatch { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line-strong); cursor: pointer; padding: 0; }
