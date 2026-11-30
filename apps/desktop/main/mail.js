@@ -919,6 +919,9 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
   }
   // The messages on their way to the server this moment, in this run of the program.
   const goingNow = new Set();
+  /** The draft each window has open in Compose (service.composing), by the window's id. */
+  const composingNow = new Map();
+  const composingWatched = new Set();
   function forgetKept(draft) {
     if (draft?.keptWords) fs.rmSync(draft.keptWords, { force: true });
     for (const a of draft?.attachments || []) if (a.kept) fs.rmSync(a.kept, { force: true });
@@ -2164,7 +2167,82 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
         else expungeMessages(other.accountId, other.folder, [other.id]);
       }
       if (change) mailSync.kick(accountId);
-      return { id };
+      return { id, folder };
+    },
+
+    /**
+     * A window says which draft it has open in Compose (`draft`, the place it
+     * was opened from and its id), or none (`draft: null`). One entry a
+     * window, gone when the window closes. The tools for assistants leave a
+     * draft that is open alone (S28): it is not changed under a person's hands.
+     */
+    composing: ({ draft = null } = {}, win = null) => {
+      const key = win?.id ?? 'none';
+      if (draft && (draft.id || draft.draftId)) {
+        composingNow.set(key, { accountId: draft.accountId || null, folder: draft.folder || null, id: draft.id || null, draftId: draft.draftId || null });
+        if (win && !composingWatched.has(key) && typeof win.once === 'function') {
+          composingWatched.add(key);
+          win.once('closed', () => { composingNow.delete(key); composingWatched.delete(key); });
+        }
+      } else {
+        composingNow.delete(key);
+      }
+      return { open: composingNow.size };
+    },
+
+    /** Whether this draft is open in Compose in any window: by its place, or by the id it is known by. */
+    draftIsOpen: ({ accountId, folder, id, draftId = null }) =>
+      [...composingNow.values()].some((d) => d.accountId === accountId && ((d.folder === folder && d.id === id) || (draftId && d.draftId === draftId))),
+
+    /**
+     * A draft in Drafts changed in place (S28): only the fields given in
+     * `patch` (to, cc, bcc, subject, text) change; the rest of it, its
+     * attachments and the chain a reply carries (In-Reply-To, References)
+     * stay. Saved as Save draft saves, so the changed draft takes the old
+     * one's place here and on the server and no second copy is left. Refused,
+     * with a `code`, for a message that is not there ('not-found'), one that
+     * is not a draft ('not-draft'), one open in Compose ('open') and an
+     * archive ('read-only'). Answers { id, folder }.
+     */
+    editDraft: async ({ accountId, folder, id, patch = {} }) => {
+      if (isArchive(accountId)) throw Object.assign(new Error('An archive is read only.'), { code: 'read-only' });
+      const m = store.get(accountId, folder, id);
+      if (!m) throw Object.assign(new Error('There is no such message.'), { code: 'not-found' });
+      if (roleOf(accountId, folder) !== 'drafts') throw Object.assign(new Error('That message is not a draft in Drafts.'), { code: 'not-draft' });
+      const draftId = String(m.messageId || '').startsWith('draft-') ? String(m.messageId).slice(6) : null;
+      if (service.draftIsOpen({ accountId, folder, id, draftId })) throw Object.assign(new Error('That draft is open in Compose.'), { code: 'open' });
+      const line = (v) => (Array.isArray(v) ? v : v ? [v] : []).map(addressLine).filter(Boolean).join(', ');
+      const given = (k) => Object.prototype.hasOwnProperty.call(patch, k) && patch[k] !== undefined && patch[k] !== null;
+      const bytesOf = (a) => store.attachmentBytes(accountId, folder, id, a.stored);
+      // A picture in the words goes back in as data, as Compose puts it back when a draft is opened (pictureInline).
+      let html = m.html || null;
+      if (html) {
+        for (const a of (m.attachments || []).filter((x) => x.inline && x.contentId && x.stored)) {
+          try {
+            html = html.split(`cid:${a.contentId}`).join(`data:${a.type || 'application/octet-stream'};base64,${bytesOf(a).toString('base64')}`);
+          } catch { /* a picture that is not kept stays as it was named */ }
+        }
+      }
+      const attachments = [];
+      for (const a of (m.attachments || []).filter((x) => !x.inline && x.stored)) {
+        try {
+          attachments.push({ filename: a.filename || 'attachment', content: bytesOf(a), ...(a.type ? { contentType: a.type } : {}) });
+        } catch { /* one that cannot be read is left out, and the rest kept */ }
+      }
+      const draft = {
+        ...(draftId ? { id: draftId } : {}),
+        to: given('to') ? String(patch.to) : line(m.to),
+        cc: given('cc') ? String(patch.cc) : line(m.cc),
+        bcc: given('bcc') ? String(patch.bcc) : m.draftBcc || line(m.bcc),
+        subject: given('subject') ? String(patch.subject) : m.subject || '',
+        // New words are plain text; the old formatting goes with the old words.
+        text: given('text') ? String(patch.text) : m.text || '',
+        html: given('text') ? undefined : html || undefined,
+        attachments,
+        inReplyTo: m.inReplyTo || undefined,
+        references: m.references?.length ? m.references : undefined,
+      };
+      return service.saveDraft({ accountId, draft, replaces: { accountId, folder, id } });
     },
 
     /** Look inside an archive without importing any of it. */

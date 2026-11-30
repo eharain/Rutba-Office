@@ -37,6 +37,7 @@ export const TOOL_NEEDS = {
   read_attachment: ['mail'],
   create_draft: ['mail'],
   create_reply: ['mail'],
+  edit_draft: ['mail'],
   send_message: ['mail'],
   list_events: ['calendar'],
   read_event: ['calendar'],

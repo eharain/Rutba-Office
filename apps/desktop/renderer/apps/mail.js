@@ -191,6 +191,11 @@ function MailWindow({ app, shell, opened = null }) {
     if (compose) hadCompose.current = true;
     else if (composeAlone && hadCompose.current) shell.win.close({}).catch(() => {});
   }, [compose, composeAlone, shell]);
+  // The draft open in this form, told to Mail's own side: the tools for assistants leave it alone while it is (S28).
+  const draftOpen = compose?.replaces?.id || compose?.id ? JSON.stringify({ accountId: compose.replaces?.accountId || compose.accountId || null, folder: compose.replaces?.folder || null, id: compose.replaces?.id || null, draftId: compose.id || null }) : '';
+  useEffect(() => {
+    shell.mail.composing?.({ draft: draftOpen ? JSON.parse(draftOpen) : null })?.catch?.(() => {});
+  }, [draftOpen, shell]);
   const [scan, setScan] = useState(null);
   const [outbox, setOutbox] = useState([]);
   // Archives opened where they lie, and the search box's reach: the folder
@@ -1387,6 +1392,9 @@ function MailWindow({ app, shell, opened = null }) {
       text: m.text || '',
       html: html ? safeDraftHtml(html) : null,
       attachments,
+      // A reply stays in its chain when its draft is opened again (S28).
+      inReplyTo: m.inReplyTo || undefined,
+      references: m.references?.length ? m.references : undefined,
       accountId: isArchiveId(where.accountId) ? undefined : where.accountId,
       replaces: isArchiveId(where.accountId) ? null : where,
     });

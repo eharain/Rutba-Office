@@ -191,7 +191,8 @@ export const METHODS = {
     'defaultAccount',    // () -> { id, address, name } | null   the account new mail goes from: the one chosen in Accounts, else the first that can send
     'setDefaultAccount', // ({ id }) -> { id, address, name }   "Send new mail from"; an imported mailbox is refused
     'sendFrom',     // ({ account?, to, cc, bcc, subject, text, html, attachments: [{ filename, content, contentType }], headers }) -> { messageId, refused, accountId, from }   sent now from the default account (or the one named) and kept in Sent; a 'text/calendar; method=REQUEST' attachment goes as the invitation
-    'saveDraft',    // ({ accountId, draft, replaces }) -> { id }   kept here and in the Drafts folder of the account's server, where one copy stays however often it is saved
+    'saveDraft',    // ({ accountId, draft, replaces }) -> { id, folder }   kept here and in the Drafts folder of the account's server, where one copy stays however often it is saved
+    'composing',    // ({ draft: { accountId, folder, id, draftId } | null }) -> { open }   the draft this window has open in Compose, which the tools for assistants leave alone
     'import',       // ({ path, accountId }) -> { folders, messages }
     'importScan',   // ({ path }) -> { kind, folders, messages }
     'export',       // ({ accountId, folder, path, format }) -> { messages }

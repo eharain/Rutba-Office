@@ -131,6 +131,25 @@ export const REACH_TOOL_LIST = [
     },
   },
   {
+    name: 'edit_draft',
+    description: 'Change a draft already in a mail account\'s Drafts, whoever made it: its recipients, subject or words. Only the fields given change; the rest stays, with its attachments and, for a reply, its place in the conversation. The changed draft takes the old one\'s place, with no second copy, and nothing is sent. A draft the person has open in Compose is left alone, and a message that is not a draft is refused. To make a new message use create_draft, and to answer one use create_reply. Needs the account set to Read and prepare or more.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        account: { type: 'string', description: 'The mail account the draft is in (its address).' },
+        folder: { type: 'string', description: 'The Drafts folder, as list_mail_folders or list_messages gives it.' },
+        id: { type: 'string', description: 'The draft\'s id, as list_messages or search_mail gives it.' },
+        to: { type: 'string', description: `New recipients, in place of the old. ${OUTGOING.to.description}` },
+        cc: { type: 'string', description: 'New Cc recipients, in place of the old; an empty string takes them all off.' },
+        bcc: { type: 'string', description: 'New Bcc recipients, in place of the old; an empty string takes them all off.' },
+        subject: { type: 'string', description: 'A new subject.' },
+        text: { type: 'string', description: 'New words for the whole message, as plain text, in place of the old.' },
+      },
+      required: ['account', 'folder', 'id'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'send_message',
     description: 'Send a message from a mail account set to Read, prepare and act. It is shown to the person in Rutba Office first, with Send, Keep as draft and Cancel, and goes only if they press Send. The answer says what they chose; if they have not chosen yet it says so, with an id for confirmation_answer.',
     inputSchema: { type: 'object', properties: OUTGOING, required: ['account', 'to', 'subject', 'text'], additionalProperties: false },
@@ -516,6 +535,36 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       return { result: text(`Kept a reply to ${draft.to}${draft.cc ? `, copied to ${draft.cc}` : ''}, as a draft in ${thing.name}'s Drafts, for the person to look at. Its subject is ${draft.subject}. Nothing was sent.`), log: thing };
     },
 
+    // A draft in Drafts changed in place (S28): only what is given changes, and the old copy goes.
+    edit_draft: async (args) => {
+      const thing = mailOf(args.account, 'prepare');
+      if (thing.kind !== 'mail') throw refuse(thing.kind, thing.name, thing.step, 'prepare');
+      const fields = ['to', 'cc', 'bcc', 'subject', 'text'].filter((k) => typeof args[k] === 'string');
+      if (!fields.length) throw Object.assign(new Error('Nothing to change was given: name one or more of to, cc, bcc, subject and text.'), { refusal: true });
+      const patch = {};
+      for (const k of fields) patch[k] = args[k];
+      for (const k of ['to', 'cc', 'bcc'].filter((x) => x in patch)) {
+        checkRecipients(patch[k]);
+        patch[k] = recipientLine(words(patch[k]));
+      }
+      if ('to' in patch && !patch.to) throw Object.assign(new Error('A draft needs someone to go to, so it was not changed.'), { refusal: true });
+      if ('subject' in patch) patch.subject = words(patch.subject);
+      let saved;
+      try {
+        saved = await mail.editDraft({ accountId: thing.id, folder: args.folder, id: args.id, patch });
+      } catch (err) {
+        const why = {
+          'not-found': `There is no message ${args.id} in ${args.folder} of ${thing.name}, so nothing was changed. list_messages gives the drafts there.`,
+          'not-draft': `That message is not a draft in Drafts, so it was not changed. edit_draft changes only drafts; create_reply answers a message.`,
+          open: `That draft is open in Compose in Rutba Office, so it was not changed. Ask again once the person has saved or closed it.`,
+          'read-only': `${thing.name} is read only.`,
+        }[err?.code];
+        if (why) throw Object.assign(new Error(why), { refusal: true });
+        throw err;
+      }
+      return { result: text(`Changed the ${fields.join(', ')} of the draft in ${thing.name}'s ${saved?.folder || args.folder}. Its id is now ${saved?.id ?? args.id}. Nothing was sent.`), log: thing };
+    },
+
     send_message: async (args) => {
       const thing = mailOf(args.account, 'act');
       const draft = draftOf(args);
@@ -804,7 +853,7 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
 /** The step a call used, for the log: what it needed of the thing. */
 function stepNeeded(name, thing) {
   if (['send_message', 'send_invitation', 'answer_invitation'].includes(name)) return 'act';
-  if (['create_draft', 'create_reply', 'add_record', 'change_record'].includes(name) || thing.kind === 'recorder') return 'prepare';
+  if (['create_draft', 'create_reply', 'edit_draft', 'add_record', 'change_record'].includes(name) || thing.kind === 'recorder') return 'prepare';
   if (['create_event', 'create_contact'].includes(name)) return thing.server ? 'act' : 'prepare';
   return 'read';
 }

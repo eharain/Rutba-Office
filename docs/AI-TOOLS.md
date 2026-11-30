@@ -134,6 +134,7 @@ Tools."
 | `search_mail`, `list_mail_folders`, `list_messages`, `read_message`, `read_attachment` | Read |
 | `create_draft`: a new message kept as a draft in the account | Read and prepare |
 | `create_reply`: a reply to a message, kept as a draft in the same account, in the message's conversation, with the message quoted under it; never sent | Read and prepare |
+| `edit_draft`: a draft already in Drafts, whoever made it, changed in place (only the fields given; attachments and a reply's conversation kept; no second copy). A draft open in Compose is left alone | Read and prepare |
 | `send_message`: shown first, with Send, Keep as draft and Cancel | Read, prepare and act |
 | `confirmation_answer`: what became of a request still waiting | |
 | `list_events`, `read_event` | Read |
