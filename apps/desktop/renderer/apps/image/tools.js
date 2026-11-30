@@ -11,6 +11,8 @@ import { Button, Icon, Menu, Select, t } from '@rutba/office-ui';
 /** The tools, in the column's order; '-' is a gap between kinds. */
 export const TOOLS = [
   { id: 'move', icon: 'move', key: 'v', label: t('common.move'), tip: t('image.tools.move-v-choose') },
+  // Freehand drawing, one click away: a mark on the picture, made on the Draw tab's Pencil.
+  { id: 'pencil', icon: 'pencil', key: 'p', label: t('common.pencil'), tip: t('image.tools.pencil-p-draw') },
   '-',
   { id: 'marquee', icon: 'marquee', key: 'm', label: t('image.tools.rectangle-select'), tip: t('image.tools.rectangle-select-m') },
   { id: 'ellipse', icon: 'marqueeEllipse', label: t('image.tools.ellipse-select'), tip: t('image.tools.ellipse-select-drag') },

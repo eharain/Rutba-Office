@@ -15,7 +15,7 @@
 import { RecentFiles } from '../start-page.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ribbon, Group, Rows, Button, Icon, Spacer, Chip, Empty, Spinner, Panel, Content, Select, Dialog, Field, Input, useToast, useCommands, formatBytes, basename, t, tn } from '@rutba/office-ui';
-import { OPS, DEFAULT_ADJUSTMENTS, toCanvasPlan, isIdentity, constrainCrop, markToOperation, spotToOperation, spotInTarget, resizeTo } from '@rutba/imaging/pipeline';
+import { OPS, DEFAULT_ADJUSTMENTS, toCanvasPlan, isIdentity, constrainCrop, markToOperation, operationToMark, spotToOperation, spotInTarget, resizeTo } from '@rutba/imaging/pipeline';
 import { DEFAULT_PIXELS, NEUTRAL_LEVELS, CURVE_PRESETS, autoEnhance, histogram, isNeutral } from '@rutba/imaging/pixels';
 import { FORMATS, formatOf, underSize } from '@rutba/imaging/batch';
 import { keepExif, EXIF_FORMATS } from '@rutba/imaging/exif';
@@ -32,14 +32,15 @@ import { paintMaskSurface } from '@rutba/studio/host';
 import { rectSelection, ellipseSelection, polygonSelection, combineSelection, invertSelection, selectAll as wholeSelection, selectionBounds, isEmptySelection, packSelection, unpackSelection } from '@rutba/imaging/select';
 import { cloneOffset } from '@rutba/imaging/paint';
 import { AppFrame, useAppMenu, pickOpen, useFileDrop, useDirtyGuard } from '../shell.js';
-import { drawBase, drawMarks } from './image/draw.js';
+import { drawBase, drawMarks, MARK_FONTS } from './image/draw.js';
+import { DASHES, HEADS, markHit } from './image/geometry.js';
 import { pixelsOff, toolOff } from '../imaging/work.js';
 import { ToolBar, OptionsBar, TOOLS, DEFAULT_OPTIONS, TOOLS_CSS } from './image/tools.js';
 import { ToolStage, TOOL_STAGE_CSS } from './image/tool-stage.js';
 import { Stroke, layOnce, colourPaint, restoreBits } from './image/painter.js';
 import { SelectionAnts, SELECTION_CSS } from './image/selection.js';
 import { makeCanvas, ctx2d, editable, touched, blankEntry, copyCanvas, alphaCanvas, selectionCanvas, rgbaBuffer } from './image/bitmaps.js';
-import { DrawLayer, markIsSomething } from './image/marks.js';
+import { DrawLayer, markIsSomething, markBox, HEAD_TOOLS } from './image/marks.js';
 import { Histogram, CurveEditor } from './image/tone.js';
 import { paintLayered, renderLayered, decodeBitmap, pngBytes, mimeOf, planAt, boundsOf } from './image/layered.js';
 import { IMAGE_OPENS, PAGED, servedDecoded, servedInfo, servedPng, canvasBytes, formatHint, EXPORT_FORMATS, svgSize, rasterSvg } from './image/formats.js';
@@ -102,16 +103,26 @@ const RATIOS = [
   { label: '9:16', value: 9 / 16 },
 ];
 
+// The Draw tab's tools, in the order they stand: Select and Pencil first, one click away.
 const TOOL_INFO = {
+  select: { label: t('common.select'), icon: 'pointer', tip: t('image.select-click-mark') },
+  pencil: { label: t('common.pencil'), icon: 'pencil', tip: t('image.pencil-draw-freehand') },
   pen: { label: t('common.pen'), icon: 'pen', tip: t('image.pen-draw-freehand') },
+  line: { label: t('common.line'), icon: 'mkLine', tip: t('image.line-drag-one') },
+  curve: { label: t('image.curve'), icon: 'mkBend', tip: t('image.curve-drag-line') },
   rect: { label: t('common.rectangle'), icon: 'mkRect', tip: t('image.rectangle-drag-box') },
   ellipse: { label: t('common.ellipse'), icon: 'mkEllipse', tip: t('image.ellipse-drag-oval') },
   arrow: { label: t('common.arrow'), icon: 'mkArrow', tip: t('image.arrow-drag-tail') },
   text: { label: t('common.text'), icon: 'mkText', tip: t('image.text-click-starts') },
+  picker: { label: t('image.pick-colour'), icon: 'eyedropper', tip: t('image.pick-colour-click') },
 };
+
+const DASH_NAMES = { solid: t('slides.solid'), dash: t('word.ribbon.dashed'), dot: t('word.ribbon.dotted'), dashdot: t('image.dash-and-dot') };
+const HEAD_NAMES = { none: t('image.no-arrow-heads'), start: t('image.head-start'), end: t('image.head-end'), both: t('image.heads-both-ends') };
 
 const SWATCHES = ['#e0393e', '#f08c1a', '#f5d90a', '#2e9e4f', '#2f7de1', '#7b49d6', '#ffffff', '#111111'];
 const WIDTHS = [1, 2, 3, 4, 6, 8, 12, 16, 24];
+const PENCIL_WIDTHS = [1, 2, 3, 4];
 const TEXT_SIZES = [12, 16, 20, 24, 32, 40, 48, 64, 80, 96];
 const SPOT_SIZES = [{ id: 's', px: 8, label: t('common.small') }, { id: 'm', px: 13, label: t('common.medium') }, { id: 'l', px: 20, label: t('common.large') }];
 const LONG_SIDES = [0, 4096, 3840, 2560, 1920, 1600, 1280, 1024, 800, 640, 480, 320];
@@ -134,7 +145,17 @@ export default function ImageTool({ app, shell, boot }) {
   const [busy, setBusy] = useState(false);
   const [tool, setTool] = useState(null);
   const [draft, setDraft] = useState(null);
-  const [markStyle, setMarkStyle] = useState({ colour: SWATCHES[0], width: 4, size: 32 });
+  // The marks' style: the outline colour and the fill (a box or an oval is filled only when asked),
+  // the line's width, type and ends, the arrow heads of each kind of line, and the text's face.
+  const [markStyle, setMarkStyle] = useState({
+    colour: SWATCHES[0], width: 4, pencilWidth: 2, size: 32, dash: 'solid', cap: 'round',
+    heads: { line: 'none', curve: 'none', arrow: 'end' }, fill: '#ffffff', filled: false, font: 'Segoe UI', bold: true, italic: false,
+  });
+  // The mark picked up again with Select, as it was: put back unchanged, it makes no undo step.
+  const pickedRef = useRef(null);
+  // The tool to go back to after the colour is picked, as Paint does.
+  const beforePicker = useRef(null);
+  const pointerRef = useRef(null);
   const [spotSize, setSpotSize] = useState('m');
   const [open, setOpen] = useState(() => new Set(['light', 'colour']));
   const [channel, setChannel] = useState('rgb');
@@ -230,10 +251,13 @@ export default function ImageTool({ app, shell, boot }) {
 
   const source = image ? { width: image.naturalWidth, height: image.naturalHeight } : null;
   // The geometry and every mark committed; the picture as it is.
+  // A kept mark picked up again is left out while it is edited: the draft shows it instead.
+  // Marks never move the picture, so the plan's geometry is the same either way.
+  const editingMark = draft && draft.from != null ? draft.from : null;
   const plan = useMemo(
-    () => (source ? toCanvasPlan(source, [...ops, { op: OPS.adjust, ...adjust }, { op: OPS.pixels, ...pixels }]) : null),
+    () => (source ? toCanvasPlan(source, [...(editingMark != null ? ops.filter((_, i) => i !== editingMark) : ops), { op: OPS.adjust, ...adjust }, { op: OPS.pixels, ...pixels }]) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [image, ops, adjust, pixels]
+    [image, ops, adjust, pixels, editingMark]
   );
   // The mark being drawn, as the operation it will become, so it is seen on
   // the picture as it is made. A text being typed shows in its own box.
@@ -481,20 +505,98 @@ export default function ImageTool({ app, shell, boot }) {
 
   const addOp = useCallback((op) => setOps((list) => [...list, op]), []);
 
-  /** The mark being drawn, put into the edit list. */
+  /**
+   * The mark being drawn, put into the edit list: a new one at the end, one
+   * picked up again back in its place (as it was, if nothing changed, so it
+   * makes no undo step; taken away, if its words were all rubbed out).
+   */
   const commitDraft = useCallback(() => {
     setDraft((d) => {
-      if (d && plan && markIsSomething(d)) setOps((list) => [...list, markToOperation(plan, d)]);
+      if (!d || !plan) return null;
+      const from = d.from;
+      if (from != null) {
+        // The record of how it was belongs to this pick only: another may have been made since.
+        const picked = pickedRef.current && pickedRef.current.id === d.id ? pickedRef.current : null;
+        if (picked) pickedRef.current = null;
+        const { from: _f, id: _i, ...now } = d;
+        if (picked && picked.from === from && picked.json === JSON.stringify(now)) return null;
+        if (!markIsSomething(d)) setOps((list) => list.filter((_, i) => i !== from));
+        else {
+          const op = markToOperation(plan, d);
+          setOps((list) => list.map((o, i) => (i === from ? op : o)));
+        }
+        return null;
+      }
+      if (markIsSomething(d)) setOps((list) => [...list, markToOperation(plan, d)]);
       return null;
     });
   }, [plan]);
+
+  /** The mark being edited taken away: a kept one leaves the edit list, a new one is dropped. */
+  const removeMark = useCallback(() => {
+    setDraft((d) => {
+      if (d && d.from != null) setOps((list) => list.filter((_, i) => i !== d.from));
+      if (d && pickedRef.current?.id === d.id) pickedRef.current = null;
+      return null;
+    });
+  }, []);
+
+  /** The kept mark under the pointer (the last drawn first), ready to edit; marks flattened are passed over. */
+  const pickMark = useCallback((p) => {
+    if (!plan) return null;
+    const tol = 6 / Math.max(0.05, scale);
+    for (let i = ops.length - 1; i >= 0; i--) {
+      const op = ops[i];
+      if (op.op !== OPS.annotate || op.fixed) continue;
+      const mark = operationToMark(plan, op);
+      if (!markHit(mark, p, tol, mark.shape === 'text' ? markBox(mark) : null)) continue;
+      const id = `kept-${i}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      pickedRef.current = { id, from: i, json: JSON.stringify(mark) };
+      return { ...mark, id, from: i };
+    }
+    return null;
+  }, [plan, ops, scale]);
+
+  /** Every mark made part of the picture: none can be picked up again. One undo step. */
+  const flattenMarks = useCallback(() => {
+    commitDraft();
+    setOps((list) => (list.some((o) => o.op === OPS.annotate && !o.fixed) ? list.map((o) => (o.op === OPS.annotate && !o.fixed ? { ...o, fixed: true } : o)) : list));
+  }, [commitDraft]);
 
   const chooseTool = useCallback((next) => {
     commitDraft();
     setCrop(null);
     setPtool('move');
-    setTool((cur) => (cur === next ? null : next));
+    setTool((cur) => {
+      if (next === 'picker' && cur !== 'picker') beforePicker.current = cur;
+      return cur === next ? null : next;
+    });
   }, [commitDraft]);
+
+  /**
+   * The colour under the pointer, read from the picture as it is shown, made
+   * the outline colour (or, with Shift, the fill); then back to the tool before.
+   */
+  const pickColour = useCallback((_, { shift, clientX, clientY }) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const x = Math.floor(((clientX - r.left) / r.width) * canvas.width);
+    const y = Math.floor(((clientY - r.top) / r.height) * canvas.height);
+    if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+    let px;
+    try {
+      px = canvas.getContext('2d').getImageData(x, y, 1, 1).data;
+    } catch {
+      return;
+    }
+    const hex = `#${[px[0], px[1], px[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+    if (shift) setMarkStyle((s) => ({ ...s, fill: hex, filled: true }));
+    else setMarkStyle((s) => ({ ...s, colour: hex }));
+    setTool(beforePicker.current || null);
+    beforePicker.current = null;
+  }, []);
 
   // A tab with no tools on it puts the tool down, and the mark drawn is kept.
   useEffect(() => {
@@ -503,9 +605,14 @@ export default function ImageTool({ app, shell, boot }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
-  const style = useCallback((patch) => {
+  /**
+   * A change of style: kept for the marks to come, and given to the mark
+   * being edited. `toMark` is what the mark takes, when that is not the same
+   * patch (a function of the mark, for a change only some marks take).
+   */
+  const style = useCallback((patch, toMark = patch) => {
     setMarkStyle((s) => ({ ...s, ...patch }));
-    setDraft((d) => (d ? { ...d, ...patch } : d));
+    if (toMark) setDraft((d) => (d ? { ...d, ...(typeof toMark === 'function' ? toMark(d) : toMark) } : d));
   }, []);
 
   const editLayersRef = useRef(null);
@@ -1042,6 +1149,17 @@ export default function ImageTool({ app, shell, boot }) {
 
   /** Pick a tool from the column: anything but Move works on layers, so the picture becomes layers. */
   const pickTool = useCallback((id) => {
+    // The Pencil is the Draw tab's: the marks stay editable on the picture, layers or none.
+    if (id === 'pencil') {
+      commitDraft();
+      setTyping(null);
+      setCrop(null);
+      setPtool('move');
+      setPins(null);
+      setTab('draw');
+      setTool('pencil');
+      return;
+    }
     commitDraft();
     setTyping(null);
     setCrop(null);
@@ -2243,7 +2361,31 @@ export default function ImageTool({ app, shell, boot }) {
             ))}
           </Group>
           <Group label={t('common.colour')}>
-            <div className="im-swatches">
+            <div className="im-pair" data-role="mark-colours">
+              <label className="im-pair-colour outline" data-tip={t('image.outline-colour-line')}>
+                <span style={{ background: markStyle.colour }} />
+                <input type="color" value={markStyle.colour} onChange={(e) => style({ colour: e.target.value })} aria-label={t('image.outline-colour')} data-role="outline-colour" />
+              </label>
+              <label className={`im-pair-colour fill${markStyle.filled ? '' : ' none'}`} data-tip={t('image.fill-colour-inside')}>
+                <span style={{ background: markStyle.filled ? markStyle.fill : 'transparent' }} />
+                <input type="color" value={markStyle.fill} onChange={(e) => style({ fill: e.target.value, filled: true }, (d) => (d.shape === 'rect' || d.shape === 'ellipse' ? { fill: e.target.value } : {}))} aria-label={t('sheets.ribbon.fill-colour')} data-role="fill-colour" />
+              </label>
+              <button
+                type="button"
+                className="im-pair-swap"
+                data-tip={t('image.swap-outline-fill')}
+                aria-label={t('image.swap-outline-fill')}
+                data-role="swap-colours"
+                onClick={() => style({ colour: markStyle.fill, fill: markStyle.colour, filled: true }, (d) => ({ colour: markStyle.fill, ...(d.shape === 'rect' || d.shape === 'ellipse' ? { fill: markStyle.colour } : {}) }))}
+              >
+                <Icon name="swap" size={12} />
+              </button>
+              <label className="im-pair-check">
+                <input type="checkbox" checked={markStyle.filled} onChange={(e) => style({ filled: e.target.checked }, (d) => (d.shape === 'rect' || d.shape === 'ellipse' ? { fill: e.target.checked ? markStyle.fill : null } : {}))} data-role="fill-on" />
+                <span>{t('common.fill')}</span>
+              </label>
+            </div>
+            <div className="im-swatches" data-tip={t('image.click-outline-right')}>
               {SWATCHES.map((c) => (
                 <button
                   key={c}
@@ -2254,6 +2396,7 @@ export default function ImageTool({ app, shell, boot }) {
                   aria-label={c}
                   data-swatch={c}
                   onClick={() => style({ colour: c })}
+                  onContextMenu={(e) => { e.preventDefault(); style({ fill: c, filled: true }, (d) => (d.shape === 'rect' || d.shape === 'ellipse' ? { fill: c } : {})); }}
                 />
               ))}
               <label className="im-swatch more" data-tip={t('image.more-colours')}>
@@ -2261,25 +2404,75 @@ export default function ImageTool({ app, shell, boot }) {
               </label>
             </div>
           </Group>
-          <Group label={t('common.size')}>
+          <Group label={t('common.line')}>
             <Rows>
               <label className="im-pick">
                 <span>{t('common.width')}</span>
-                <Select value={markStyle.width} onChange={(e) => style({ width: Number(e.target.value) })} data-role="mark-width" style={{ width: 70 }}>
-                  {WIDTHS.map((w) => <option key={w} value={w}>{t('image.size-px', { size: w })}</option>)}
+                {(draft ? draft.shape === 'pencil' : tool === 'pencil') ? (
+                  <Select value={draft?.shape === 'pencil' ? draft.width : markStyle.pencilWidth} onChange={(e) => style({ pencilWidth: Number(e.target.value) }, (d) => (d.shape === 'pencil' ? { width: Number(e.target.value) } : {}))} data-role="mark-width" style={{ width: 70 }}>
+                    {PENCIL_WIDTHS.map((w) => <option key={w} value={w}>{t('image.size-px', { size: w })}</option>)}
+                  </Select>
+                ) : (
+                  <Select value={draft && draft.shape !== 'text' ? draft.width : markStyle.width} onChange={(e) => style({ width: Number(e.target.value) }, (d) => (d.shape === 'pencil' || d.shape === 'text' ? {} : { width: Number(e.target.value) }))} data-role="mark-width" style={{ width: 70 }}>
+                    {WIDTHS.map((w) => <option key={w} value={w}>{t('image.size-px', { size: w })}</option>)}
+                  </Select>
+                )}
+              </label>
+              <label className="im-pick">
+                <span>{t('common.type')}</span>
+                <Select value={draft && draft.shape !== 'text' ? draft.dash || 'solid' : markStyle.dash} onChange={(e) => style({ dash: e.target.value }, (d) => (d.shape === 'text' ? {} : { dash: e.target.value }))} data-role="line-type" style={{ width: 104 }}>
+                  {DASHES.map((d) => <option key={d} value={d}>{DASH_NAMES[d]}</option>)}
                 </Select>
               </label>
               <label className="im-pick">
-                <span>{t('common.text')}</span>
-                <Select value={markStyle.size} onChange={(e) => style({ size: Number(e.target.value) })} data-role="text-size" style={{ width: 70 }}>
-                  {TEXT_SIZES.map((w) => <option key={w} value={w}>{t('image.size-px', { size: w })}</option>)}
+                <span>{t('common.ends')}</span>
+                <Select value={draft && draft.shape !== 'text' ? draft.cap || 'round' : markStyle.cap} onChange={(e) => style({ cap: e.target.value }, (d) => (d.shape === 'text' ? {} : { cap: e.target.value }))} data-role="line-ends" style={{ width: 104 }}>
+                  <option value="round">{t('image.round')}</option>
+                  <option value="square">{t('common.square')}</option>
                 </Select>
               </label>
+            </Rows>
+            {(() => {
+              const kind = draft && HEAD_TOOLS.has(draft.shape) ? draft.shape : HEAD_TOOLS.has(tool) ? tool : null;
+              if (!kind) return null;
+              const now = draft && draft.shape === kind ? draft.heads || 'none' : markStyle.heads[kind];
+              return (
+                <label className="im-pick tall">
+                  <span>{t('image.arrow-heads')}</span>
+                  <Select value={now} onChange={(e) => style({ heads: { ...markStyle.heads, [kind]: e.target.value } }, (d) => (HEAD_TOOLS.has(d.shape) ? { heads: e.target.value } : {}))} data-role="line-heads" style={{ width: 132 }}>
+                    {HEADS.map((h) => <option key={h} value={h}>{HEAD_NAMES[h]}</option>)}
+                  </Select>
+                </label>
+              );
+            })()}
+          </Group>
+          <Group label={t('common.text')}>
+            <Rows>
+              <label className="im-pick">
+                <span>{t('common.size')}</span>
+                <Select value={draft?.shape === 'text' ? draft.size : markStyle.size} onChange={(e) => style({ size: Number(e.target.value) }, (d) => (d.shape === 'text' ? { size: Number(e.target.value) } : {}))} data-role="text-size" style={{ width: 70 }}>
+                  {[...new Set([...TEXT_SIZES, draft?.shape === 'text' ? draft.size : markStyle.size])].sort((a, b) => a - b).map((w) => <option key={w} value={w}>{t('image.size-px', { size: w })}</option>)}
+                </Select>
+              </label>
+              <label className="im-pick">
+                <span>{t('common.font')}</span>
+                <Select value={(draft?.shape === 'text' ? draft.font : markStyle.font) || 'Segoe UI'} onChange={(e) => style({ font: e.target.value }, (d) => (d.shape === 'text' ? { font: e.target.value } : {}))} data-role="text-font" style={{ width: 120 }}>
+                  {MARK_FONTS.map(([name]) => <option key={name} value={name}>{name}</option>)}
+                </Select>
+              </label>
+              <span className="im-pick">
+                <Button icon="bold" title={t('common.bold')} pressed={(draft?.shape === 'text' ? draft.bold : markStyle.bold) !== false} onClick={() => { const v = !((draft?.shape === 'text' ? draft.bold : markStyle.bold) !== false); style({ bold: v }, (d) => (d.shape === 'text' ? { bold: v } : {})); }} data-role="text-bold" />
+                <Button icon="italic" title={t('common.italic')} pressed={Boolean(draft?.shape === 'text' ? draft.italic : markStyle.italic)} onClick={() => { const v = !(draft?.shape === 'text' ? draft.italic : markStyle.italic); style({ italic: v }, (d) => (d.shape === 'text' ? { italic: v } : {})); }} data-role="text-italic" />
+              </span>
             </Rows>
           </Group>
           <Group label={t('common.mark')}>
             <Button tall icon="check" label={t('common.done')} title={t('image.done-keep-mark')} primary={Boolean(draft)} disabled={!draft} onClick={commitDraft} />
-            <Button tall icon="close" label={t('common.discard')} title={t('image.discard-mark-being')} disabled={!draft} onClick={() => setDraft(null)} />
+            <Button tall icon="close" label={t('common.discard')} title={t('image.discard-mark-being')} disabled={!draft} onClick={() => { pickedRef.current = null; setDraft(null); }} />
+            <Rows>
+              <Button icon="trash" label={t('common.delete')} title={t('image.delete-mark-take')} disabled={!draft || draft.from == null} onClick={removeMark} data-role="mark-delete" />
+              <Button icon="layers" label={t('image.flatten-marks')} title={t('image.flatten-marks-marks')} disabled={Boolean(draft) || !ops.some((o) => o.op === OPS.annotate && !o.fixed)} onClick={flattenMarks} data-role="marks-flatten" />
+            </Rows>
           </Group>
         </>
       ) : (
@@ -2354,6 +2547,21 @@ export default function ImageTool({ app, shell, boot }) {
     setCrop(constrainCrop(base, bounds, value));
   }
 
+  // The pointer's place on the picture, in its own pixels, in the status line: written
+  // straight into its chip, so moving the mouse never draws the window again.
+  const showPointer = (e) => {
+    const out = pointerRef.current;
+    const canvas = canvasRef.current;
+    if (!out) return;
+    const r = canvas && e.type === 'mousemove' ? canvas.getBoundingClientRect() : null;
+    const w = layered ? layered.size.width : plan?.target.width;
+    const h = layered ? layered.size.height : plan?.target.height;
+    if (!r || !r.width || !w) { out.textContent = ''; return; }
+    const x = Math.floor(((e.clientX - r.left) / r.width) * w);
+    const y = Math.floor(((e.clientY - r.top) / r.height) * h);
+    out.textContent = x >= 0 && y >= 0 && x < w && y < h ? t('image.pointer-x-y', { x, y }) : '';
+  };
+
   const describe = (op) => {
     switch (op.op) {
       case OPS.crop: return [t('image.crop-width-height', { width: Math.round(op.width), height: Math.round(op.height) }), 'crop'];
@@ -2362,7 +2570,7 @@ export default function ImageTool({ app, shell, boot }) {
       case OPS.resize: return [t('image.resize-width-height', { width: op.width, height: op.height }), 'mkResize'];
       case OPS.straighten: return [t('image.straighten-degrees', { degrees: op.degrees }), 'mkStraighten'];
       case OPS.redeye: return [t('image.red-eye'), 'eye'];
-      case OPS.annotate: return [TOOL_INFO[op.shape]?.label || t('common.mark'), TOOL_INFO[op.shape]?.icon || 'pen'];
+      case OPS.annotate: return [TOOL_INFO[op.kind || op.shape]?.label || t('common.mark'), TOOL_INFO[op.kind || op.shape]?.icon || 'pen'];
       default: return [op.op, 'sliders'];
     }
   };
@@ -2382,6 +2590,8 @@ export default function ImageTool({ app, shell, boot }) {
           <span>{editFor ? t('image.picture-in-name', { name: editFor.name || t('image.a-document') }) : projectPath || path || pastedName || t('image.no-picture-open')}</span>
           <Spacer />
           {tool ? <Chip>{tool === 'redeye' ? t('image.click-each-red') : TOOL_INFO[tool]?.tip}</Chip> : null}
+          <span className="im-pointer-at" ref={pointerRef} data-role="pointer-at" />
+          {draft && draft.shape !== 'text' && markIsSomething(draft) ? (() => { const b = markBox(draft); return <Chip>{t('image.mark-width-height', { width: Math.round(b.width), height: Math.round(b.height) })}</Chip>; })() : null}
           {selection ? (() => { const b = selectionBounds(selection); return b ? <Chip>{t('image.selection-width-height', { width: b.width, height: b.height })}</Chip> : null; })() : null}
           {scoped ? <Chip>{t('image.adjust-filters-work')}</Chip> : null}
           {image ? <Chip>{t('image.width-height-source', { width: image.naturalWidth, height: image.naturalHeight })}</Chip> : null}
@@ -2418,7 +2628,7 @@ export default function ImageTool({ app, shell, boot }) {
         <>
           <Content>
             <div className="im-work">
-            {editFor ? null : <ToolBar tool={ptool} onTool={pickTool} options={toolOpts} onOptions={opt} disabled={!hasResult} />}
+            {editFor ? null : <ToolBar tool={tool === 'pencil' ? 'pencil' : ptool} onTool={pickTool} options={toolOpts} onOptions={opt} disabled={!hasResult} />}
             <div className="im-main">
             {editFor ? null : typing && layered?.patches.some((p) => p.id === typing.id) ? (
               <TypeBar
@@ -2440,7 +2650,7 @@ export default function ImageTool({ app, shell, boot }) {
                 state={{ selection, source: cloneSrc, target: paintNote, canTransform: Boolean(layered && chosen && quadOf(layered, chosen)), transformed: Boolean(chosen?.corners) }}
               />
             )}
-            <div className="im-stage" ref={stageRef}>
+            <div className="im-stage" ref={stageRef} onMouseMove={showPointer} onMouseLeave={showPointer}>
               <div className="im-canvas-wrap" data-result={resultSize ? `${resultSize.width}x${resultSize.height}` : ''} data-layers={layered ? layered.patches.length : 0}>
                 <canvas ref={canvasRef} className="im-canvas" />
                 {layered && selection ? (
@@ -2512,6 +2722,9 @@ export default function ImageTool({ app, shell, boot }) {
                       style={markStyle}
                       spotRadius={spotPx}
                       onSpot={(spot) => addOp(spotToOperation(plan, spot))}
+                      onPick={pickMark}
+                      onColour={pickColour}
+                      onRemove={removeMark}
                     />
                   </div>
                 ) : null}
@@ -2867,6 +3080,22 @@ const CSS = `
 .im-handle.h-nw, .im-handle.h-se { cursor: nwse-resize; }
 .im-handle.h-ne, .im-handle.h-sw { cursor: nesw-resize; }
 .im-handle.h-a, .im-handle.h-b { border-radius: 50%; cursor: grab; }
+.im-handle.h-n, .im-handle.h-s { cursor: ns-resize; }
+.im-handle.h-e, .im-handle.h-w { cursor: ew-resize; }
+.im-handle.h-c { border-radius: 50%; background: var(--accent); border-color: #fff; cursor: grab; }
+.im-draw.tool-select { cursor: default; }
+.im-draw.tool-picker { cursor: copy; }
+.im-pair { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.im-pair-colour { position: relative; width: 26px; height: 22px; border-radius: 4px; border: 1px solid var(--line-2, rgba(0,0,0,0.25)); overflow: hidden; cursor: pointer; }
+.im-pair-colour span { position: absolute; inset: 0; }
+.im-pair-colour.outline span { inset: 0; box-shadow: inset 0 0 0 5px var(--surface, #fff); }
+.im-pair-colour.none span { background: repeating-linear-gradient(45deg, transparent 0 4px, rgba(128,128,128,0.35) 4px 5px) !important; }
+.im-pair-colour input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.im-pair-swap { border: 0; background: transparent; color: var(--ink-2); padding: 2px; border-radius: 4px; cursor: pointer; }
+.im-pair-swap:hover { background: var(--hover, rgba(128,128,128,0.15)); }
+.im-pair-check { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.im-pointer-at { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--ink-2); padding: 0 8px; white-space: nowrap; }
+.im-pointer-at:empty { display: none; }
 .im-picture-box { position: absolute; }
 .im-layers-off { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 26px 18px; text-align: center; color: var(--ink-3); }
 .im-layers-off p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink-2); }

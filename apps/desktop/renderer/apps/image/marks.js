@@ -1,52 +1,33 @@
-// Draw: the marks made on the picture with the mouse, and the one being made.
+// Draw: the marks made on the picture with the mouse or a pen, and the one
+// being made or changed.
 //
-// A mark is drawn in the result's pixels and stays editable (moved, its
-// corners or ends dragged, its colour and width changed) until it is
-// committed (Done, Enter, another mark, another tool); then it becomes an
-// operation kept in the source's pixels (pipeline.js markToOperation) and
-// takes its place in the edit list, where Undo takes it back.
+// A mark is drawn in the result's pixels and stays editable (moved, sized by
+// its eight handles, its ends or its bend dragged, its line and colour
+// changed) until it is committed (Done, Enter, another mark, another tool);
+// then it becomes an operation kept in the source's pixels (pipeline.js
+// markToOperation) and takes its place in the edit list, where Undo takes it
+// back. A kept mark is picked up again with the Select tool, until the marks
+// are flattened.
 import React, { useEffect, useRef } from 'react';
 import { t } from '@rutba/office-ui';
-import { MARK_FONT } from './draw.js';
+import { markFont } from './draw.js';
+import { controlThrough, nudgeOf } from './geometry.js';
+import { markBox, markIsSomething, movedMark, snapAngle, newMark, markHandles, dragHandle, finishedMark, isStroke, isBar } from './mark-edit.js';
 
-export const TOOLS = ['pen', 'rect', 'ellipse', 'arrow', 'text'];
-
-/** The box round a mark, in the result's pixels. */
-export function markBox(m) {
-  if (m.shape === 'pen') {
-    const xs = m.points.map((p) => p.x);
-    const ys = m.points.map((p) => p.y);
-    return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
-  }
-  if (m.shape === 'text') {
-    const lines = String(m.text || ' ').split('\n');
-    const longest = Math.max(1, ...lines.map((l) => l.length));
-    return { x: m.x1, y: m.y1, width: Math.max(m.size * 2, longest * m.size * 0.58), height: lines.length * m.size * 1.25 };
-  }
-  return { x: Math.min(m.x1, m.x2), y: Math.min(m.y1, m.y2), width: Math.abs(m.x2 - m.x1), height: Math.abs(m.y2 - m.y1) };
-}
-
-/** Is the mark big enough to keep? A click with no drag makes nothing. */
-export function markIsSomething(m) {
-  if (!m) return false;
-  if (m.shape === 'text') return String(m.text || '').trim().length > 0;
-  if (m.shape === 'pen') return m.points.length > 1;
-  return Math.hypot(m.x2 - m.x1, m.y2 - m.y1) >= 3;
-}
-
-const moved = (m, dx, dy) => (m.shape === 'pen'
-  ? { ...m, points: m.points.map((p) => ({ x: p.x + dx, y: p.y + dy })) }
-  : { ...m, x1: m.x1 + dx, y1: m.y1 + dy, x2: (m.x2 ?? m.x1) + dx, y2: (m.y2 ?? m.y1) + dy });
+export { TOOLS, LINE_TOOLS, HEAD_TOOLS, markBox, markIsSomething, movedMark, fittedMark, snapAngle, newMark, markHandles, dragHandle, finishedMark } from './mark-edit.js';
 
 /**
  * The layer over the picture while a Draw tool or Red eye is chosen: it
  * takes the mouse, makes the mark, and draws the frame and handles of the
- * one being edited.
+ * one being edited. `onPick(p)` finds a kept mark under the pointer for the
+ * Select tool; `onColour(p, mods)` takes the colour there for the picker.
  */
-export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot, spotRadius }) {
+export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot, spotRadius, onPick, onColour, onRemove, onPointer }) {
   const layer = useRef(null);
   const ring = useRef(null);
   const text = useRef(null);
+  // The pen's pressure, from the pointer events that come before each mouse event; 1 for a mouse.
+  const pressure = useRef(null);
   const at = (e) => {
     const r = layer.current.getBoundingClientRect();
     return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
@@ -56,16 +37,41 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
     if (draft?.shape === 'text') text.current?.focus({ preventScroll: true });
   }, [draft?.shape, draft?.id]);
 
+  // Arrow keys nudge the mark being edited, a pixel at a time (ten with Shift); Delete takes a kept one away.
+  useEffect(() => {
+    if (!draft || draft.shape === 'text') return undefined;
+    const key = (e) => {
+      if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      const n = nudgeOf(e.key, e.shiftKey);
+      if (n) {
+        e.preventDefault();
+        e.stopPropagation();
+        onDraft(movedMark(draft, n.dx / scale, n.dy / scale));
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && draft.from != null && onRemove) {
+        e.preventDefault();
+        e.stopPropagation();
+        onRemove();
+      }
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [draft, scale, onDraft, onRemove]);
+
   const follow = (step, end) => {
+    const feel = (ev) => { if (ev.pointerType === 'pen') pressure.current = ev.pressure || 0.5; };
     const move = (ev) => step(ev);
     const up = (ev) => {
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
+      window.removeEventListener('pointermove', feel, true);
       end?.(ev);
     };
+    window.addEventListener('pointermove', feel, true);
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
   };
+
+  const withPressure = (p) => (pressure.current != null ? { ...p, p: Math.max(0.05, Math.min(1, pressure.current)) } : p);
 
   const down = (e) => {
     if (e.button !== 0) return;
@@ -75,36 +81,68 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
       onSpot({ x: p.x, y: p.y, radius: spotRadius / scale });
       return;
     }
-    if (draft) onCommit();
-    const id = Date.now();
-    if (tool === 'text') {
-      onDraft({ id, shape: 'text', x1: p.x, y1: p.y, text: '', colour: style.colour, size: style.size, width: style.width });
+    if (tool === 'picker') {
+      onColour?.(p, { shift: e.shiftKey, clientX: e.clientX, clientY: e.clientY });
       return;
     }
-    let mark = tool === 'pen'
-      ? { id, shape: 'pen', points: [p], colour: style.colour, width: style.width }
-      : { id, shape: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, colour: style.colour, width: style.width };
+    if (tool === 'select') {
+      const found = onPick?.(p);
+      if (draft) onCommit();
+      if (!found) return;
+      onDraft(found);
+      const from = found;
+      follow((ev) => {
+        const q = at(ev);
+        onDraft(movedMark(from, q.x - p.x, q.y - p.y));
+      });
+      return;
+    }
+    // A curve's second press bends it: the curve then passes through the pointer half way along.
+    if (draft && draft.shape === 'curve' && tool === 'curve' && !draft.bent && draft.from == null) {
+      const a = { x: draft.x1, y: draft.y1 };
+      const b = { x: draft.x2, y: draft.y2 };
+      let mark = { ...draft, bent: true, ctrl: controlThrough(a, b, p) };
+      onDraft(mark);
+      follow((ev) => {
+        mark = { ...mark, ctrl: controlThrough(a, b, at(ev)) };
+        onDraft(mark);
+      });
+      return;
+    }
+    if (draft) onCommit();
+    if (tool === 'text') {
+      onDraft(newMark('text', p, style));
+      return;
+    }
+    let mark = newMark(tool, (tool === 'pencil' || tool === 'pen') ? withPressure(p) : p, style);
     onDraft(mark);
     follow((ev) => {
       const q = at(ev);
-      if (mark.shape === 'pen') {
+      if (isStroke(mark)) {
         const last = mark.points[mark.points.length - 1];
-        if (Math.hypot(q.x - last.x, q.y - last.y) * scale < 1.5) return;
-        mark = { ...mark, points: [...mark.points, q] };
+        if (Math.hypot(q.x - last.x, q.y - last.y) * scale < (mark.shape === 'pencil' ? 1 : 1.5)) return;
+        mark = { ...mark, points: [...mark.points, mark.shape === 'pencil' ? withPressure(q) : q] };
       } else if (ev.shiftKey && (mark.shape === 'rect' || mark.shape === 'ellipse')) {
         // Shift keeps it square or round, as in Paint.
         const side = Math.max(Math.abs(q.x - mark.x1), Math.abs(q.y - mark.y1));
         mark = { ...mark, x2: mark.x1 + Math.sign(q.x - mark.x1 || 1) * side, y2: mark.y1 + Math.sign(q.y - mark.y1 || 1) * side };
+      } else if (ev.shiftKey && isBar(mark)) {
+        // Shift keeps a line level, upright or at forty-five degrees.
+        const s = snapAngle({ x: mark.x1, y: mark.y1 }, q);
+        mark = { ...mark, x2: s.x, y2: s.y };
       } else {
         mark = { ...mark, x2: q.x, y2: q.y };
       }
       onDraft(mark);
     }, () => {
+      pressure.current = null;
       if (!markIsSomething(mark)) onDraft(null);
+      else if (mark.shape === 'pencil') onDraft(finishedMark(mark));
     });
   };
 
   const hover = (e) => {
+    if (onPointer && layer.current) onPointer(at(e));
     if (tool !== 'redeye' || !ring.current) return;
     const r = layer.current.getBoundingClientRect();
     ring.current.style.transform = `translate(${e.clientX - r.left - spotRadius}px, ${e.clientY - r.top - spotRadius}px)`;
@@ -112,6 +150,7 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
   };
 
   // The frame of the mark being edited: drag it to move, its handles to reshape.
+  // Shift keeps its shape, Alt sizes it from the middle.
   const grab = (e, handle) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -120,19 +159,7 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
     const from = draft;
     follow((ev) => {
       const q = at(ev);
-      const dx = q.x - start.x;
-      const dy = q.y - start.y;
-      if (handle === 'move') onDraft(moved(from, dx, dy));
-      else if (handle === 'a') onDraft({ ...from, x1: from.x1 + dx, y1: from.y1 + dy });
-      else if (handle === 'b') onDraft({ ...from, x2: from.x2 + dx, y2: from.y2 + dy });
-      else {
-        const box = { x1: Math.min(from.x1, from.x2), y1: Math.min(from.y1, from.y2), x2: Math.max(from.x1, from.x2), y2: Math.max(from.y1, from.y2) };
-        if (handle.includes('w')) box.x1 += dx;
-        if (handle.includes('e')) box.x2 += dx;
-        if (handle.includes('n')) box.y1 += dy;
-        if (handle.includes('s')) box.y2 += dy;
-        onDraft({ ...from, ...box });
-      }
+      onDraft(dragHandle(from, handle, q.x - start.x, q.y - start.y, { keep: ev.shiftKey, centre: ev.altKey }));
     });
   };
 
@@ -141,11 +168,7 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
   if (draft && draft.shape !== 'text') {
     const b = markBox(draft);
     const pad = 6 / scale + (draft.width || 0) / 2;
-    const handles = draft.shape === 'arrow'
-      ? [['a', draft.x1, draft.y1], ['b', draft.x2, draft.y2]]
-      : draft.shape === 'pen'
-        ? []
-        : [['nw', b.x, b.y], ['ne', b.x + b.width, b.y], ['sw', b.x, b.y + b.height], ['se', b.x + b.width, b.y + b.height]];
+    const handles = markHandles(draft);
     frame = (
       <>
         <div
@@ -153,6 +176,7 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
           style={{ left: px(b.x - pad), top: px(b.y - pad), width: px(b.width + pad * 2), height: px(b.height + pad * 2) }}
           onMouseDown={(e) => grab(e, 'move')}
           data-shape={draft.shape}
+          data-kept={draft.from != null ? 'true' : undefined}
         />
         {handles.map(([h, x, y]) => (
           <span key={h} className={`im-handle h-${h}`} style={{ left: px(x), top: px(y) }} onMouseDown={(e) => grab(e, h)} data-handle={h} />
@@ -172,7 +196,7 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
           spellCheck={false}
           style={{
             color: draft.colour,
-            font: `600 ${draft.size * scale}px ${MARK_FONT}`,
+            font: markFont(draft, draft.size * scale),
             lineHeight: 1.25,
             width: `${Math.max(4, ...String(draft.text || '').split('\n').map((l) => l.length + 1)) * draft.size * scale * 0.6}px`,
           }}
@@ -192,8 +216,9 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
       ref={layer}
       className={`im-draw tool-${tool}`}
       onMouseDown={down}
+      onPointerDown={(e) => { pressure.current = e.pointerType === 'pen' ? (e.pressure || 0.5) : null; }}
       onMouseMove={hover}
-      onMouseLeave={() => { if (ring.current) ring.current.style.opacity = '0'; }}
+      onMouseLeave={() => { if (ring.current) ring.current.style.opacity = '0'; onPointer?.(null); }}
     >
       {tool === 'redeye' ? <span ref={ring} className="im-ring" style={{ width: spotRadius * 2, height: spotRadius * 2 }} /> : null}
       {frame}

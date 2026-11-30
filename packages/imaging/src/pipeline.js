@@ -326,22 +326,94 @@ export function markToOperation(plan, mark) {
     const p = toSource(plan, { x, y });
     return { x: round2(p.x), y: round2(p.y) };
   };
-  const base = { op: OPS.annotate, shape: mark.shape, colour: mark.colour || '#e0393e', width: round2((mark.width || 4) / k) };
+  // A pencil, a line and a curve are kept as a pen stroke through their
+  // points, named by `kind`: an older Image reads them as the pen it knows
+  // and still draws the line where it was, in one solid colour.
+  const kind = mark.shape === 'pencil' || mark.shape === 'line' || mark.shape === 'curve' ? mark.shape : null;
+  const base = { op: OPS.annotate, shape: kind ? 'pen' : mark.shape, ...(kind ? { kind } : {}), colour: mark.colour || '#e0393e', width: round2((mark.width || 4) / k) };
+  // The line's type and ends, written only when they are not the plain ones.
+  if (mark.dash && mark.dash !== 'solid' && mark.shape !== 'text') base.dash = mark.dash;
+  if (mark.cap === 'square' && mark.shape !== 'text') base.cap = 'square';
+  if (mark.fixed) base.fixed = true;
+  const head = () => round2(Math.max(16, (mark.width || 4) * 4) / k);
   if (mark.shape === 'rect' || mark.shape === 'ellipse') {
     const c = at((mark.x1 + mark.x2) / 2, (mark.y1 + mark.y2) / 2);
     return { ...base, cx: c.x, cy: c.y, w: round2(Math.abs(mark.x2 - mark.x1) / k), h: round2(Math.abs(mark.y2 - mark.y1) / k), frame: frame.map(round4), fill: mark.fill || null };
   }
   if (mark.shape === 'arrow') {
-    return { ...base, points: [at(mark.x1, mark.y1), at(mark.x2, mark.y2)], head: round2(Math.max(16, (mark.width || 4) * 4) / k) };
+    const heads = mark.heads && mark.heads !== 'end' ? { heads: mark.heads } : {};
+    return { ...base, ...heads, points: [at(mark.x1, mark.y1), at(mark.x2, mark.y2)], head: head() };
   }
-  if (mark.shape === 'pen') {
-    return { ...base, points: (mark.points || []).map((p) => at(p.x, p.y)) };
+  if (mark.shape === 'line' || mark.shape === 'curve') {
+    const heads = mark.heads && mark.heads !== 'none' ? { heads: mark.heads, head: head() } : {};
+    if (mark.shape === 'line') return { ...base, ...heads, points: [at(mark.x1, mark.y1), at(mark.x2, mark.y2)] };
+    const a = { x: mark.x1, y: mark.y1 };
+    const b = { x: mark.x2, y: mark.y2 };
+    const c = mark.ctrl || { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const pts = [];
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24;
+      const u = 1 - t;
+      pts.push(at(u * u * a.x + 2 * u * t * c.x + t * t * b.x, u * u * a.y + 2 * u * t * c.y + t * t * b.y));
+    }
+    return { ...base, ...heads, points: pts, ctrl: at(c.x, c.y) };
+  }
+  if (mark.shape === 'pen' || mark.shape === 'pencil') {
+    return { ...base, points: (mark.points || []).map((p) => (p.p != null ? { ...at(p.x, p.y), p: round2(p.p) } : at(p.x, p.y))) };
   }
   if (mark.shape === 'text') {
     const c = at(mark.x1, mark.y1);
-    return { ...base, x: c.x, y: c.y, size: round2((mark.size || 32) / k), text: String(mark.text || ''), frame: frame.map(round4) };
+    const face = {};
+    if (mark.font) face.font = mark.font;
+    if (mark.bold === false) face.bold = false;
+    if (mark.italic) face.italic = true;
+    return { ...base, ...face, x: c.x, y: c.y, size: round2((mark.size || 32) / k), text: String(mark.text || ''), frame: frame.map(round4) };
   }
   return base;
+}
+
+/**
+ * A kept mark made editable again: the operation back in the result's
+ * pixels, as it was while it was drawn. A box or an oval on a picture turned
+ * since is given the upright box that holds it, so a quarter turn or a
+ * mirror keeps it as it is; a small straightening is set upright again.
+ */
+export function operationToMark(plan, op) {
+  const { k } = markFrame(plan);
+  const to = (p) => {
+    const q = toTarget(plan, p);
+    return { x: round2(q.x), y: round2(q.y) };
+  };
+  const shape = op.kind || op.shape;
+  const mark = { shape, colour: op.colour || '#e0393e', width: round2((op.width || 1) * k), dash: op.dash || 'solid', cap: op.cap || 'round' };
+  if (op.fixed) mark.fixed = true;
+  if (shape === 'rect' || shape === 'ellipse') {
+    const f = op.frame || [1, 0, 0, 1];
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+      const u = (sx * op.w) / 2;
+      const v = (sy * op.h) / 2;
+      return to({ x: op.cx + f[0] * u + f[2] * v, y: op.cy + f[1] * u + f[3] * v });
+    });
+    const xs = corners.map((c) => c.x);
+    const ys = corners.map((c) => c.y);
+    return { ...mark, x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys), fill: op.fill || null };
+  }
+  if (shape === 'arrow' || shape === 'line' || shape === 'curve') {
+    const pts = op.points || [];
+    const a = to(pts[0] || { x: 0, y: 0 });
+    const b = to(pts[pts.length - 1] || pts[0] || { x: 0, y: 0 });
+    const out = { ...mark, x1: a.x, y1: a.y, x2: b.x, y2: b.y, heads: op.heads || (shape === 'arrow' ? 'end' : 'none') };
+    if (shape === 'curve') out.ctrl = op.ctrl ? to(op.ctrl) : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    return out;
+  }
+  if (shape === 'pen' || shape === 'pencil') {
+    return { ...mark, points: (op.points || []).map((p) => (p.p != null ? { ...to(p), p: p.p } : to(p))) };
+  }
+  if (shape === 'text') {
+    const c = to({ x: op.x, y: op.y });
+    return { shape, colour: mark.colour, width: mark.width, x1: c.x, y1: c.y, text: String(op.text || ''), size: round2((op.size || 32) * k), font: op.font || null, bold: op.bold !== false, italic: Boolean(op.italic), ...(op.fixed ? { fixed: true } : {}) };
+  }
+  return mark;
 }
 
 const round2 = (v) => Math.round(v * 100) / 100;

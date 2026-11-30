@@ -234,7 +234,7 @@ export async function verifyImageEdits({ open, check, until, wait, press, errors
       window.dispatchEvent(new MouseEvent('mouseup', at(0.6, 0.65)));
       return { w: r.width, h: r.height };
     })()`);
-    const handles = await until(() => js(`document.querySelectorAll('.im-handle').length === 4`), 'the rectangle being edited', 4000).then(() => true).catch(() => false);
+    const handles = await until(() => js(`document.querySelectorAll('.im-handle').length === 8`), 'the rectangle being edited', 4000).then(() => true).catch(() => false);
     await settled('the rectangle drawn');
     await capture('image-edits-draw.png');
     // Drawn in red: the left edge of the rectangle.
@@ -248,7 +248,7 @@ export async function verifyImageEdits({ open, check, until, wait, press, errors
     await click('Done');
     await until(async () => (await ops()).includes('annotate'), 'the rectangle in the edit list', 4000).catch(() => {});
     const kept = await ops();
-    check('image: a rectangle dragged with the Rectangle tool is drawn in red with four handles to reshape it, and Done keeps it as an edit',
+    check('image: a rectangle dragged with the Rectangle tool is drawn in red with eight handles to reshape it, and Done keeps it as an edit',
       handles && Boolean(edge) && kept.includes('annotate') && !(await js(`Boolean(document.querySelector('.im-handle'))`)),
       JSON.stringify({ drag, handles, edge, ops: kept }));
 
