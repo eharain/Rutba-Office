@@ -197,14 +197,18 @@ export function createConversations({ me, contacts = null, readHistory, writeHis
   const setGroup = (group) => { groups = [...groups.filter((g) => g.id !== group.id), group].sort((a, b) => a.created - b.created); };
 
   return {
-    /** For the state every window is told: the groups, the unread counts, and how many missed calls are not yet looked at. */
+    /**
+     * For the state every window is told: the groups, the unread counts, and
+     * how many missed calls are not yet looked at. Calls, not callers: an
+     * entry of someone who called three times counts three (B25).
+     */
     snapshot() {
       if (!me()) return { groups: [], unread: {}, unreadTotal: 0, missed: 0 };
       const m = marks();
       // Only conversations that are there now count: a contact since removed or blocked, or a group the person is no longer in, holds nothing up.
       const known = contacts ? new Set([...contacts(), ...groups.map((g) => groupKey(g.id))]) : null;
       const counts = Object.fromEntries(Object.entries(m.unread).filter(([key, n]) => n > 0 && (!known || known.has(key))));
-      return { groups, unread: counts, unreadTotal: Object.values(counts).reduce((a, b) => a + b, 0), missed: m.calls.filter((c) => !c.seen).length };
+      return { groups, unread: counts, unreadTotal: Object.values(counts).reduce((a, b) => a + b, 0), missed: m.calls.filter((c) => !c.seen).reduce((n, c) => n + Math.max(1, Number(c.count) || 1), 0) };
     },
 
     /** Nothing rings here any more: signed out, or a new connection (a call that was ringing ended with the old one). */

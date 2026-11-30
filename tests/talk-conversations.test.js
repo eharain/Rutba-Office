@@ -511,7 +511,7 @@ test('missed calls fold: someone calling again and again is one entry and one li
   // Given again as it was: nothing more.
   say({ type: 'notices', notices: [{ id: 'n_a', kind: 'missed-call', callId: 'call-0102', from, video: true, why: 'offline', at: 41, count: 2 }] });
   await tick();
-  assert.equal(svc.state().missed, 1);
+  assert.equal(svc.state().missed, 2, 'the count is of calls, not of callers');
   assert.deepEqual(svc.calls().map((c) => [c.id, c.with, c.count, c.video, c.at]), [['call-0102', 'u-ben', 2, true, 41]]);
   assert.deepEqual(svc.history({ contactId: 'u-ben' }).map((e) => [e.kind, e.count]), [['missed-call', 2]]);
 
@@ -521,12 +521,14 @@ test('missed calls fold: someone calling again and again is one entry and one li
   await tick();
   // Still the one entry, not yet looked at; the line is a new one, since a message came between.
   assert.deepEqual(svc.calls().map((c) => [c.id, c.count]), [['call-0105', 5]]);
+  assert.equal(svc.state().missed, 5);
   assert.deepEqual(svc.history({ contactId: 'u-ben' }).map((e) => [e.kind || 'message', e.count ?? null]), [['missed-call', 2], ['message', null], ['missed-call', 3]]);
 
   // Thirty more fill neither the list nor the conversation.
   for (let i = 0; i < 30; i++) say({ type: 'notices', notices: [{ id: `n_c${i}`, kind: 'missed-call', callId: `call-02${String(i).padStart(2, '0')}`, from, video: false, why: 'offline', at: 60 + i, count: 1 }] });
   await tick();
   assert.deepEqual(svc.calls().map((c) => c.count), [35]);
+  assert.equal(svc.state().missed, 35);
   assert.equal(svc.history({ contactId: 'u-ben' }).length, 3);
   assert.equal(svc.history({ contactId: 'u-ben' }).at(-1).count, 33);
 

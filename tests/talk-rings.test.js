@@ -131,7 +131,8 @@ test('a call turned away, answered on another computer, or missed says which; a 
   const last = it.notified().slice(-2);
   assert.deepEqual([last[0].kind, last[0].why], ['call-over', 'missed']);
   assert.deepEqual([last[1].kind, last[1].id, last[1].callId, last[1].count, last[1].why], ['missed', 'u-ben', 'call-0005', 2, 'busy']);
-  assert.equal(it.svc.state().missed, 1);
+  // The count is of calls, not of the people who called (B25): Ben's two calls are two.
+  assert.equal(it.svc.state().missed, 2);
 });
 
 test('a call made while this computer was off is told as missed when the introducer says so', async () => {
