@@ -153,15 +153,16 @@ function memoryStores() {
  * The window's calls to the main process: answered one after another in the
  * order they were made, as Electron's are, each after the main process gets
  * round to it, with a stall of up to 60 ms now and then. `log` keeps the calls
- * that change the streams.
+ * that change the streams, `given` the time each picture reached the main process.
  */
-function bridge(service, win, log) {
+function bridge(service, win, log, given = []) {
   let line = Promise.resolve();
   const call = (name, fn) => (args) => {
     if (name !== 'send') log.push([name, args?.id || '']);
     const run = line.then(async () => {
       await new Promise((r) => setImmediate(r));
       if (Math.random() < 0.02) await sleep(Math.random() * 60);
+      if (name === 'send' && args?.kind === 'video' && !args.config) given.push({ at: Date.now() });
       return fn(args);
     });
     line = run.catch(() => {});
@@ -217,7 +218,8 @@ test('the second stream turned on and off many times on a busy computer never st
   const streams = service.destinations();
   const [a, b] = streams.map((d) => d.id);
   const calls = [];
-  const shell = bridge(service, win, calls);
+  const given = [];
+  const shell = bridge(service, win, calls, given);
   const stopLoad = busy();
   const named = (key) => ingest.seen.connections.filter((c) => c.key === key);
   try {
@@ -259,12 +261,16 @@ test('the second stream turned on and off many times on a busy computer never st
     const aNow = status.destinations.find((d) => d.id === a);
     const bNow = status.destinations.find((d) => d.id === b);
     const aFrames = cA.video.filter((v) => v.at >= fromHere && v.at <= upTo);
+    // The pictures the main process was given to send in the same time. On a computer as busy as a whole test
+    // run makes it, the stand-in encoder's 33 ms timer fires far less often than 30 times a second (B6, step 10),
+    // so the first stream is measured against what there was to send, not against the clock.
+    const givenFrames = given.filter((v) => v.at >= fromHere && v.at <= upTo);
     const gap = largestGap([{ at: fromHere }, ...aFrames, { at: upTo }]);
     const bConns = named('key-of-stream-b');
     // How each connection of the second began: its configuration, then its first picture. One turned off within
     // milliseconds may be closed before its first picture, and has only the configuration.
     const bStarts = bConns.filter((c) => c.video.length).map((c) => [c.video[0].kind, c.video.find((v) => v.kind !== 'config')?.kind || 'none'].join(' '));
-    const detail = JSON.stringify({ lowered, aConns: named('key-of-stream-a').length, aClosed: cA.closedAt, aFrames: aFrames.length, gap, bConns: bConns.length, bOpen: bConns.filter((c) => !c.closedAt).length, bStarts, aNow, bNow, stopA: calls.filter((c) => c[0] === 'stopOne' && c[1] === a).length });
+    const detail = JSON.stringify({ lowered, aConns: named('key-of-stream-a').length, aClosed: cA.closedAt, aFrames: aFrames.length, given: givenFrames.length, gap, bConns: bConns.length, bOpen: bConns.filter((c) => !c.closedAt).length, bStarts, aNow, bNow, stopA: calls.filter((c) => c[0] === 'stopOne' && c[1] === a).length });
 
     assert.ok(lowered, `the slow line brought the bitrate down first: ${detail}`);
     assert.deepEqual(session.on, [a], `the first stream is the one on at the end: ${detail}`);
@@ -272,7 +278,8 @@ test('the second stream turned on and off many times on a busy computer never st
     assert.equal(named('key-of-stream-a').length, 1, `the first stream keeps its one connection: ${detail}`);
     assert.equal(cA.closedAt, 0, `the first stream's connection is never closed: ${detail}`);
     assert.equal(aNow?.state, 'live', `the first stream is live at the end: ${detail}`);
-    assert.ok(aFrames.length > 30 * ((upTo - fromHere) / 1000) * 0.5, `the first stream is sent pictures all along: ${detail}`);
+    assert.ok(givenFrames.length >= 20, `there were pictures to send all along: ${detail}`);
+    assert.ok(aFrames.length > givenFrames.length * 0.5, `the first stream is sent the pictures there were, all along: ${detail}`);
     assert.ok(gap < 3000, `no long wait between the first stream's pictures: ${detail}`);
     assert.ok(bConns.length >= 6, `the second stream connected again and again: ${detail}`);
     assert.ok(bStarts.every((s) => s === 'config key' || s === 'config none'), `each of the second stream's connections starts with its configuration and a key frame: ${detail}`);
