@@ -1,11 +1,11 @@
 {
   "format": "rutba-office-pack",
-  "keyId": "198d52424c4524fb",
+  "keyId": "c6166e90f18c6381",
   "manifest": {
     "id": "macro-xx",
     "name": "Test language",
     "kind": "macro",
-    "version": "2.28.0",
+    "version": "2.29.0",
     "revision": 1,
     "format": 2,
     "provides": [
@@ -18,5 +18,5 @@
       }
     }
   },
-  "signature": "VVUKonTLCF+e6FFjCm/dIk+549UIn3yJozvPqVhoOk6lceW+poqNwq2mfQJsE0zGKqlV0RpLbgJmNJ2rqCbzDQ=="
+  "signature": "k0A4LZgGsCBcmM1cwy9INHWHwLFN9uibeIuXFj81d3wHaY4Wp0AXE2mQPxfFLVNiRVQQpNE3YFK5KyNm2G1mCQ=="
 }

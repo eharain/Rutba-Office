@@ -4,7 +4,7 @@
     "id": "lang-xx",
     "name": "Test language",
     "kind": "language",
-    "version": "2.28.0",
+    "version": "2.29.0",
     "revision": 1,
     "format": 2,
     "provides": [
@@ -17,5 +17,5 @@
       }
     }
   },
-  "signature": "iH77eCzKR2qIP0RHT9ETecaZ7IhZywv+NgBHeg1DfJNTC3QeD0GDG1hNkCxBnOt0IedthcxRTqe63Ns1bFZeDw=="
+  "signature": "8/0cIy1DLimGrrqrr4Im4w6JPap+Jq+8KnWexdKm1XVg9Mb36LNIhR7IHHlOAikG4DeOmD7kj3TnEXjUbkkQAg=="
 }

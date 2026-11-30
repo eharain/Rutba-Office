@@ -1,11 +1,11 @@
 {
   "format": "rutba-office-pack",
-  "keyId": "198d52424c4524fb",
+  "keyId": "c6166e90f18c6381",
   "manifest": {
     "id": "speech-engine",
     "name": "Test speech engine",
     "kind": "engine",
-    "version": "2.28.0",
+    "version": "2.29.0",
     "revision": 1,
     "format": 1,
     "speechApi": 1,
@@ -37,5 +37,5 @@
       }
     }
   },
-  "signature": "ZsmMMTyIwn+cif0Z+TueE8Ta4Wd4HV28iOOvuno0hWPG6uMp4hu9btHTLp2Tm/bK/AVMU2rSVfx1maV9EtukBg=="
+  "signature": "g/tbtgA0iJ2qEYI/C2yLPCuPI2o9Hno39pSIXirXHhBHp7zEF7poIueb3bKZsh0oWkD6JZQ/diO+pE3gPT3yAg=="
 }

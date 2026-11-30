@@ -1,6 +1,6 @@
 {
   "format": "rutba-office-pack",
-  "keyId": "198d52424c4524fb",
+  "keyId": "c6166e90f18c6381",
   "manifest": {
     "id": "lang-xx",
     "name": "Test language",
@@ -17,5 +17,5 @@
       }
     }
   },
-  "signature": "9MO64VvmVusGuZVazflttL3+Y0mqc0+iFkcDSlM3oYt2uOo1ufic4t/woeDna2bh69GHuck8hftFQJpMnQAlCg=="
+  "signature": "LcNo8Vqh2nkbTbxaqpKAguQYDnV27UeTL+1E0QXsLGqWSf0vY1pCCMy1UH7fPDtoF9X4/IoXOQpjNub7cyrFDg=="
 }

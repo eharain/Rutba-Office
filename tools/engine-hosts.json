@@ -20,6 +20,7 @@
   "tests/hostile-input.test.js": "touches Windows paths and what the platform is",
   "tests/imaging-batch.test.js": "touches Windows paths",
   "tests/install-keeps-work.test.js": "touches the registry",
+  "tests/install-zip.test.js": "runs the install script through cmd, Windows curl and Windows PowerShell, and asks what the platform is",
   "tests/installer-nsis.test.js": "starts the installer script's tools and touches LOCALAPPDATA and what the platform is; not yet run on the lab machine",
   "tests/installer-nsis-landed.test.js": "starts the installer script's tools and touches the registry and what the platform is; not yet run on the lab machine",
   "tests/installer-nsis-left-whole.test.js": "starts the installer script's tools and touches LOCALAPPDATA and what the platform is; not yet run on the lab machine",

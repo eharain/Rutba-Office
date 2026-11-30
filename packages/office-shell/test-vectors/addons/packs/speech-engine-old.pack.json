@@ -1,6 +1,6 @@
 {
   "format": "rutba-office-pack",
-  "keyId": "198d52424c4524fb",
+  "keyId": "c6166e90f18c6381",
   "manifest": {
     "id": "speech-engine",
     "name": "Test speech engine",
@@ -39,5 +39,5 @@
       }
     }
   },
-  "signature": "f2CpR3vUB7OxuESOtJKCmeYHCdEiuwpi7XOHBIQM9iX8HxJYJLpX/voYQf5T5NtH1tcm/f33FfpHEf07B9ABBA=="
+  "signature": "C49dkj1WQ7yPvgVcSw5G4iYM5FZSpaw0bf7G4sAUoxskPkIQaPY1csurTEFmEVyyzAO1uJZo5n+0c/21g2deBQ=="
 }
