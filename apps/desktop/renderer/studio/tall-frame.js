@@ -2,6 +2,9 @@
 // frame"). The scene's tall layout, drawn as it will go out: drag a picture to
 // move it and a corner to size it. What is changed is kept for that scene, and
 // until something is, the layout is the one made from the wide one.
+//
+// S18 point 24: which of the two it is, said plainly and marked when the tall
+// one is kept apart, with Follow the wide again as a button that is seen.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, t } from '@rutba/office-ui';
@@ -100,9 +103,9 @@ export function TallFrame({ s }) {
           ))}
         </div>
       </div>
-      <div className="st-tall-side">
-        <span className="st-tall-note">{kept ? t('studio.tall-frame.tall-layout-kept') : t('studio.tall-frame.made-wide-layout')}</span>
-        {kept ? <Button label={t('studio.tall-frame.make-again')} className="st-tall-reset" onClick={() => changeStack((st) => setTallLayers(st, key, null))} /> : null}
+      <div className={`st-tall-side${kept ? ' kept' : ''}`} data-kept={kept ? '1' : '0'}>
+        <span className="st-tall-note">{kept ? t('studio.tall-frame.kept-scene-no') : t('studio.tall-frame.follows-wide-picture')}</span>
+        {kept ? <Button primary icon="refresh" label={t('studio.tall-frame.follow-wide-again')} className="st-tall-reset" onClick={() => changeStack((st) => setTallLayers(st, key, null))} /> : null}
       </div>
     </div>
   );
@@ -114,7 +117,9 @@ export const TALL_FRAME_CSS = `
 .st-tall-frame { width: auto; height: 100%; aspect-ratio: 9 / 16; }
 .st-tall-frame .st-canvas { width: 100%; height: 100%; display: block; }
 .st-tall-frame .st-canvas-slot { width: 100%; height: 100%; }
-.st-tall-side { display: flex; flex-direction: column; gap: 8px; max-width: 200px; }
+.st-tall-side { display: flex; flex-direction: column; gap: 8px; max-width: 200px; padding: 8px 10px; border-radius: var(--r-2); }
+.st-tall-side.kept { background: color-mix(in srgb, #f0a020 16%, var(--surface)); }
+.st-tall-side.kept .st-tall-note { color: var(--ink); font-weight: 600; }
 .st-tall-note { font-size: 12.5px; color: var(--ink-2); }
 .st-copy-shape { flex: none; }
 `;

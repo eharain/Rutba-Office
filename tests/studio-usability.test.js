@@ -489,3 +489,14 @@ test('point 23: Follow the speaker not paired yet opens the pairing, shots besid
   assert.match(w, /changeStack\(\(s\) => \(\{ \.\.\.s, follow: \{ \.\.\.s\.follow, \.\.\.pairs \} \}\), true, \{ record: false \}\);\s*setAuto\('follow'\);/);
   assert.doesNotMatch(w, /follow-speaker-needs/);
 });
+
+test('point 24: the tall picture says plainly whether it follows the wide, with Follow the wide again', async () => {
+  const { t } = await screens();
+  const src = studio('tall-frame.js');
+  assert.match(src, /<div className=\{`st-tall-side\$\{kept \? ' kept' : ''\}`\} data-kept=\{kept \? '1' : '0'\}>/);
+  assert.equal(t('studio.tall-frame.kept-scene-no'), 'Kept for this scene: it no longer follows the wide picture.');
+  assert.match(t('studio.tall-frame.kept-scene-no'), /kept for this scene/i, 'the window check reads these words');
+  assert.equal(t('studio.tall-frame.follows-wide-picture'), 'Follows the wide picture. Drag a picture here to set the tall one apart.');
+  assert.equal(t('studio.tall-frame.follow-wide-again'), 'Follow the wide again');
+  assert.match(src, /<Button primary icon="refresh" label=\{t\('studio\.tall-frame\.follow-wide-again'\)\} className="st-tall-reset"/);
+});
