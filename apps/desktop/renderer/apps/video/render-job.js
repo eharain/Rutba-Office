@@ -64,7 +64,7 @@ async function speakLines(shell, { lines, dir }, { say, onStep }) {
       await shell.fs.write({ path: file, bytes });
       return { seconds: sound.seconds, bytes: bytes.length, rate: sound.rate };
     }, { onStep, detail: { at: i + 1, of: lines.length } });
-    say({ event: 'wrote', kind: 'line', file, voice: voice.id, seconds: Math.round(made.seconds * 1000) / 1000, bytes: made.bytes, rate: made.rate });
+    say({ event: 'wrote', kind: 'line', file, voice: voice.id, ...(line.speaker ? { speaker: line.speaker } : {}), seconds: Math.round(made.seconds * 1000) / 1000, bytes: made.bytes, rate: made.rate });
   }
 }
 

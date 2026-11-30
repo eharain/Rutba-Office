@@ -19,7 +19,7 @@ Run it from the Office source tree (after `node build/bundle.js` in
 | `--export film.mp4` | The film, as Export makes it. Beside it: `film.figures.json` (below) and, when the project has markers, `film.chapters.txt`. |
 | `--frames 0,12.5,60 --out-dir stills` | One still per time, in seconds: `stills/<project>-00012.500.png`. `--format jpg` for JPEG. |
 | `--cover 4` | A cover picture from the film at 4 seconds, beside the film: `film.cover.jpg`. `--cover-to thumb.png` names it (and needs no `--export`). |
-| `--speak lines.json --out-dir voice` | Each line spoken to a wav of its own. No project is needed. See "Spoken lines". |
+| `--speak lines.json --out-dir voice` | Each line spoken to a wav of its own. No project is needed. A plain-text script (`script.txt`) is taken too. See "Spoken lines". |
 
 Several can go in one run: `--export film.mp4 --cover 4 --frames 10,20 --out-dir stills`.
 
@@ -31,7 +31,7 @@ Other options:
 - `--focus <x[,y]>`: where a picture that fills the frame is cropped round when the preset's frame has another shape: across, then down (the middle when left out), each 0 to 1 or a percent, as `0.8` or `80%,30%`. A clip's own focus, set in Video's Properties, wins; so does one taken from a recording's clicks.
 - `--quality high|medium|low`: for the project's own frame (default `high`).
 - `--from <s> --to <s>`: only that stretch of the project.
-- `--voice <id or name>`, `--pronunciations <file>`: for `--speak` (see "Spoken lines").
+- `--voice <id or name>`, `--speaker <Name=voice>`, `--pronunciations <file>`: for `--speak` (see "Spoken lines").
 - `--quiet-limit <s>`: end the run as stalled when Office says nothing this long (default 360).
 - `--verbose`: pass Office's own messages on, on the error stream.
 
@@ -130,9 +130,35 @@ neither, the first voice added is used. A voice is named by its id or its
 name, in any case; a name no voice has ends the run at once (exit 2) with
 the voices there are. A line may give a `speed` from 0.75 to 2.
 
+### A script with speakers
+
+The lines may instead be a script in plain text, a line a line. A line that
+starts with a name and a colon is that speaker's, and so are the lines after
+it until another name comes:
+
+```text
+Narrator: Rutba Office opens on the till.
+Amira: Welcome. Here is the till.
+Ring up the first sale.
+Bilal: Thanks, Amira.
+```
+
+Give each speaker a voice with `--speaker`, once for each:
+
+```
+node tools/video-render.mjs --speak script.txt --out-dir voice --speaker Amira=Zira --speaker Bilal=David --voice Hazel
+```
+
+A name is one to three words and is matched in any case; a line such as
+"Step 2: open the menu" is words, not a speaker. A speaker given no voice,
+and a line before any name, is read in the `--voice` voice. A JSON list may
+name speakers too: a line's `speaker`, and `"speakers": { "Amira": "Zira" }`
+beside `lines`, with `--speaker` winning over the file.
+
 Each line is written to `<out-dir>/<name>.wav`, `name` being `line-001`,
 `line-002` and so on unless the line gives one, and said as a
-`{"event":"wrote","kind":"line","file":"...","voice":"...","seconds":2.4}` line.
+`{"event":"wrote","kind":"line","file":"...","voice":"...","seconds":2.4}` line,
+with `"speaker":"..."` when a speaker says it.
 
 The voices are the ones added in Voices and languages. A built copy finds
 them where it always does; the source tree finds them in the folder named

@@ -5,7 +5,9 @@
  * In Video a spoken layer is, for each line, a `text` clip with the layer's
  * look and that line's words and a `sound` clip of its voice under it, the
  * two in one group, so they move, trim and split together. Every clip of the
- * layer carries `spoken: { layer, line, voice, speed }`; a title's band
+ * layer carries `spoken: { layer, line, voice, speed }`, and `speaker` when
+ * a script names who says the line (S34), that line's voice then the one
+ * chosen for that speaker; a title's band
  * carries `spoken: { layer, band: true }` and is stretched over all the
  * lines. The one choice of three (Show and read aloud, Read aloud only, Show
  * only: SPEAK_CHOICES) is stored as the clips' `visible`, the text clips' for
@@ -154,7 +156,8 @@ export function spokenLayer(doc, layer) {
         clips: mine,
         lines: lines.filter(Boolean),
         bands: mine.filter((p) => p.spoken.band),
-        voice: mine.find((p) => p.spoken.voice)?.spoken.voice || null,
+        // The layer's voice: the one its lines with no speaker of their own were read in.
+        voice: (mine.find((p) => p.spoken.voice && !p.spoken.speaker) || mine.find((p) => p.spoken.voice))?.spoken.voice || null,
         speed: Number(mine.find((p) => p.spoken.speed)?.spoken.speed) || 1,
     };
 }
@@ -371,7 +374,8 @@ export function placeSpokenLines(doc, { from, lines, voice = null, speed = 1, sh
         taken.patches.push({ id: tid });
         const sid = nextId(taken, 'sound');
         taken.patches.push({ id: sid });
-        const spoken = { layer, line: i, voice, speed };
+        // A line a script gave to someone is read in that speaker's voice (S34).
+        const spoken = { layer, line: i, voice: l.voice || voice, speed, ...(l.speaker ? { speaker: String(l.speaker) } : {}) };
         const words = {
             ...look, id: tid, type: caption ? 'caption' : 'text', name: firstText.name || 'spoken', text: String(l.text).trim(), timing, lane: textLane, group: groups[i],
             enter: i === 0 ? (firstText.enter || still) : still, exit: i === list.length - 1 ? (firstText.exit || still) : still,
@@ -430,7 +434,7 @@ export function placeTypedLines(doc, { at = 0, lines, voice = null, speed = 1, s
     const made = list.map((l, i) => {
         const id = nextId(taken, 'text');
         taken.patches.push({ id });
-        return { ...look, id, type: 'text', name: 'spoken', text: String(l.text).trim(), timing: times[i], lane, enter: still, exit: still, spoken: { layer, line: i, voice: null, speed, shown: true } };
+        return { ...look, id, type: 'text', name: 'spoken', text: String(l.text).trim(), timing: times[i], lane, enter: still, exit: still, spoken: { layer, line: i, voice: null, speed, shown: true, ...(l.speaker ? { speaker: String(l.speaker) } : {}) } };
     });
     return { doc: { ...doc, patches: [...doc.patches, ...made] }, layer, ids: made.map((p) => p.id), start, end };
 }
@@ -579,6 +583,95 @@ export function typedLinesOf(text, { most = TYPED_LINE_MOST, language } = {}) {
         }
     }
     return out.slice(0, MAX_LINES);
+}
+
+// ── a script with who says each line (S34) ───────────────────────────────────
+
+// "Amira: words" or "Narrator - words"? Only a colon names a speaker: one to
+// three words before it, starting with a letter, in any script (Urdu's too),
+// with no figures, so "Step 2: open" and "At 10:30" are words, not names.
+const SPEAKER = /^([\p{L}][\p{L}\p{M}'’.\- ]{0,30}?)\s*[:：]\s*(.*)$/u;
+
+/** Who a script line names as saying it, and the words: { speaker, words }, speaker null when none. */
+export function speakerOfLine(line) {
+    const m = SPEAKER.exec(String(line ?? '').trim());
+    if (!m) return { speaker: null, words: String(line ?? '').trim() };
+    const name = m[1].trim();
+    if (!name || name.split(/\s+/).length > 3 || /^(https?|ftp|mailto|file)$/i.test(name)) return { speaker: null, words: String(line).trim() };
+    return { speaker: name, words: m[2].trim() };
+}
+
+/**
+ * A narration script as lines to read, each with who says it (S34): a line
+ * that starts "Name: " is that speaker's, and the lines after it are too
+ * until another name comes; lines before any name have none (the voice
+ * chosen for all). A name alone on its line gives the lines after it. Long
+ * lines are said as typedLinesOf says them, each piece keeping its speaker.
+ * Answers [{ text, speaker }].
+ */
+export function scriptLines(text, { most = TYPED_LINE_MOST, language } = {}) {
+    const out = [];
+    let speaker = null;
+    for (const line of linesOf(text)) {
+        const named = speakerOfLine(line);
+        if (named.speaker) speaker = named.speaker;
+        if (!named.words) continue;
+        for (const piece of typedLinesOf(named.words, { most, language })) out.push({ text: piece, speaker });
+        if (out.length >= MAX_LINES) break;
+    }
+    return out.slice(0, MAX_LINES);
+}
+
+/** The speakers of a script's lines, in the order they first speak. */
+export function speakersOf(lines) {
+    const seen = new Map();
+    for (const l of lines || []) {
+        const name = l && l.speaker ? String(l.speaker) : '';
+        if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name);
+    }
+    return [...seen.values()];
+}
+
+/** A speaker's voice in a cast ({ name: voice }), the name matched whatever its case; null when none is given. */
+export function castVoice(cast, speaker) {
+    if (!speaker || !cast) return null;
+    const want = String(speaker).toLowerCase();
+    for (const [name, voice] of Object.entries(cast)) if (name.toLowerCase() === want && voice) return voice;
+    return null;
+}
+
+/** Each line with the voice it is read in: its speaker's in the cast, else `voice`. */
+export function castLines(lines, cast, voice = null) {
+    return (lines || []).map((l) => ({ ...l, voice: castVoice(cast, l.speaker) || voice || null }));
+}
+
+/** A spoken layer's cast as it was read: { speaker: voice } from its lines. */
+export function castOf(doc, layer) {
+    const cast = {};
+    for (const l of spokenLayer(doc, layer).lines) {
+        const sp = (l.text || l.sound)?.spoken;
+        if (sp?.speaker && sp.voice && !castVoice(cast, sp.speaker)) cast[sp.speaker] = sp.voice;
+    }
+    return cast;
+}
+
+/**
+ * The lines to read of the layer a clip is in, or of the text clip alone,
+ * with who says each: [{ text, speaker }]. A layer's lines keep the
+ * speakers they were read with; a clip's own words are read as a script
+ * when `script` is set, else with no speakers.
+ */
+export function linesToRead(doc, clipId, { script = false } = {}) {
+    const clip = (doc.patches || []).find((p) => p.id === clipId);
+    if (!clip) return [];
+    const layer = spokenLayerOf(clip);
+    if (layer) {
+        return spokenLayer(doc, layer).lines
+            .map((l) => ({ text: String(l.text?.text || '').trim(), speaker: (l.text || l.sound)?.spoken?.speaker || null }))
+            .filter((l) => l.text);
+    }
+    if (script && clip.type === 'text') return scriptLines(clip.text);
+    return wordsToRead(doc, clipId).map((text) => ({ text, speaker: null }));
 }
 
 /** The studio's typed words, read live: the name its band is kept under, never a source's id (those are "kind-n"). */

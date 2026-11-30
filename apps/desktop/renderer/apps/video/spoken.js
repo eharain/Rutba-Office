@@ -14,17 +14,78 @@
 // one box, the same box the Recorder and Live have, land at the playhead as a
 // spoken layer, shown and read, read only or shown only. Shown only needs no
 // voice: each line stays up for about as long as it takes to read.
+//
+// A script with a speaker for each line (S34): with "Each line starts with
+// who says it" ticked, a line that starts "Amira: " is Amira's, and so are
+// the lines after it until another name comes. Each speaker is given a
+// voice (kept on this computer for the next script), and the whole script
+// is read in one go, each line in its speaker's voice.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dialog, Icon, Select, basename, t } from '@rutba/office-ui';
 import { wavBytes } from '@rutba/studio/effects';
 import {
-  isSpoken, spokenLayerOf, spokenLayer, newSpokenLayer, spokenChoice, setSpokenChoice, wordsToRead, setSpokenTyping, spokenTypingOf,
+  isSpoken, spokenLayerOf, spokenLayer, newSpokenLayer, spokenChoice, setSpokenChoice, setSpokenTyping, spokenTypingOf,
   placeSpokenLines, placeTypedLines, spokenFileName, typedLinesOf, readingSeconds,
+  scriptLines, speakersOf, castVoice, castLines, castOf, linesToRead,
 } from '@rutba/studio/spoken';
 import { useAddedVoices, voiceOrFirst, makeLine, useLinePlayer, AddVoiceButton, VoiceFields, SpeakChoice, SpeakBox, LineList } from '../../spoken/voices.js';
 
 const LAST_VOICE = 'video.spokenVoice';
+// Each speaker's voice, kept on this computer: the same names read in the same voices next time (S34).
+const CAST = 'video.spokenCast';
+
+/** The speakers' voices: those kept, under `own` (a layer's cast as it was read). Answers [cast, choose(name, voice)]. */
+function useCast(shell, own) {
+  const [cast, setCast] = useState({});
+  useEffect(() => {
+    let live = true;
+    shell.store?.get({ key: CAST, fallback: {} }).then((v) => { if (live && v && typeof v === 'object') setCast((was) => ({ ...v, ...was })); }).catch(() => {});
+    return () => { live = false; };
+  }, [shell]);
+  const ownKey = JSON.stringify(own || {});
+  useEffect(() => { if (own && Object.keys(own).length) setCast((was) => ({ ...was, ...own })); }, [ownKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const choose = useCallback((name, voice) => setCast((was) => {
+    const next = { ...was };
+    for (const k of Object.keys(next)) if (k.toLowerCase() === String(name).toLowerCase()) delete next[k];
+    if (voice) next[name] = voice;
+    shell.store?.set({ key: CAST, value: next }).catch?.(() => {});
+    return next;
+  }), [shell]);
+  return [cast, choose];
+}
+
+/** The cast with only the voices added on this computer: a name given a voice since taken away reads in the voice above. */
+const castOfVoices = (cast, voices) => Object.fromEntries(Object.entries(cast || {}).filter(([, v]) => voices.some((x) => x.id === v)));
+
+/** A row a speaker, each with a voice: the voice above when none is chosen. */
+function CastFields({ voices, speakers, cast, onCast, Row = CastRow, disabled = false }) {
+  return speakers.map((name) => (
+    <Row key={name} label={name}>
+      <select className="rw-select spoken-cast-voice" value={castVoice(cast, name) || ''} disabled={disabled} onChange={(e) => onCast(name, e.target.value)}>
+        <option value="">{t('video.spoken.the-voice-above')}</option>
+        {voices.map((v) => <option key={v.id} value={v.id}>{v.language ? `${v.name} (${v.language})` : v.name}</option>)}
+      </select>
+    </Row>
+  ));
+}
+
+function CastRow({ label, children }) {
+  return <label className="spoken-row"><span>{label}</span>{children}</label>;
+}
+
+/** The tick that reads a text as a script, a speaker a line. */
+function ScriptTick({ on, onChange, disabled }) {
+  return (
+    <>
+      <label className="spoken-row vd-spoken-script">
+        <input type="checkbox" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        <span>{t('video.spoken.each-line-starts')}</span>
+      </label>
+      {on ? <p className="spoken-note">{t('video.spoken.line-starts-name')}</p> : null}
+    </>
+  );
+}
 const STOPPED = Symbol('stopped');
 
 /**
@@ -46,14 +107,16 @@ async function writeLineSounds({ shell, madeFolder, media, layer, lines, lineSou
     for (let i = 0; i < lines.length; i++) {
       if (isStopped()) break;
       onLine?.(i);
-      const sound = await Promise.race([lineSound(lines[i]), stopped]);
+      // A line is its words, or { text, speaker, voice } when a script gave it to someone (S34).
+      const item = typeof lines[i] === 'string' ? { text: lines[i] } : lines[i];
+      const sound = await Promise.race([lineSound(item.text, item), stopped]);
       if (sound === STOPPED || isStopped()) break;
       const file = `${folder}${sep}${spokenFileName(layer, i, mark)}`;
       const bytes = wavBytes(sound.samples, sound.rate);
       await shell.fs.write({ path: file, bytes });
       written.push(file);
       const described = await media.describe(file, { name: basename(file), size: bytes.length }).catch(() => null);
-      out.push({ text: lines[i], url: described?.url || file, name: basename(file), seconds: described?.duration || sound.seconds, size: bytes.length });
+      out.push({ text: item.text, url: described?.url || file, name: basename(file), seconds: described?.duration || sound.seconds, size: bytes.length, ...(item.speaker ? { speaker: item.speaker } : {}), ...(item.voice ? { voice: item.voice } : {}) });
     }
   } catch (err) {
     const e = err instanceof Error ? err : new Error(String(err));
@@ -84,7 +147,13 @@ export function SpokenLines({ shell, doc, clip, edit, madeFolder, media, toast, 
   const { voices, ready, looking } = useAddedVoices(shell);
   const layer = spokenLayerOf(clip);
   const info = useMemo(() => (layer ? spokenLayer(doc, layer) : null), [doc, layer]);
-  const lines = useMemo(() => wordsToRead(doc, clip.id), [doc, clip.id]);
+  // A title's own words may be read as a script, a speaker a line; a layer keeps the speakers it was read with (S34).
+  const [asScript, setAsScript] = useState(false);
+  useEffect(() => { setAsScript(false); }, [clip.id]);
+  const items = useMemo(() => linesToRead(doc, clip.id, { script: asScript }), [doc, clip.id, asScript]);
+  const lines = useMemo(() => items.map((l) => l.text), [items]);
+  const speakers = useMemo(() => speakersOf(items), [items]);
+  const [cast, setCast] = useCast(shell, layer ? castOf(doc, layer) : null);
   const choice = layer ? spokenChoice(doc, layer) : { show: true, play: true };
   // A caption's lines read aloud: how their typing goes with the voice (S19).
   const typing = layer ? spokenTypingOf(doc, layer) : null;
@@ -111,25 +180,28 @@ export function SpokenLines({ shell, doc, clip, edit, madeFolder, media, toast, 
 
   const voice = voiceOrFirst(voices, voiceId);
 
-  const lineSound = useCallback(async (text) => {
-    const key = `${voice.id}|${speed}|${text}`;
-    if (!made.current.has(key)) made.current.set(key, await makeLine(shell, { text, voice: voice.id, speed, language: voice.language }));
+  // Each line in its own voice: its speaker's when it has one (S34), else the one chosen.
+  const read = useMemo(() => (voice ? castLines(items, castOfVoices(cast, voices), voice.id) : items), [items, cast, voices, voice]);
+  const lineSound = useCallback(async (text, item) => {
+    const v = voices.find((x) => x.id === item?.voice) || voice;
+    const key = `${v.id}|${speed}|${text}`;
+    if (!made.current.has(key)) made.current.set(key, await makeLine(shell, { text, voice: v.id, speed, language: v.language }));
     return made.current.get(key);
-  }, [shell, voice, speed]);
+  }, [shell, voice, voices, speed]);
 
   const hear = useCallback(async (i) => {
     if (player.playing === i) { player.stop(); return; }
     try {
       player.stop();
       setBusy({ n: i + 1, count: lines.length, hearing: true });
-      const out = await lineSound(lines[i]);
+      const out = await lineSound(lines[i], read[i]);
       setBusy(null);
       await player.play(i, out);
     } catch (err) {
       setBusy(null);
       toast(t('common.line-could-not', { reason: err?.message || String(err) }), { tone: 'bad', ms: 7000 });
     }
-  }, [player, lines, lineSound, toast]);
+  }, [player, lines, read, lineSound, toast]);
 
   // Stop answers at once: the line being made is let finish in the engine and left unused.
   const stopNow = useRef(null);
@@ -144,7 +216,7 @@ export function SpokenLines({ shell, doc, clip, edit, madeFolder, media, toast, 
     // A reading that does not reach the timeline leaves no files of its own behind (to the trash).
     const tidy = () => tidyFiles(shell, written);
     try {
-      const made = await writeLineSounds({ shell, madeFolder, media, layer: id, lines, lineSound, isStopped: () => stopRef.current, stopped, onLine: (i) => setBusy({ n: i + 1, count: lines.length }) });
+      const made = await writeLineSounds({ shell, madeFolder, media, layer: id, lines: read, lineSound, isStopped: () => stopRef.current, stopped, onLine: (i) => setBusy({ n: i + 1, count: lines.length }) });
       written = made.written;
       const { out } = made;
       if (stopRef.current) { tidy(); setBusy(null); return; }
@@ -161,7 +233,7 @@ export function SpokenLines({ shell, doc, clip, edit, madeFolder, media, toast, 
     } finally {
       stopNow.current = null;
     }
-  }, [voice, lines, player, layer, doc, madeFolder, shell, lineSound, media, edit, clip.id, speed, toast]);
+  }, [voice, lines, read, player, layer, doc, madeFolder, shell, lineSound, media, edit, clip.id, speed, toast]);
 
   // Words with no voice yet (typed to be shown only): a choice that reads them aloud reads them, in one step.
   const hasSounds = Boolean(info?.lines.some((l) => l.sound));
@@ -196,6 +268,8 @@ export function SpokenLines({ shell, doc, clip, edit, madeFolder, media, toast, 
       <h3 className="vd-spoken-head"><Icon name="volume" size={13} />{t('common.spoken-lines')}{!ready && !recorded ? <AddVoiceButton shell={shell} /> : null}</h3>
       {recorded ? <p className="spoken-note">{t('video.spoken.read-while-recording')}</p> : null}
       {canSpeak ? <VoiceFields Row={Row} voices={voices} voice={voice?.id} speed={speed} disabled={Boolean(busy)} onVoice={setVoiceId} onSpeed={setSpeed} /> : null}
+      {canSpeak && !layer && clip.type === 'text' ? <ScriptTick on={asScript} onChange={setAsScript} disabled={Boolean(busy)} /> : null}
+      {canSpeak && speakers.length ? <CastFields Row={Row} voices={voices} speakers={speakers} cast={cast} onCast={setCast} disabled={Boolean(busy)} /> : null}
       <LineList
         lines={lines}
         lengths={lengths}
@@ -244,6 +318,9 @@ export function SayDialog({ shell, doc, at, edit, madeFolder, media, toast, onCl
   const { voices, ready, looking } = useAddedVoices(shell);
   const [value, setValue] = useState({ text: '', show: true, play: true, voice: '', speed: 1 });
   const [busy, setBusy] = useState(null); // { n, count }
+  // A script: a speaker for each line, each read in that speaker's voice (S34).
+  const [asScript, setAsScript] = useState(false);
+  const [cast, setCast] = useCast(shell, null);
   const stopRef = useRef(false);
   const stopNow = useRef(null);
   const change = useCallback((patch) => setValue((v) => ({ ...v, ...patch })), []);
@@ -256,8 +333,11 @@ export function SayDialog({ shell, doc, at, edit, madeFolder, media, toast, onCl
   useEffect(() => { if (!looking && !ready) setValue((v) => (v.play ? { ...v, show: true, play: false } : v)); }, [looking, ready]);
 
   const voice = voiceOrFirst(voices, value.voice);
+  const scripted = useMemo(() => (asScript ? scriptLines(value.text) : null), [asScript, value.text]);
+  const speakers = useMemo(() => (scripted ? speakersOf(scripted) : []), [scripted]);
   const say = async () => {
-    const lines = typedLinesOf(value.text);
+    const items = scripted || typedLinesOf(value.text).map((text) => ({ text, speaker: null }));
+    const lines = voice ? castLines(items, castOfVoices(cast, voices), voice.id) : items;
     if (!lines.length) return;
     const { show, play } = value;
     const speed = value.speed || 1;
@@ -268,13 +348,16 @@ export function SayDialog({ shell, doc, at, edit, madeFolder, media, toast, onCl
     try {
       let list;
       if (voice) {
-        const lineSound = (text) => makeLine(shell, { text, voice: voice.id, speed, language: voice.language });
+        const lineSound = (text, item) => {
+          const v = voices.find((x) => x.id === item?.voice) || voice;
+          return makeLine(shell, { text, voice: v.id, speed, language: v.language });
+        };
         const made = await writeLineSounds({ shell, madeFolder, media, layer: newSpokenLayer(doc), lines, lineSound, isStopped: () => stopRef.current, stopped, onLine: (i) => setBusy({ n: i + 1, count: lines.length }) });
         written = made.written;
         if (made.stopped) { tidyFiles(shell, written); setBusy(null); return; }
         list = made.out;
       } else {
-        list = lines.map((text) => ({ text, seconds: readingSeconds(text, { speed }) }));
+        list = lines.map((l) => ({ text: l.text, seconds: readingSeconds(l.text, { speed }), ...(l.speaker ? { speaker: l.speaker } : {}) }));
       }
       let ids = [];
       const placed = edit(t('common.text-to-speech'), (d) => { const r = placeTypedLines(d, { at, lines: list, voice: voice?.id || null, speed, show, play: Boolean(voice) && play }); ids = r.ids; return r.doc; });
@@ -307,6 +390,8 @@ export function SayDialog({ shell, doc, at, edit, madeFolder, media, toast, onCl
         sayIcon="plus"
         autoFocus
       />
+      <ScriptTick on={asScript} onChange={setAsScript} disabled={Boolean(busy)} />
+      {asScript && speakers.length && voices.length ? <CastFields voices={voices} speakers={speakers} cast={cast} onCast={setCast} disabled={Boolean(busy)} /> : null}
       {busy ? <p className="spoken-progress" role="status">{t('common.reading-line-n', { n: busy.n, count: busy.count })}</p> : null}
     </Dialog>
   );

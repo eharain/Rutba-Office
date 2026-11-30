@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cleanPronunciations, pronunciationsFromText } from '@rutba/office-shell/speech-text';
 import { parseFocus } from '@rutba/studio/reshape';
+import { scriptLines, castVoice } from '@rutba/studio/spoken';
 
 export const EXIT = Object.freeze({ DONE: 0, FAILED: 1, BAD_INPUT: 2, STALLED: 3, NO_ENCODER: 4, NO_PICTURE: 5, CANCELLED: 6 });
 
@@ -19,11 +20,13 @@ What to make (one or more):
                              as <film>.figures.json, and its chapters as <film>.chapters.txt
   --frames <t1,t2,...>       stills at these times, in seconds, into --out-dir
   --cover <t>                a cover picture at this time, beside the film (<film>.cover.jpg)
-  --speak <lines.json>       each line spoken to a wav of its own, into --out-dir (no project needed)
+  --speak <lines.json>       each line spoken to a wav of its own, into --out-dir (no project needed);
+                             or a script (.txt), a line a line, "Name: words" naming who says it
 
 Options:
   --out-dir <folder>         where stills and spoken lines go (made if it is not there)
   --voice <id or name>       the voice for lines that name none (else the first voice added)
+  --speaker <Name=voice>     the voice a script's speaker is read in; give one for each speaker
   --pronunciations <file>    the pronunciation list, as Voices and languages exports it (.txt)
   --format png|jpg           the stills' kind (png); --cover-to <file> names the cover
   --preset <id>              project, youtube, compact, small, social-wide, social-square, vertical, email;
@@ -64,6 +67,16 @@ export function parseArgs(argv, cwd = process.cwd()) {
     const name = eq ? eq[1] : a;
     if (name === '--help' || name === '-h') opts.help = true;
     else if (name === '--verbose') opts.verbose = true;
+    else if (name === '--speaker') {
+      // One for each speaker, so it may come again.
+      const value = eq ? eq[2] : argv[++i];
+      if (value === undefined || (!eq && value.startsWith('--'))) throw bad('--speaker needs a value: Name=voice.');
+      const at = value.indexOf('=');
+      const who = at > 0 ? value.slice(0, at).trim() : '';
+      const voice = at > 0 ? value.slice(at + 1).trim() : '';
+      if (!who || !voice) throw bad(`--speaker is a name and a voice, as Amira=Zira: not "${value}".`);
+      (opts.speakers ||= {})[who] = voice;
+    }
     else if (takes.has(name)) {
       const value = eq ? eq[2] : argv[++i];
       if (value === undefined || (!eq && value.startsWith('--'))) throw bad(`${name} needs a value.`);
@@ -110,9 +123,10 @@ export function parseArgs(argv, cwd = process.cwd()) {
     if (!outDir) throw bad('--speak needs --out-dir, the folder the wav files go in.');
     job.speak = { file: whole(opts.speak), dir: outDir };
     if (opts.voice) job.speak.voice = opts.voice;
+    if (opts.speakers) job.speak.speakers = opts.speakers;
     if (opts.pronunciations) job.speak.pronunciationsFile = whole(opts.pronunciations);
-  } else if (opts.voice || opts.pronunciations) {
-    throw bad('--voice and --pronunciations are for --speak.');
+  } else if (opts.voice || opts.pronunciations || opts.speakers) {
+    throw bad('--voice, --speaker and --pronunciations are for --speak.');
   }
   if (!job.export && !job.frames && !job.cover && !job.speak) throw bad('Nothing to make: give --export, --frames, --cover or --speak. Run with --help to see how.');
   if ((job.export || job.frames || job.cover) && !job.project) throw bad('Name the project (.rvid) to render.');
@@ -127,16 +141,35 @@ export function parseArgs(argv, cwd = process.cwd()) {
 
 /**
  * The lines to speak, read and checked (S33): a JSON list of
- * { text, voice?, name? }, or { lines: [...], voice? } with a voice for all.
+ * { text, voice?, name?, speaker? }, or { lines: [...], voice?, speakers? }
+ * with a voice for all and one for each speaker; or a script (S34), plain
+ * text a line a line, where "Name: words" names who says the line and the
+ * lines after it. A line with a speaker is read in that speaker's voice:
+ * the one `speakers` (the command's --speaker) gives, then the file's,
+ * then the line's own, then the voice for all.
  */
-export function readSpeakList(file, read = (p) => fs.readFileSync(p, 'utf8'), { voice: given = null } = {}) {
+export function readSpeakList(file, read = (p) => fs.readFileSync(p, 'utf8'), { voice: given = null, speakers: cast = null } = {}) {
   let list;
+  let text;
   try {
-    list = JSON.parse(read(file).replace(/^\uFEFF/, ''));
+    text = read(file).replace(/^\uFEFF/, '');
   } catch (err) {
     throw bad(`The lines to speak could not be read from ${file}: ${err.message}`);
   }
+  const looksJson = /\.json$/i.test(file) || /^\s*[[{]/.test(text);
+  if (looksJson) {
+    try {
+      list = JSON.parse(text);
+    } catch (err) {
+      throw bad(`The lines to speak could not be read from ${file}: ${err.message}`);
+    }
+  } else {
+    list = { lines: scriptLines(text) };
+    if (!list.lines.length) throw bad(`${file} holds no lines to speak.`);
+  }
   const voice = (Array.isArray(list) ? null : list?.voice) || given || null;
+  const fileCast = !Array.isArray(list) && list?.speakers && typeof list.speakers === 'object' ? list.speakers : null;
+  const speakerVoice = (who) => castVoice(cast, who) || castVoice(fileCast, who);
   const lines = Array.isArray(list) ? list : list?.lines;
   if (!Array.isArray(lines) || !lines.length) throw bad(`${file} holds no lines: a list of { "text": "...", "voice": "..." }.`);
   const names = new Set();
@@ -150,7 +183,9 @@ export function readSpeakList(file, read = (p) => fs.readFileSync(p, 'utf8'), { 
     const speed = line.speed === undefined ? null : Number(line.speed);
     // The speeds Video's Spoken lines offer go from 0.75 to 2.
     if (speed !== null && !(speed >= 0.75 && speed <= 2)) throw bad(`Line ${i + 1}'s speed is ${line.speed}: it goes from 0.75 to 2.`);
-    return { text: line.text, voice: line.voice || voice || null, name, ...(speed !== null ? { speed } : {}) };
+    const speaker = typeof line.speaker === 'string' && line.speaker.trim() ? line.speaker.trim() : null;
+    const own = speaker ? speakerVoice(speaker) : null;
+    return { text: line.text, voice: own || line.voice || voice || null, name, ...(speaker ? { speaker } : {}), ...(speed !== null ? { speed } : {}) };
   });
 }
 
