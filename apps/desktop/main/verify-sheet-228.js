@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildXlsx } from '@rutba/ooxml/build';
 import { readsDayFirst } from '@rutba/formula';
+import { formatValue } from '@rutba/sheet-view/numfmt';
 import { keySelector, labelKeyed } from './verify-keys.js';
 import { validationSpec } from '../renderer/apps/sheets/rule-specs.js';
 
@@ -377,7 +378,10 @@ export async function verifySheet228(h, { dir }) {
       Boolean(textOf('A19')) && textOf('A21') === textOf('A19') && textOf('A21') !== '46356',
       `typed ${JSON.stringify(textOf('A19'))}; the formula ${JSON.stringify(textOf('A21'))}`);
 
-    // B60: the four loan functions.
+    // B60: the four loan functions. Since 4c641710 (B84) a loan formula typed in a General cell brings
+    // Excel's Currency format of the region, as Excel does: "£"#,##0.00;[Red]-"£"#,##0.00 in Britain, the
+    // symbol after the amount where the region writes it so, thousands and two decimals where the region's
+    // money is not known. Each cell wears that one format and shows the amount paid out exactly as it writes it.
     const loans = [
       ['C19', '=IPMT(0.1/12,1,36,8000)', '66.67'],
       ['C20', '=PPMT(0.1/12,1,24,2000)', '75.62'],
@@ -385,9 +389,15 @@ export async function verifySheet228(h, { dir }) {
       ['C22', '=CUMPRINC(0.09/12,360,125000,13,24,0)', '934.11'],
     ];
     for (const [ref, formula] of loans) await enter(ref, formula);
-    const lent = loans.map(([ref, formula, want]) => ({ formula, want, text: (textOf(ref) || '').replace(/,/g, '') }));
+    const CURRENCY = /^(?:(?<one>"[^"]+"#,##0(?:\.00)?|#,##0(?:\.00)? "[^"]+");\[Red\]-\k<one>|#,##0\.00)$/;
+    const lent = [];
+    for (const [ref, formula, want] of loans) {
+      await apply(select(ref));
+      const format = model().format?.numberFormat ?? null;
+      lent.push({ formula, want, format, text: textOf(ref), paidOut: format ? formatValue(-Number(want), format).text : null });
+    }
     check('sheets: IPMT, PPMT, CUMIPMT and CUMPRINC give the interest and the principal of a loan, as money paid out',
-      lent.every((l) => Number(l.text) < 0 && Math.abs(Number(l.text)).toFixed(2) === l.want),
+      lent.every((l) => CURRENCY.test(l.format || '') && /^-/.test(l.text || '') && l.text === l.paidOut) && new Set(lent.map((l) => l.format)).size === 1,
       JSON.stringify(lent));
 
     // B30, B41, B47: a list rule acts in the window.
