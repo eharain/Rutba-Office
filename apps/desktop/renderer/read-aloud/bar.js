@@ -56,6 +56,7 @@ export function ReadAloudBar({ reader, state, onClose, className = '' }) {
       {language ? <span className="read-aloud-lang" title={t('read-aloud.bar.language-being-read')}>{languageName(language)}</span> : null}
       {state?.unread ? <span className="read-aloud-said read-aloud-unread" role="status">{t('read-aloud.bar.no-voice-language', { language: languageName(state.unread) })}</span> : null}
       {state?.unread && reader.voicesWindow ? <Button ghost className="read-aloud-voices" onClick={() => reader.voicesWindow()}>{t('common.voices-and')}</Button> : null}
+      {state?.preparing ? <span className="read-aloud-said read-aloud-preparing" role="status">{t('read-aloud.bar.preparing-next-sentence')}</span> : null}
       {state?.said ? <span className="read-aloud-said" role="status">{t(state.said)}</span> : null}
       <span style={{ flex: 1 }} />
       <Button ghost icon="close" title={t('common.stop-reading')} onClick={onClose} />

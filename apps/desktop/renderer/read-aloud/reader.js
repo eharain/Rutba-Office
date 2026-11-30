@@ -13,16 +13,29 @@
 // state says which language it is (`unread`), so the bar can say why the
 // words sound wrong or are not heard.
 //
+// With an added voice (B96), a long sentence is handed over in pieces cut at
+// its clauses, the pieces are made one after another AHEAD of the one
+// playing (sound.js), the quiet at both ends of each is trimmed to a set
+// length and the pause after it is set by what follows, never more than
+// MAX_PAUSE. When the next sound is still being made the state says so
+// (`preparing`), so the bar shows it instead of falling silent. With the
+// system's voice the next sentence is queued behind the one being spoken,
+// so the voice goes on to it without waiting for the window.
+//
 // It remembers the voice chosen for each language, and the speed, in the
 // profile.
 
 import { msg } from '@rutba/office-ui';
+import { partsOfSentence } from '@rutba/office-shell/speech-text';
 import { DEFAULT_VOICE_KEY, voiceFor as chooseVoice, unread } from './voice-choice.js';
+import { AHEAD, AHEAD_MOST_SECONDS, pauseAfter, trimmedWithPause } from './sound.js';
 
 const VOICES_KEY = 'readAloud.voices';
 export { DEFAULT_VOICE_KEY };
 const SPEED_KEY = 'readAloud.speed';
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
+/** How long the reader waits for sound before the bar says the next sentence is being prepared, in ms. */
+export const PREPARING_AFTER_MS = 250;
 
 /** The sentences of a text: { start, end, text } by character offsets, spaces left out. */
 export function sentencesOf(text, language) {
@@ -57,6 +70,13 @@ export function itemsOf(pieces) {
   return items;
 }
 
+/** What an added voice is handed for each sentence: [{ item, piece, k, text }], a long sentence in pieces cut at its clauses. */
+export function partsOf(items) {
+  const out = [];
+  items.forEach((it, item) => partsOfSentence(it.text).forEach((text, k) => out.push({ item, piece: it.piece, k, text })));
+  return out;
+}
+
 /** A voice chosen: { kind: 'system', name } or { kind: 'added', id }. */
 const sameVoice = (a, b) => a && b && a.kind === b.kind && (a.kind === 'added' ? a.id === b.id : a.name === b.name);
 
@@ -65,13 +85,16 @@ const sameVoice = (a, b) => a && b && a.kind === b.kind && (a.kind === 'added' ?
  * @param {object} o.shell          the window's bridge (store, and speech when an engine is added)
  * @param {SpeechSynthesis} [o.synth]
  * @param {() => AudioContext} [o.audio]
- * @param {(state: object) => void} [o.onState]   every change: { playing, paused, index, count, item, voice, speed, said, unread }
+ * @param {(state: object) => void} [o.onState]   every change: { playing, paused, preparing, index, count, item, voice, speed, said, unread }
  */
 export function createReader({ shell, synth = globalThis.speechSynthesis, audio = () => new AudioContext(), onState = () => {} }) {
   let items = [];
+  let parts = [];
+  let firstPart = [];
   let index = 0;
   let playing = false;
   let paused = false;
+  let preparing = false;
   let speed = 1;
   let voices = {};
   let engineFailed = false;
@@ -79,9 +102,18 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
   let token = 0;
   let ctx = null;
   let source = null;
-  const ahead = new Map(); // index -> a promise of { samples, rate }
   let onSentence = () => {};
   let onEnd = () => {};
+
+  // Sound made ahead (B96): part index -> { promise, samples, rate, seconds }. Made one after another, at
+  // most AHEAD past the part playing and AHEAD_MOST_SECONDS of sound held; `made.clear()` with a new
+  // `generation` drops it all on Stop, a jump, a new speed or a new voice (what the engine is still making
+  // then is let finish and left unused: its cancel would stop every window's speech).
+  const made = new Map();
+  let generation = 0;
+  let last = Promise.resolve();
+  let at = 0; // the part playing, or waited for
+  const forget = () => { generation += 1; made.clear(); last = Promise.resolve(); };
 
   // The default voice (Voices and languages), and the added voices it is looked for among: read when the
   // reader is made and again each time a reading begins, so a default chosen since is the one used.
@@ -104,7 +136,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
   const state = () => {
     const item = items[index] || null;
     const voice = voiceFor(item?.language);
-    return { playing, paused, index, count: items.length, item, voice, speed, said, unread: unread({ language: item?.language, voice, system: systemVoices() }) };
+    return { playing, paused, preparing, index, count: items.length, item, voice, speed, said, unread: unread({ language: item?.language, voice, system: systemVoices() }) };
   };
   const tell = () => onState(state());
   // The system lists its voices a moment after they are first asked for: asked for now, and told when they come.
@@ -141,6 +173,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
 
   function stopSound() {
     token += 1;
+    preparing = false;
     try {
       synth?.cancel?.();
     } catch {
@@ -154,17 +187,42 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
     source = null;
   }
 
-  const fetchSamples = (i) => {
-    const it = items[i];
-    const v = voiceFor(it?.language);
-    if (!it || v?.kind !== 'added') return null;
-    if (!ahead.has(i)) ahead.set(i, shell.speech.say({ text: it.text, voice: v.id, speed }));
-    return ahead.get(i);
+  const addedAt = (p) => {
+    const part = parts[p];
+    const v = part ? voiceFor(items[part.item]?.language) : null;
+    return v?.kind === 'added' ? v : null;
   };
+  const heldSeconds = () => { let s = 0; for (const e of made.values()) s += e.seconds || 0; return s; };
+
+  /** Sound for the parts from `from` on, made one after another: AHEAD of it at most, within AHEAD_MOST_SECONDS. */
+  function fill(from) {
+    for (const k of made.keys()) if (k < from) made.delete(k);
+    for (let p = from; p < parts.length && p <= from + AHEAD; p++) {
+      if (made.has(p)) continue;
+      const v = addedAt(p);
+      if (!v) return; // a sentence the system's voice reads: made when it is reached
+      if (p > from && heldSeconds() >= AHEAD_MOST_SECONDS) return;
+      const gen = generation;
+      const entry = { seconds: 0 };
+      const { text } = parts[p];
+      entry.promise = last.then(() => (gen === generation ? shell.speech.say({ text, voice: v.id, speed }) : null)).then((out) => {
+        if (gen !== generation || !out) return out;
+        entry.samples = out.samples instanceof Float32Array ? out.samples : new Float32Array(out.samples || []);
+        entry.rate = out.rate || 24000;
+        entry.seconds = entry.samples.length / entry.rate;
+        // What is played frees its room: more is made as it goes.
+        queueMicrotask(() => { if (gen === generation) fill(at); });
+        return out;
+      });
+      entry.promise.catch(() => {});
+      last = entry.promise.catch(() => {});
+      made.set(p, entry);
+    }
+  }
 
   function fellBack(err) {
     engineFailed = true;
-    ahead.clear();
+    forget();
     if (!said) {
       said = msg('read-aloud.reader.added-voice-stopped');
       tell();
@@ -172,56 +230,114 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
     return err;
   }
 
-  async function play(i) {
+  /** Reads sentence `i` from its start. */
+  function play(i) {
+    if (i >= items.length) { playPart(parts.length); return; }
+    playPart(firstPart[i] ?? parts.length);
+  }
+
+  async function playPart(p) {
     const mine = (token += 1);
-    index = i;
-    if (i >= items.length) {
+    at = p;
+    preparing = false;
+    if (p >= parts.length) {
+      index = items.length;
       playing = false;
       paused = false;
       tell();
       onEnd();
       return;
     }
+    const part = parts[p];
+    const i = part.item;
+    const it = items[i];
     playing = true;
     paused = false;
-    const it = items[i];
-    onSentence(it, i);
+    if (part.k === 0 || index !== i) {
+      index = i;
+      onSentence(it, i);
+    }
     tell();
     const v = voiceFor(it.language);
     if (v?.kind === 'added') {
       try {
-        const out = await fetchSamples(i);
+        fill(p);
+        const entry = made.get(p);
+        let shown = null;
+        if (!entry?.samples) {
+          // Not made yet: after a moment, the bar says it is being prepared.
+          shown = setTimeout(() => { if (mine === token && !entry?.samples) { preparing = true; tell(); } }, PREPARING_AFTER_MS);
+        }
+        const out = await entry.promise;
+        clearTimeout(shown);
         if (mine !== token) return;
-        fetchSamples(i + 1)?.catch(() => {});
+        if (!entry.samples) throw new Error('no sound');
+        if (preparing) { preparing = false; tell(); }
         ctx ||= audio();
-        const samples = out?.samples instanceof Float32Array ? out.samples : new Float32Array(out?.samples || []);
-        const buffer = ctx.createBuffer(1, Math.max(1, samples.length), out?.rate || 24000);
+        const samples = trimmedWithPause(entry.samples, entry.rate, { pause: pauseAfter(parts, p) });
+        const buffer = ctx.createBuffer(1, Math.max(1, samples.length), out?.rate || entry.rate || 24000);
         buffer.copyToChannel(samples, 0);
         source = ctx.createBufferSource();
         source.buffer = buffer;
         source.connect(ctx.destination);
-        source.onended = () => { if (mine === token && !paused) { ahead.delete(i); play(i + 1); } };
+        source.onended = () => { if (mine === token && !paused) { made.delete(p); playPart(p + 1); } };
         source.start();
+        fill(p);
         return;
       } catch (err) {
         if (mine !== token) return;
+        preparing = false;
         fellBack(err);
       }
     }
+    speakSystem(i, mine);
+  }
+
+  /** An utterance for sentence `i` with the system's voice; its end goes on to the next. */
+  function utter(i, mine, queued) {
+    const it = items[i];
+    const v = voiceFor(it.language);
+    const u = new SpeechSynthesisUtterance(it.text);
+    const chosen = v?.kind === 'system' ? (synth.getVoices?.() || []).find((x) => x.name === v.name) : null;
+    if (chosen) u.voice = chosen;
+    if (it.language) u.lang = it.language;
+    u.rate = speed;
+    u.onend = () => {
+      if (mine !== token || paused) return;
+      const n = i + 1;
+      if (queued.has(n)) {
+        // The next is already with the voice, which goes straight on to it.
+        at = firstPart[n] ?? parts.length;
+        index = n;
+        onSentence(items[n], n);
+        tell();
+        queueAfter(n, mine, queued);
+      } else {
+        play(n);
+      }
+    };
+    u.onerror = () => { if (mine === token) { playing = false; tell(); } };
+    return u;
+  }
+
+  /** The sentence after `i` handed to the system's voice now, behind `i`, when the system's voice reads it too. */
+  function queueAfter(i, mine, queued) {
+    const n = i + 1;
+    if (n >= items.length || queued.has(n) || voiceFor(items[n].language)?.kind === 'added') return;
+    queued.add(n);
+    synth.speak(utter(n, mine, queued));
+  }
+
+  function speakSystem(i, mine) {
     if (!synth) {
       playing = false;
       said = msg('word.speech-not-available');
       tell();
       return;
     }
-    const u = new SpeechSynthesisUtterance(it.text);
-    const chosen = v?.kind === 'system' ? (synth.getVoices?.() || []).find((x) => x.name === v.name) : null;
-    if (chosen) u.voice = chosen;
-    if (it.language) u.lang = it.language;
-    u.rate = speed;
-    u.onend = () => { if (mine === token && !paused) play(i + 1); };
-    u.onerror = () => { if (mine === token) { playing = false; tell(); } };
-    synth.speak(u);
+    const queued = new Set([i]);
+    synth.speak(utter(i, mine, queued));
+    queueAfter(i, mine, queued);
   }
 
   return {
@@ -234,8 +350,12 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
       await ready;
       await readDefault();
       stopSound();
-      ahead.clear();
+      forget();
       items = itemsOf(pieces);
+      parts = partsOf(items);
+      firstPart = [];
+      parts.forEach((p, k) => { if (p.k === 0) firstPart[p.item] = k; });
+      index = 0;
       onSentence = os;
       onEnd = oe;
       said = null;
@@ -263,15 +383,17 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
     },
     back() {
       stopSound();
+      forget();
       play(Math.max(0, index - 1));
     },
     forward() {
       stopSound();
+      forget();
       play(Math.min(items.length, index + 1));
     },
     stop() {
       stopSound();
-      ahead.clear();
+      forget();
       playing = false;
       paused = false;
       tell();
@@ -284,7 +406,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
     async setSpeed(next) {
       if (!SPEEDS.includes(Number(next))) return;
       speed = Number(next);
-      ahead.clear();
+      forget();
       shell.store?.set({ key: SPEED_KEY, value: speed }).catch?.(() => {});
       if (playing && !paused) { stopSound(); play(index); } else tell();
     },
@@ -298,7 +420,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
       if (sameVoice(voices[key], next)) return;
       voices = { ...voices, [key]: next };
       if (voice?.kind === 'added') engineFailed = false;
-      ahead.clear();
+      forget();
       shell.store?.set({ key: VOICES_KEY, value: voices }).catch?.(() => {});
       if (playing && !paused) { stopSound(); play(index); } else tell();
     },

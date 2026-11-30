@@ -9,6 +9,7 @@
     ".": "./src/index.js",
     "./contract": "./src/contract.js",
     "./links": "./src/links.js",
+    "./speech-text": "./src/speech-text.js",
     "./electron/main": "./src/electron/main.js",
     "./electron/profile-choice": "./src/electron/profile-choice.js",
     "./electron/clipboard": "./src/electron/clipboard.js",
