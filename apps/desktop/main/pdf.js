@@ -227,14 +227,24 @@ export function createPdfService({ memoryFiles: table } = {}) {
     file.pages();
     return file;
   };
-  /** Whether a file opened here is one that cannot be read without its password (an owner password alone does not make it so). */
+  /**
+   * Whether a file opened here is one that cannot be read without its password (an owner password
+   * alone does not make it so). Found by reading the file again with no password: once a file, and
+   * kept, since its bytes do not change (a print of 500 pages of one file reads it once, not 500 times).
+   */
+  const passwordNeeded = new WeakMap();
   const needsPassword = (file) => {
     if (!file.encrypted) return false;
+    if (passwordNeeded.has(file)) return passwordNeeded.get(file);
+    let needed;
     try {
-      return openPdf(file.buf).locked;
+      // Through the module, not a copy taken at the start, so a check can count the readings.
+      needed = pdfRead.openPdf(file.buf).locked;
     } catch {
-      return true;
+      needed = true;
     }
+    passwordNeeded.set(file, needed);
+    return needed;
   };
   /** The password of the protected file the pages named come from, to read again what is made of them. */
   const passwordOf = (pages) => (pages || []).map((p) => open.get(p.source)).find((e) => e?.file.security)?.password || '';
@@ -292,7 +302,8 @@ export function createPdfService({ memoryFiles: table } = {}) {
     printPages: async ({ pages, title }) => {
       const items = (pages || []).map((p) => ({ file: get(p.source).file, page: Number(p.page), rotate: p.rotate }));
       if (!items.length) throw new Error('There is nothing to print.');
-      const passwordProtected = items.some((item) => needsPassword(item.file));
+      // Asked once for each file the pages come from, not once a page.
+      const passwordProtected = [...new Set(items.map((item) => item.file))].some(needsPassword);
       const own = !passwordProtected && open.get(pages[0].source)?.updated && wholeSource(items);
       const bytes = own ? items[0].file.buf : assemble(items, passwordProtected ? { title, security: null } : { title });
       return { bytes: new Uint8Array(bytes), locked: lockedSources(pages).length > 0, passwordProtected };

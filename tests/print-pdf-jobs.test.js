@@ -176,6 +176,38 @@ test('a PDF opened with its password prints, and the dialog writes no copy of it
   assert.match(read('apps/desktop/renderer/print.js'), /passwordProtected: Boolean\(got\?\.passwordProtected\)/);
 });
 
+test('a file of many pages is read again once to learn whether it needs its password, not once a page (F2)', async () => {
+  const home = tempDir('rl-printpdf-');
+  const pdf = createPdfService({ memoryFiles });
+  const ownerOnly = path.join(home, 'Handbook.pdf');
+  fs.writeFileSync(ownerOnly, protectPdf(pdfOf(60), { kind: 'aes-256', user: '', owner: 'o1' }));
+  const userToo = path.join(home, 'Salaries.pdf');
+  fs.writeFileSync(userToo, protectPdf(pdfOf(3), { kind: 'aes-256', user: 'u1', owner: 'o1' }));
+  const handbook = await pdf.open({ path: ownerOnly });
+  const salaries = await pdf.open({ path: userToo });
+  await pdf.unlock({ id: salaries.id, password: 'u1' });
+  const real = pdfRead.openPdf;
+  const readings = [];
+  pdfRead.openPdf = (bytes, ...rest) => {
+    readings.push(Buffer.from(bytes).equals(fs.readFileSync(ownerOnly)) ? 'handbook' : Buffer.from(bytes).equals(fs.readFileSync(userToo)) ? 'salaries' : 'other');
+    return real(bytes, ...rest);
+  };
+  try {
+    const every = Array.from({ length: 60 }, (_, page) => ({ source: handbook.id, page }));
+    const got = await pdf.printPages({ pages: every });
+    assert.equal(got.passwordProtected, false);
+    assert.deepEqual(readings.filter((r) => r === 'handbook'), ['handbook'], 'read again once, for 60 pages');
+    await pdf.printPages({ pages: every.slice(0, 30) });
+    assert.equal(readings.filter((r) => r === 'handbook').length, 1, 'and kept for the next print');
+    // Pages of two files: each is asked about once, and one that needs its password makes the job so.
+    const mixed = await pdf.printPages({ pages: [...every.slice(0, 5), { source: salaries.id, page: 0 }, { source: salaries.id, page: 2 }, ...every.slice(5, 10)] });
+    assert.equal(mixed.passwordProtected, true);
+    assert.deepEqual(readings.filter((r) => r === 'salaries'), ['salaries']);
+  } finally {
+    pdfRead.openPdf = real;
+  }
+});
+
 test('the unprotected pages of a PDF opened with its password go to the printer from memory, and no file of them is written (F1)', async () => {
   const home = tempDir('rl-printpdf-');
   const file = path.join(home, 'Salaries.pdf');
