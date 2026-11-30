@@ -396,6 +396,8 @@ export function createWindowManager({ stores, preloadPath, iconPath, appIcons = 
 
   /** A window of the suite's, not a presenter or a dialog hung on another. */
   const isAppWindow = (w) => !w.isDestroyed() && meta.has(w.id) && !w.getParentWindow();
+  /** A window this manager opened for an app, a modal one included: never a helper window kept hidden (a print, a picture of an equation, a notice). */
+  const isOwnWindow = (w) => !w.isDestroyed() && meta.has(w.id);
 
   /** The windows of `win`'s app, `win` first, then the rest as they were opened. */
   function windowsOf(win, { visible = true } = {}) {
@@ -600,5 +602,5 @@ export function createWindowManager({ stores, preloadPath, iconPath, appIcons = 
     });
   });
 
-  return { create, open, findByFile, findByApp, setFile, setDirty, forceClose, infoFor, all, encodePath, GEOMETRY, arrange, listFor, focusById, hideWindow, unhide, displaysFor, fullscreen };
+  return { create, open, findByFile, findByApp, setFile, setDirty, forceClose, infoFor, all, encodePath, GEOMETRY, arrange, listFor, focusById, hideWindow, unhide, displaysFor, fullscreen, isOwnWindow };
 }

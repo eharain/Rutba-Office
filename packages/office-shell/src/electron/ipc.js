@@ -26,6 +26,7 @@ import { speakAs, t } from './words.js';
 import { readHTML, readImage, writeImage, writeParts, readText, writeText } from './clipboard.js';
 import { shortcuts } from './shortcuts.js';
 import { shortcutLabel } from '../key-label.js';
+import { listenForPresses } from './press-listeners.js';
 
 const isMac = process.platform === 'darwin';
 
@@ -817,25 +818,22 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
         tr.samples.push([r3(pointerClock(tr)), r3(at.x), r3(at.y)]);
       }, Math.max(15, Math.round(1000 / Math.max(5, Math.min(60, Number(fps) || 30)))));
       if (!CHECK && toSource) {
-        // A press in one of the suite's windows, where the screen recorded can see it.
-        for (const w of BrowserWindow.getAllWindows()) {
-          if (w.isDestroyed()) continue;
-          const wc = w.webContents;
-          const fn = (_e, input) => {
-            if (input?.type !== 'mouseDown' || tr.heldAt != null) return;
+        // A press in one of the suite's app windows, while it is on screen, where the screen recorded
+        // can see it: never in a hidden helper window (press-listeners.js).
+        tr.listeners.push(...listenForPresses({
+          all: BrowserWindow.getAllWindows(),
+          isAppWindow: windows?.isOwnWindow,
+          press: (w, input) => {
+            if (tr.heldAt != null) return;
             const b = w.getContentBounds();
             const p = toSource({ x: b.x + (input.x || 0), y: b.y + (input.y || 0) });
             if (!(p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)) return;
             const at = r3(pointerClock(tr));
             tr.clicks.push([at, r3(p.x), r3(p.y)]);
-            askWhatWasHit(wc, input.x, input.y).then((what) => { if (what && tracking === tr) tr.hits.push([at, what]); });
-          };
-          wc.on('input-event', fn);
-          tr.listeners.push([wc, 'input-event', fn]);
-          const keyFn = (_e, input) => { pressed(input); };
-          wc.on('before-input-event', keyFn);
-          tr.listeners.push([wc, 'before-input-event', keyFn]);
-        }
+            askWhatWasHit(w.webContents, input.x, input.y).then((what) => { if (what && tracking === tr) tr.hits.push([at, what]); });
+          },
+          key: (_w, input) => { pressed(input); },
+        }));
       }
       return { tracking: true };
     },

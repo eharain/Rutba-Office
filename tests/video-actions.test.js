@@ -17,6 +17,8 @@ import { emptyProject, planPatches } from '../packages/studio/src/project.js';
 import { buildPlan, paintFrame } from '../packages/studio/src/index.js';
 import { describeElement, addHitDescriber, describeHit, installHitDescriber } from '../apps/desktop/renderer/hit-describe.js';
 import { actionLine, actionLines, actionsText } from '../apps/desktop/renderer/apps/video/actions-log.js';
+import { EventEmitter } from 'node:events';
+import { listenForPresses, onScreen } from '../packages/office-shell/src/electron/press-listeners.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -162,9 +164,53 @@ test('an app\'s own describer is asked first, and taken away after', () => {
   assert.equal(describeHit(0, 0, {}), null);
 });
 
+test('presses and keys are listened for in Office\'s app windows on screen only, never in a hidden helper window (R12)', () => {
+  const win = ({ app = true, visible = true, minimized = false } = {}) => {
+    const w = { app, visible, minimized, destroyed: false, webContents: new EventEmitter() };
+    Object.assign(w, { isDestroyed: () => w.destroyed, isVisible: () => w.visible, isMinimized: () => w.minimized });
+    return w;
+  };
+  const sheets = win();
+  const minimized = win({ minimized: true });
+  const hiddenApp = win({ visible: false });
+  // A print being laid out, a picture of an equation, a notice: windows Office keeps, not app windows.
+  const printHelper = win({ app: false, visible: false });
+  const notice = win({ app: false });
+  const all = [sheets, minimized, hiddenApp, printHelper, notice];
+  const presses = [];
+  const keys = [];
+  const listeners = listenForPresses({ all, isAppWindow: (w) => w.app, press: (w, input) => presses.push([w, input.x]), key: (w, input) => keys.push([w, input.key]) });
+  assert.deepEqual(listeners.map(([wc, event]) => [all.findIndex((w) => w.webContents === wc), event]), [[0, 'input-event'], [0, 'before-input-event'], [1, 'input-event'], [1, 'before-input-event'], [2, 'input-event'], [2, 'before-input-event']]);
+  assert.equal(printHelper.webContents.listenerCount('input-event'), 0, 'a helper window is never listened to');
+  assert.equal(notice.webContents.listenerCount('before-input-event'), 0);
+  const press = (w, x) => w.webContents.emit('input-event', {}, { type: 'mouseDown', x });
+  const type = (w, key) => w.webContents.emit('before-input-event', {}, { type: 'keyDown', key });
+  for (const w of all) { press(w, all.indexOf(w)); type(w, `k${all.indexOf(w)}`); }
+  sheets.webContents.emit('input-event', {}, { type: 'mouseMove', x: 9 });
+  assert.deepEqual(presses, [[sheets, 0]], 'only the app window on screen, and only a press');
+  assert.deepEqual(keys, [[sheets, 'k0']]);
+  // Restored, a minimized app window is heard; hidden, Sheets no longer is.
+  minimized.minimized = false;
+  sheets.visible = false;
+  press(minimized, 1);
+  press(sheets, 0);
+  assert.deepEqual(presses, [[sheets, 0], [minimized, 1]]);
+  assert.equal(onScreen(minimized), true);
+  assert.equal(onScreen(sheets), false);
+  // No way to tell Office's windows: nothing is listened to.
+  assert.deepEqual(listenForPresses({ all, isAppWindow: undefined, press: () => {}, key: () => {} }), []);
+  // The shell hands it the window manager's own list of the windows it opened.
+  const ipc = read('packages/office-shell/src/electron/ipc.js');
+  assert.match(ipc, /tr\.listeners\.push\(\.\.\.listenForPresses\(\{\s*all: BrowserWindow\.getAllWindows\(\),\s*isAppWindow: windows\?\.isOwnWindow,/);
+  assert.doesNotMatch(ipc, /wc\.on\('input-event'/, 'no other listener on every window');
+  const manager = read('packages/office-shell/src/electron/windows.js');
+  assert.match(manager, /const isOwnWindow = \(w\) => !w\.isDestroyed\(\) && meta\.has\(w\.id\);/);
+  assert.match(manager, /fullscreen, isOwnWindow \};/);
+});
+
 test('wired: the shell listens for presses and keys in its own windows and asks what was hit; Sheets says the cell', () => {
   const ipc = read('packages/office-shell/src/electron/ipc.js');
-  assert.match(ipc, /wc\.on\('before-input-event', keyFn\)/);
+  assert.match(read('packages/office-shell/src/electron/press-listeners.js'), /wc\.on\('before-input-event', keyFn\)/);
   assert.match(ipc, /shortcutLabel\(input, process\.platform\)/);
   assert.match(ipc, /globalThis\.__rutbaDescribeHit/);
   assert.match(ipc, /executeJavaScript\(js, false\)/);
