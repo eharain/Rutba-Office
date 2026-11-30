@@ -1,7 +1,8 @@
 // The scenes, as large buttons with a live picture and a number (A2, A3): a
 // click or the number key changes the scene while recording or live. A scene
 // whose source is missing shows an amber mark, and a click on it opens Set up
-// at that source.
+// at that source. In Set up each card with a menu has a ⋯ button for it, the
+// same menu as a right-click (S18 point 3).
 
 import React, { useEffect, useRef } from 'react';
 import { Icon, Menu, t } from '@rutba/office-ui';
@@ -51,7 +52,8 @@ export function SceneStrip({ s, editing = false, small = false }) {
         const next = s.isLive && s.holding && s.nextKey === sc.key && !air;
         const on = s.nextKey === sc.key;
         const cls = ['st-scene', on ? 'on' : '', air ? 'air' : '', next ? 'next' : '', lost.length ? 'lost' : '', sc.back ? 'back' : '', sc.soundOnly ? 'sound' : ''].filter(Boolean).join(' ');
-        return (
+        const menu = editing && s.sceneMenuItems(sc).length > 0;
+        const card = (
           <button key={sc.key} type="button" className={cls} data-scene={sc.key} data-tip={sc.name} aria-pressed={on}
             onClick={() => (lost.length ? s.openSetupAt(lost[0].id) : s.pickScene(sc))}
             onContextMenu={editing && s.sceneMenuItems(sc).length ? (e) => { e.preventDefault(); s.setSceneMenu({ x: e.clientX, y: e.clientY, sc }); } : undefined}
@@ -82,6 +84,14 @@ export function SceneStrip({ s, editing = false, small = false }) {
               ) : null}
             </span>
           </button>
+        );
+        if (!menu) return card;
+        return (
+          <span key={sc.key} className="st-scene-wrap">
+            {card}
+            <button type="button" className="st-scene-more" aria-haspopup="menu" data-tip={sc.back ? t('studio.scene-strip.set-back-soon') : t('studio.scene-strip.rename-copy-update')} aria-label={t('broadcast.live-dialog.more-for-name', { name: sc.name })}
+              onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); s.setSceneMenu({ x: r.left, y: r.bottom + 4, sc }); }}><Icon name="more" size={14} /></button>
+          </span>
         );
       })}
       {editing ? (

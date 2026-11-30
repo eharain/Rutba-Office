@@ -869,6 +869,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const saveAsScene = () => changeStack((s) => saveScene(s, t('studio.window.scene-n', { n: s.scenes.length + 1 })));
   const moveSceneBy = (from, onto) => changeStack((s) => moveScene(s, from, s.scenes.findIndex((x) => x.key === onto)));
   const sceneMenuItems = (sc) => {
+    // Back soon's card, picture and music are set in Properties with nothing selected: its card's menu goes there (S18 point 25).
+    if (sc.back && isLive) return [{ label: t('studio.window.set-back-soon'), icon: 'picture', run: () => { setSelected(null); setPanel('setup'); } }];
     if (!sc.own) return [];
     const paired = stack.follow[sc.key] || '';
     const inRotation = stack.rotate.keys.includes(sc.key);

@@ -24,7 +24,7 @@ function screens() {
         contents: [
           "export { PropertiesColumn } from './apps/desktop/renderer/studio/properties.js';",
           "export { SourcesColumn } from './apps/desktop/renderer/studio/sources-column.js';",
-          "export { PickRow } from './apps/desktop/renderer/studio/scene-strip.js';",
+          "export { PickRow, SceneStrip } from './apps/desktop/renderer/studio/scene-strip.js';",
           "export { noVoiceText } from './apps/desktop/renderer/spoken/voices.js';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
@@ -131,4 +131,47 @@ test('point 2: a window not chosen yet reads as waiting for a choice, not as bro
   const { PickRow } = await screens();
   const pick = renderToStaticMarkup(React.createElement(PickRow, { s: { pickRow: { kind: 'window', item: 'w1', current: '' }, sources: [], choosePick: noop, setPickRow: noop } }));
   assert.match(textOf(pick), /Which window to show\? A new session asks once\./);
+});
+
+const SCENES = [
+  { key: 'wide', name: 'Wide', own: true, layers: [] },
+  { key: 'cam:1', name: 'Camera 1', own: true, layers: [] },
+  { key: 'back-soon', name: 'Back soon', back: true, layers: [] },
+];
+const drawStrip = async ({ editing, isLive = false, menuFor = (sc) => (sc.own ? [{ label: 'Rename' }] : []) }) => {
+  const { SceneStrip } = await screens();
+  return renderToStaticMarkup(React.createElement(SceneStrip, { editing, small: editing, s: S({
+    scenes: SCENES, stack: { items: [], follow: {}, rotate: { keys: [] } }, media: MEDIA, isLive,
+    sceneLost: () => [], unsetScene: () => false, sceneMenuItems: menuFor, sceneMenu: null, setSceneMenu: noop,
+    pickScene: noop, openSetupAt: noop, moveSceneBy: noop, saveAsScene: noop, anyShown: true, onAirKey: '', nextKey: 'wide', holding: false,
+  }) }));
+};
+
+test('point 3: in Set up each scene with a menu has a button for it, not right-click alone', async () => {
+  const setup = await drawStrip({ editing: true });
+  assert.equal(setup.split('class="st-scene-more"').length - 1, 2, 'one for each own scene');
+  assert.match(setup, /aria-label="More for Wide"/);
+  assert.match(setup, /data-tip="Rename, copy, update or delete this scene"/);
+  // The scenes are still the same buttons the window checks find.
+  assert.match(setup, /class="st-scene on" data-scene="wide"/);
+  // Out of Set up a click on a scene changes it, and there is no menu.
+  const main = await drawStrip({ editing: false });
+  assert.doesNotMatch(main, /st-scene-more/);
+  // The button opens the same menu as the right-click.
+  const strip = fs.readFileSync(path.join(root, 'apps', 'desktop', 'renderer', 'studio', 'scene-strip.js'), 'utf8');
+  assert.match(strip, /st-scene-more[\s\S]*?s\.setSceneMenu\(\{ x: r\.left, y: r\.bottom \+ 4, sc \}\)/);
+});
+
+test('point 25: Back soon is reached from its scene card and from any source in Properties', async () => {
+  // In Live's Set up, Back soon's card has a menu with one entry, which opens its settings.
+  const win = studio('window.js');
+  assert.match(win, /if \(sc\.back && isLive\) return \[\{ label: t\('studio\.window\.set-back-soon'\)[^\n]*setSelected\(null\); setPanel\('setup'\);/);
+  const setup = await drawStrip({ editing: true, isLive: true, menuFor: (sc) => (sc.back || sc.own ? [{ label: 'x' }] : []) });
+  assert.match(setup, /data-tip="Set up Back soon"/);
+  // With a source selected in Live, Properties offers the way to Back soon and Auto.
+  const live = await drawProps(S({ selItem: ITEM, isLive: true, setSelected: noop }));
+  assert.match(textOf(live), /Back soon and Auto/);
+  assert.match(live, /st-to-extras/);
+  const rec = await drawProps(S({ selItem: ITEM, isLive: false }));
+  assert.doesNotMatch(rec, /st-to-extras/, 'the Recorder has no Back soon');
 });

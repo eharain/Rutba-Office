@@ -143,6 +143,8 @@ export function PropertiesColumn({ s }) {
       <div className="st-col-head"><span>{t('common.properties')}</span>{kind ? <span className="st-col-name" data-tip={name}><Icon name={KIND_ICON[kind]} size={13} />{name}</span> : null}</div>
       <div className="st-col-body">
         {selSound ? <SoundProps s={s} sound={selSound} /> : selItem ? <ItemProps s={s} item={selItem} /> : isLive ? <LiveExtras s={s} /> : <p className="st-col-note">{t('studio.properties.select-source-list')}</p>}
+        {/* Back soon and Auto are set with nothing selected; from a source, one click goes there (S18 point 25). */}
+        {isLive && (selItem || selSound) ? <Button icon="picture" label={t('studio.properties.back-soon-auto')} className="st-to-extras" onClick={() => s.setSelected(null)} /> : null}
       </div>
     </aside>
   );

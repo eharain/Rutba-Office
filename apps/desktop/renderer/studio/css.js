@@ -76,6 +76,9 @@ export const STUDIO_CSS = `
 .st-scenes-label { font-size: 11px; color: var(--ink-3); margin-inline-end: 4px; }
 .st-scene { flex: none; width: 172px; display: flex; flex-direction: column; gap: 0; padding: 0; border-radius: var(--r-2); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; cursor: pointer; overflow: hidden; text-align: start; }
 .st-scenes.small .st-scene { width: 128px; }
+.st-scene-wrap { position: relative; flex: none; display: flex; }
+.st-scene-more { position: absolute; inset-block-start: 4px; inset-inline-start: 4px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: rgba(10,12,16,0.72); color: #fff; cursor: pointer; }
+.st-scene-more:hover, .st-scene-more:focus-visible { background: rgba(10,12,16,0.92); }
 .st-scene:hover { border-color: var(--accent-line); }
 .st-scene:focus-visible { outline: 2px solid var(--ink-3); outline-offset: 2px; }
 .st-scene.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
