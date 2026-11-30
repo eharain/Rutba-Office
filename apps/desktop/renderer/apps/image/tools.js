@@ -51,6 +51,7 @@ export const DEFAULT_OPTIONS = {
   gradientTo: 'clear',
   aligned: true,
   transform: 'scale',
+  snap: true,
 };
 
 /** The column of tools. */
@@ -122,6 +123,40 @@ const Check = ({ label, checked, role, onChange, tip }) => (
 const Sep = () => <span className="im-opt-sep" />;
 
 /**
+ * A number of the options bar that takes effect when it is left or Enter is
+ * pressed, not at every key, so typing 120 never makes a layer 1 pixel wide
+ * on the way. It shows the value again whenever the value changes.
+ */
+function NumBox({ label, value, unit, role, min, max, onChange, disabled, tip }) {
+  const shown = Number.isFinite(value) ? Math.round(value * 10) / 10 : '';
+  const put = (el) => {
+    const v = Number(el.value);
+    if (!Number.isFinite(v) || el.value === '') { el.value = shown; return; }
+    const kept = Math.max(min, Math.min(max, v));
+    if (kept !== shown) onChange(kept);
+    el.value = Math.round(kept * 10) / 10;
+  };
+  return (
+    <label className="im-opt" data-opt={role} data-tip={tip}>
+      <span className="im-opt-label">{label}</span>
+      <input
+        key={shown}
+        className="rw-input im-opt-num"
+        type="number"
+        min={min}
+        max={max}
+        defaultValue={shown}
+        disabled={disabled}
+        data-role={`opt-${role}`}
+        onBlur={(e) => put(e.target)}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); put(e.target); } else if (e.key === 'Escape') { e.target.value = shown; e.target.blur(); } }}
+      />
+      {unit ? <span className="im-opt-value">{unit}</span> : null}
+    </label>
+  );
+}
+
+/**
  * The bar above the picture: what the chosen tool does and how. `act` holds
  * the actions it offers (select all, deselect, fill, straighten, …), `state`
  * what the window knows (a selection, where paint is going, the clone's
@@ -174,7 +209,23 @@ export function OptionsBar({ tool, options: o, onOptions: set, act, state }) {
   const where = state.target ? <><Sep /><span className="im-opt-note" data-role="paint-target">{state.target}</span></> : null;
   let body;
   if (tool === 'move' || !tool) {
-    body = <span className="im-opt-note">{t('image.tools.click-layer-picture')}</span>;
+    // The chosen layer's size and turn, to type; a layer that keeps its shape takes either size and keeps the other in step.
+    const b = state.box;
+    body = (
+      <>
+        <span className="im-opt-note">{t('image.tools.click-layer-picture')}</span>
+        {b ? (
+          <>
+            <Sep />
+            <NumBox label={t('common.width')} value={b.w} unit={t('common.px')} role="box-w" min={1} max={100000} onChange={(w) => act.sizeBox({ w })} tip={t('image.tools.width-layer-pixels')} />
+            <NumBox label={t('common.height')} value={b.h} unit={t('common.px')} role="box-h" min={1} max={100000} onChange={(h) => act.sizeBox({ h })} tip={t('image.tools.height-layer-pixels')} />
+            <NumBox label={t('common.angle')} value={b.rot} unit="°" role="box-angle" min={-180} max={180} disabled={!b.canTurn} onChange={(rot) => act.sizeBox({ rot })} tip={t('image.tools.how-far-layer')} />
+          </>
+        ) : null}
+        <Sep />
+        <Check label={t('image.tools.snap')} checked={o.snap !== false} role="snap" tip={t('image.tools.snap-layer-moved')} onChange={(v) => set({ snap: v })} />
+      </>
+    );
   } else if (tool === 'marquee' || tool === 'ellipse' || tool === 'lasso' || tool === 'wand' || tool === 'colour') {
     body = (
       <>

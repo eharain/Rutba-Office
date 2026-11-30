@@ -258,3 +258,24 @@ export function markHit(m, p, tol = 6, textBox = null) {
   if (!near) return false;
   return Math.min(Math.abs(p.x - x), Math.abs(p.x - x - w), Math.abs(p.y - y), Math.abs(p.y - y - h)) <= reach;
 }
+
+/** The kinds of layer drawn in a box of their own width and height, centred on their point: sized freely from any handle. */
+export const FREE_BOX_TYPES = new Set(['shape', 'chart', 'adjust']);
+
+/** A box in canvas pixels ({ cx, cy, w, h }) as a centred layer's fractions of the canvas. */
+export function boxFractions(box, W, H) {
+  const r = (v) => Math.round(v * 10000) / 10000;
+  return { fx: r(box.cx / W), fy: r(box.cy / H), fw: r(Math.max(1, box.w) / W), fh: r(Math.max(1, box.h) / H) };
+}
+
+/**
+ * How far a box moved by (dx, dy) must go further to snap: its edges and
+ * middle (of the upright box that holds it, when it is turned) onto the
+ * targets' within `tol`. Returns { dx, dy, guides } for the whole move.
+ */
+export function snapMove(box, dx, dy, targets, tol) {
+  const o = outerBox({ ...box, cx: box.cx + dx, cy: box.cy + dy });
+  const { xs, ys } = boxLines(o);
+  const s = snapLines(xs, ys, targets, tol);
+  return { dx: dx + s.dx, dy: dy + s.dy, guides: s.guides };
+}

@@ -4,8 +4,17 @@
 // turns it (Shift in steps of 15 degrees). Measured on the preview's own plan
 // with the engine's tools (layerBounds, layerHandles, resizePatch), so the
 // handles sit where the engine paints.
+//
+// A shape, a chart or an adjustment's region is drawn in a box of its own
+// width and height: it has eight handles, sized freely from any of them, and
+// Shift keeps its shape. A picture, a text, word art or an icon keeps its
+// shape on its four corners. Alt sizes from the middle. A move or a size
+// snaps to the other layers' edges and middles and to the canvas's, with a
+// guide where it snaps, unless snapping is turned off (or Ctrl is held); the
+// arrow keys nudge the chosen layers a pixel at a time (ten with Shift).
 
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { boxHandles, resizeBox, outerBox, snapLines, snapMove, handleLines, boxFractions, nudgeOf, FREE_BOX_TYPES } from './geometry.js';
 import { layerBounds, layerHandles, scaleFromDrag, resizePatch, wordArtResize } from '@rutba/studio/host';
 import { resizeCentred, rotationAt } from '@rutba/studio/layers';
 import { keepTurnedCorner } from '../../turned-corner.js';
@@ -88,8 +97,40 @@ function resized(plan, layer, start, kind, k) {
   return keepTurnedCorner(plan, layer, start, kind, resizedUpright(plan, layer, start, kind, k));
 }
 
-export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, onBegin, onLive, onOpenText }) {
+/**
+ * The patch a corner drag by `k` writes with Alt held: the layer scaled about
+ * its middle, which stays where it was. A picture is placed by its top-left
+ * corner, a box layer by its middle; a text and word art scale as they do
+ * from a corner.
+ */
+function resizedFromMiddle(plan, layer, b, kind, k) {
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  if (layer.type === 'image' || layer.type === 'qr') {
+    const patch = resizePatch(measure(), plan, layer, kind, k);
+    if (!patch || patch.fw == null) return patch;
+    const was = layer.fw ?? (layer.w ? layer.w / plan.W : patch.fw);
+    const s = was ? patch.fw / was : 1;
+    return { ...patch, fx: +((cx - (b.w * s) / 2) / plan.W).toFixed(4), fy: +((cy - (b.h * s) / 2) / plan.H).toFixed(4) };
+  }
+  if (layer.type === 'text' || layer.type === 'wordart') return resized(plan, layer, b, kind, k);
+  const patch = resizeCentred({ width: plan.W, height: plan.H }, layer, b, kind, k);
+  return { ...patch, fx: layer.fx ?? +(cx / plan.W).toFixed(4), fy: layer.fy ?? +(cy / plan.H).toFixed(4) };
+}
+
+/** The patch that makes a layer `k` times its size, about its middle: what the Width and Height boxes write for a layer that keeps its shape. */
+export function scaledAboutMiddle(plan, layer, b, k) {
+  const { id, ...rest } = resizedFromMiddle(plan, layer, b, 'se', k) || {};
+  return rest;
+}
+
+const EDGES = ['n', 'e', 's', 'w'];
+const isEdge = (kind) => EDGES.includes(kind);
+
+export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, onBegin, onLive, onOpenText, snap = true }) {
   const ref = useRef(null);
+  const [guides, setGuides] = useState([]);
+  const nudged = useRef(0);
   const ctx = measure();
   const primary = selected[selected.length - 1] || null;
   const primaryLayer = primary ? plan?.layers.find((l) => l.id === primary) : null;
@@ -97,7 +138,59 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
   const whole = (l) => l && l.type === 'adjust' && l.fw == null && l.fh == null;
   // A picture on corners of its own (free transform) is reshaped by the Free Transform tool, not these handles.
   const onCorners = Boolean(primary && doc.patches.find((p) => p.id === primary)?.corners);
-  const handles = primaryLayer && !isLocked(primary) && primaryLayer.visible !== false && !whole(primaryLayer) && !onCorners ? layerHandles(ctx, plan, primaryLayer) : null;
+  const engineHandles = primaryLayer && !isLocked(primary) && primaryLayer.visible !== false && !whole(primaryLayer) && !onCorners ? layerHandles(ctx, plan, primaryLayer) : null;
+  // A box layer has a handle on each side too, turned with it.
+  const free = Boolean(primaryLayer && FREE_BOX_TYPES.has(primaryLayer.type));
+  const handles = engineHandles && free ? {
+    ...engineHandles,
+    handles: [
+      ...engineHandles.handles,
+      ...boxHandles({ cx: engineHandles.center.x, cy: engineHandles.center.y, w: engineHandles.bounds.w, h: engineHandles.bounds.h, rot: primaryLayer.rot || 0 }, { only: EDGES })
+        .filter((h) => h.kind !== 'rotate'),
+    ],
+  } : engineHandles;
+
+  /** What a move or a size snaps to: the canvas, and every other layer that shows, as upright boxes. */
+  const snapTargets = (skip) => {
+    const list = [{ x: 0, y: 0, w: plan.W, h: plan.H }];
+    for (const l of plan.layers) {
+      if (skip.includes(l.id) || l.visible === false || whole(l)) continue;
+      const b = layerBounds(ctx, plan, l);
+      if (!b || !b.w || !b.h) continue;
+      list.push(l.rot ? outerBox({ cx: b.x + b.w / 2, cy: b.y + b.h / 2, w: b.w, h: b.h, rot: l.rot }) : b);
+    }
+    return list;
+  };
+
+  // The arrow keys nudge the chosen layers; a run of presses close together is one undo step.
+  useEffect(() => {
+    if (!plan || !selected.length) return undefined;
+    const key = (e) => {
+      const el = e.target;
+      if (e.defaultPrevented || (el && (/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(el.tagName) || el.isContentEditable))) return;
+      const n = nudgeOf(e.key, e.shiftKey);
+      if (!n) return;
+      const ids = selected.filter((id) => !isLocked(id) && doc.patches.some((p) => p.id === id));
+      if (!ids.length) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (now - nudged.current > 700) onBegin('nudge');
+      nudged.current = now;
+      // A pixel of the canvas, not of the screen the stage is measured at.
+      const W = doc.size?.width || plan.W;
+      const H = doc.size?.height || plan.H;
+      for (const id of ids) {
+        const p = doc.patches.find((x) => x.id === id);
+        const l = plan.layers.find((x) => x.id === id);
+        onLive(id, {
+          fx: +((p.fx ?? l?.fx ?? 0.5) + n.dx / W).toFixed(5),
+          fy: +((p.fy ?? l?.fy ?? 0.5) + n.dy / H).toFixed(5),
+        });
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [plan, doc, selected, isLocked, onBegin, onLive]);
 
   const toPlan = (e) => {
     const r = ref.current.getBoundingClientRect();
@@ -116,7 +209,7 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
       hit = handles.handles.find((h) => tol >= Math.hypot(at.x - h.x, at.y - h.y)) || null;
       if (hit) {
         layer = primaryLayer;
-        mode = hit.kind === 'rotate' ? 'rotate' : 'resize';
+        mode = hit.kind === 'rotate' ? 'rotate' : (free || isEdge(hit.kind)) ? 'box' : 'resize';
         if (mode === 'rotate' && layer.type === 'adjust') mode = null;
         hit = { ...hit, center: handles.center, bounds: handles.bounds };
       }
@@ -141,6 +234,8 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
     const patch = doc.patches.find((p) => p.id === layer.id);
     if (!patch) return;
     const start = { at, patch, layer, plan, bounds: layerBounds(ctx, plan, layer) };
+    const targets = snap ? snapTargets(mode === 'move' ? [...new Set([...selected, layer.id])] : [layer.id]) : [];
+    const tol = 6 / cssPerPx;
     let begun = false;
     const move = (ev) => {
       const now = toPlan(ev);
@@ -150,20 +245,49 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
         onBegin(mode === 'move' ? 'move' : mode === 'rotate' ? 'rotate' : 'resize');
       }
       let change;
+      let lines = [];
+      const b = start.bounds;
+      const box = b ? { cx: b.x + b.w / 2, cy: b.y + b.h / 2, w: b.w, h: b.h, rot: start.layer.rot || 0 } : null;
       if (mode === 'move') {
-        const dx = (now.x - at.x) / plan.W;
-        const dy = (now.y - at.y) / plan.H;
-        change = { fx: +((start.patch.fx ?? start.layer.fx ?? 0.5) + dx).toFixed(4), fy: +((start.patch.fy ?? start.layer.fy ?? 0.5) + dy).toFixed(4) };
+        let mx = now.x - at.x;
+        let my = now.y - at.y;
+        if (snap && box && !ev.ctrlKey) {
+          const s = snapMove(box, mx, my, targets, tol);
+          mx = s.dx;
+          my = s.dy;
+          lines = s.guides;
+        }
+        change = { fx: +((start.patch.fx ?? start.layer.fx ?? 0.5) + mx / plan.W).toFixed(4), fy: +((start.patch.fy ?? start.layer.fy ?? 0.5) + my / plan.H).toFixed(4) };
+      } else if (mode === 'box' && box) {
+        // Any handle of a box layer, or a side of any layer: Shift keeps the shape, Alt sizes from the middle.
+        const opts = { keep: ev.shiftKey, centre: ev.altKey, min: 2 };
+        let next = resizeBox(box, hit.kind, at, now, opts);
+        if (snap && !box.rot && !ev.ctrlKey) {
+          const { xs, ys } = handleLines({ x: next.cx - next.w / 2, y: next.cy - next.h / 2, w: next.w, h: next.h }, hit.kind);
+          const s = snapLines(xs, ys, targets, tol);
+          if (s.dx || s.dy) next = resizeBox(box, hit.kind, at, { x: now.x + s.dx, y: now.y + s.dy }, opts);
+          lines = s.guides;
+        }
+        if (FREE_BOX_TYPES.has(start.layer.type)) change = boxFractions(next, plan.W, plan.H);
+        else {
+          // A side of a layer that keeps its shape: scaled by how far that side went.
+          const k = Math.max(0.05, hit.kind === 'n' || hit.kind === 's' ? next.h / box.h : next.w / box.w);
+          const corner = { n: 'ne', e: 'se', s: 'se', w: 'sw' }[hit.kind] || hit.kind;
+          const { id, ...rest } = (ev.altKey ? resizedFromMiddle(start.plan, start.layer, b, corner, k) : resized(start.plan, start.layer, b, corner, k)) || {};
+          change = rest;
+        }
       } else if (mode === 'resize') {
         const k = scaleFromDrag(hit, at, now);
-        const { id, ...rest } = resized(start.plan, start.layer, start.bounds, hit.kind, k) || {};
+        const { id, ...rest } = (ev.altKey && b ? resizedFromMiddle(start.plan, start.layer, b, hit.kind, k) : resized(start.plan, start.layer, start.bounds, hit.kind, k)) || {};
         change = rest;
       } else {
         change = { rot: rotationAt(hit.center, now, { snap: ev.shiftKey }) };
       }
+      setGuides(lines);
       onLive(layer.id, change);
     };
     const up = () => {
+      setGuides([]);
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
     };
@@ -214,6 +338,14 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
           ))}
         </>
       ) : null}
+      {guides.map((g) => (
+        <span
+          key={`${g.axis}-${g.at}`}
+          className={`im-guide ${g.axis}`}
+          data-guide={g.axis}
+          style={g.axis === 'x' ? { left: g.at * cssPerPx } : { top: g.at * cssPerPx }}
+        />
+      ))}
     </div>
   );
 }
@@ -226,4 +358,8 @@ export const STAGE_CSS = `
 .im-sel-stalk line { stroke: var(--accent); stroke-width: 1.5; }
 .im-grip { position: absolute; width: 11px; height: 11px; margin: -6px 0 0 -6px; background: #fff; border: 1.5px solid var(--accent); border-radius: 2px; box-shadow: var(--shadow-1); pointer-events: none; box-sizing: border-box; }
 .im-grip.g-rotate { border-radius: 50%; width: 13px; height: 13px; margin: -7px 0 0 -7px; background: var(--accent); border-color: #fff; }
+.im-grip.g-n, .im-grip.g-s, .im-grip.g-e, .im-grip.g-w { width: 9px; height: 9px; margin: -5px 0 0 -5px; }
+.im-guide { position: absolute; pointer-events: none; background: #e0399a; }
+.im-guide.x { top: 0; bottom: 0; width: 1px; margin-left: -0.5px; }
+.im-guide.y { left: 0; right: 0; height: 1px; margin-top: -0.5px; }
 `;

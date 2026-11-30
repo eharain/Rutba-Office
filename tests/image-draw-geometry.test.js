@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {
   DASHES, CAPS, HEADS, canvasCap, dashPattern, smoothPoints, controlThrough, curveMiddle, curvePoints, headPoints,
   HANDLES, boxHandles, resizeBox, outerBox, snapLines, boxLines, handleLines, nudgeOf, toSegment, markPath, markHit,
+  FREE_BOX_TYPES, boxFractions, snapMove,
 } from '../apps/desktop/renderer/apps/image/geometry.js';
 import {
   TOOLS, HEAD_TOOLS, markBox, markIsSomething, movedMark, fittedMark, snapAngle, newMark, markHandles, dragHandle, finishedMark,
@@ -302,4 +303,26 @@ test('a pencil stroke is smoothed when it is finished; other marks are left alon
   const pen = { shape: 'pen', points: zig.points };
   assert.equal(finishedMark(pen), pen);
   assert.equal(finishedMark(null), null);
+});
+
+test('a layer box in canvas pixels becomes the fractions a studio layer keeps, and back', () => {
+  assert.ok(FREE_BOX_TYPES.has('shape') && FREE_BOX_TYPES.has('chart') && !FREE_BOX_TYPES.has('image'));
+  assert.deepEqual(boxFractions({ cx: 200, cy: 100, w: 100, h: 50 }, 400, 200), { fx: 0.5, fy: 0.5, fw: 0.25, fh: 0.25 });
+  // A box squeezed to nothing keeps a pixel, so it can be found and sized again.
+  const thin = boxFractions({ cx: 10, cy: 10, w: 0, h: -5 }, 100, 100);
+  assert.equal(thin.fw, 0.01);
+  assert.equal(thin.fh, 0.01);
+});
+
+test('a layer moved near another snaps to its edge or middle, and lands where it was put when nothing is near', () => {
+  const box = { cx: 50, cy: 50, w: 20, h: 20, rot: 0 };
+  const targets = [{ x: 100, y: 500, w: 20, h: 20 }];
+  // Moved 28 to the right its right edge is at 88; it snaps on to 100 only within the tolerance.
+  const far = snapMove(box, 28, 0, targets, 6);
+  assert.equal(far.dx, 28);
+  assert.deepEqual(far.guides, []);
+  const close = snapMove(box, 37, 0, targets, 6);
+  assert.equal(close.dx, 40);
+  assert.equal(close.dy, 0);
+  assert.ok(close.guides.length >= 1);
 });

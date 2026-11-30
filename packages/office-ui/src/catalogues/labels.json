@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10047,
+"count": 10052,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -2991,6 +2991,8 @@
   "image.tools.hardness": {"english":"Hardness","space":{"short":12,"medium":24,"complete":48},"source":"c5f4f8b1a039","was":"image.tools.hardness"},
   "image.tools.healing-brush": {"english":"Healing Brush","space":{"short":13,"medium":26,"complete":52},"source":"caf4ca1463af","was":"image.tools.healing-brush"},
   "image.tools.healing-brush-j": {"english":"Healing Brush (J): Alt+click clean skin, then paint over a blemish","space":{"short":57,"medium":113,"complete":170},"source":"3ced30a03ba4","was":"image.tools.healing-brush-j-alt-click-clean"},
+  "image.tools.height-layer-pixels": {"english":"Height of the layer, in pixels","space":{"short":27,"medium":54,"complete":81},"source":"7c52604e6671"},
+  "image.tools.how-far-layer": {"english":"How far the layer is turned, in degrees","space":{"short":32,"medium":63,"complete":95},"source":"c4eb062f0e83"},
   "image.tools.intersect": {"english":"Intersect","space":{"short":14,"medium":27,"complete":41},"source":"a069db5bb928","was":"image.tools.intersect"},
   "image.tools.intersect-only-both": {"english":"Intersect: only what both selections hold","space":{"short":33,"medium":66,"complete":99},"source":"f35db5240659","was":"image.tools.intersect-only-what-both-selections-hold"},
   "image.tools.invert-selection-ctrl": {"english":"Invert the selection (Ctrl+Shift+I)","space":{"short":28,"medium":56,"complete":84},"source":"1fed6c83f828","was":"image.tools.invert-the-selection-ctrl-shift-i"},
@@ -3023,6 +3025,8 @@
   "image.tools.shrink-narrow-selection": {"english":"Shrink: narrow the selection by that many pixels","space":{"short":39,"medium":77,"complete":116},"source":"ce54aad0ff22","was":"image.tools.shrink-narrow-the-selection-by-that"},
   "image.tools.skew": {"english":"Skew","space":{"short":6,"medium":12,"complete":18},"source":"06598d480e82","was":"image.tools.skew"},
   "image.tools.skew-corner-slides": {"english":"Skew: a corner slides its edge along, slanting the picture","space":{"short":50,"medium":99,"complete":149},"source":"e8818fa6156d","was":"image.tools.skew-a-corner-slides-its-edge"},
+  "image.tools.snap": {"english":"Snap","space":{"short":6,"medium":12,"complete":18},"source":"98df9a59f064"},
+  "image.tools.snap-layer-moved": {"english":"Snap: a layer moved or sized lines up with the other layers and the edges of the picture. Hold Ctrl to move it freely.","space":{"short":77,"medium":154,"complete":231},"source":"5407e08b6855"},
   "image.tools.straighten": {"english":"Straighten and Crop","space":{"short":12,"medium":24,"complete":48},"source":"ca1eab94b517","was":"image.tools.straighten-and-crop"},
   "image.tools.straighten-crop": {"english":"Straighten and Crop: straightened, and the canvas cut to the rectangle","space":{"short":60,"medium":119,"complete":179},"source":"630ceaea07d1","was":"image.tools.straighten-and-crop-straightened-and-the"},
   "image.tools.straighten-four-pins": {"english":"Straighten: the four pins made a rectangle, the picture with them","space":{"short":56,"medium":111,"complete":167},"source":"176b5f636f59","was":"image.tools.straighten-the-four-pins-made-a"},
@@ -3030,6 +3034,7 @@
   "image.tools.swap-colours-x": {"english":"Swap the colours (X)","space":{"short":20,"medium":40,"complete":60},"source":"e86402122a51","was":"image.tools.swap-the-colours-x"},
   "image.tools.tolerance": {"english":"Tolerance","space":{"short":14,"medium":27,"complete":54},"source":"f71041bb481f","was":"image.tools.tolerance"},
   "image.tools.tool-options": {"english":"Tool options","space":{"short":12,"medium":24,"complete":36},"source":"7ea862ee67d6","was":"image.tools.tool-options"},
+  "image.tools.width-layer-pixels": {"english":"Width of the layer, in pixels","space":{"short":27,"medium":53,"complete":80},"source":"95cad5ed5bef"},
   "image.trim-clear-edges": {"english":"Trim: the clear edges cut away","space":{"short":27,"medium":54,"complete":81},"source":"6174b4a87508","was":"image.trim-the-clear-edges-cut-away"},
   "image.trimmed-width-height": {"english":"Trimmed to {width} × {height}","space":{"short":35,"medium":54,"complete":81},"source":"0e5f4f8f95f8","was":"image.trimmed-to-width-height"},
   "image.type-editor.colour-words": {"english":"Colour of the words","space":{"short":19,"medium":38,"complete":57},"source":"8c6ececb4c11","was":"image.type-editor.colour-of-the-words"},

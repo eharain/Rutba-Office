@@ -28,12 +28,12 @@ import {
 } from '@rutba/studio/layers';
 import { writeRimg, readRimg, rimgPath, safeName, RIMG_SCHEME } from '@rutba/studio/rimg';
 import { boxCorners, dragCorner, straighten as straightenQuad, isConvexQuad } from '@rutba/studio/warp';
-import { paintMaskSurface } from '@rutba/studio/host';
+import { paintMaskSurface, layerBounds } from '@rutba/studio/host';
 import { rectSelection, ellipseSelection, polygonSelection, combineSelection, invertSelection, selectAll as wholeSelection, selectionBounds, isEmptySelection, packSelection, unpackSelection } from '@rutba/imaging/select';
 import { cloneOffset } from '@rutba/imaging/paint';
 import { AppFrame, useAppMenu, pickOpen, useFileDrop, useDirtyGuard } from '../shell.js';
 import { drawBase, drawMarks, MARK_FONTS } from './image/draw.js';
-import { DASHES, HEADS, markHit } from './image/geometry.js';
+import { DASHES, HEADS, markHit, FREE_BOX_TYPES, boxFractions } from './image/geometry.js';
 import { pixelsOff, toolOff } from '../imaging/work.js';
 import { ToolBar, OptionsBar, TOOLS, DEFAULT_OPTIONS, TOOLS_CSS } from './image/tools.js';
 import { ToolStage, TOOL_STAGE_CSS } from './image/tool-stage.js';
@@ -45,7 +45,7 @@ import { Histogram, CurveEditor } from './image/tone.js';
 import { paintLayered, renderLayered, decodeBitmap, pngBytes, mimeOf, planAt, boundsOf } from './image/layered.js';
 import { IMAGE_OPENS, PAGED, servedDecoded, servedInfo, servedPng, canvasBytes, formatHint, EXPORT_FORMATS, svgSize, rasterSvg } from './image/formats.js';
 import { LayersPanel, LAYERS_CSS } from './image/layers-panel.js';
-import { LayerStage, STAGE_CSS } from './image/stage.js';
+import { LayerStage, STAGE_CSS, scaledAboutMiddle } from './image/stage.js';
 import { TextEditor, TypeBar, TYPE_CSS } from './image/type-editor.js';
 import { InsertGroups, INSERT_CSS } from './image/insert.js';
 import { CanvasSizeDialog, CANVAS_CSS } from './image/canvas-size.js';
@@ -2111,6 +2111,37 @@ export default function ImageTool({ app, shell, boot }) {
     : projectPath ? basename(projectPath) : path ? basename(path) : pastedName || t('common.image');
   const chosenId = selected[selected.length - 1] || null;
   const chosen = layered && chosenId ? layered.patches.find((p) => p.id === chosenId) || null : null;
+  // The one chosen layer's box on the canvas, in the canvas's own pixels, for the Width, Height and Angle boxes.
+  const boxNow = useMemo(() => {
+    if (!layered || !layerPlan || !chosenId || selected.length !== 1) return null;
+    const l = layerPlan.layers.find((x) => x.id === chosenId);
+    if (!l || l.visible === false || (l.type === 'adjust' && l.fw == null && l.fh == null) || (l.type === 'photo' && !l.fw)) return null;
+    const b = layerBounds(document.createElement('canvas').getContext('2d'), layerPlan, l);
+    if (!b || !b.w || !b.h) return null;
+    const k = layered.size.width / layerPlan.W;
+    return { w: b.w * k, h: b.h * k, rot: l.rot || 0, canTurn: l.type !== 'adjust', layer: l, b, k };
+  }, [layered, layerPlan, chosenId, selected.length]);
+  /** A size or a turn typed for the chosen layer: a box layer takes each size as typed, any other keeps its shape. */
+  const sizeBox = (change) => {
+    if (!boxNow || lockedNow(boxNow.layer.id)) return;
+    const { layer: l, b, k } = boxNow;
+    const id = l.id;
+    if (change.rot != null) {
+      editLayers((d) => setLayer(d, id, { rot: Math.round(change.rot * 10) / 10 }), `box:${id}:rot`);
+      return;
+    }
+    let patch;
+    if (FREE_BOX_TYPES.has(l.type)) {
+      const w = change.w != null ? change.w / k : b.w;
+      const h = change.h != null ? change.h / k : b.h;
+      patch = boxFractions({ cx: b.x + b.w / 2, cy: b.y + b.h / 2, w, h }, layerPlan.W, layerPlan.H);
+    } else {
+      const ratio = change.w != null ? change.w / boxNow.w : change.h / boxNow.h;
+      if (!(ratio > 0)) return;
+      patch = scaledAboutMiddle(layerPlan, l, b, ratio);
+    }
+    editLayers((d) => liveChange(d, id, patch), `box:${id}:size`);
+  };
   // Where the next stroke, fill or gradient goes, said in the options bar.
   const paintNote = (() => {
     if (!layered || !['brush', 'eraser', 'bucket', 'gradient', 'clone', 'heal'].includes(ptool)) return null;
@@ -2645,9 +2676,9 @@ export default function ImageTool({ app, shell, boot }) {
                 onOptions={opt}
                 act={{
                   selectAll: selectAllNow, deselect, invert: invertSel, reshape: reshapeSel, copyToLayer, fillSelection, clearSelection,
-                  resetTransform, done: () => setPtool('move'), straighten: straightenNow, resetPins: () => setPins(null),
+                  resetTransform, done: () => setPtool('move'), straighten: straightenNow, resetPins: () => setPins(null), sizeBox,
                 }}
-                state={{ selection, source: cloneSrc, target: paintNote, canTransform: Boolean(layered && chosen && quadOf(layered, chosen)), transformed: Boolean(chosen?.corners) }}
+                state={{ box: boxNow, selection, source: cloneSrc, target: paintNote, canTransform: Boolean(layered && chosen && quadOf(layered, chosen)), transformed: Boolean(chosen?.corners) }}
               />
             )}
             <div className="im-stage" ref={stageRef} onMouseMove={showPointer} onMouseLeave={showPointer}>
@@ -2700,6 +2731,7 @@ export default function ImageTool({ app, shell, boot }) {
                     selected={selected}
                     onSelect={setSelected}
                     isLocked={lockedNow}
+                    snap={toolOpts.snap !== false}
                     onBegin={(kind) => { dragKey.current = `drag:${kind}:${Date.now()}`; }}
                     onLive={(id, change) => editLayers((d) => liveChange(d, id, change), dragKey.current)}
                     onOpenText={(id) => {
