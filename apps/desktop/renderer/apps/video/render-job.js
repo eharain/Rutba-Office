@@ -1,0 +1,106 @@
+// A render run's job, done in Video's hidden window (S15, S27, S39):
+// the project read, then the film, the stills and the cover it asks for,
+// each made as Export makes it. Nothing is shown and nothing is asked: the
+// window says how it goes one JSON line at a time on its console, which the
+// main process passes on to whoever started the run (main/render-run.js),
+// and ends with a line { event: 'end', code, exit, step, reason }.
+//
+// The job is checked by the main process before the window opens, with
+// every path whole (docs/VIDEO-COMMAND-LINE.md).
+
+import { normaliseProject, projectMedia, projectDuration } from '@rutba/studio/project';
+import { readRvid } from '@rutba/studio/rvid';
+import { settleTakes } from '@rutba/studio/recorder';
+import { isIntro, composeIntro } from '@rutba/studio/intro';
+import { exportProject, exportFormat, renderStills, writeBesideFilm } from './export.js';
+import { exportEnding, EXPORT_CODES, stillFiles, coverFile } from './export-steps.js';
+
+export const RENDER_MARK = 'rutba-render ';
+
+/** A line for whoever started the run. */
+export function sayLine(o, out = (s) => console.info(s)) {
+  out(`${RENDER_MARK}${JSON.stringify(o)}`);
+}
+
+const stemOf = (p) => String(p).split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
+
+/** Read the project as the window opens one, its sources loaded. */
+async function readProject(shell, media, file) {
+  const raw = (await shell.fs.read({ path: file })).bytes;
+  const read = await readRvid(raw, { projectPath: file, exists: async (p) => Boolean(await shell.fs.exists({ path: p }).catch(() => false)) });
+  let doc = normaliseProject(read.doc);
+  const failures = await media.loadProject(projectMedia(doc));
+  const missing = [...new Set([...read.missing, ...failures.map((f) => f.url)])];
+  if (doc.recording?.unfinished) {
+    const lengths = {};
+    for (const p of doc.patches) if (p.take && p.type === 'video' && media.videos.get(p.url)?.duration) lengths[p.url] = media.videos.get(p.url).duration;
+    for (const p of doc.patches) if (p.take && p.type === 'sound' && !lengths[p.url] && media.sounds.get(p.url)?.duration) lengths[p.url] = media.sounds.get(p.url).duration;
+    doc = settleTakes(doc, lengths);
+  }
+  return { doc, missing };
+}
+
+/**
+ * Do the job. `say` takes each line; answers the ending, also said last.
+ * `extra` runs work that needs no project (the spoken lines, S33).
+ */
+export async function runRenderJob({ shell, media, job, say = (o) => sayLine(o), extra = null }) {
+  let step = null;
+  const onStep = (name, detail) => {
+    step = name;
+    say({ event: 'step', step: name, ...(detail ? { at: detail.at, of: detail.of } : {}) });
+  };
+  let ending;
+  try {
+    if (job.export || job.frames || job.cover) {
+      onStep('project');
+      const { doc, missing } = await readProject(shell, media, job.project);
+      if (missing.length) say({ event: 'missing', files: missing });
+      const relayout = isIntro(doc) ? (d, aspect) => composeIntro(d, { aspect }) : null;
+      const range = job.range ? { in: Number(job.range.from) || 0, out: Number.isFinite(Number(job.range.to)) ? Number(job.range.to) : projectDuration(doc) } : null;
+      const preset = job.preset || 'project';
+      const quality = job.quality || 'high';
+      say({ event: 'project', file: job.project, seconds: projectDuration(doc), clips: doc.patches.length });
+
+      if (job.export) {
+        const format = await exportFormat();
+        if (!format) throw Object.assign(new Error('This computer has no encoder to write a film with.'), { code: EXPORT_CODES.NO_ENCODER });
+        let shown = 0;
+        const out = await exportProject(doc, media, shell, job.export.to, {
+          format, quality, range, preset, relayout, onStep,
+          onProgress: (p) => {
+            const now = performance.now();
+            if (p < 1 && now - shown < 1000) return;
+            shown = now;
+            say({ event: 'progress', step: 'frames', done: Math.round(p * 1000) / 1000 });
+          },
+          onStall: (seconds) => say({ event: 'stall', step, seconds }),
+          onSoftware: ({ stalled, decoder, reason }) => say({ event: 'again', on: 'processor', stalled, decoder, reason }),
+          onAgain: ({ size, limit }) => say({ event: 'again', over: size, limit }),
+          onNoPicture: () => say({ event: 'again', reason: 'no picture' }),
+        });
+        const beside = await writeBesideFilm(doc, shell, job.export.to, out, { range });
+        say({ event: 'wrote', kind: 'film', file: job.export.to, bytes: out.size, seconds: out.duration, made: Math.round(out.seconds * 10) / 10, hardware: Boolean(out.hardware) });
+        if (beside.chapters) say({ event: 'wrote', kind: 'chapters', file: beside.chapters });
+        if (beside.figures) say({ event: 'wrote', kind: 'figures', file: beside.figures });
+      }
+
+      const stills = [];
+      if (job.frames) stills.push(...stillFiles({ times: job.frames.times, dir: job.frames.dir, name: job.frames.name || stemOf(job.project), kind: job.frames.kind }).map((s) => ({ ...s, what: 'frame' })));
+      if (job.cover) {
+        const file = coverFile({ cover: job.cover, film: job.export?.to, project: job.project });
+        stills.push({ at: Number(job.cover.at), file, kind: /\.png$/i.test(file) ? 'png' : 'jpg', what: 'cover' });
+      }
+      if (stills.length) {
+        const made = await renderStills(doc, media, shell, { stills, quality, range, preset, relayout, onStep });
+        for (const [i, m] of made.entries()) say({ event: 'wrote', kind: stills[i].what, file: m.file, at: m.at, bytes: m.size, width: m.width, height: m.height });
+      }
+    }
+    if (job.speak && extra) await extra({ say, onStep });
+    ending = exportEnding(null, step);
+  } catch (err) {
+    ending = exportEnding(err, step);
+  }
+  say({ event: 'end', ...ending });
+  return ending;
+}

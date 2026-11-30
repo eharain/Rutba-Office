@@ -23,7 +23,7 @@ import { buildPlan, startAudioPreview, soundLayers, clipFromSoundLayer, driveVid
 import {
   emptyProject, normaliseProject, addMedia, splitAt, splitAll, trimStart, trimEnd, removeClips, closeGap, copyClips,
   pasteClips, duplicateClips, unlinkClips, linkClips, addMarker, nextMarker, previousMarker, setTransition, addTitle,
-  planPatches, projectMedia, projectDuration, chaptersText, clipById, clipsAt, sectionOf, laneOf, partnersOf, previousOnLane, setRange,
+  planPatches, projectMedia, projectDuration, clipById, clipsAt, sectionOf, laneOf, partnersOf, previousOnLane, setRange,
   clearRange, TITLE_PRESETS, withPartners, placeMedia, insertLane, moveLane, splitLane, brokenLocks, laneCount, speedOf, setReversed, addGraphic, replaceMedia, addSoundOnly,
   NEW_CAPTION, quickAdd,
   TRANSITIONS, isMoving, motionProps, motionValue, motionPointAt, changeAtTime, addMotionPoint, removeMotionPoint,
@@ -50,7 +50,8 @@ import Timeline, { transitionName, transitionIcon } from './timeline.js';
 import Stage from './stage.js';
 import VideoRibbon, { TITLE_NAMES } from './ribbon.js';
 import Inspector from './inspector.js';
-import { ExportDialog, ExportProgress, exportProject, exportFormat, PRESET_TAGS } from './export.js';
+import { ExportDialog, ExportProgress, exportProject, exportFormat, writeBesideFilm, PRESET_TAGS } from './export.js';
+import { runRenderJob, sayLine } from './render-job.js';
 import { exportEnding as endingOf, exportTarget, folderOf } from './export-steps.js';
 import { NO_PICTURE } from '../../recording/has-picture.js';
 import { bitrateWords, megabytes } from '@rutba/studio/presets';
@@ -999,6 +1000,15 @@ function VideoEditor({ app, shell, boot }) {
 
   // Opened on a file, or on recovered work.
   useEffect(() => {
+    // Opened hidden by a render run (main/render-run.js): its job, and nothing else (S15).
+    const renderAsked = new URLSearchParams(location.search).get('render');
+    if (renderAsked) {
+      let job = null;
+      try { job = JSON.parse(renderAsked); } catch { job = null; }
+      if (job) runRenderJob({ shell, media, job });
+      else sayLine({ event: 'end', ...endingOf(Object.assign(new Error('The window was handed no job it could read.'), { code: 'BAD_INPUT' })) });
+      return;
+    }
     const recover = new URLSearchParams(location.search).get('recover');
     // Edit in Video from the Recorder, each source kept apart: the takes on a new timeline.
     const handedTakes = new URLSearchParams(location.search).get('takes');
@@ -1280,17 +1290,10 @@ function VideoEditor({ app, shell, boot }) {
         // Started again on the processor's encoder: from nothing, with the reason on the box.
         onSoftware: ({ stalled, decoder }) => setExporting((e) => (e ? { ...e, progress: 0, since: null, from: 0, stalled: null, software: true, note: decoder ? t('video.video-decoder-stalled') : stalled ? t('video.graphics-encoder-stalled') : t('video.graphics-encoder-stopped') } : e)),
       });
-      // The markers as a chapters list beside the film, for the site it goes to (S2).
-      let chapters = null;
-      const list = chaptersText(docRef.current, { from: range ? range.in : 0, to: range ? range.out : Infinity, first: t('common.start'), unnamed: (n) => t('video.chapter-n', { n }) });
-      if (list) {
-        const file = `${target.replace(/\.[^.\\/]+$/, '')}.chapters.txt`;
-        try {
-          await shell.fs.write({ path: file, bytes: new TextEncoder().encode(list) });
-          chapters = basename(file);
-        } catch { /* the film is made; the list is only beside it */ }
-      }
-      setLastExport({ ...out, total, chapters });
+      // The markers as a chapters list beside the film (S2), and its figures (S27).
+      const beside = await writeBesideFilm(docRef.current, shell, target, out, { range });
+      const chapters = beside.chapters ? basename(beside.chapters) : null;
+      setLastExport({ ...out, total, chapters, figures: beside.figures ? basename(beside.figures) : null });
       setExportEnding(endingOf(null, lastStep));
       const size = megabytes(out.size);
       const film = out.fast
@@ -1585,7 +1588,7 @@ function VideoEditor({ app, shell, boot }) {
       }
     >
       <Content>
-        <div className="vd-editor" ref={editorRef} data-duration={duration} data-clips={doc.patches.filter((p) => p.timing).length} data-dirty={dirty ? '1' : '0'} data-copy={copyKey.current} data-starts={playStarts.current} data-export-error={exportEnding ? JSON.stringify({ code: exportEnding.code, step: exportEnding.step, reason: exportEnding.reason }) : undefined} data-export={lastExport ? JSON.stringify({ seconds: Number(lastExport.seconds.toFixed(2)), length: Number(lastExport.total.toFixed(2)), size: lastExport.size, fast: lastExport.fast, hardware: Boolean(lastExport.hardware), codec: lastExport.codec || null, audio: lastExport.audio || null, spent: lastExport.spent || null, sources: lastExport.sources || null, fit: lastExport.fit || null, chapters: lastExport.chapters || null }) : undefined}>
+        <div className="vd-editor" ref={editorRef} data-duration={duration} data-clips={doc.patches.filter((p) => p.timing).length} data-dirty={dirty ? '1' : '0'} data-copy={copyKey.current} data-starts={playStarts.current} data-export-error={exportEnding ? JSON.stringify({ code: exportEnding.code, step: exportEnding.step, reason: exportEnding.reason }) : undefined} data-export={lastExport ? JSON.stringify({ seconds: Number(lastExport.seconds.toFixed(2)), length: Number(lastExport.total.toFixed(2)), size: lastExport.size, fast: lastExport.fast, hardware: Boolean(lastExport.hardware), codec: lastExport.codec || null, audio: lastExport.audio || null, spent: lastExport.spent || null, sources: lastExport.sources || null, fit: lastExport.fit || null, chapters: lastExport.chapters || null, figures: lastExport.figures || null }) : undefined}>
           <div className="vd-top">
             {intro ? (
               <Panel title={t('common.scenes')} width={272} resizable min={200} max={420}>

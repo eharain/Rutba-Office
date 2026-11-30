@@ -19,9 +19,9 @@ import { timecode } from '@rutba/media/timeline';
 import { chooseVideo, chooseAudio, encodeMovie } from '@rutba/media/export';
 import { FrameReader } from '@rutba/media/frames';
 import { buildPlan, paintFrame, renderVideo, soundLayers, clipFromSoundLayer, pickMimeType, extensionFor, loadVideo, releaseVideos, videoTimesAt, mixAudioOffline } from '@rutba/studio/host';
-import { planPatches, projectMedia, projectDuration, cutToRange } from '@rutba/studio/project';
+import { planPatches, projectMedia, projectDuration, cutToRange, chaptersText } from '@rutba/studio/project';
 import { pictureOrAbort, readFrame } from '../../recording/has-picture.js';
-import { runStep } from './export-steps.js';
+import { runStep, soundLevels, figuresPath, filmFigures } from './export-steps.js';
 import { EXPORT_PRESETS, FIT_SIZES, MEGABYTE, bitrateWords, encodeToFit, fitPlan, megabytes, parseMegabytes, presetById, presetFrame, presetBytes, presetWarnings, presetDoc, projectFrame } from '@rutba/studio/presets';
 
 /** Each destination by name, as the Export box's cards show them. */
@@ -159,32 +159,93 @@ async function soundClips(plan, media, onStep = null) {
  * no more. Answers { size, duration, seconds, frames, video: { codec,
  * hardware }, audio, fallbacks, fit }.
  */
+/**
+ * Every video source opened to be read frame by frame (the decoder, or a
+ * <video> sought where the decoder will not take the file): { readers,
+ * videos, fallbacks }, filled in as the engine's plan wants them.
+ */
+async function openReaders(want, media, { hardware = true, onStep = null, readers, videos }) {
+  let fallbacks = 0;
+  const bytesByUrl = new Map();
+  for (const [i, { key, url }] of want.videos.entries()) {
+    try {
+      const reader = await runStep('sources', async () => {
+        if (!bytesByUrl.has(url)) bytesByUrl.set(url, new Uint8Array(await (await media.blob(url)).arrayBuffer()));
+        const read = await FrameReader.open(bytesByUrl.get(url), { hardware });
+        if (read) return read;
+        fallbacks++;
+        return new SeekFrames(await loadVideo(key));
+      }, { onStep, detail: { at: i + 1, of: want.videos.length } });
+      readers[key] = reader;
+      videos[key] = { frame: null, width: reader.width, height: reader.height, url };
+    } catch (err) {
+      // A machine that stopped answering is a stall, said as one; a source that will not load is a clip that draws nothing.
+      if (err?.stalled) throw err;
+    }
+  }
+  return fallbacks;
+}
+
+/** Each source's frame for the instant `at`, set on its entry for the engine to draw. */
+async function framesAt(plan, readers, videos, at) {
+  const times = videoTimesAt(plan, at);
+  for (const [key, entry] of Object.entries(videos)) {
+    const s = times.get(key);
+    entry.frame = s === undefined ? null : await readers[key].frameAt(s);
+  }
+}
+
+function closeReaders(readers) {
+  for (const r of Object.values(readers)) {
+    try { r.close(); } catch { /* already closed */ }
+  }
+}
+
+/** The mixed sound's channels, for its figures (export-steps.js soundLevels). */
+const channelsOf = (buffer) => Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+
+/**
+ * Stills of the project, each the frame the film shows at a time (S15, S39):
+ * painted as Export paints it, for the same destination, and written as a
+ * PNG or a JPEG. `files` gives each time its file. Answers [{ at, file,
+ * size }], in the order asked.
+ */
+export async function renderStills(doc, media, shell, { stills, quality = 'high', range = null, preset = 'project', relayout = null, onStep = null }) {
+  const { source, want, assets } = await prepare(doc, media, { range, preset, relayout, onStep });
+  const readers = {};
+  const videos = {};
+  try {
+    await openReaders(want, media, { onStep, readers, videos });
+    const canvas = document.createElement('canvas');
+    const plan = buildPlan({ canvas, images: [], options: { ...source.options, quality }, layerPatches: planPatches(source), videos, assets });
+    const ctx = canvas.getContext('2d');
+    const made = [];
+    for (const [i, { at, file, kind }] of stills.entries()) {
+      onStep?.('still', { at: i + 1, of: stills.length });
+      const when = Math.max(0, Math.min(Number(at), Math.max(0, plan.duration - 1 / (plan.fps || 30))));
+      await framesAt(plan, readers, videos, when);
+      paintFrame(ctx, plan, when);
+      const type = kind === 'jpg' ? 'image/jpeg' : 'image/png';
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, 0.92));
+      if (!blob) throw new Error(`The frame at ${at} seconds could not be made into a picture.`);
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      await shell.fs.write({ path: file, bytes });
+      made.push({ at: when, file, size: bytes.length, width: plan.W, height: plan.H });
+    }
+    return made;
+  } finally {
+    closeReaders(readers);
+  }
+}
+
 async function exportMp4(doc, media, shell, target, { quality, range, preset, relayout, fit = null, onAgain = null, onProgress, onStall = null, onStep = null, signal, hardware = true }) {
   const { source, want, assets } = await prepare(doc, media, { range, preset, relayout, fit, onStep });
   const readers = {};
   const videos = {};
-  let fallbacks = 0;
   let temp = null;
   let kept = false;
   try {
-    const bytesByUrl = new Map();
-    for (const [i, { key, url }] of want.videos.entries()) {
-      try {
-        const reader = await runStep('sources', async () => {
-          if (!bytesByUrl.has(url)) bytesByUrl.set(url, new Uint8Array(await (await media.blob(url)).arrayBuffer()));
-          const read = await FrameReader.open(bytesByUrl.get(url), { hardware });
-          if (read) return read;
-          fallbacks++;
-          return new SeekFrames(await loadVideo(key));
-        }, { onStep, detail: { at: i + 1, of: want.videos.length } });
-        readers[key] = reader;
-        videos[key] = { frame: null, width: reader.width, height: reader.height, url };
-      } catch (err) {
-        // A machine that stopped answering is a stall, said as one; a source that will not load is a clip that draws nothing.
-        if (err?.stalled) throw err;
-      }
-    }
-    bytesByUrl.clear();
+    const fallbacks = await openReaders(want, media, { hardware, onStep, readers, videos });
     const canvas = document.createElement('canvas');
     const plan = buildPlan({ canvas, images: [], options: { ...source.options, quality }, layerPatches: planPatches(source), videos, assets });
     const ctx = canvas.getContext('2d');
@@ -195,11 +256,7 @@ async function exportMp4(doc, media, shell, target, { quality, range, preset, re
     let decoding = 0;
     const paint = async (i, at) => {
       const t = performance.now();
-      const times = videoTimesAt(plan, at);
-      for (const [key, entry] of Object.entries(videos)) {
-        const s = times.get(key);
-        entry.frame = s === undefined ? null : await readers[key].frameAt(s);
-      }
+      await framesAt(plan, readers, videos, at);
       decoding += performance.now() - t;
       paintFrame(ctx, plan, at);
       return canvas;
@@ -232,11 +289,12 @@ async function exportMp4(doc, media, shell, target, { quality, range, preset, re
     kept = true;
     // How each source was read: decoded frame by frame, or sought in a <video> where the decoder would not take it.
     const sources = Object.entries(readers).map(([key, r]) => ({ key: key.split(/[\\/]/).pop(), how: r instanceof SeekFrames ? 'seek' : 'frames', decoded: r.decoded ?? null, restarts: r.restarts ?? null, failed: r.failed ? String(r.failed.message || r.failed) : null }));
-    return { ...out, spent: { ...out.spent, decode: Math.round(decoding) }, fallbacks, sources, fit: fitted ? { limit: fit.limit, tries: fitted.tries, over: fitted.over } : null };
+    // The figures a script checks the film by (S27): its frame, and the sound's length and level.
+    const frame = { width: plan.W, height: plan.H, fps: plan.fps };
+    const heard = sound ? { seconds: sound.duration, ...soundLevels(channelsOf(sound)) } : null;
+    return { ...out, frame, heard, spent: { ...out.spent, decode: Math.round(decoding) }, fallbacks, sources, fit: fitted ? { limit: fit.limit, tries: fitted.tries, over: fitted.over } : null };
   } finally {
-    for (const r of Object.values(readers)) {
-      try { r.close(); } catch { /* already closed */ }
-    }
+    closeReaders(readers);
     if (temp && !kept) shell.fs.dropTemp({ path: temp }).catch(() => {});
   }
 }
@@ -293,7 +351,7 @@ export async function exportProject(doc, media, shell, target, { format, ...opti
       options.onSoftware?.({ stalled: Boolean(err?.stalled), decoder: err?.what === 'decoder', reason: err?.message || String(err) });
       out = await exportMp4(doc, media, shell, target, { ...options, hardware: false });
     }
-    return { size: out.size, seconds: (performance.now() - started) / 1000, duration: out.duration, fast: true, hardware: out.video.hardware, codec: out.video.codec, audio: out.audio?.codec || null, fallbacks: out.fallbacks, spent: out.spent, sources: out.sources, fit: out.fit };
+    return { size: out.size, seconds: (performance.now() - started) / 1000, duration: out.duration, fast: true, hardware: out.video.hardware, codec: out.video.codec, audio: out.audio?.codec || null, fallbacks: out.fallbacks, spent: out.spent, sources: out.sources, fit: out.fit, frame: out.frame, heard: out.heard };
   }
   // A recording plays through in real time, so a second go takes as long as the first.
   // Each is looked at before it is kept: one with the sound and no picture (a
@@ -328,6 +386,33 @@ export async function exportProject(doc, media, shell, target, { format, ...opti
   const bytes = new Uint8Array(await out.blob.arrayBuffer());
   await shell.fs.write({ path: target, bytes });
   return { size: bytes.length, seconds: (performance.now() - started) / 1000, duration: out.duration, fast: false, fit: fitted ? { limit: options.fit.limit, tries: fitted.tries, over: fitted.over } : null };
+}
+
+/**
+ * What goes beside a film once it is made: the markers as a chapters list
+ * for the site it goes to (S2), and its figures for a script to check it by
+ * (S27). Either may fail without the film failing. Answers { chapters,
+ * figures }: each file's whole path, or null.
+ */
+export async function writeBesideFilm(doc, shell, target, out, { range = null } = {}) {
+  const stem = target.replace(/\.[^.\\/]+$/, '');
+  const encode = (s) => new TextEncoder().encode(s);
+  let chapters = null;
+  const list = chaptersText(doc, { from: range ? range.in : 0, to: range ? range.out : Infinity, first: t('common.start'), unnamed: (n) => t('video.chapter-n', { n }) });
+  if (list) {
+    try {
+      await shell.fs.write({ path: `${stem}.chapters.txt`, bytes: encode(list) });
+      chapters = `${stem}.chapters.txt`;
+    } catch { /* the film is made; the list is only beside it */ }
+  }
+  let figures = null;
+  try {
+    const written = await shell.fs.stat({ path: target }).catch(() => null);
+    const file = figuresPath(target);
+    await shell.fs.write({ path: file, bytes: encode(`${JSON.stringify(filmFigures({ film: target, out, size: written?.size ?? out.size }), null, 2)}\n`) });
+    figures = file;
+  } catch { /* the same */ }
+  return { chapters, figures };
 }
 
 /** The format, once the encoders have answered. */

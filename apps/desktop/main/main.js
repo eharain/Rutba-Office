@@ -9,7 +9,7 @@ import { SETS_DIR, bundledManifest, PROFILE_NAME, PROFILE } from './template-set
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app as electron, BrowserWindow, shell } from 'electron';
+import { app as electron, BrowserWindow, dialog, shell } from 'electron';
 import { createShell, holdBlob, releaseBlob, blobUrl, broadcast, lendPictureDrawer, sendEvent } from '@rutba/office-shell/electron/main';
 import { drawablePicture, setPictureDecoder } from '@rutba/office-formats/picture';
 import { decodePicture } from '@rutba/imaging/decode';
@@ -26,6 +26,25 @@ const PROFILE_PEER = process.env.RUTBA_PROFILE_PEER || null;
 import { createWebSources } from './web-source.js';
 import { createNetCameras } from './net-cameras.js';
 import { createRemoteMedia } from './remote-media.js';
+import { renderJobFrom, startRender } from './render-run.js';
+
+// Started to render a film, stills or spoken lines from a job file, with no window shown (render-run.js, S15).
+const RENDER_JOB = renderJobFrom();
+if (RENDER_JOB) {
+  // Its window is kept off every screen and off the taskbar, as a check run's are (windows.js), whatever it was asked.
+  process.env.RUTBA_WINDOW_DISPLAY = 'offscreen';
+  // Nothing it does is heard: a film is mixed offline, and a recording made where there is no encoder plays into nothing.
+  electron.commandLine.appendSwitch('mute-audio');
+  // And no box reaches the screen: what one would have said goes to the error stream, and a question is answered "no".
+  const told = (title, content) => { try { fs.writeSync(2, `${JSON.stringify({ event: 'box', title: String(title || ''), content: String(content || '') })}\n`); } catch { /* nowhere to say it */ } };
+  dialog.showErrorBox = told;
+  dialog.showMessageBox = async (...args) => { const o = args.find((a) => a && typeof a === 'object' && 'message' in a) || {}; told(o.title, o.message); return { response: o.cancelId ?? 0, checkboxChecked: false }; };
+  dialog.showMessageBoxSync = (...args) => { const o = args.find((a) => a && typeof a === 'object' && 'message' in a) || {}; told(o.title, o.message); return o.cancelId ?? 0; };
+  dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+  dialog.showOpenDialogSync = () => undefined;
+  dialog.showSaveDialog = async () => ({ canceled: true, filePath: '' });
+  dialog.showSaveDialogSync = () => undefined;
+}
 
 const CHECK_RUN = Boolean(process.env.RUTBA_OFFICE_VERIFY_EDIT || process.env.RUTBA_OFFICE_VERIFY_APPS || process.env.RUTBA_OFFICE_VERIFY_CORPUS || process.env.RUTBA_OFFICE_SMOKE || process.env.RUTBA_SCREENS_FEATURES || PROFILE_PEER);
 if (CHECK_RUN && process.env.RUTBA_VERIFY_LANE !== 'machine') {
@@ -155,7 +174,7 @@ let watch = null;
 // A run that shows no icon and no notification, and is never kept running by them: every check run, the upgrade
 // test's run (tools/upgrade-test.js), and any run started with RUTBA_OFFICE_TRAY=0 (a script that closes the
 // last window and waits for Office to end).
-const WATCH_QUIET = CHECK_RUN || Boolean(process.env.RUTBA_OFFICE_UPGRADE_REPORT) || process.env.RUTBA_OFFICE_TRAY === '0';
+const WATCH_QUIET = CHECK_RUN || Boolean(RENDER_JOB) || Boolean(process.env.RUTBA_OFFICE_UPGRADE_REPORT) || process.env.RUTBA_OFFICE_TRAY === '0';
 
 // The document service runs on a thread of its own (doc-host.js, doc-worker.js).
 // Voices and languages: found once, before the first window (addons-start.js).
@@ -269,7 +288,8 @@ createShell({
   memoryFiles,
   // Kept running by its icon beside the clock after the last window closes, and started there with Windows (watch.js).
   keepsRunning: () => Boolean(watch?.lastWindowClosed()),
-  startsQuiet: (argv) => Boolean(watch?.startsQuiet(argv)),
+  // A render run opens only its own hidden window, never Home.
+  startsQuiet: (argv) => Boolean(RENDER_JOB) || Boolean(watch?.startsQuiet(argv)),
 
   /**
    * Which window a double-clicked file opens. The extension decides, because
@@ -620,6 +640,18 @@ createShell({
       // A profile started by the checks can be told to keep some off.
       const keptOff = PROFILE_PEER ? JSON.parse(process.env.RUTBA_PROFILE_PEER_PLAN || '{}').appsOff || [] : [];
       stores.settings.set(APPS_CHOICE_KEY, { off: [], on: OFF_UNTIL_CHOSEN.filter((k) => !keptOff.includes(k)), addons: ['ai'] });
+    }
+
+    // A render run (render-run.js): its own profile, made for it, with Video
+    // on; it contacts nothing, starts no updater, touches no pin, shortcut or
+    // file type, and ends with its job's exit code.
+    if (RENDER_JOB) {
+      stores.settings.set('announcements.enabled', false);
+      stores.settings.set('updates.automatic', false);
+      const choice = stores.settings.get(APPS_CHOICE_KEY, null) || {};
+      if (!chosenApps(choice).includes('video')) stores.settings.set(APPS_CHOICE_KEY, { ...choice, off: (choice.off || []).filter((k) => k !== 'video'), on: [...new Set([...(choice.on || []), 'video'])] });
+      startRender({ windows, jobFile: RENDER_JOB, exit: (code) => electron.exit(code) });
+      return undefined;
     }
 
     // The packs installed, written where the next installer reads them, so it

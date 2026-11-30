@@ -116,3 +116,71 @@ export function exportEnding(err, step = null) {
   else if (err?.code === 'BAD_INPUT') code = EXPORT_CODES.BAD_INPUT;
   return { code, step, reason, exit: EXIT_CODES[code] };
 }
+
+/** A level as decibels below full scale, to a tenth; null for silence. */
+const decibels = (x) => (x > 0 ? Math.round(200 * Math.log10(x)) / 10 : null);
+
+/**
+ * How loud a sound is, from its channels' samples (-1..1): its peak and its
+ * root mean square level, in decibels below full scale (S27). A film's sound
+ * that peaks at 0 has clipped; one at null is silent.
+ */
+export function soundLevels(channels) {
+  let peak = 0;
+  let sum = 0;
+  let count = 0;
+  for (const data of channels || []) {
+    for (let i = 0; i < data.length; i++) {
+      const v = Math.abs(data[i]);
+      if (v > peak) peak = v;
+      sum += v * v;
+    }
+    count += data.length;
+  }
+  return { peakDb: decibels(peak), rmsDb: count ? decibels(Math.sqrt(sum / count)) : null };
+}
+
+/** Where a film's figures go: beside it, named after it, as its chapters are. */
+export const figuresPath = (film) => `${String(film).replace(/\.[^.\\/]+$/, '')}.figures.json`;
+
+/**
+ * The figures written beside a film (S27), for a script to check it by
+ * without opening it: its length and size, its frame, and its sound's length
+ * and level. `out` is what exportProject answered; `size` the file's size as
+ * read back from the disk.
+ */
+export function filmFigures({ film, out, size = out?.size ?? null }) {
+  const name = String(film).split(/[\\/]/).pop();
+  const audio = out?.audio || out?.heard
+    ? { codec: out.audio || null, seconds: out.heard ? Math.round(out.heard.seconds * 1000) / 1000 : null, peakDb: out.heard?.peakDb ?? null, rmsDb: out.heard?.rmsDb ?? null }
+    : null;
+  return {
+    film: name,
+    seconds: Number.isFinite(out?.duration) ? Math.round(out.duration * 1000) / 1000 : null,
+    bytes: size,
+    width: out?.frame?.width ?? null,
+    height: out?.frame?.height ?? null,
+    fps: out?.frame?.fps ?? null,
+    video: out?.codec || null,
+    hardware: out?.fast ? Boolean(out.hardware) : null,
+    audio,
+  };
+}
+
+/** A time as it goes into a still's file name: 12.5 seconds is "00012.500". */
+export const stillStamp = (at) => Number(at).toFixed(3).padStart(9, '0');
+
+/** Where each still goes: in `dir`, named after the project and its time. */
+export function stillFiles({ times, dir, name, kind = 'png' }) {
+  const ext = kind === 'jpg' ? 'jpg' : 'png';
+  const sep = /\\/.test(dir) ? '\\' : '/';
+  const folder = String(dir).replace(/[\\/]+$/, '');
+  return times.map((at) => ({ at: Number(at), kind: ext, file: `${folder}${sep}${name}-${stillStamp(at)}.${ext}` }));
+}
+
+/** A film's cover beside it: "film.cover.jpg", unless the job names the file. */
+export function coverFile({ cover, film, project }) {
+  if (cover.to) return cover.to;
+  const kind = cover.kind === 'png' ? 'png' : 'jpg';
+  return `${String(film || project).replace(/\.[^.\\/]+$/, '')}.cover.${kind}`;
+}

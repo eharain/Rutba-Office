@@ -1,0 +1,157 @@
+// The words of tools/video-render.mjs made into a job (S15, S33, B97), kept
+// apart from the launcher so they can be checked on any system: every path
+// made whole from the folder the command was run in, and what is wrong with
+// the command said in plain words, with the exit code 2 (BAD_INPUT).
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const EXIT = Object.freeze({ DONE: 0, FAILED: 1, BAD_INPUT: 2, STALLED: 3, NO_ENCODER: 4, NO_PICTURE: 5, CANCELLED: 6 });
+
+export const USAGE = `Render a Rutba Video project from the command line, with no window.
+
+  node tools/video-render.mjs <project.rvid> [what to make] [options]
+
+What to make (one or more):
+  --export <film.mp4>        the film, as Export makes it; its figures go beside it
+                             as <film>.figures.json, and its chapters as <film>.chapters.txt
+  --frames <t1,t2,...>       stills at these times, in seconds, into --out-dir
+  --cover <t>                a cover picture at this time, beside the film (<film>.cover.jpg)
+  --speak <lines.json>       each line spoken to a wav of its own, into --out-dir (no project needed)
+
+Options:
+  --out-dir <folder>         where stills and spoken lines go (made if it is not there)
+  --format png|jpg           the stills' kind (png); --cover-to <file> names the cover
+  --preset <id>              project, youtube, compact, small, social-wide, social-square, vertical, email
+  --quality high|medium|low  for the project's own size (high)
+  --from <s> --to <s>        only this stretch of the project
+  --office <Rutba Office.exe>  a built copy to render with, not this source tree
+  --quiet-limit <s>          end as stalled when Office says nothing this long (360)
+  --verbose                  pass on Office's own messages, on the error stream
+
+Every path may be relative to the folder the command is run in.
+Exit codes: 0 done, 1 failed, 2 bad input, 3 stalled, 4 no encoder, 5 no picture, 6 cancelled.
+`;
+
+export function bad(reason) {
+  return Object.assign(new Error(reason), { code: 'BAD_INPUT' });
+}
+
+const seconds = (v, what) => {
+  const n = Number(v);
+  if (v === undefined || v === '' || !Number.isFinite(n) || n < 0) throw bad(`${what} must be a number of seconds, not "${v ?? ''}".`);
+  return n;
+};
+
+/**
+ * The command's words as a job, every path made whole from `cwd` (B97).
+ * Throws a BAD_INPUT error that says what is wrong.
+ */
+export function parseArgs(argv, cwd = process.cwd()) {
+  const opts = { verbose: false, help: false };
+  const loose = [];
+  const takes = new Set(['--export', '--frames', '--cover', '--cover-to', '--speak', '--out-dir', '--format', '--preset', '--quality', '--from', '--to', '--office', '--quiet-limit']);
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const eq = /^(--[a-z-]+)=(.*)$/.exec(a);
+    const name = eq ? eq[1] : a;
+    if (name === '--help' || name === '-h') opts.help = true;
+    else if (name === '--verbose') opts.verbose = true;
+    else if (takes.has(name)) {
+      const value = eq ? eq[2] : argv[++i];
+      if (value === undefined || (!eq && value.startsWith('--'))) throw bad(`${name} needs a value.`);
+      opts[name.slice(2)] = value;
+    } else if (a.startsWith('--')) throw bad(`${a} is not an option this command knows. Run it with --help to see them.`);
+    else loose.push(a);
+  }
+  if (opts.help) return { help: true };
+  if (loose.length > 1) throw bad(`One project at a time: ${loose.join(', ')}.`);
+  const whole = (p) => path.resolve(cwd, p);
+  const job = {};
+  if (loose[0]) job.project = whole(loose[0]);
+  if (opts.preset) job.preset = opts.preset;
+  if (opts.quality) {
+    if (!['high', 'medium', 'low'].includes(opts.quality)) throw bad('--quality is high, medium or low.');
+    job.quality = opts.quality;
+  }
+  if (opts.from !== undefined || opts.to !== undefined) {
+    job.range = { from: opts.from !== undefined ? seconds(opts.from, '--from') : 0 };
+    if (opts.to !== undefined) job.range.to = seconds(opts.to, '--to');
+    if (job.range.to !== undefined && job.range.to <= job.range.from) throw bad('--to must come after --from.');
+  }
+  if (opts.export) job.export = { to: whole(opts.export) };
+  const outDir = opts['out-dir'] ? whole(opts['out-dir']) : null;
+  if (opts.frames) {
+    const times = opts.frames.split(',').map((s) => s.trim()).filter(Boolean).map((s) => seconds(s, 'Each of --frames'));
+    if (!times.length) throw bad('--frames needs at least one time.');
+    if (!outDir) throw bad('--frames needs --out-dir, the folder the stills go in.');
+    const kind = (opts.format || 'png').toLowerCase().replace('jpeg', 'jpg');
+    if (!['png', 'jpg'].includes(kind)) throw bad('--format is png or jpg.');
+    job.frames = { times, dir: outDir, kind };
+  }
+  if (opts.cover !== undefined) {
+    job.cover = { at: seconds(opts.cover, '--cover') };
+    if (opts['cover-to']) job.cover.to = whole(opts['cover-to']);
+    else if (!job.export) throw bad('--cover goes beside the film: give --export, or name the picture with --cover-to.');
+  }
+  if (opts.speak) {
+    if (!outDir) throw bad('--speak needs --out-dir, the folder the wav files go in.');
+    job.speak = { file: whole(opts.speak), dir: outDir };
+  }
+  if (!job.export && !job.frames && !job.cover && !job.speak) throw bad('Nothing to make: give --export, --frames, --cover or --speak. Run with --help to see how.');
+  if ((job.export || job.frames || job.cover) && !job.project) throw bad('Name the project (.rvid) to render.');
+  const run = {
+    office: opts.office ? whole(opts.office) : null,
+    quietMs: opts['quiet-limit'] !== undefined ? Math.max(30, seconds(opts['quiet-limit'], '--quiet-limit')) * 1000 : 360000,
+    verbose: opts.verbose,
+  };
+  return { job, run };
+}
+
+/**
+ * The lines to speak, read and checked (S33): a JSON list of
+ * { text, voice?, name? }, or { lines: [...], voice? } with a voice for all.
+ */
+export function readSpeakList(file, read = (p) => fs.readFileSync(p, 'utf8')) {
+  let list;
+  try {
+    list = JSON.parse(read(file).replace(/^\uFEFF/, ''));
+  } catch (err) {
+    throw bad(`The lines to speak could not be read from ${file}: ${err.message}`);
+  }
+  const voice = Array.isArray(list) ? null : list?.voice || null;
+  const lines = Array.isArray(list) ? list : list?.lines;
+  if (!Array.isArray(lines) || !lines.length) throw bad(`${file} holds no lines: a list of { "text": "...", "voice": "..." }.`);
+  const names = new Set();
+  return lines.map((l, i) => {
+    const line = typeof l === 'string' ? { text: l } : l;
+    if (!line || typeof line.text !== 'string' || !line.text.trim()) throw bad(`Line ${i + 1} has no text.`);
+    const name = String(line.name || `line-${String(i + 1).padStart(3, '0')}`).replace(/\.wav$/i, '');
+    if (/[\\/:*?"<>|]/.test(name)) throw bad(`Line ${i + 1}'s name "${name}" cannot be a file's name.`);
+    if (names.has(name.toLowerCase())) throw bad(`Two lines are named "${name}".`);
+    names.add(name.toLowerCase());
+    return { text: line.text, voice: line.voice || voice || null, name };
+  });
+}
+
+/** Folders the job writes into, made before Office starts. */
+export function foldersFor(job) {
+  const dirs = new Set();
+  if (job.export) dirs.add(path.dirname(job.export.to));
+  if (job.frames) dirs.add(job.frames.dir);
+  if (job.cover?.to) dirs.add(path.dirname(job.cover.to));
+  if (job.speak) dirs.add(job.speak.dir);
+  return [...dirs];
+}
+
+/** One whole line of what Office printed: the event, if it is one of the run's. */
+export function eventOf(line) {
+  const s = line.trim();
+  if (!s.startsWith('{')) return null;
+  try {
+    const o = JSON.parse(s);
+    return o && typeof o.event === 'string' ? o : null;
+  } catch {
+    return null;
+  }
+}
