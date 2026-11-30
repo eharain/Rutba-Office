@@ -1,5 +1,7 @@
 // Insert (I8, I9): text, word art, shapes, icons, charts, a picture and
-// adjustment layers, each put on the picture as a layer of its own. A
+// adjustment layers, each put on the picture as a layer of its own. It lands
+// in the middle, and the next press on the picture drags it out to its place
+// and size, or puts it where a plain click lands (stage.js). A
 // gallery's tiles are drawn by the engine itself from the layer they insert,
 // so a tile is what the click makes, never a picture of something like it.
 
@@ -12,7 +14,8 @@ import { SHAPE_NAMES, SHAPE_GROUP_NAMES, WORDART_NAMES, ICON_NAMES_SHOWN, ICON_G
 export const NEW_LAYER = {
   text: () => ({ type: 'textblock', text: t('common.your-words-here'), fx: 0.5, fy: 0.5, fw: 0.6, sizeFrac: 0.06, weight: 600, align: 'center', fill: { kind: 'solid', color: '#ffffff' } }),
   wordart: (preset) => ({ type: 'wordart', text: t('image.insert.headline'), preset, fx: 0.5, fy: 0.3, sizeFrac: 0.1 }),
-  shape: (geometry) => ({ type: 'shape', geometry, fx: 0.5, fy: 0.5, fw: 0.28, fill: { kind: 'solid', color: '#2f7de1' }, ...(geometry === 'rect' ? { radius: 0.08 } : {}) }),
+  // A rectangle has square corners; the rounded one is a rectangle with its corners rounded (Corners, in the Layers panel).
+  shape: (geometry) => ({ type: 'shape', geometry: geometry === 'roundRect' ? 'rect' : geometry, fx: 0.5, fy: 0.5, fw: 0.28, fill: { kind: 'solid', color: '#2f7de1' }, ...(geometry === 'roundRect' ? { radius: 0.18 } : geometry === 'rect' ? { radius: 0 } : {}) }),
   icon: (name) => ({ type: 'icon', name, fx: 0.5, fy: 0.5, fw: 0.16, fill: { kind: 'solid', color: '#ffffff' } }),
   chart: (chart) => ({
     type: 'chart', chart, fx: 0.5, fy: 0.5, fw: 0.6, fh: 0.4,
@@ -89,7 +92,7 @@ function Gallery({ anchor, sections, onPick, onClose, wide = false, columns = 5 
 
 const SECTIONS = {
   wordart: () => [{ label: null, columns: 4, items: Object.keys(WORDART_PRESETS).map((k) => ({ key: k, label: WORDART_NAMES[k] || k, patch: { ...NEW_LAYER.wordart(k), text: 'Aa', fy: 0.5, sizeFrac: 0.42 }, w: 72, h: 48, caption: true })) }],
-  shape: () => SHAPE_GROUPS.map((g) => ({ label: SHAPE_GROUP_NAMES[g.label] || g.label, columns: 7, items: g.geometries.map((geo) => ({ key: geo, label: SHAPE_NAMES[geo] || geo, patch: { ...NEW_LAYER.shape(geo), fw: 0.62, fh: 0.8 }, w: 34, h: 30, ground: 'transparent' })) })),
+  shape: () => SHAPE_GROUPS.map((g) => ({ label: SHAPE_GROUP_NAMES[g.label] || g.label, columns: 7, items: g.geometries.flatMap((geo) => (geo === 'rect' ? ['rect', 'roundRect'] : [geo])).map((geo) => ({ key: geo, label: SHAPE_NAMES[geo] || geo, patch: { ...NEW_LAYER.shape(geo), fw: 0.62, fh: 0.8 }, w: 34, h: 30, ground: 'transparent' })) })),
   icon: () => ICON_GROUPS.map((g) => ({ label: ICON_GROUP_NAMES[g.label] || g.label, columns: 11, items: g.names.map((n) => ({ key: n, label: ICON_NAMES_SHOWN[n] || n, patch: { ...NEW_LAYER.icon(n), fw: 0.7, fill: { kind: 'solid', color: '#454b55' } }, w: 26, h: 26, ground: 'transparent' })) })),
   chart: () => [{ label: null, columns: 3, items: CHART_KINDS.map((k) => ({ key: k, label: CHART_NAMES[k] || k, patch: { ...NEW_LAYER.chart(k), fw: 0.92, fh: 0.86, showLegend: false, showLabels: false }, w: 72, h: 52, ground: '#ffffff', caption: true })) }],
   adjust: () => [{ label: null, columns: 4, items: Object.keys(ADJUST_PRESETS).filter((k) => k !== 'none').map((k) => ({ key: k, label: ADJUST_NAMES[k] || k, patch: NEW_LAYER.adjust(k), w: 60, h: 38, caption: true })) }],

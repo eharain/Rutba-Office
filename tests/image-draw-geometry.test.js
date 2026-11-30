@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   DASHES, CAPS, HEADS, canvasCap, dashPattern, smoothPoints, controlThrough, curveMiddle, curvePoints, headPoints,
   HANDLES, boxHandles, resizeBox, outerBox, snapLines, boxLines, handleLines, nudgeOf, toSegment, markPath, markHit,
-  FREE_BOX_TYPES, boxFractions, snapMove,
+  FREE_BOX_TYPES, boxFractions, snapMove, placedBox, shapeOutline, outlineStroke,
 } from '../apps/desktop/renderer/apps/image/geometry.js';
 import {
   TOOLS, HEAD_TOOLS, markBox, markIsSomething, movedMark, fittedMark, snapAngle, newMark, markHandles, dragHandle, finishedMark,
@@ -325,4 +325,35 @@ test('a layer moved near another snaps to its edge or middle, and lands where it
   assert.equal(close.dx, 40);
   assert.equal(close.dy, 0);
   assert.ok(close.guides.length >= 1);
+});
+
+test('a layer just inserted is placed: a click puts its middle there at its own size, a drag makes its box', () => {
+  const size = { w: 100, h: 50 };
+  // A click (it hardly moved): the size it came in, its middle where it was clicked.
+  assert.deepEqual(placedBox({ x: 300, y: 200 }, { x: 301, y: 201 }, size), { cx: 300, cy: 200, w: 100, h: 50 });
+  // A drag down and to the right: the box dragged out, from where the press began.
+  assert.deepEqual(placedBox({ x: 10, y: 20 }, { x: 70, y: 100 }, size), { cx: 40, cy: 60, w: 60, h: 80 });
+  // Dragged up and to the left, the box lies that way from the press.
+  assert.deepEqual(placedBox({ x: 100, y: 100 }, { x: 40, y: 60 }, size), { cx: 70, cy: 80, w: 60, h: 40 });
+  // Keeping its shape (a picture, an icon, or Shift): the drag decides the size, the shape stays two to one.
+  const kept = placedBox({ x: 0, y: 0 }, { x: 60, y: 10 }, size, { keep: true });
+  assert.deepEqual(kept, { cx: 30, cy: 15, w: 60, h: 30 });
+  // Alt drags it out from its middle.
+  assert.deepEqual(placedBox({ x: 50, y: 50 }, { x: 80, y: 60 }, size, { centre: true }), { cx: 50, cy: 50, w: 60, h: 20 });
+  // A drag too thin keeps the smallest size.
+  assert.equal(placedBox({ x: 0, y: 0 }, { x: 40, y: 1 }, size, { min: 8 }).h, 8);
+});
+
+test('a shape outline: on or off, its width in pixels and its line type, kept as parts of the canvas width', () => {
+  assert.equal(outlineStroke({ on: false, px: 4 }, 1000), null);
+  const solid = outlineStroke({ on: true, colour: '#ff0000', px: 5, dash: 'solid' }, 1000);
+  assert.deepEqual(solid, { color: '#ff0000', width: 0.005, kind: 'solid' });
+  const dashed = outlineStroke({ on: true, colour: '#000000', px: 4, dash: 'dash' }, 1000);
+  assert.equal(dashed.kind, 'dash');
+  assert.deepEqual(dashed.dash, [0.016, 0.008]);
+  // Read back as the panel shows it.
+  assert.deepEqual(shapeOutline(dashed, 1000), { on: true, colour: '#000000', px: 4, dash: 'dash' });
+  assert.deepEqual(shapeOutline(null, 1000), { on: false, colour: '#111111', px: 4, dash: 'solid' });
+  // An outline from elsewhere with dashes and no name reads as dashed.
+  assert.equal(shapeOutline({ color: '#000', width: 0.01, dash: [0.02, 0.01] }, 1000).dash, 'dash');
 });

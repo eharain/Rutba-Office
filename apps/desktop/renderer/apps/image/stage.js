@@ -12,9 +12,14 @@
 // snaps to the other layers' edges and middles and to the canvas's, with a
 // guide where it snaps, unless snapping is turned off (or Ctrl is held); the
 // arrow keys nudge the chosen layers a pixel at a time (ten with Shift).
+//
+// A layer just inserted is placed by the next press on the picture: dragged
+// out to its place and size, or put where a plain click lands at the size it
+// came in. Esc, or a press on the layer itself, leaves it in the middle.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { boxHandles, resizeBox, outerBox, snapLines, snapMove, handleLines, boxFractions, nudgeOf, FREE_BOX_TYPES } from './geometry.js';
+import { boxHandles, resizeBox, outerBox, snapLines, snapMove, handleLines, boxFractions, nudgeOf, placedBox, FREE_BOX_TYPES } from './geometry.js';
+import { t } from '@rutba/office-ui';
 import { layerBounds, layerHandles, scaleFromDrag, resizePatch, wordArtResize } from '@rutba/studio/host';
 import { resizeCentred, rotationAt } from '@rutba/studio/layers';
 import { keepTurnedCorner } from '../../turned-corner.js';
@@ -127,7 +132,7 @@ export function scaledAboutMiddle(plan, layer, b, k) {
 const EDGES = ['n', 'e', 's', 'w'];
 const isEdge = (kind) => EDGES.includes(kind);
 
-export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, onBegin, onLive, onOpenText, snap = true }) {
+export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, onBegin, onLive, onOpenText, snap = true, placing = null, onPlaced }) {
   const ref = useRef(null);
   const [guides, setGuides] = useState([]);
   const nudged = useRef(0);
@@ -161,6 +166,14 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
     }
     return list;
   };
+
+  // Esc leaves a layer being placed where it is.
+  useEffect(() => {
+    if (!placing) return undefined;
+    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); onPlaced?.(); } };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [placing, onPlaced]);
 
   // The arrow keys nudge the chosen layers; a run of presses close together is one undo step.
   useEffect(() => {
@@ -197,10 +210,55 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
     return { x: (e.clientX - r.left) / cssPerPx, y: (e.clientY - r.top) / cssPerPx };
   };
 
+  /**
+   * The press that places a layer just inserted: a drag makes its box, a
+   * click puts its middle there. A press on its handles or on the layer
+   * itself is an ordinary one, and ends the placing as any press does.
+   */
+  const place = (e, at) => {
+    const id = placing;
+    onPlaced?.();
+    const layer = plan.layers.find((l) => l.id === id);
+    const patch = doc.patches.find((p) => p.id === id);
+    const b = layer ? layerBounds(ctx, plan, layer) : null;
+    if (!layer || !patch || !b || !b.w || !b.h) return false;
+    const tol = 9 / cssPerPx;
+    if (handles && primary === id && handles.handles.some((h) => tol >= Math.hypot(at.x - h.x, at.y - h.y))) return false;
+    if (layerAt(plan, at.x, at.y, isLocked)?.id === id) return false;
+    const freeBox = FREE_BOX_TYPES.has(layer.type);
+    const size = { w: b.w, h: b.h };
+    const middle = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    onBegin('place');
+    if (!selected.includes(id) || selected.length !== 1) onSelect([id]);
+    const apply = (now, ev) => {
+      const box = placedBox(at, now, size, { keep: !freeBox || ev.shiftKey, centre: ev.altKey, click: 4 / cssPerPx, min: 8 / cssPerPx });
+      let change;
+      if (freeBox) change = boxFractions(box, plan.W, plan.H);
+      else {
+        const k = box.w / b.w;
+        const scaled = Math.abs(k - 1) > 1e-3 ? scaledAboutMiddle(plan, layer, b, k) : {};
+        const fx = scaled.fx ?? patch.fx ?? layer.fx ?? 0.5;
+        const fy = scaled.fy ?? patch.fy ?? layer.fy ?? 0.5;
+        change = { ...scaled, fx: +(fx + (box.cx - middle.x) / plan.W).toFixed(4), fy: +(fy + (box.cy - middle.y) / plan.H).toFixed(4) };
+      }
+      onLive(id, change);
+    };
+    const move = (ev) => apply(toPlan(ev), ev);
+    const up = (ev) => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      apply(toPlan(ev), ev);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    return true;
+  };
+
   const begin = (e) => {
     if (e.button !== 0 || !plan) return;
     e.preventDefault();
     const at = toPlan(e);
+    if (placing && place(e, at)) return;
     let mode = null;
     let layer = null;
     let hit = null;
@@ -302,7 +360,8 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
   }).filter(Boolean) : [];
 
   return (
-    <div className="im-stage-layers" ref={ref} onMouseDown={begin} data-selected={selected.join(',')}>
+    <div className={`im-stage-layers${placing ? ' placing' : ''}`} ref={ref} onMouseDown={begin} data-selected={selected.join(',')} data-placing={placing || undefined}>
+      {placing ? <div className="im-place-hint" role="status">{t('image.stage.drag-picture-put')}</div> : null}
       {boxes.map(({ id, b, rot, locked }) => (
         <div
           key={id}
@@ -360,6 +419,8 @@ export const STAGE_CSS = `
 .im-grip.g-rotate { border-radius: 50%; width: 13px; height: 13px; margin: -7px 0 0 -7px; background: var(--accent); border-color: #fff; }
 .im-grip.g-n, .im-grip.g-s, .im-grip.g-e, .im-grip.g-w { width: 9px; height: 9px; margin: -5px 0 0 -5px; }
 .im-guide { position: absolute; pointer-events: none; background: #e0399a; }
+.im-stage-layers.placing { cursor: crosshair; }
+.im-place-hint { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); max-width: 80%; padding: 4px 10px; border-radius: var(--r-2); background: var(--surface); color: var(--ink-2); border: 1px solid var(--line); box-shadow: var(--shadow-1); font-size: 12px; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .im-guide.x { top: 0; bottom: 0; width: 1px; margin-left: -0.5px; }
 .im-guide.y { left: 0; right: 0; height: 1px; margin-top: -0.5px; }
 `;

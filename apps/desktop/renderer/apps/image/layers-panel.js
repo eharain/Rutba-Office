@@ -12,6 +12,9 @@ import { layerRows, isGroup, BLEND_MODES } from '@rutba/studio/layers';
 import { ADJUST_PRESETS, WORDART_PRESETS, GEOMETRIES, ICON_NAMES, CHART_KINDS } from '@rutba/studio/host';
 import { dataToText, textToData } from '@rutba/studio/chart-data';
 import { nameOf, BLEND_NAMES, ADJUST_NAMES, WORDART_NAMES, SHAPE_NAMES, ICON_NAMES_SHOWN, CHART_NAMES } from './words.js';
+import { DASHES, shapeOutline, outlineStroke } from './geometry.js';
+
+const LINE_NAMES = { solid: t('slides.solid'), dash: t('word.ribbon.dashed'), dot: t('word.ribbon.dotted'), dashdot: t('image.dash-and-dot') };
 
 const TYPE_ICON = { image: 'picture', textblock: 'mkText', text: 'mkText', wordart: 'wordArt', shape: 'shape', icon: 'star', chart: 'chart', adjust: 'sliders', group: 'folder' };
 const COLOURS = ['#ffffff', '#111111', '#e0393e', '#f5d90a', '#2e9e4f', '#2f7de1', '#7b49d6'];
@@ -361,6 +364,26 @@ function LayerProperties({ layer, onChange, onMask = null, canvasWidth = 1, hasS
             </Select>
           ), 'geometry')}
           {row(t('common.fill'), colours, 'colour')}
+          {(layer.geometry || 'rect') === 'rect' ? row(t('image.layers-panel.corners'), (
+            <span className="im-prop-range">
+              <input type="range" min={0} max={50} value={Math.round((layer.radius || 0) * 100)} data-role="shape-radius" data-tip={t('image.layers-panel.how-round-corners')} onChange={(e) => onChange(id, { radius: Number(e.target.value) / 100 }, t('image.layers-panel.corners'), 'radius')} />
+              <span className="im-ps-value">{`${Math.round((layer.radius || 0) * 100)}%`}</span>
+            </span>
+          ), 'radius') : null}
+          {(() => {
+            const o = shapeOutline(layer.stroke, canvasWidth);
+            const set = (change) => onChange(id, { stroke: outlineStroke({ ...o, on: true, ...change }, canvasWidth) }, t('common.outline'), change.px != null ? 'outline-width' : undefined);
+            return row(t('common.outline'), (
+              <span className="im-prop-outline">
+                <input type="checkbox" checked={o.on} data-role="shape-outline" aria-label={t('common.outline')} onChange={(e) => onChange(id, { stroke: outlineStroke({ ...o, on: e.target.checked }, canvasWidth) }, t('common.outline'))} />
+                <input type="color" value={o.colour} disabled={!o.on} data-role="shape-outline-colour" aria-label={t('image.outline-colour')} onChange={(e) => set({ colour: e.target.value })} />
+                <input type="number" className="rw-input im-prop-num" min={1} max={200} value={o.px} disabled={!o.on} data-role="shape-outline-width" aria-label={t('image.layers-panel.outline-width-pixels')} onChange={(e) => { const v = Number(e.target.value); if (v > 0) set({ px: v }); }} />
+                <Select value={o.dash} disabled={!o.on} data-role="shape-outline-dash" aria-label={t('image.layers-panel.line-type')} onChange={(e) => set({ dash: e.target.value })}>
+                  {DASHES.map((d) => <option key={d} value={d}>{LINE_NAMES[d]}</option>)}
+                </Select>
+              </span>
+            ), 'outline');
+          })()}
         </>
       ) : null}
       {layer.type === 'icon' ? (
@@ -463,6 +486,9 @@ export const LAYERS_CSS = `
 .im-prop-label { color: var(--ink-2); }
 .im-prop .rw-select { width: 100%; min-width: 0; }
 .im-prop-range { display: grid; grid-template-columns: 1fr 36px; align-items: center; gap: 6px; }
+.im-prop-outline { display: flex; align-items: center; gap: 6px; }
+.im-prop-outline input[type="color"] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; }
+.im-prop-num { width: 56px; }
 .im-prop-range input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 16px; margin: 0; background: transparent; }
 .im-prop-range input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--line); }
 .im-prop-range input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; margin-top: -5px; border-radius: 50%; background: var(--bg, #fff); border: 2px solid var(--accent); }

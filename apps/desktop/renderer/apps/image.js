@@ -58,6 +58,8 @@ import { usePictureText, PictureTextBar, OcrLanguagesDialog, TextOverLayer, pixe
 
 /** The opened picture, with its quick edits, as the bottom layer of a layered picture. */
 const BACKGROUND = 'rimg:bitmaps/background.png';
+/** The layers an Insert places with the next press: dragged out to a box, or put where the click lands. */
+const PLACED_TYPES = new Set(['shape', 'icon', 'chart', 'wordart']);
 const AUTOSAVE_FIRST_MS = 1500;
 const AUTOSAVE_EVERY_MS = 30000;
 const round4 = (n) => +Number(n).toFixed(4);
@@ -193,6 +195,8 @@ export default function ImageTool({ app, shell, boot }) {
   const layeredRef = useRef(null);
   layeredRef.current = layered;
   const [selected, setSelected] = useState([]);
+  // A layer just inserted, waiting for the press that places it (row S26: dragged out, or put where clicked).
+  const [placing, setPlacing] = useState(null);
   const [side, setSide] = useState('adjust');
   const [assetsTick, setAssetsTick] = useState(0);
   const [layerPlan, setLayerPlan] = useState(null);
@@ -1003,6 +1007,8 @@ export default function ImageTool({ app, shell, boot }) {
       setSelected([id]);
       setSide('layers');
       setTool(null);
+      // A shape, an icon, a chart or word art is then dragged out to its place, or put where a click lands.
+      if (PLACED_TYPES.has(patch.type)) { setPtool('move'); setPlacing(id); }
     }
     return id;
   }, [editLayers, commitDraft]);
@@ -1028,6 +1034,8 @@ export default function ImageTool({ app, shell, boot }) {
       setSelected([id]);
       setSide('layers');
       setAssetsTick((n) => n + 1);
+      // A picture pasted back where it was copied from stays there; any other is placed by the next press.
+      if (!back) { setTool(null); setPtool('move'); setPlacing(id); }
     } catch (err) {
       toast(t('common.name-could-not', { name: name || t('image.the-picture'), reason: err.message }), { tone: 'bad' });
     }
@@ -1149,6 +1157,17 @@ export default function ImageTool({ app, shell, boot }) {
 
   /** Pick a tool from the column: anything but Move works on layers, so the picture becomes layers. */
   const pickTool = useCallback((id) => {
+    // A new blank picture has no photo for marks to be drawn on: there the Pencil paints on a layer, a hard thin brush.
+    if (id === 'pencil' && !plan && layeredRef.current) {
+      commitDraft();
+      setTyping(null);
+      setCrop(null);
+      setTool(null);
+      setPins(null);
+      setPtool('brush');
+      setToolOpts((o) => ({ ...o, size: Math.max(1, markStyle.pencilWidth || 2), hardness: 100 }));
+      return;
+    }
     // The Pencil is the Draw tab's: the marks stay editable on the picture, layers or none.
     if (id === 'pencil') {
       commitDraft();
@@ -1168,7 +1187,7 @@ export default function ImageTool({ app, shell, boot }) {
     setPtool(id);
     setPins(null);
     if (id === 'transform' || id === 'perspective') setSide('layers');
-  }, [commitDraft, enterLayers]);
+  }, [commitDraft, enterLayers, plan, markStyle.pencilWidth]);
 
   // The selection belongs to one canvas size: a new size lets it go.
   useEffect(() => {
@@ -2109,6 +2128,10 @@ export default function ImageTool({ app, shell, boot }) {
   const title = editFor
     ? t('image.picture-in-name', { name: editFor.name || t('image.a-document') })
     : projectPath ? basename(projectPath) : path ? basename(path) : pastedName || t('common.image');
+  // Placing ends once anything else is chosen, a tool is picked, or the words are being typed.
+  useEffect(() => {
+    if (placing && (selected.length !== 1 || selected[0] !== placing || tool || ptool !== 'move' || typing || crop)) setPlacing(null);
+  }, [placing, selected, tool, ptool, typing, crop]);
   const chosenId = selected[selected.length - 1] || null;
   const chosen = layered && chosenId ? layered.patches.find((p) => p.id === chosenId) || null : null;
   // The one chosen layer's box on the canvas, in the canvas's own pixels, for the Width, Height and Angle boxes.
@@ -2732,6 +2755,8 @@ export default function ImageTool({ app, shell, boot }) {
                     onSelect={setSelected}
                     isLocked={lockedNow}
                     snap={toolOpts.snap !== false}
+                    placing={placing}
+                    onPlaced={() => setPlacing(null)}
                     onBegin={(kind) => { dragKey.current = `drag:${kind}:${Date.now()}`; }}
                     onLive={(id, change) => editLayers((d) => liveChange(d, id, change), dragKey.current)}
                     onOpenText={(id) => {

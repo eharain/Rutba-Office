@@ -11,7 +11,7 @@ export const SHAPE_GROUP_NAMES = {
 };
 
 export const SHAPE_NAMES = {
-  rect: t('common.rectangle'), pill: t('common.pill'), parallelogram: t('common.parallelogram'), trapezoid: t('common.trapezoid'),
+  rect: t('common.rectangle'), roundRect: t('common.rounded-rectangle'), pill: t('common.pill'), parallelogram: t('common.parallelogram'), trapezoid: t('common.trapezoid'),
   diamond: t('common.diamond'), frame: t('common.frame'), ellipse: t('common.ellipse'), semicircle: t('common.semicircle'),
   ring: t('common.ring'), pie: t('common.pie-slice'), teardrop: t('common.teardrop'), blob: t('common.blob'), cloud: t('common.cloud'),
   triangle: t('common.triangle'), polygon: t('common.polygon'), star: t('common.star'), burst: t('common.burst'), gear: t('common.gear'),
@@ -85,7 +85,7 @@ export function nameOf(p) {
     const line = String(p.text || '').split('\n')[0].trim();
     if (line) return line.length > 32 ? `${line.slice(0, 31)}…` : line;
   }
-  if (p.type === 'shape') return SHAPE_NAMES[p.geometry] || TYPE_NAMES.shape;
+  if (p.type === 'shape') return SHAPE_NAMES[(p.geometry || 'rect') === 'rect' && p.radius > 0 ? 'roundRect' : p.geometry] || TYPE_NAMES.shape;
   if (p.type === 'icon') return ICON_NAMES_SHOWN[p.name] || TYPE_NAMES.icon;
   if (p.type === 'chart') return t('image.words.kind-chart', { kind: CHART_NAMES[p.chart] || '' }).trim();
   if (p.type === 'adjust') return t('image.words.look-adjustment', { look: ADJUST_NAMES[p.preset] || '' }).trim();

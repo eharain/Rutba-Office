@@ -279,3 +279,53 @@ export function snapMove(box, dx, dy, targets, tol) {
   const s = snapLines(xs, ys, targets, tol);
   return { dx: dx + s.dx, dy: dy + s.dy, guides: s.guides };
 }
+
+/**
+ * Where a just-inserted layer goes when it is placed: from `a`, where the
+ * press began, to `b`, where it ended. A click (a press that hardly moved,
+ * under `click` pixels) keeps the layer's own size and puts its middle where
+ * it was clicked; a drag makes the box it drags out. `keep` holds the layer's
+ * own shape (the drag decides its size), `centre` drags out from the middle
+ * as Alt does. Returns a box by its middle, in the same pixels as `a` and `b`.
+ */
+export function placedBox(a, b, size, { keep = false, centre = false, click = 4, min = 4 } = {}) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (Math.hypot(dx, dy) < click) return { cx: a.x, cy: a.y, w: size.w, h: size.h };
+  let w = Math.abs(dx) * (centre ? 2 : 1);
+  let h = Math.abs(dy) * (centre ? 2 : 1);
+  if (keep && size.w > 0 && size.h > 0) {
+    const s = Math.max(w / size.w, h / size.h);
+    w = size.w * s;
+    h = size.h * s;
+  }
+  w = Math.max(min, w);
+  h = Math.max(min, h);
+  if (centre) return { cx: a.x, cy: a.y, w, h };
+  return { cx: a.x + (Math.sign(dx) || 1) * (w / 2), cy: a.y + (Math.sign(dy) || 1) * (h / 2), w, h };
+}
+
+/**
+ * A shape layer's outline as the Layers panel shows it: on or off, its
+ * colour, its width in the canvas's pixels and its line type. The engine
+ * keeps the width and the dashes as parts of the canvas's width (`W`); the
+ * line type is kept beside them so it reads back by name.
+ */
+export function shapeOutline(stroke, W) {
+  const on = Boolean(stroke && Number(stroke.width) > 0);
+  const px = on ? Math.max(1, Math.round(Number(stroke.width) * W)) : 4;
+  const dash = stroke?.kind && DASHES.includes(stroke.kind) ? stroke.kind : (stroke?.dash?.length ? 'dash' : 'solid');
+  return { on, colour: stroke?.color || '#111111', px, dash };
+}
+
+/** The `stroke` a shape layer keeps for an outline, or null for none. */
+export function outlineStroke({ on, colour = '#111111', px = 4, dash = 'solid' }, W) {
+  if (!on || !(px > 0) || !(W > 0)) return null;
+  const pattern = dashPattern(dash, px, 'square');
+  return {
+    color: colour,
+    width: +(px / W).toFixed(5),
+    kind: dash,
+    ...(pattern.length ? { dash: pattern.map((d) => +(d / W).toFixed(5)) } : {}),
+  };
+}
