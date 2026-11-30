@@ -1707,6 +1707,33 @@ function fitCaption(doc, p, seconds) {
 }
 
 /**
+ * The words picked in a paragraph's text made bold (`**`) or the accent
+ * colour (`==`), or the mark taken off when they already wear it (S11).
+ * Returns the new text and where the same words now are, to keep them picked.
+ * The picked words are trimmed of the spaces around them; nothing picked
+ * changes nothing.
+ */
+export function toggleMark(text, start, end, kind = 'bold') {
+    const s = String(text ?? '');
+    const sign = kind === 'colour' ? '==' : '**';
+    let a = Math.max(0, Math.min(start, end));
+    let b = Math.min(s.length, Math.max(start, end));
+    while (a < b && /\s/.test(s[a])) a += 1;
+    while (b > a && /\s/.test(s[b - 1])) b -= 1;
+    if (a >= b) return { text: s, start, end };
+    const n = sign.length;
+    // Already marked, inside or including the signs: the signs come off.
+    if (s.slice(a - n, a) === sign && s.slice(b, b + n) === sign) {
+        return { text: s.slice(0, a - n) + s.slice(a, b) + s.slice(b + n), start: a - n, end: b - n };
+    }
+    const inner = s.slice(a, b);
+    if (inner.length > n * 2 && inner.startsWith(sign) && inner.endsWith(sign)) {
+        return { text: s.slice(0, a) + inner.slice(n, -n) + s.slice(b), start: a, end: b - n * 2 };
+    }
+    return { text: s.slice(0, a) + sign + inner + sign + s.slice(b), start: a + n, end: b + n };
+}
+
+/**
  * A caption's words changed (B80). While it is the length its old words were
  * given, its length follows the new ones, so a caption added and then typed
  * into stays on screen as long as its words need.

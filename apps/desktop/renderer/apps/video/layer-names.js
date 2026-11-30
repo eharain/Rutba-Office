@@ -58,7 +58,8 @@ const firstLine = (text) => String(text || '').split('\n').map((s) => s.trim()).
 export function layerLabel(clip) {
   const kinds = kindNames();
   switch (clip?.type) {
-    case 'textblock': return firstLine(clip.text) || LIST_NAMES()[clip.list || 'none'] || kinds.textblock;
+    // A paragraph's name is its first line as it reads, without the marks typed for bold and colour (S11).
+    case 'textblock': return firstLine(String(clip.text || '').replace(/\*\*(.+?)\*\*|==(.+?)==/g, (_, b, c) => (b !== undefined ? b : c))) || LIST_NAMES()[clip.list || 'none'] || kinds.textblock;
     case 'chart': return t('image.words.kind-chart', { kind: CHART_NAMES()[clip.chart || 'bar'] || '' }).trim();
     case 'adjust': return t('image.words.look-adjustment', { look: ADJUST_NAMES()[clip.preset || 'none'] || '' }).trim();
     case 'qr': return clip.data ? `${kinds.qr}: ${clip.data}` : kinds.qr;

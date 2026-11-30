@@ -88,6 +88,123 @@ function wrap(ctx, text, maxWidth) {
     return fitted.length ? fitted : [''];
 }
 
+// ── marks on part of a line (S11) ───────────────────────────────────────────
+
+/**
+ * Words marked inside a paragraph: **bold** and ==coloured== (the accent, or
+ * the block's mark colour), one level, as a list item's bold lead and its
+ * plain sentence. A pair that does not close is written as it was typed.
+ */
+const MARKS = /\*\*(.+?)\*\*|==(.+?)==/g;
+
+export const hasMarks = (s) => /\*\*.+?\*\*|==.+?==/.test(String(s || ''));
+
+/** A paragraph as runs of { text, bold?, mark? }. */
+export function textRuns(para) {
+    const s = String(para || '');
+    const runs = [];
+    let at = 0;
+    for (const m of s.matchAll(MARKS)) {
+        if (m.index > at) runs.push({ text: s.slice(at, m.index) });
+        runs.push(m[1] !== undefined ? { text: m[1], bold: true } : { text: m[2], mark: true });
+        at = m.index + m[0].length;
+    }
+    if (at < s.length) runs.push({ text: s.slice(at) });
+    return runs;
+}
+
+/** The words with the marks taken out, as they read. */
+export const plainOf = (s) => String(s || '').replace(MARKS, (_, b, c) => (b !== undefined ? b : c));
+
+const BOLD = 800;
+const runFont = (layer, sizePx, run) => fontOf(run.bold ? { ...layer, weight: Math.max(BOLD, num(layer.weight, 500)) } : layer, sizePx);
+
+/** A run's width at the block's tracking. */
+function runWidth(ctx, text, tracking) {
+    if (!tracking) return ctx.measureText(text).width;
+    return [...text].reduce((sum, ch) => sum + ctx.measureText(ch).width + tracking, 0);
+}
+
+/**
+ * Wrap a marked paragraph to `maxWidth`: each line as its plain text and the
+ * runs it is drawn in. A line breaks only where there is a space, so a bold
+ * lead with its colon after it ("**Price**:") stays together.
+ */
+function wrapRuns(ctx, layer, sizePx, para, maxWidth, tracking) {
+    const groups = [];
+    let space = false;
+    for (const run of textRuns(para)) {
+        for (const part of run.text.split(/(\s+)/)) {
+            if (!part) continue;
+            if (/^\s+$/.test(part)) { space = true; continue; }
+            const piece = { text: part, bold: !!run.bold, mark: !!run.mark };
+            if (!space && groups.length) groups[groups.length - 1].push(piece);
+            else groups.push([piece]);
+            space = false;
+        }
+    }
+    const widthOf = (piece) => { ctx.font = runFont(layer, sizePx, piece); return runWidth(ctx, piece.text, tracking); };
+    const lines = [];
+    let cur = [];
+    let curW = 0;
+    for (const group of groups) {
+        const w = group.reduce((sum, p) => sum + widthOf(p), 0);
+        // The space between two words of one look wears it; between two looks, plain.
+        const prev = cur[cur.length - 1];
+        const next = group[0];
+        const same = prev && prev.bold === next.bold && prev.mark === next.mark;
+        const space = { text: ' ', bold: same ? prev.bold : false, mark: same ? prev.mark : false };
+        const gap = widthOf(space);
+        if (cur.length && curW + gap + w > maxWidth) { lines.push(cur); cur = []; curW = 0; }
+        if (cur.length) { cur.push(space); curW += gap; }
+        cur.push(...group);
+        curW += w;
+    }
+    if (cur.length) lines.push(cur);
+    ctx.font = fontOf(layer, sizePx);
+    // Neighbours of one look are one run, so a line is drawn in as few calls as it can be.
+    return (lines.length ? lines : [[]]).map((pieces) => {
+        const runs = [];
+        for (const p of pieces) {
+            const last = runs[runs.length - 1];
+            if (last && last.bold === p.bold && last.mark === p.mark) last.text += p.text;
+            else runs.push({ ...p });
+        }
+        return { text: runs.map((r) => r.text).join(''), runs };
+    });
+}
+
+/** Draw a marked line: each run in its own weight and colour, the line placed by its whole width. */
+function drawRuns(ctx, layer, sizePx, runs, x, y, tracking, align, markColor) {
+    const fonts = runs.map((r) => runFont(layer, sizePx, r));
+    const widths = runs.map((r, i) => { ctx.font = fonts[i]; return runWidth(ctx, r.text, tracking); });
+    const total = widths.reduce((a, b) => a + b, 0) - (tracking || 0);
+    const start = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
+    // A right-to-left line (Urdu) reads its runs from the right.
+    const rtl = RTL.test(runs.map((r) => r.text).join(''));
+    let cx = rtl ? start + total : start;
+    const saved = { font: fonts.length ? fontOf(layer, sizePx) : ctx.font, fill: ctx.fillStyle, align: ctx.textAlign, direction: ctx.direction };
+    ctx.textAlign = 'left';
+    if (rtl) ctx.direction = 'rtl';
+    runs.forEach((r, i) => {
+        ctx.font = fonts[i];
+        ctx.fillStyle = r.mark ? markColor : saved.fill;
+        if (rtl) cx -= widths[i];
+        if (!tracking) ctx.fillText(r.text, cx, y);
+        else {
+            let px = cx;
+            for (const ch of r.text) { ctx.fillText(ch, px, y); px += ctx.measureText(ch).width + tracking; }
+        }
+        if (!rtl) cx += widths[i];
+    });
+    ctx.font = saved.font;
+    ctx.fillStyle = saved.fill;
+    ctx.textAlign = saved.align;
+    if (rtl) ctx.direction = saved.direction;
+}
+
+const RTL = /[֐-ࣿﭐ-﷿ﹰ-ﻼ]/;
+
 const markerFor = (kind, index) => {
     if (kind === 'bullet') return '•';
     if (kind === 'dash') return '–';
@@ -119,10 +236,16 @@ function layoutAt(ctx, layer, boxW, sizePx) {
             lines.push({ text: '', marker: null, first: false, item: -1 });
             continue;
         }
-        const wrapped = wrap(ctx, para, textW);
-        wrapped.forEach((text, i) => {
+        // A paragraph with marks on part of it (S11) wraps by its runs; one
+        // with none wraps and draws exactly as it always did.
+        const marked = hasMarks(para);
+        const wrapped = marked
+            ? wrapRuns(ctx, layer, sizePx, para, textW, num(layer.tracking, 0) * sizePx)
+            : wrap(ctx, para, textW);
+        wrapped.forEach((line, i) => {
             lines.push({
-                text,
+                text: marked ? line.text : line,
+                ...(marked ? { runs: line.runs } : {}),
                 marker: i === 0 && isList ? markerFor(layer.list, item) : null,
                 // 'check' draws rather than writes, so the painter needs to know
                 // this is an item's first line even when there is no glyph.
@@ -307,7 +430,8 @@ function paintTextBlock(ctx, plan, layer, time = 0) {
                 ctx.textAlign = savedAlign;
             }
         }
-        drawLine(ctx, line.text, anchorX, y, tracking, align, laid.textW);
+        if (line.runs) drawRuns(ctx, layer, sizePx, line.runs, anchorX, y, tracking, align, layer.markColor || plan.theme.accent);
+        else drawLine(ctx, line.text, anchorX, y, tracking, align, laid.textW);
         y += lead;
     });
     ctx.globalAlpha = baseAlpha;
@@ -364,6 +488,8 @@ function compileTextBlock(patch, cx) {
         list: LIST_KINDS.includes(patch.list) ? patch.list : 'none',
         indent: num(patch.indent, 1.35),
         markerColor: patch.markerColor || null,
+        // The colour of ==marked== words (S11): the theme's accent unless the block says.
+        markColor: patch.markColor ? cx.color(patch.markColor, cx.theme.accent) : null,
         lineIn: Math.max(0, num(patch.lineIn, 0)),
         autoFit: patch.autoFit !== false,
         fill: patch.fill === null ? null : (patch.fill || { kind: 'solid', color: cx.color(patch.color, cx.theme.text) }),

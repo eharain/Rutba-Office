@@ -138,6 +138,9 @@ export const CSS = `
 .vd-export-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--selected); font-weight: 600; }
 .vd-export-typed { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
 .vd-export-typed .rw-input { width: 70px; }
+.vd-export-cover .vd-export-chips { gap: 12px; }
+.vd-mark-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.vd-export-cover-kind { width: auto; }
 .vd-export-aim { font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
 .vd-export-too-low { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--ink); font-size: 12.5px; line-height: 1.45; }
 .vd-export-too-low svg { flex: none; margin-top: 1px; color: var(--warn); }

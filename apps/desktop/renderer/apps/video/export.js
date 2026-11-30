@@ -501,6 +501,41 @@ function PresetCards({ doc, preset, onChoose, length, quality, sound, fit }) {
 }
 
 /** Fit under a size: the chips, a size typed, what it comes to, and the warning when the picture would be too thin. */
+/**
+ * A cover picture saved with the film (S39): a frame of it at a chosen time,
+ * as a JPEG or a PNG, beside it as <film>.cover.jpg (or .png).
+ */
+function CoverBox({ cover, setCover, length }) {
+  const most = Math.max(0, Math.floor(length * 10) / 10);
+  return (
+    <div className="vd-export-fit vd-export-cover">
+      <label className="vd-export-fit-on">
+        <input type="checkbox" className="vd-export-cover-on" checked={cover.on} onChange={(e) => setCover({ ...cover, on: e.target.checked })} />
+        {t('video.export.save-cover-picture')}<NewMark />
+      </label>
+      {cover.on ? (
+        <div className="vd-export-chips">
+          <label className="vd-export-typed">
+            {t('video.export.at-in-seconds')}
+            <Input className="rw-input vd-export-cover-at" type="number" min={0} max={most} step={0.1} value={cover.at} onChange={(e) => setCover({ ...cover, at: e.target.value })} />
+          </label>
+          <Select value={cover.kind} className="rw-select vd-export-cover-kind" aria-label={t('common.kind')} onChange={(e) => setCover({ ...cover, kind: e.target.value })}>
+            <option value="jpg">{t('video.export.a-jpeg-picture')}</option>
+            <option value="png">{t('video.export.a-png-picture')}</option>
+          </Select>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The cover the dialog asks for, its time on the film's own clock; null when none is. */
+export function coverAsked(cover, length) {
+  if (!cover?.on) return null;
+  const at = Number(cover.at);
+  return { at: Number.isFinite(at) ? Math.max(0, Math.min(at, Math.max(0, length))) : 0, kind: cover.kind === 'png' ? 'png' : 'jpg' };
+}
+
 function FitBox({ on, setOn, size, setSize, typed, setTyped, fit, onUseShort, onKeepFrame, length }) {
   const typing = typed.trim() !== '';
   const seconds = Math.max(0, length);
@@ -566,7 +601,7 @@ function FitBox({ on, setOn, size, setSize, typed, setTyped, fit, onUseShort, on
 }
 
 /** File → Export: where it is going, each choice's size, Fit under a size, the format and how much of the project. */
-export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project' }) {
+export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project', coverAt = 0 }) {
   const format = useExportFormat();
   const [quality, setQuality] = useState('high');
   const [which, setWhich] = useState(doc.range ? 'range' : 'all');
@@ -575,6 +610,8 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
   const [fitSize, setFitSize] = useState(FIT_SIZES[0]);
   const [typed, setTyped] = useState('');
   const [short, setShort] = useState(0);
+  // The cover starts at the playhead, on the film's own clock (S39).
+  const [cover, setCover] = useState(() => ({ on: false, kind: 'jpg', at: String(Math.round(Math.max(0, coverAt - (doc.range ? doc.range.in : 0)) * 10) / 10) }));
   const length = which === 'range' && doc.range ? doc.range.out - doc.range.in : projectDuration(doc);
   const p = presetById(preset);
   const own = p.id === 'project';
@@ -600,7 +637,7 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
             className="vd-export-go"
             label={t('common.export')}
             disabled={cannot}
-            onClick={() => onExport({ quality, range: which === 'range' ? doc.range : null, format, preset, fit: fit ? { limit: fit.limit, video: fit.video, audio: fit.audio, short: fit.short, frame: fit.frame } : null })}
+            onClick={() => onExport({ quality, range: which === 'range' ? doc.range : null, format, preset, fit: fit ? { limit: fit.limit, video: fit.video, audio: fit.audio, short: fit.short, frame: fit.frame } : null, cover: coverAsked(cover, length) })}
           />
         </>
       }
@@ -612,6 +649,7 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
         {warnings.includes('big') ? <div className="vd-export-warn">{t('video.export.larger-most-email')}</div> : null}
       </div>
       <FitBox on={fitOn} setOn={setFitOn} size={fitSize} setSize={setFitSize} typed={typed} setTyped={setTyped} fit={fit} onUseShort={setShort} onKeepFrame={() => setShort(0)} length={length} />
+      <CoverBox cover={cover} setCover={setCover} length={length} />
       <div className={`vd-export-row${own ? ' three' : ''}`}>
         {own ? (
           <Field label={t('common.quality')}>

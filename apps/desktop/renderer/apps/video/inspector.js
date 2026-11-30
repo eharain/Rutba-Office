@@ -20,7 +20,7 @@ import {
   clipById, partnersOf, previousOnLane, lengthOf, animationName, TRANSITIONS, setTransition, trimEnd, moveClip, updateMarker, removeMarker, SPEEDS, speedOf, setSpeed,
   animationsFor, animationEnvelope, animationMost, animationLasting, transitionAfter, motionProps, motionTimes, motionPointAt, motionEase, setMotionEase, clipAtTime, changeAtTime,
   addMotionPoint, removeMotionPoint, clearMotion, MOTION_EASES, MOTION_SNAP,
-  CAPTION_REVEALS, CAPTION_POSITIONS, CAPTION_STYLES, CAPTION_COLOURS, CAPTION_SPEED, captionSpeed, setCaptionSpeed, setCaptionText, splitCaption, captionSegments,
+  CAPTION_REVEALS, CAPTION_POSITIONS, CAPTION_STYLES, CAPTION_COLOURS, CAPTION_SPEED, captionSpeed, setCaptionSpeed, setCaptionText, toggleMark, splitCaption, captionSegments,
 } from '@rutba/studio/project';
 import { PITCH_STEPS } from '@rutba/studio/stretch';
 import { WORDART_PRESETS, CHART_KINDS, ADJUST_PRESETS } from '@rutba/studio/host';
@@ -503,6 +503,9 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
           <Row label={t('common.bold')}>
             <input type="checkbox" checked={(clip.weight || 600) >= 700} onChange={(e) => set(t('common.bold'), { weight: e.target.checked ? 800 : 500 })} />
           </Row>
+          <Row label={t('common.strikethrough')}>
+            <input type="checkbox" className="vd-text-strike" checked={clip.strike === true} onChange={(e) => set(t('common.strikethrough'), { strike: e.target.checked ? true : undefined })} />
+          </Row>
           <Row label={t('video.inspector.shrink-to-fit')}>
             <input type="checkbox" className="vd-text-fit" checked={clip.fit === true} onChange={(e) => set(t('video.inspector.shrink-to-fit'), { fit: e.target.checked ? true : undefined })} />
           </Row>
@@ -535,7 +538,7 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
       {clip.type === 'textblock' ? (
         <section className="vd-insp-section vd-textblock-props">
           <h3>{t('common.words')}</h3>
-          <textarea className="rw-input vd-text" dir="auto" rows={5} value={clip.text || ''} onChange={(e) => set(t('video.inspector.typing'), { text: e.target.value }, `text-${clip.id}`)} />
+          <MarkedText clip={clip} set={set} />
           <Row label={t('common.list')}>
             <Select value={clip.list || 'none'} className="vd-list-kind" onChange={(e) => set(t('common.list'), { list: e.target.value })}>
               {Object.entries(LIST_NAMES()).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -839,6 +842,34 @@ function ProgressProps({ clip, set }) {
         </Select>
       </Row>
       <div className="vd-prop-note">{clip.whole ? t('video.inspector.bar-covers-whole') : t('video.inspector.bar-fills-clip')}</div>
+    </>
+  );
+}
+
+/**
+ * A paragraph's or a list's words, with part of a line made bold or the
+ * accent colour (S11): the words picked in the box are marked with ** or ==,
+ * which may be typed too; the marks do not show in the film.
+ */
+function MarkedText({ clip, set }) {
+  const area = React.useRef(null);
+  const mark = (kind, label) => {
+    const el = area.current;
+    if (!el) return;
+    const out = toggleMark(clip.text || '', el.selectionStart, el.selectionEnd, kind);
+    if (out.text === (clip.text || '')) { el.focus(); return; }
+    set(label, { text: out.text });
+    // The same words stay picked once the box has the new text.
+    requestAnimationFrame(() => { if (area.current) { area.current.focus(); area.current.setSelectionRange(out.start, out.end); } });
+  };
+  return (
+    <>
+      <textarea ref={area} className="rw-input vd-text" dir="auto" rows={5} value={clip.text || ''} onChange={(e) => set(t('video.inspector.typing'), { text: e.target.value }, `text-${clip.id}`)} />
+      <div className="vd-mark-row">
+        <Button icon="bold" label={t('video.inspector.bold-words-picked')} className="vd-mark-bold" onMouseDown={(e) => e.preventDefault()} onClick={() => mark('bold', t('video.inspector.bold-words-picked'))} />
+        <Button icon="highlighter" label={t('video.inspector.colour-words-picked')} className="vd-mark-colour" onMouseDown={(e) => e.preventDefault()} onClick={() => mark('colour', t('video.inspector.colour-words-picked'))} />
+      </div>
+      <div className="vd-prop-note">{t('video.inspector.pick-words-box')}</div>
     </>
   );
 }

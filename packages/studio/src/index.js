@@ -763,6 +763,7 @@ export function applyLayerPatches(plan, patches) {
                 // the layer without re-deriving them from pixels.
                 fx: patch.fx ?? 0.5, fy: patch.fy ?? 0.1,
                 fit: patch.fit === true,
+                strike: patch.strike === true,
                 sizeFrac: patch.sizeFrac || 0.035,
                 weight: patch.weight || 600,
                 colorToken: patch.color || 'text',
@@ -2089,7 +2090,28 @@ function paintText(ctx, plan, layer, time) {
     ctx.fillStyle = layer.color;
     if (lines.length === 1) ctx.fillText(text, layer.x, top);
     else lines.forEach((line, i) => { if (line) ctx.fillText(line, layer.x, top + i * step); });
+    if (layer.strike) lines.forEach((line, i) => { if (line) strikeLine(ctx, layer, line, top + i * step, size); });
     ctx.restore();
+}
+
+/**
+ * A line through the words (S38), an old price crossed out: as wide as the
+ * words in this font, through the middle of their letters, in their colour.
+ */
+function strikeLine(ctx, layer, line, y, size) {
+    const m = ctx.measureText(line);
+    const w = m.width;
+    if (!(w > 0)) return;
+    const x0 = layer.align === 'center' ? layer.x - w / 2 : layer.align === 'right' ? layer.x - w : layer.x;
+    const up = Number(m.actualBoundingBoxAscent);
+    const down = Number(m.actualBoundingBoxDescent);
+    // The middle of the letters' ink where the font says where it is; else
+    // the middle of a figure's height for the line's baseline.
+    const mid = Number.isFinite(up) && Number.isFinite(down) && up + down > 0
+        ? y + (down - up) / 2
+        : layer.baseline === 'bottom' ? y - size * 0.36 : layer.baseline === 'middle' ? y : y + size * 0.56;
+    const thick = Math.max(2, Math.round(size * 0.07));
+    ctx.fillRect(x0, Math.round(mid - thick / 2), w, thick);
 }
 
 // A QR code layer. The matrix renders once to an offscreen canvas (cached on
