@@ -329,3 +329,63 @@ export function outlineStroke({ on, colour = '#111111', px = 4, dash = 'solid' }
     ...(pattern.length ? { dash: pattern.map((d) => +(d / W).toFixed(5)) } : {}),
   };
 }
+
+/** The zoom steps, as parts of the picture's own size (1 is every pixel of it to a pixel of the screen). */
+export const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
+
+/**
+ * The next zoom from `now` (the scale shown) one step in (`dir` 1) or out
+ * (-1): the next level past it, so a picture shown at a fitted 0.37 goes to
+ * 0.5 and then 0.75. Returns null for out past the smallest, and the largest
+ * level for in past it.
+ */
+export function zoomStep(now, dir) {
+  const eps = 1e-3;
+  if (dir > 0) return ZOOM_LEVELS.find((z) => z > now + eps) ?? ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
+  for (let i = ZOOM_LEVELS.length - 1; i >= 0; i--) if (ZOOM_LEVELS[i] < now - eps) return ZOOM_LEVELS[i];
+  return null;
+}
+
+/**
+ * The scale a picture `W` by `H` is shown at: fitted to the window (`zoom`
+ * null), or the zoom asked for, held where the canvas it is painted on
+ * (`dpr` screen pixels to a CSS pixel) stays inside `most` pixels a side.
+ */
+export function viewScale(zoom, fit, W, H, dpr = 1, most = 8192) {
+  if (!zoom) return fit;
+  const cap = Math.min(most / Math.max(1, W * dpr), most / Math.max(1, H * dpr));
+  return Math.max(0.02, Math.min(zoom, cap));
+}
+
+/**
+ * Where to scroll so the picture's point under the pointer stays under it
+ * after a zoom: `p` that point in the picture's pixels, `scale` the new
+ * scale, `origin` where the picture's corner then is within the scrolled
+ * content, `client` the pointer within the scrolling box's view.
+ */
+export function scrollToKeep(p, scale, origin, client) {
+  return { left: Math.max(0, Math.round(origin.x + p.x * scale - client.x)), top: Math.max(0, Math.round(origin.y + p.y * scale - client.y)) };
+}
+
+/**
+ * A box skewed by degrees, as Paint's Resize and Skew does: `across` leans
+ * its upright sides (the top slides right, the bottom left, for a positive
+ * angle), `down` leans its level ones (the right side drops). Skewed about
+ * its middle, so it stays where it was, then turned by `rot` as the layer is.
+ * Returns the four corners, top left first, clockwise; held to 80 degrees.
+ */
+export function skewCorners(b, across = 0, down = 0, rot = 0) {
+  const lim = (d) => (Math.max(-80, Math.min(80, Number(d) || 0)) * Math.PI) / 180;
+  const tx = Math.tan(lim(across));
+  const ty = Math.tan(lim(down));
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  const a = ((Number(rot) || 0) * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  return [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(([x, y]) => {
+    const sx = x - tx * (y - cy);
+    const sy = y + ty * (x - cx);
+    return [cx + (sx - cx) * cos - (sy - cy) * sin, cy + (sx - cx) * sin + (sy - cy) * cos];
+  });
+}

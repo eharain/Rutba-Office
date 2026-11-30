@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   DASHES, CAPS, HEADS, canvasCap, dashPattern, smoothPoints, controlThrough, curveMiddle, curvePoints, headPoints,
   HANDLES, boxHandles, resizeBox, outerBox, snapLines, boxLines, handleLines, nudgeOf, toSegment, markPath, markHit,
-  FREE_BOX_TYPES, boxFractions, snapMove, placedBox, shapeOutline, outlineStroke,
+  FREE_BOX_TYPES, boxFractions, snapMove, placedBox, shapeOutline, outlineStroke, ZOOM_LEVELS, zoomStep, viewScale, scrollToKeep, skewCorners,
 } from '../apps/desktop/renderer/apps/image/geometry.js';
 import {
   TOOLS, HEAD_TOOLS, markBox, markIsSomething, movedMark, fittedMark, snapAngle, newMark, markHandles, dragHandle, finishedMark,
@@ -356,4 +356,43 @@ test('a shape outline: on or off, its width in pixels and its line type, kept as
   assert.deepEqual(shapeOutline(null, 1000), { on: false, colour: '#111111', px: 4, dash: 'solid' });
   // An outline from elsewhere with dashes and no name reads as dashed.
   assert.equal(shapeOutline({ color: '#000', width: 0.01, dash: [0.02, 0.01] }, 1000).dash, 'dash');
+});
+
+test('zoom: a step in or out goes to the next level past the scale shown, held to a canvas the screen can paint', () => {
+  assert.equal(zoomStep(0.37, 1), 0.5);
+  assert.equal(zoomStep(0.5, 1), 0.75);
+  assert.equal(zoomStep(1, -1), 0.75);
+  assert.equal(zoomStep(0.37, -1), 0.25);
+  assert.equal(zoomStep(16, 1), 16);
+  assert.equal(zoomStep(0.1, -1), null);
+  assert.ok(ZOOM_LEVELS.includes(1));
+  // Fitted, the fit; zoomed, the zoom, unless the canvas would be too big to paint.
+  assert.equal(viewScale(null, 0.4, 4000, 3000), 0.4);
+  assert.equal(viewScale(2, 0.4, 400, 300), 2);
+  assert.equal(viewScale(8, 0.4, 4000, 3000, 2), 8192 / 8000);
+  // The point under the pointer stays under it: 100 picture pixels in, at twice, is 200 into the content.
+  assert.deepEqual(scrollToKeep({ x: 100, y: 50 }, 2, { x: 24, y: 24 }, { x: 150, y: 60 }), { left: 74, top: 64 });
+  assert.deepEqual(scrollToKeep({ x: 10, y: 10 }, 1, { x: 0, y: 0 }, { x: 300, y: 300 }), { left: 0, top: 0 });
+});
+
+test('skew by degrees: the box leans about its middle, across or down, and none leaves it as it was', () => {
+  const b = { x: 0, y: 0, w: 100, h: 100 };
+  const flat = skewCorners(b, 0, 0);
+  assert.deepEqual(flat, [[0, 0], [100, 0], [100, 100], [0, 100]]);
+  // 45 degrees across: the top slides right by half the height, the bottom left by as much.
+  const across = skewCorners(b, 45, 0);
+  assert.ok(nearPoint({ x: across[0][0], y: across[0][1] }, { x: 50, y: 0 }));
+  assert.ok(nearPoint({ x: across[3][0], y: across[3][1] }, { x: -50, y: 100 }));
+  // 45 degrees down: the right side drops, the left rises.
+  const down = skewCorners(b, 0, 45);
+  assert.ok(nearPoint({ x: down[1][0], y: down[1][1] }, { x: 100, y: 50 }));
+  assert.ok(nearPoint({ x: down[0][0], y: down[0][1] }, { x: 0, y: -50 }));
+  // Held to 80 degrees, so it never runs away to the edge of the world.
+  const most = skewCorners(b, 89, 0);
+  assert.ok(Math.abs(most[0][0]) < 300);
+  // Turned with the layer: a quarter turn of a skewed box keeps its middle.
+  const turned = skewCorners(b, 20, 0, 90);
+  const mx = turned.reduce((s, p) => s + p[0], 0) / 4;
+  const my = turned.reduce((s, p) => s + p[1], 0) / 4;
+  assert.ok(near(mx, 50) && near(my, 50));
 });

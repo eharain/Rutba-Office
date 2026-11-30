@@ -14,7 +14,7 @@
 
 import { RecentFiles } from '../start-page.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ribbon, Group, Rows, Button, Icon, Spacer, Chip, Empty, Spinner, Panel, Content, Select, Dialog, Field, Input, useToast, useCommands, formatBytes, basename, t, tn } from '@rutba/office-ui';
+import { Ribbon, Group, Rows, Button, Icon, Menu, Spacer, Chip, Empty, Spinner, Panel, Content, Select, Dialog, Field, Input, useToast, useCommands, formatBytes, basename, t, tn } from '@rutba/office-ui';
 import { OPS, DEFAULT_ADJUSTMENTS, toCanvasPlan, isIdentity, constrainCrop, markToOperation, operationToMark, spotToOperation, spotInTarget, resizeTo } from '@rutba/imaging/pipeline';
 import { DEFAULT_PIXELS, NEUTRAL_LEVELS, CURVE_PRESETS, autoEnhance, histogram, isNeutral } from '@rutba/imaging/pixels';
 import { FORMATS, formatOf, underSize } from '@rutba/imaging/batch';
@@ -33,7 +33,7 @@ import { rectSelection, ellipseSelection, polygonSelection, combineSelection, in
 import { cloneOffset } from '@rutba/imaging/paint';
 import { AppFrame, useAppMenu, pickOpen, useFileDrop, useDirtyGuard } from '../shell.js';
 import { drawBase, drawMarks, MARK_FONTS } from './image/draw.js';
-import { DASHES, HEADS, markHit, FREE_BOX_TYPES, boxFractions } from './image/geometry.js';
+import { DASHES, HEADS, markHit, FREE_BOX_TYPES, boxFractions, zoomStep, viewScale, scrollToKeep, skewCorners } from './image/geometry.js';
 import { pixelsOff, toolOff } from '../imaging/work.js';
 import { ToolBar, OptionsBar, TOOLS, DEFAULT_OPTIONS, TOOLS_CSS } from './image/tools.js';
 import { ToolStage, TOOL_STAGE_CSS } from './image/tool-stage.js';
@@ -164,6 +164,11 @@ export default function ImageTool({ app, shell, boot }) {
   const [hist, setHist] = useState(null);
   const [resizing, setResizing] = useState(false);
   const [stage, setStage] = useState({ width: 0, height: 0 });
+  // The zoom: null fits the picture to the window; a number shows it at that part of its own size.
+  const [zoom, setZoom] = useState(null);
+  const zoomAnchor = useRef(null);
+  // The Rotate menu, open under its button: { x, y }.
+  const [rotateMenu, setRotateMenu] = useState(null);
   const [scale, setScale] = useState(1);
   // Typing on the canvas: the text layer whose words are being edited in place, whether
   // its words start selected (a new Text), and the undo step the spell of typing makes.
@@ -448,10 +453,13 @@ export default function ImageTool({ app, shell, boot }) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !image || !plan || !stage.width || layered) return;
-    const fitScale = Math.max(0.02, Math.min(1, (stage.width - 48) / plan.target.width, (stage.height - 48) / plan.target.height));
     const dpr = window.devicePixelRatio || 1;
+    const fitScale = viewScale(zoom, Math.max(0.02, Math.min(1, (stage.width - 48) / plan.target.width, (stage.height - 48) / plan.target.height)), plan.target.width, plan.target.height, dpr);
     const drawScale = fitScale * dpr;
     setScale(fitScale);
+    // Its size on the screen at once, so a zoom keeps the point under the pointer before the new frame is ready.
+    canvas.style.width = `${Math.round(plan.target.width * fitScale)}px`;
+    canvas.style.height = `${Math.round(plan.target.height * fitScale)}px`;
     const turn = ++drawn.current;
     const base = baseRef.current || (baseRef.current = document.createElement('canvas'));
     const ctx = drawBase(base, image, plan, drawScale, { readBack: true });
@@ -480,7 +488,7 @@ export default function ImageTool({ app, shell, boot }) {
       drawMarks(c, plan, draftOp ? [...plan.overlays, draftOp] : plan.overlays, drawScale);
       canvas.dataset.drawn = String(turn);
     })();
-  }, [image, plan, draftOp, stage, layered]);
+  }, [image, plan, draftOp, stage, layered, zoom]);
 
   const openFile = useCallback(async () => {
     const file = await pickOpen(shell, 'image');
@@ -923,8 +931,8 @@ export default function ImageTool({ app, shell, boot }) {
     const canvas = canvasRef.current;
     if (!layered || !canvas || !stage.width) return;
     const { width: W, height: H } = layered.size;
-    const fitScale = Math.max(0.02, Math.min(1, (stage.width - 48) / W, (stage.height - 48) / H));
     const dpr = window.devicePixelRatio || 1;
+    const fitScale = viewScale(zoom, Math.max(0.02, Math.min(1, (stage.width - 48) / W, (stage.height - 48) / H)), W, H, dpr);
     setScale(fitScale);
     // The layer being typed in is left out of the picture: its words are in the text box over it.
     const shown = typing && layered.patches.some((p) => p.id === typing.id) ? setLayer(layered, typing.id, { opacity: 0, keepEmpty: true }) : layered;
@@ -937,7 +945,54 @@ export default function ImageTool({ app, shell, boot }) {
     }
     setLayerPlan(painted);
     canvas.dataset.drawn = String(++drawn.current);
-  }, [layered, assetsTick, stage, draftOp, plan, assetsNow, typing]);
+  }, [layered, assetsTick, stage, draftOp, plan, assetsNow, typing, zoom]);
+
+  // A new picture opens fitted to the window.
+  useEffect(() => { setZoom(null); }, [image]);
+
+  /**
+   * Zoom to `next` (null to fit), keeping the picture's point under the
+   * pointer (or the middle of the view) where it is: the Magnifier, the
+   * status line's buttons, Ctrl and the wheel, Ctrl and + or -.
+   */
+  const zoomTo = useCallback((next, at = null) => {
+    const st = stageRef.current;
+    const cv = canvasRef.current;
+    if (st && cv && next) {
+      const sr = st.getBoundingClientRect();
+      const cr = cv.getBoundingClientRect();
+      const cx = at ? at.clientX : sr.left + sr.width / 2;
+      const cy = at ? at.clientY : sr.top + sr.height / 2;
+      zoomAnchor.current = { p: { x: (cx - cr.left) / scale, y: (cy - cr.top) / scale }, client: { x: cx - sr.left, y: cy - sr.top } };
+    } else zoomAnchor.current = null;
+    setZoom(next);
+  }, [scale]);
+  const zoomIn = useCallback((at) => zoomTo(zoomStep(scale, 1), at), [zoomTo, scale]);
+  const zoomOut = useCallback((at) => { const z = zoomStep(scale, -1); if (z) zoomTo(z, at); }, [zoomTo, scale]);
+  useEffect(() => {
+    const a = zoomAnchor.current;
+    const st = stageRef.current;
+    const cv = canvasRef.current;
+    if (!a || !st || !cv) return;
+    zoomAnchor.current = null;
+    const sr = st.getBoundingClientRect();
+    const cr = cv.getBoundingClientRect();
+    const to = scrollToKeep(a.p, scale, { x: cr.left - sr.left + st.scrollLeft, y: cr.top - sr.top + st.scrollTop }, a.client);
+    st.scrollLeft = to.left;
+    st.scrollTop = to.top;
+  }, [scale]);
+  // Ctrl and the wheel zoom the picture, not the window.
+  useEffect(() => {
+    const st = stageRef.current;
+    if (!st) return undefined;
+    const wheel = (e) => {
+      if (!e.ctrlKey || !(image || layeredRef.current)) return;
+      e.preventDefault();
+      if (e.deltaY < 0) zoomIn(e); else if (e.deltaY > 0) zoomOut(e);
+    };
+    st.addEventListener('wheel', wheel, { passive: false });
+    return () => st.removeEventListener('wheel', wheel);
+  }, [zoomIn, zoomOut, image]);
 
   /** The picture as layers: the Background made from it, the canvas its size. */
   const enterLayers = useCallback(() => {
@@ -1069,6 +1124,7 @@ export default function ImageTool({ app, shell, boot }) {
     layeredRef.current = doc;
     setLayered(doc);
     setSide('layers');
+    setZoom(null);
   }, [reset, clearLayers]);
 
   const onLayerChange = useCallback((id, change, _label, key) => {
@@ -1166,6 +1222,16 @@ export default function ImageTool({ app, shell, boot }) {
       setPins(null);
       setPtool('brush');
       setToolOpts((o) => ({ ...o, size: Math.max(1, markStyle.pencilWidth || 2), hardness: 100 }));
+      return;
+    }
+    // The Magnifier zooms; it needs no layers.
+    if (id === 'zoom') {
+      commitDraft();
+      setTyping(null);
+      setCrop(null);
+      setTool(null);
+      setPins(null);
+      setPtool('zoom');
       return;
     }
     // The Pencil is the Draw tab's: the marks stay editable on the picture, layers or none.
@@ -1551,6 +1617,38 @@ export default function ImageTool({ app, shell, boot }) {
     setSide('layers');
   }, [selectedPixels, editLayers]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /**
+   * Cut to Layer: what is selected taken off the chosen layer and put on a
+   * layer of its own above it, in the same place, with the Move tool, so a
+   * selection of any shape (the Lasso's too) is dragged away as in Paint.
+   */
+  const cutToLayer = useCallback(() => {
+    const from = chosenNow();
+    if (!from) { toast2(t('image.choose-layer-clear')); return; }
+    const c = selectedPixels();
+    if (!c) return;
+    clearSelection();
+    const d = layeredRef.current;
+    const np = paintLayer(d, { kind: 'copied' });
+    media.current.set(np.url, { img: c, width: c.width, height: c.height, bytes: null, name: np.url.split('/').pop(), version: 1 });
+    editLayers((x) => insertAbove(x, from.id, np));
+    setSelected([np.id]);
+    setPaintTo({ id: np.id, part: 'pixels' });
+    setSide('layers');
+    deselect();
+    setTool(null);
+    setPtool('move');
+  }, [selectedPixels, clearSelection, editLayers, deselect, toast2]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Crop to Selection: the canvas cut to the selection's box, everything on it kept where it was. */
+  const cropToSelection = useCallback(() => {
+    const b = selectionBounds(selectionRef.current);
+    if (!b || !layeredRef.current) return;
+    commitDraft();
+    editLayers((d) => reframe(d, { x: b.x, y: b.y, width: b.width, height: b.height }));
+    deselect();
+  }, [editLayers, commitDraft, deselect]);
+
   /** Copy with a selection: what is selected, cut to its box, and where it was, for Paste to put back in place. */
   const copySelection = useCallback(async () => {
     const c = selectedPixels();
@@ -1646,9 +1744,24 @@ export default function ImageTool({ app, shell, boot }) {
     editLayers((x) => setLayer(x, p.id, { corners: q.map(([cx, cy]) => [+(cx / W).toFixed(5), +(cy / H).toFixed(5)]), rot: 0 }), k);
   }, [editLayers, toolOpts.transform, selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Skew by degrees (Free Transform's boxes): the chosen picture's upright box leaned across and down, about its middle. */
+  const skewBy = useCallback((across, down) => {
+    const d = layeredRef.current;
+    const p = chosenNow();
+    if (!d || !p || isLocked(d, p.id)) return;
+    const bitmap = p.url === BACKGROUND ? bgRef.current : media.current.get(p.url);
+    if (!bitmap) return;
+    const { box, rot } = layerBox(d, p, bitmap);
+    const { width: W, height: H } = d.size;
+    const q = skewCorners(box, across, down, rot);
+    setToolOpts((o) => ({ ...o, skewX: across, skewY: down }));
+    editLayers((x) => setLayer(x, p.id, { corners: q.map(([cx, cy]) => [+(cx / W).toFixed(5), +(cy / H).toFixed(5)]), rot: 0 }), `skew:${p.id}:${Date.now()}`);
+  }, [editLayers, selected]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const resetTransform = useCallback(() => {
     const p = chosenNow();
     if (p?.corners) editLayers((x) => setLayer(x, p.id, { corners: undefined }));
+    setToolOpts((o) => (o.skewX || o.skewY ? { ...o, skewX: 0, skewY: 0 } : o));
   }, [editLayers, selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Perspective: the pins, at first a little inside the chosen picture's corners. */
@@ -2098,6 +2211,13 @@ export default function ImageTool({ app, shell, boot }) {
       'select.none': { label: t('image.deselect'), icon: 'deselect', key: 'Mod+D', when: () => Boolean(selection), run: deselect },
       'select.invert': { label: t('image.invert-the-selection'), icon: 'invertSelection', key: 'Mod+Shift+I', when: () => Boolean(selection), run: invertSel },
       'layer.viaCopy': { label: t('image.copy-to-layer'), icon: 'duplicate', key: 'Mod+J', when: () => Boolean(selection && layered), run: copyToLayer },
+      'layer.viaCut': { label: t('image.cut-to-layer'), icon: 'cut', key: 'Mod+Shift+J', when: () => Boolean(selection && layered), run: cutToLayer },
+      'select.crop': { label: t('image.crop-to-selection'), icon: 'crop', when: () => Boolean(selection && layered), run: cropToSelection },
+      'view.zoomIn': { label: t('common.zoom-in-2'), icon: 'zoomIn', key: 'Mod+Plus', when: () => hasResult, run: () => zoomIn(null) },
+      'view.zoomOut': { label: t('common.zoom-out-2'), icon: 'zoomOut', key: 'Mod+-', when: () => hasResult, run: () => zoomOut(null) },
+      'view.fit': { label: t('common.fit-to-window'), icon: 'maximize', key: 'Mod+0', when: () => hasResult, run: () => zoomTo(null) },
+      'view.actual': { label: t('pictures.actual-size'), icon: 'check', key: 'Mod+1', when: () => hasResult, run: () => zoomTo(1) },
+      'image.rotate180': { label: t('image.rotate-180-degrees'), icon: 'rotate', when: () => Boolean(image), run: () => addOp({ op: OPS.rotate, degrees: 180 }) },
       'selection.clear': { label: t('image.delete-inside'), icon: 'trash', key: 'Delete', when: () => Boolean(selection && layered && !draft && !crop), run: clearSelection },
       'colours.swap': { label: t('image.swap-the-colours'), icon: 'swap', key: 'x', when: () => hasResult, run: () => setToolOpts((o) => ({ ...o, colour: o.colour2, colour2: o.colour })) },
       'brush.smaller': { label: t('image.smaller-brush'), key: '[', when: () => hasResult, run: () => setToolOpts((o) => ({ ...o, size: Math.max(1, Math.round(o.size / 1.25)) })) },
@@ -2118,7 +2238,8 @@ export default function ImageTool({ app, shell, boot }) {
       'image.textLanguages': { label: t('common.text-languages'), icon: 'globe', run: () => pictureText.setAsking(true) },
     }),
     [openFile, exportPicture, startPrint, undo, redo, reset, copy, paste, commitDraft, draft, crop, tool, addOp, editFor, layered, putBack, saveProject, saveProjectAs, newPicture, hasResult, selected, removeChosen, editLayers,
-      selection, selectAllNow, deselect, invertSel, copyToLayer, clearSelection, copySelection, pickTool, ptool, pictureText, textKey, renderResult]
+      selection, selectAllNow, deselect, invertSel, copyToLayer, clearSelection, copySelection, pickTool, ptool, pictureText, textKey, renderResult,
+      cutToLayer, cropToSelection, zoomIn, zoomOut, zoomTo, image]
   );
 
   useCommands(commands, [image, plan, draft, crop, tool, layered, selected, editFor, hasResult]);
@@ -2286,6 +2407,35 @@ export default function ImageTool({ app, shell, boot }) {
               <Button icon="flip" label={t('common.flip-horizontal-2')} disabled={!image} onClick={() => commands['image.flipX'].run()} />
               <Button icon="flipVertical" label={t('common.flip-vertical')} disabled={!image} onClick={() => commands['image.flipY'].run()} />
             </Rows>
+            {/* Every turn and flip in one menu, as Paint's Rotate. */}
+            <Button
+              tall
+              icon="chevronDown"
+              label={t('common.more')}
+              title={t('image.rotate-flip-every')}
+              disabled={!image}
+              aria-haspopup="menu"
+              aria-expanded={Boolean(rotateMenu)}
+              data-role="rotate-menu"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => { if (rotateMenu) { setRotateMenu(null); return; } const r = e.currentTarget.getBoundingClientRect(); setRotateMenu({ x: r.left, y: r.bottom + 2 }); }}
+            />
+            {rotateMenu ? (
+              <Menu
+                x={rotateMenu.x}
+                y={rotateMenu.y}
+                label={t('common.rotate-and')}
+                onClose={() => setRotateMenu(null)}
+                items={[
+                  { label: t('common.rotate-right-2'), icon: 'rotate', key: 'Ctrl+R', run: () => commands['image.rotateRight'].run() },
+                  { label: t('common.rotate-left-2'), icon: 'rotateLeft', run: () => commands['image.rotateLeft'].run() },
+                  { label: t('image.rotate-180-degrees'), icon: 'rotate', run: () => commands['image.rotate180'].run() },
+                  '-',
+                  { label: t('image.flip-horizontally'), icon: 'flip', run: () => commands['image.flipX'].run() },
+                  { label: t('image.flip-vertically'), icon: 'flipVertical', run: () => commands['image.flipY'].run() },
+                ]}
+              />
+            ) : null}
           </Group>
           <Group label={t('image.straighten')}>
             <div className="im-straighten">
@@ -2648,6 +2798,13 @@ export default function ImageTool({ app, shell, boot }) {
           {draft && draft.shape !== 'text' && markIsSomething(draft) ? (() => { const b = markBox(draft); return <Chip>{t('image.mark-width-height', { width: Math.round(b.width), height: Math.round(b.height) })}</Chip>; })() : null}
           {selection ? (() => { const b = selectionBounds(selection); return b ? <Chip>{t('image.selection-width-height', { width: b.width, height: b.height })}</Chip> : null; })() : null}
           {scoped ? <Chip>{t('image.adjust-filters-work')}</Chip> : null}
+          {hasResult ? (
+            <span className="im-zoom-ctl" data-role="zoom">
+              <Button icon="zoomOut" title={t('common.zoom-out-2')} onClick={() => zoomOut(null)} data-role="zoom-out" />
+              <Button label={zoom ? `${Math.round(scale * 100)}%` : t('common.fit')} title={t('image.fit-picture-window')} onClick={() => zoomTo(zoom ? null : 1)} data-role="zoom-value" />
+              <Button icon="zoomIn" title={t('common.zoom-in-2')} onClick={() => zoomIn(null)} data-role="zoom-in" />
+            </span>
+          ) : null}
           {image ? <Chip>{t('image.width-height-source', { width: image.naturalWidth, height: image.naturalHeight })}</Chip> : null}
           {layered ? <Chip>{t('image.width-height-canvas', { width: layered.size.width, height: layered.size.height })}</Chip> : size ? <Chip>{t('image.width-height-result', { width: size.width, height: size.height })}</Chip> : null}
           {layered ? <Chip>{tn(layered.patches.filter((p) => !isGroup(p)).length, 'image.count-layer')}</Chip> : null}
@@ -2698,8 +2855,10 @@ export default function ImageTool({ app, shell, boot }) {
                 options={toolOpts}
                 onOptions={opt}
                 act={{
-                  selectAll: selectAllNow, deselect, invert: invertSel, reshape: reshapeSel, copyToLayer, fillSelection, clearSelection,
+                  selectAll: selectAllNow, deselect, invert: invertSel, reshape: reshapeSel, copyToLayer, cutToLayer, cropToSelection, fillSelection, clearSelection,
                   resetTransform, done: () => setPtool('move'), straighten: straightenNow, resetPins: () => setPins(null), sizeBox,
+                  skew: skewBy,
+                  zoomIn: () => zoomIn(null), zoomOut: () => zoomOut(null), zoomFit: () => zoomTo(null), zoomActual: () => zoomTo(1),
                 }}
                 state={{ box: boxNow, selection, source: cloneSrc, target: paintNote, canTransform: Boolean(layered && chosen && quadOf(layered, chosen)), transformed: Boolean(chosen?.corners) }}
               />
@@ -2707,10 +2866,18 @@ export default function ImageTool({ app, shell, boot }) {
             <div className="im-stage" ref={stageRef} onMouseMove={showPointer} onMouseLeave={showPointer}>
               <div className="im-canvas-wrap" data-result={resultSize ? `${resultSize.width}x${resultSize.height}` : ''} data-layers={layered ? layered.patches.length : 0}>
                 <canvas ref={canvasRef} className="im-canvas" />
+                {ptool === 'zoom' && !tool && !crop && hasResult ? (
+                  <div
+                    className="im-zoom-layer"
+                    data-role="magnifier"
+                    onMouseDown={(e) => { e.preventDefault(); if (e.button === 2 || (e.button === 0 && e.altKey)) zoomOut(e); else if (e.button === 0) zoomIn(e); }}
+                    onContextMenu={(e) => e.preventDefault()}
+                  />
+                ) : null}
                 {layered && selection ? (
                   <SelectionAnts selection={selection} size={layered.size} width={Math.round(layered.size.width * scale)} height={Math.round(layered.size.height * scale)} bounds={selectionBounds(selection)} />
                 ) : null}
-                {layered && !crop && !tool && ptool !== 'move' ? (
+                {layered && !crop && !tool && ptool !== 'move' && ptool !== 'zoom' ? (
                   <ToolStage
                     tool={ptool}
                     size={layered.size}
@@ -3102,7 +3269,10 @@ function CropBox({ crop, plan, onChange }) {
 }
 
 const CSS = `
-.im-stage { flex: 1; min-height: 0; display: grid; place-items: center; background: var(--sunken); padding: 24px; overflow: auto; }
+.im-stage { flex: 1; min-height: 0; display: grid; place-items: safe center; background: var(--sunken); padding: 24px; overflow: auto; }
+.im-zoom-layer { position: absolute; inset: 0; cursor: zoom-in; }
+.im-zoom-ctl { display: inline-flex; align-items: center; gap: 2px; }
+.im-zoom-ctl .im-zoom-value { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
 .im-canvas-wrap { position: relative; line-height: 0; }
 .im-canvas { display: block; box-shadow: var(--shadow-2); background:
   repeating-conic-gradient(#e9e9ec 0% 25%, #ffffff 0% 50%) 50% / 16px 16px; }

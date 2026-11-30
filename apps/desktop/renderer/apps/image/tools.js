@@ -30,6 +30,8 @@ export const TOOLS = [
   '-',
   { id: 'transform', icon: 'transform', key: 't', label: t('image.tools.free-transform'), tip: t('image.tools.free-transform-t') },
   { id: 'perspective', icon: 'perspective', label: t('image.tools.perspective'), tip: t('image.tools.perspective-set-four') },
+  '-',
+  { id: 'zoom', icon: 'zoomIn', key: 'z', label: t('image.tools.magnifier'), tip: t('image.tools.magnifier-z-click') },
 ];
 
 export const TOOL_BY_ID = Object.fromEntries(TOOLS.filter((x) => x !== '-').map((x) => [x.id, x]));
@@ -194,6 +196,8 @@ export function OptionsBar({ tool, options: o, onOptions: set, act, state }) {
       {modify && state.selection ? <Menu x={modify.x} y={modify.y} items={modifyItems} onClose={() => setModify(null)} /> : null}
       <Sep />
       <Button icon="duplicate" title={t('image.tools.copy-layer-ctrl')} disabled={!state.selection} onClick={act.copyToLayer} data-role="copy-to-layer" />
+      <Button icon="cut" title={t('image.tools.cut-layer-ctrl')} disabled={!state.selection} onClick={act.cutToLayer} data-role="cut-to-layer" />
+      <Button icon="crop" title={t('image.tools.crop-selection-cut')} disabled={!state.selection} onClick={act.cropToSelection} data-role="crop-to-selection" />
       <Button icon="bucket" title={t('image.tools.fill-selection-painted')} disabled={!state.selection} onClick={act.fillSelection} data-role="fill-selection" />
       <Button icon="trash" title={t('image.tools.delete-del-selected')} disabled={!state.selection} onClick={act.clearSelection} data-role="clear-selection" />
     </>
@@ -298,10 +302,24 @@ export function OptionsBar({ tool, options: o, onOptions: set, act, state }) {
           ]}
         />
         <Sep />
+        <NumBox label={t('image.tools.skew-across')} value={o.skewX || 0} unit="°" role="skew-x" min={-80} max={80} onChange={(v) => act.skew?.(v, o.skewY || 0)} tip={t('image.tools.lean-picture-sideways')} />
+        <NumBox label={t('image.tools.skew-down')} value={o.skewY || 0} unit="°" role="skew-y" min={-80} max={80} onChange={(v) => act.skew?.(o.skewX || 0, v)} tip={t('image.tools.lean-picture-down')} />
+        <Sep />
         <Button icon="refresh" label={t('common.reset')} title={t('image.tools.reset-picture-back')} disabled={!state.transformed} onClick={act.resetTransform} data-role="reset-transform" />
         <Button icon="check" label={t('common.done')} title={t('image.tools.done-put-tool')} onClick={act.done} data-role="transform-done" />
       </>
     ) : <span className="im-opt-note">{t('image.tools.choose-picture-paint')}</span>;
+  } else if (tool === 'zoom') {
+    body = (
+      <>
+        <span className="im-opt-note">{t('image.tools.click-zoom-click')}</span>
+        <Sep />
+        <Button icon="zoomOut" title={t('common.zoom-out-2')} onClick={() => act.zoomOut?.()} data-role="opt-zoom-out" />
+        <Button icon="zoomIn" title={t('common.zoom-in-2')} onClick={() => act.zoomIn?.()} data-role="opt-zoom-in" />
+        <Button label={t('common.fit')} title={t('common.fit-to-window')} onClick={() => act.zoomFit?.()} data-role="opt-zoom-fit" />
+        <Button label={t('pictures.actual-size')} title={t('image.tools.every-pixel-picture')} onClick={() => act.zoomActual?.()} data-role="opt-zoom-actual" />
+      </>
+    );
   } else if (tool === 'perspective') {
     body = state.canTransform ? (
       <>
