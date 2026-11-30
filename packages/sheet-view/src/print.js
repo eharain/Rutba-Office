@@ -289,6 +289,60 @@ function running(text, context) {
   return ['L', 'C', 'R'].map((k) => `<span class="part ${k.toLowerCase()}">${fields(parts[k], context)}</span>`).join('');
 }
 
+/** Height of the row of column letters, when headings are printed. */
+const HEADING_ROW = 20;
+/** Width of the column of row numbers, when headings are printed. */
+const HEADING_COL = 34;
+
+/**
+ * A slicer on paper: its caption and its buttons, the chosen ones shaded,
+ * as the window draws the panel (B86).
+ */
+function slicerHtml(slicer, { width, height }) {
+  const columns = Math.max(1, Number(slicer.columns) || 1);
+  const rowHeight = Math.max(18, Number(slicer.rowHeightPx) || 26);
+  const caption = slicer.showCaption === false ? '' : `<div class="caption">${esc(slicer.caption ?? slicer.name)}</div>`;
+  const items = (slicer.items ?? []).map((item) => {
+    const look = item.selected ? 'on' : 'off';
+    return `<div class="item ${look}${item.hasData === false ? ' empty' : ''}" style="height:${rowHeight - 4}px">${esc(item.label)}</div>`;
+  }).join('');
+  return `<div class="slicer" style="width:${width}px;height:${height}px">${caption}<div class="items" style="grid-template-columns:repeat(${columns},1fr)">${items}</div></div>`;
+}
+
+/** One drawing at its place on the sheet, less where the page starts. */
+function drawingHtml(d, left, top) {
+  const at = `left:${d.x - left}px;top:${d.y - top}px;width:${d.width}px;height:${d.height}px`;
+  if (d.slicer) return `<div class="drawing" style="${at}">${slicerHtml(d.slicer, d)}</div>`;
+  if (d.members) {
+    const turn = [d.rot ? `rotate(${d.rot}deg)` : '', d.flipH ? 'scaleX(-1)' : '', d.flipV ? 'scaleY(-1)' : ''].filter(Boolean).join(' ');
+    const members = d.members
+      .filter((m) => m.svg)
+      .map((m) => `<div class="drawing" style="left:${m.x}px;top:${m.y}px;width:${m.width}px;height:${m.height}px">${m.svg}</div>`)
+      .join('');
+    return `<div class="drawing" style="${at}${turn ? `;transform:${turn}` : ''}">${members}</div>`;
+  }
+  return d.svg ? `<div class="drawing" style="${at}">${d.svg}</div>` : '';
+}
+
+/**
+ * The drawings that fall on a page, over its cells and cut at its edges, as
+ * Excel prints a chart that crosses a page break in two parts (B86). Placed
+ * on the sheet's own pixels and shrunk with the page's scale, so a chart
+ * keeps its place over the cells it was drawn on.
+ */
+function drawingsOnPage(drawings, { geo, page, scale, headings }) {
+  if (!drawings.length || !page.cols.length || !page.rows.length) return '';
+  const left = geo.colOffset(page.cols[0].index);
+  const top = geo.rowOffset(page.rows[0].index);
+  const width = page.cols.reduce((n, c) => n + c.size, 0);
+  const height = page.rows.reduce((n, r) => n + r.size, 0);
+  const on = drawings.filter((d) => d.x < left + width && d.x + d.width > left && d.y < top + height && d.y + d.height > top);
+  if (!on.length) return '';
+  const titles = page.titleRows.reduce((n, r) => n + Math.round(r.size * scale), 0);
+  const box = `left:${headings ? HEADING_COL : 0}px;top:${(headings ? HEADING_ROW : 0) + titles}px;width:${Math.round(width * scale)}px;height:${Math.round(height * scale)}px`;
+  return `<div class="drawings" style="${box}"><div class="scaled" style="transform:scale(${scale})">${on.map((d) => drawingHtml(d, left, top)).join('')}</div></div>`;
+}
+
 const COLUMN_NAME = (index) => {
   let n = index + 1;
   let out = '';
@@ -307,6 +361,9 @@ const COLUMN_NAME = (index) => {
  * sheet, or a named list — a workbook printed whole is one document with the
  * pages in tab order.
  */
+/** The cells in use, and as far as the sheet's drawings reach (B86). */
+const printedBounds = (view, name) => (typeof view.printedBounds === 'function' ? view.printedBounds(name) : view.calc.usedBounds(name));
+
 /** The sheets a print is of: every one, the ones named, or the one shown. */
 const sheetsWanted = (view, options) => (options.sheets === 'all' ? view.sheetNames() : Array.isArray(options.sheets) && options.sheets.length ? options.sheets : [view.activeSheet]);
 
@@ -328,7 +385,7 @@ export function chooseOrientation(view, options = {}) {
     let across = 0;
     let scale = 1;
     for (const name of names) {
-      const bounds = view.calc.usedBounds(name);
+      const bounds = printedBounds(view, name);
       const range = area || { top: 0, left: 0, bottom: bounds.maxRow, right: bounds.maxCol };
       const plan = planBands({ geo: view.geometry.get(name), range, setup });
       pages += plan.colBands.length * plan.rowBands.length;
@@ -357,14 +414,16 @@ export function printHtml(view, given = {}) {
   const plans = [];
   for (const name of wanted) {
     view.activeSheet = name;
-    const bounds = view.calc.usedBounds(name);
+    const bounds = printedBounds(view, name);
     const area = parseArea(setup.area);
     const range = area || { top: 0, left: 0, bottom: bounds.maxRow, right: bounds.maxCol };
-    plans.push({ name, plan: paginate({ geo: view.geometry.get(name), range, setup }), range });
+    // Charts, shapes, pictures and slicers go on the paper too (B86).
+    const drawings = typeof view.drawingsToPrint === 'function' ? view.drawingsToPrint(name) : [];
+    plans.push({ name, plan: paginate({ geo: view.geometry.get(name), range, setup }), range, drawings });
   }
   const totalPages = plans.reduce((n, p) => n + p.plan.pages.length, 0);
 
-  for (const { name, plan } of plans) {
+  for (const { name, plan, drawings } of plans) {
     view.activeSheet = name;
     for (const page of plan.pages) {
       pageNumber += 1;
@@ -400,13 +459,15 @@ export function printHtml(view, given = {}) {
         })
         .join('');
       const headings = setup.headings
-        ? `<tr class="ch"><th class="rh"></th>${page.cols.map((c) => `<th>${COLUMN_NAME(c.index)}</th>`).join('')}</tr>`
+        ? `<tr class="ch" style="height:${HEADING_ROW}px"><th class="rh"></th>${page.cols.map((c) => `<th>${COLUMN_NAME(c.index)}</th>`).join('')}</tr>`
         : '';
       const context = { page: pageNumber, pages: totalPages, sheet: name, file, date };
       sections.push(
         `<section class="page${setup.centre.horizontal ? ' centre-h' : ''}${setup.centre.vertical ? ' centre-v' : ''}">` +
           (setup.header ? `<div class="running head">${running(setup.header, context)}</div>` : '') +
-          `<div class="grid"><table><colgroup>${setup.headings ? '<col style="width:34px">' : ''}${widths}</colgroup>${headings}${body}</table></div>` +
+          `<div class="grid"><table><colgroup>${setup.headings ? `<col style="width:${HEADING_COL}px">` : ''}${widths}</colgroup>${headings}${body}</table>` +
+            drawingsOnPage(drawings, { geo: view.geometry.get(name), page, scale: plan.scale, headings: setup.headings }) +
+            '</div>' +
           (setup.footer ? `<div class="running foot">${running(setup.footer, context)}</div>` : '') +
           '</section>'
       );
@@ -428,7 +489,18 @@ export function printHtml(view, given = {}) {
   .page:last-child { break-after: auto; }
   .page.centre-h .grid { align-self: center; }
   .page.centre-v { justify-content: center; }
-  .grid { overflow: hidden; }
+  .grid { overflow: hidden; position: relative; }
+  .drawings { position: absolute; overflow: hidden; }
+  .drawings .scaled { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .drawing { position: absolute; }
+  .drawing > svg { display: block; width: 100%; height: 100%; }
+  .slicer { box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: #fff; border: 1px solid #bfbfbf; font: 9pt Calibri, Arial, sans-serif; overflow: hidden; }
+  .slicer .caption { font-weight: 700; color: #333; }
+  .slicer .items { display: grid; gap: 4px; }
+  .slicer .item { box-sizing: border-box; display: flex; align-items: center; padding: 0 6px; border: 1px solid #bfbfbf; white-space: nowrap; overflow: hidden; }
+  .slicer .item.on { background: #dde8f5; border-color: #8eb4e3; }
+  .slicer .item.off { background: #fff; color: #555; }
+  .slicer .item.empty { color: #a6a6a6; }
   table { border-collapse: collapse; table-layout: fixed; }
   td, th { padding: 0 3px; overflow: hidden; text-overflow: clip; vertical-align: bottom; font-weight: inherit; }
   .ch th, th.rh { background: #f2f2f2; border: 1px solid #b7b7b7; font: 9pt Calibri, Arial, sans-serif; text-align: center; color: #333; }
@@ -632,7 +704,7 @@ export function printSummary(view, given = {}) {
   let pages = 0;
   const per = [];
   for (const name of names) {
-    const bounds = view.calc.usedBounds(name);
+    const bounds = printedBounds(view, name);
     const area = parseArea(setup.area);
     const range = area || { top: 0, left: 0, bottom: bounds.maxRow, right: bounds.maxCol };
     const plan = paginate({ geo: view.geometry.get(name), range, setup });

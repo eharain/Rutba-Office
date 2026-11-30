@@ -835,6 +835,118 @@ export class SheetView {
   }
 
   /**
+   * What a drawing shows, drawn at a size: a chart, shape, picture, equation
+   * or group as SVG, a slicer as the state its panel draws, or why it is not
+   * drawn. The grid draws it in the window's mode; a print draws it on white
+   * paper (B86).
+   */
+  _drawingFace(d, width, height, { mode = this.mode, palette = this._themeAccents() } = {}) {
+    let svg = null;
+    let unsupported = null;
+    let slicer = null;
+    let members = null;
+    const box = { x: 0, y: 0, width, height };
+    try {
+      if (d.kind === 'slicer') {
+        // A slicer is a panel of buttons the window draws itself, from
+        // the state its table or pivot is in now.
+        slicer = this.slicerState(d.slicerName) ?? { name: d.slicerName, caption: d.slicerName, items: [], broken: 'its slicer part is missing' };
+      } else if (d.spec) {
+        svg = renderSvg(buildChart({ ...this._liveChartSpec(d), width, height, mode, palette, asWritten: true }));
+      } else if (d.kind === 'equation' && d.omml) {
+        svg = equationSvg(d.omml, { width, height, sizePt: d.sizePt, dark: mode === 'dark', title: d.name ?? 'Equation' });
+      } else if (d.descriptor?.kind === 'shape') {
+        svg = renderSvg(scene({
+          width, height, mode, background: 'none',
+          title: d.name ?? 'Shape',
+          children: [buildShape(d.descriptor, box, { mode, palette })],
+        }));
+      } else if (d.descriptor?.kind === 'picture' && d.descriptor.href) {
+        svg = renderSvg(scene({
+          width, height, mode, background: 'none',
+          title: d.name ?? 'Picture',
+          children: [buildPicture(d.descriptor, box)],
+        }));
+      } else if (d.descriptor?.kind === 'group') {
+        // A group's members, each laid out in the group's box by its place
+        // in the group's own space, and drawn as it would be on its own.
+        members = d.descriptor.children.map((c, i) => {
+          // A line may have no width or no height: it is drawn in a box a
+          // stroke wider all round, so its stroke is not cut away.
+          const pad = c.kind === 'shape' && /^(line|straightConnector\d*)$/.test(c.descriptor?.geometry || '') ? 3 : 0;
+          const w = Math.round(c.frac.w * width);
+          const h = Math.round(c.frac.h * height);
+          const b = {
+            x: Math.round(c.frac.x * width) - pad, y: Math.round(c.frac.y * height) - pad,
+            width: Math.max(1, w) + 2 * pad, height: Math.max(1, h) + 2 * pad,
+          };
+          const own = pad ? { x: pad, y: pad, width: w, height: h } : { x: 0, y: 0, width: b.width, height: b.height };
+          let child = null;
+          if (c.kind === 'chart' && c.spec) child = renderSvg(buildChart({ ...c.spec, width: b.width, height: b.height, mode, palette, asWritten: true }));
+          else if (c.kind === 'shape' && c.descriptor) child = renderSvg(scene({ width: b.width, height: b.height, mode, background: 'none', title: c.name ?? 'Shape', children: [buildShape(c.descriptor, own, { mode, palette })] }));
+          else if (c.kind === 'image' && c.descriptor?.href) child = renderSvg(scene({ width: b.width, height: b.height, mode, background: 'none', title: c.name ?? 'Picture', children: [buildPicture(c.descriptor, own)] }));
+          return { key: i, ...b, svg: child, kind: c.kind };
+        });
+      } else {
+        unsupported = d.kind === 'chart'
+          ? 'this chart could not be read'
+          : d.kind === 'image'
+            ? 'this picture could not be loaded'
+            : 'a ' + d.kind + ' is preserved but not yet drawn';
+      }
+    } catch (e) {
+      unsupported = e.message;
+    }
+    return { svg, unsupported, slicer, members };
+  }
+
+  /**
+   * The cells a print with no print area covers: those in use, and on as
+   * far as any drawing on the sheet reaches, as in Excel, so a chart beside
+   * the data is printed with it (B86).
+   */
+  printedBounds(sheetName = this.activeSheet) {
+    const used = this.calc.usedBounds(sheetName);
+    const geo = this.geometry.get(sheetName);
+    let { maxRow, maxCol } = used;
+    for (const d of geo ? (this.drawings.get(sheetName) ?? []) : []) {
+      if (d.hidden) continue;
+      const b = this._drawingBox(d, geo);
+      if (b.width <= 0 || b.height <= 0) continue;
+      maxRow = Math.max(maxRow, geo.rowAt(b.y + b.height - 1));
+      maxCol = Math.max(maxCol, geo.colAt(b.x + b.width - 1));
+    }
+    return { ...used, maxRow, maxCol };
+  }
+
+  /**
+   * The drawings a print carries over the cells (B86): every chart, shape,
+   * picture, equation, group and slicer on a sheet that is not hidden, where
+   * it sits on the sheet and drawn for paper. In 2.28.0 a print and a Save
+   * as PDF were of the cells alone.
+   */
+  drawingsToPrint(sheetName = this.activeSheet) {
+    const was = this.activeSheet;
+    this.activeSheet = sheetName;
+    try {
+      const geo = this.geometry.get(sheetName);
+      const palette = this._themeAccents();
+      return (this.drawings.get(sheetName) ?? []).filter((d) => !d.hidden).map((d) => {
+        const { x, y, width, height } = this._drawingBox(d, geo);
+        const face = this._drawingFace(d, width, height, { mode: 'light', palette });
+        return {
+          kind: d.kind, name: d.kind === 'slicer' ? d.slicerName : (d.name ?? null), x, y, width, height, ...face,
+          rot: d.descriptor?.kind === 'group' ? (d.descriptor?.rotation ?? 0) : 0,
+          flipH: d.descriptor?.kind === 'group' && Boolean(d.descriptor?.flipH),
+          flipV: d.descriptor?.kind === 'group' && Boolean(d.descriptor?.flipV),
+        };
+      });
+    } finally {
+      this.activeSheet = was;
+    }
+  }
+
+  /**
    * Where a drawing sits on the sheet, in pixels: its top-left from the
    * anchor's `from` marker, its size from the `to` marker (a two-cell
    * anchor resizes with its cells) or its own extent.
@@ -1573,62 +1685,7 @@ export class SheetView {
         return null;
       }
 
-      let svg = null;
-      let unsupported = null;
-      let slicer = null;
-      let members = null;
-      const box = { x: 0, y: 0, width, height };
-      try {
-        if (d.kind === 'slicer') {
-          // A slicer is a panel of buttons the window draws itself, from
-          // the state its table or pivot is in now.
-          slicer = this.slicerState(d.slicerName) ?? { name: d.slicerName, caption: d.slicerName, items: [], broken: 'its slicer part is missing' };
-        } else if (d.spec) {
-          svg = renderSvg(buildChart({ ...this._liveChartSpec(d), width, height, mode: this.mode, palette, asWritten: true }));
-        } else if (d.kind === 'equation' && d.omml) {
-          svg = equationSvg(d.omml, { width, height, sizePt: d.sizePt, dark: this.mode === 'dark', title: d.name ?? 'Equation' });
-        } else if (d.descriptor?.kind === 'shape') {
-          svg = renderSvg(scene({
-            width, height, mode: this.mode, background: 'none',
-            title: d.name ?? 'Shape',
-            children: [buildShape(d.descriptor, box, { mode: this.mode, palette })],
-          }));
-        } else if (d.descriptor?.kind === 'picture' && d.descriptor.href) {
-          svg = renderSvg(scene({
-            width, height, mode: this.mode, background: 'none',
-            title: d.name ?? 'Picture',
-            children: [buildPicture(d.descriptor, box)],
-          }));
-        } else if (d.descriptor?.kind === 'group') {
-          // A group's members, each laid out in the group's box by its place
-          // in the group's own space, and drawn as it would be on its own.
-          members = d.descriptor.children.map((c, i) => {
-            // A line may have no width or no height: it is drawn in a box a
-            // stroke wider all round, so its stroke is not cut away.
-            const pad = c.kind === 'shape' && /^(line|straightConnector\d*)$/.test(c.descriptor?.geometry || '') ? 3 : 0;
-            const w = Math.round(c.frac.w * width);
-            const h = Math.round(c.frac.h * height);
-            const b = {
-              x: Math.round(c.frac.x * width) - pad, y: Math.round(c.frac.y * height) - pad,
-              width: Math.max(1, w) + 2 * pad, height: Math.max(1, h) + 2 * pad,
-            };
-            const own = pad ? { x: pad, y: pad, width: w, height: h } : { x: 0, y: 0, width: b.width, height: b.height };
-            let child = null;
-            if (c.kind === 'chart' && c.spec) child = renderSvg(buildChart({ ...c.spec, width: b.width, height: b.height, mode: this.mode, palette, asWritten: true }));
-            else if (c.kind === 'shape' && c.descriptor) child = renderSvg(scene({ width: b.width, height: b.height, mode: this.mode, background: 'none', title: c.name ?? 'Shape', children: [buildShape(c.descriptor, own, { mode: this.mode, palette })] }));
-            else if (c.kind === 'image' && c.descriptor?.href) child = renderSvg(scene({ width: b.width, height: b.height, mode: this.mode, background: 'none', title: c.name ?? 'Picture', children: [buildPicture(c.descriptor, own)] }));
-            return { key: i, ...b, svg: child, kind: c.kind };
-          });
-        } else {
-          unsupported = d.kind === 'chart'
-            ? 'this chart could not be read'
-            : d.kind === 'image'
-              ? 'this picture could not be loaded'
-              : 'a ' + d.kind + ' is preserved but not yet drawn';
-        }
-      } catch (e) {
-        unsupported = e.message;
-      }
+      const { svg, unsupported, slicer, members } = this._drawingFace(d, width, height, { mode: this.mode, palette });
       return {
         // Its place among the sheet's drawings, which Alt Text names it by.
         id: d.id, index: d.index, kind: d.kind, name: d.name, x, y, width, height, svg, unsupported,
@@ -8351,7 +8408,7 @@ export class SheetView {
     const sheet = this.activeSheet;
     const geo = this.geo;
     const setup = this._pagedSetup(sheet);
-    const bounds = this.calc.usedBounds(sheet);
+    const bounds = this.printedBounds(sheet);
     const printRange = parseArea(setup.area) || { top: 0, left: 0, bottom: bounds.maxRow, right: bounds.maxCol };
     const ext = this._plExtent?.sheet === sheet ? this._plExtent : { rows: 0, cols: 0 };
     const rowsTo = Math.min(MAX_ROWS - 1, Math.max(printRange.bottom + 60, this.selection.range.bottom + 60, ext.rows, 199));
@@ -8388,7 +8445,7 @@ export class SheetView {
     const sheet = this.activeSheet;
     const geo = this.geo;
     const setup = this._pagedSetup(sheet);
-    const bounds = this.calc.usedBounds(sheet);
+    const bounds = this.printedBounds(sheet);
     const range = parseArea(setup.area) || { top: 0, left: 0, bottom: bounds.maxRow, right: bounds.maxCol };
     // The plan is arithmetic over every row of the printed range; it is
     // kept until the setup, the range or a size changes, so a scroll step
