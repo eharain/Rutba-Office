@@ -37,40 +37,63 @@ const COLOURS = ['#ffffff', '#111111', '#ffc107', '#e2445c', '#2bb673', '#3b82f6
 
 const round = (n, k = 100) => Math.round(n * k) / k;
 
-/** A number box in seconds. */
+/** A number box with its unit written after it (B11: numbers had none). */
+function Unit({ unit, children }) {
+  return (
+    <span className="vd-num-unit">
+      {children}
+      <span className="vd-unit" aria-hidden="true">{unit}</span>
+    </span>
+  );
+}
+
+/** A number box in seconds, held between its least and its most. */
 function Seconds({ value, onChange, min = 0, max, step = 0.1, className }) {
   return (
-    <input
-      className={`rw-input vd-num${className ? ` ${className}` : ''}`}
-      type="number"
-      min={min}
-      max={max}
-      step={step}
-      value={round(value)}
-      onChange={(e) => {
-        const v = Number(e.target.value);
-        if (Number.isFinite(v)) onChange(v);
-      }}
-    />
+    <Unit unit={t('common.seconds')}>
+      <input
+        className={`rw-input vd-num${className ? ` ${className}` : ''}`}
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={round(value)}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          if (Number.isFinite(v)) onChange(Math.max(min, max === undefined ? v : Math.min(max, v)));
+        }}
+      />
+    </Unit>
   );
 }
 
 /** A fraction of the frame shown and typed as a percentage. */
 function Percent({ value, onChange, min = -100, max = 200, className }) {
   return (
-    <input
-      className={`rw-input vd-num${className ? ` ${className}` : ''}`}
-      type="number"
-      min={min}
-      max={max}
-      step={0.5}
-      value={Math.round((value ?? 0) * 1000) / 10}
-      onChange={(e) => {
-        const v = Number(e.target.value);
-        if (Number.isFinite(v)) onChange(Math.max(min, Math.min(max, v)) / 100);
-      }}
-    />
+    <Unit unit="%">
+      <input
+        className={`rw-input vd-num${className ? ` ${className}` : ''}`}
+        type="number"
+        min={min}
+        max={max}
+        step={0.5}
+        value={Math.round((value ?? 0) * 1000) / 10}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          if (Number.isFinite(v)) onChange(Math.max(min, Math.min(max, v)) / 100);
+        }}
+      />
+    </Unit>
   );
+}
+
+/** A colour slider's value as a change: signed, a percentage, exposure in stops (EV). */
+export function adjustValue(key, x) {
+  const n = Number(x) || 0;
+  const sign = n > 0 ? '+' : n < 0 ? '-' : '';
+  // words-ok: EV is the unit of exposure
+  if (key === 'exposure') return `${sign}${Math.abs(n).toFixed(2)} EV`;
+  return `${sign}${Math.round(Math.abs(n) * 100)}%`;
 }
 
 const BLEND_MODES = () => [
@@ -124,18 +147,20 @@ function PlacementProps({ clip, set, aspect }) {
             </Row>
           ) : null}
           {clip.type === 'qr' ? null : <Row label={t('common.angle')}>
-            <input
-              className="rw-input vd-num vd-rot"
-              type="number"
-              min={-180}
-              max={180}
-              step={1}
-              value={Math.round((clip.rot || 0) * 10) / 10}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v)) set(t('common.rotate'), { rot: (((v % 360) + 540) % 360) - 180 }, `rot-${clip.id}`);
-              }}
-            />
+            <Unit unit="°">
+              <input
+                className="rw-input vd-num vd-rot"
+                type="number"
+                min={-180}
+                max={180}
+                step={1}
+                value={Math.round((clip.rot || 0) * 10) / 10}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) set(t('common.rotate'), { rot: (((v % 360) + 540) % 360) - 180 }, `rot-${clip.id}`);
+                }}
+              />
+            </Unit>
           </Row>}
           {clip.type === 'image' ? (
             <Button icon="maximize" label={t('video.inspector.fill-whole')} className="vd-still-full" onClick={() => set(t('video.inspector.fill-whole'), { fit: 'cover', fx: undefined, fy: undefined, fw: undefined, rot: 0 })} />
@@ -317,9 +342,9 @@ function MotionProps({ stored, clip, time, local, set, edit, onSeek }) {
       {times.length ? (
         <>
           <div className="vd-motion-points">
-            <Button icon="chevronLeft" title={t('video.inspector.previous-point')} className="vd-motion-prev" disabled={before === undefined} onClick={() => onSeek(stored.timing.start + before)} />
-            <span className="vd-motion-count">{index >= 0 ? t('video.inspector.point-n-count', { n: index + 1, count: times.length }) : tn(times.length, 'video.inspector.count-point', { count: times.length })}</span>
-            <Button icon="chevronRight" title={t('video.inspector.next-point')} className="vd-motion-next" disabled={after === undefined} onClick={() => onSeek(stored.timing.start + after)} />
+            <Button icon="chevronLeft" title={t('video.inspector.previous-movement')} className="vd-motion-prev" disabled={before === undefined} onClick={() => onSeek(stored.timing.start + before)} />
+            <span className="vd-motion-count">{index >= 0 ? t('video.inspector.movement-point-n', { n: index + 1, count: times.length }) : tn(times.length, 'video.inspector.count-point', { count: times.length })}</span>
+            <Button icon="chevronRight" title={t('video.inspector.next-movement-point')} className="vd-motion-next" disabled={after === undefined} onClick={() => onSeek(stored.timing.start + after)} />
           </div>
           {props.includes('zoom') ? (
             <>
@@ -341,14 +366,14 @@ function MotionProps({ stored, clip, time, local, set, edit, onSeek }) {
               </Select>
             </Row>
           ) : null}
-          <div className="vd-prop-note">{t('video.inspector.change-another-time')}</div>
+          <div className="vd-prop-note">{t('video.inspector.change-another-time-movement')}</div>
         </>
       ) : (
-        <div className="vd-prop-note">{t('video.inspector.set-point-move')}</div>
+        <div className="vd-prop-note">{t('video.inspector.set-movement-point')}</div>
       )}
-      {!inside ? <div className="vd-prop-note vd-motion-outside">{t('video.inspector.put-playhead-clip')}</div> : null}
-      {inside && at === null ? <Button icon="plus" label={t('video.inspector.set-point')} className="vd-motion-add" onClick={() => edit(t('video.set-movement-point'), (d) => addMotionPoint(d, stored.id, time))} /> : null}
-      {at !== null ? <Button icon="trash" label={t('video.inspector.remove-this-point')} className="vd-motion-remove" onClick={() => edit(t('video.remove-movement-point'), (d) => removeMotionPoint(d, stored.id, at))} /> : null}
+      {!inside ? <div className="vd-prop-note vd-motion-outside">{t('video.inspector.put-playhead-clip-set')}</div> : null}
+      {inside && at === null ? <Button icon="plus" label={t('video.set-a-movement-point-here')} className="vd-motion-add" onClick={() => edit(t('video.set-movement-point'), (d) => addMotionPoint(d, stored.id, time))} /> : null}
+      {at !== null ? <Button icon="trash" label={t('video.remove-this-movement-point')} className="vd-motion-remove" onClick={() => edit(t('video.remove-movement-point'), (d) => removeMotionPoint(d, stored.id, at))} /> : null}
       {times.length ? <Button icon="close" label={t('video.inspector.remove-all-movement')} className="vd-motion-clear" onClick={() => edit(t('video.inspector.remove-all-movement'), (d) => clearMotion(d, stored.id, time))} /> : null}
     </section>
   );
@@ -498,7 +523,7 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
           <h3>{t('common.words')}</h3>
           <textarea className="rw-input vd-text" dir="auto" rows={3} value={clip.text || ''} onChange={(e) => set(t('video.inspector.typing'), { text: e.target.value }, `text-${clip.id}`)} />
           <Row label={t('common.size')}>
-            <Slider value={clip.sizeFrac || 0.04} min={0.015} max={0.14} step={0.002} onChange={(x) => set(t('common.size'), { sizeFrac: x }, `size-${clip.id}`)} format={(x) => `${Math.round(x * 1000) / 10}`} />
+            <Slider value={clip.sizeFrac || 0.04} min={0.015} max={0.14} step={0.002} onChange={(x) => set(t('common.size'), { sizeFrac: x }, `size-${clip.id}`)} format={(x) => `${Math.round(x * 1000) / 10}%`} />
           </Row>
           <Row label={t('common.bold')}>
             <input type="checkbox" checked={(clip.weight || 600) >= 700} onChange={(e) => set(t('common.bold'), { weight: e.target.checked ? 800 : 500 })} />
@@ -525,7 +550,7 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
           <h3>{t('common.words')}</h3>
           <textarea className="rw-input vd-text" dir="auto" rows={2} value={clip.text || ''} onChange={(e) => set(t('video.inspector.typing'), { text: e.target.value }, `text-${clip.id}`)} />
           <Row label={t('common.size')}>
-            <Slider value={clip.sizeFrac || 0.09} min={0.03} max={0.3} step={0.005} onChange={(x) => set(t('common.size'), { sizeFrac: x }, `size-${clip.id}`)} format={(x) => `${Math.round(x * 1000) / 10}`} />
+            <Slider value={clip.sizeFrac || 0.09} min={0.03} max={0.3} step={0.005} onChange={(x) => set(t('common.size'), { sizeFrac: x }, `size-${clip.id}`)} format={(x) => `${Math.round(x * 1000) / 10}%`} />
           </Row>
           <Row label={t('common.style')}>
             <Select value={clip.preset || 'plain'} className="vd-wordart-style" onChange={(e) => set(t('common.style'), { preset: e.target.value })}>
@@ -548,7 +573,7 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
             <Slider value={clip.lineIn || 0} min={0} max={4} step={0.1} className="vd-line-in" onChange={(x) => set(t('video.inspector.lines-one-time'), { lineIn: x > 0 ? Math.round(x * 10) / 10 : undefined }, `linein-${clip.id}`)} format={(x) => (x > 0 ? t('video.inspector.seconds-s-apart', { seconds: Math.round(x * 10) / 10 }) : t('video.inspector.all-at-once'))} />
           </Row>
           <Row label={t('common.size')}>
-            <Slider value={clip.sizeFrac || 0.035} min={0.015} max={0.14} step={0.002} onChange={(x) => set(t('common.size'), { sizeFrac: x }, `size-${clip.id}`)} format={(x) => `${Math.round(x * 1000) / 10}`} />
+            <Slider value={clip.sizeFrac || 0.035} min={0.015} max={0.14} step={0.002} onChange={(x) => set(t('common.size'), { sizeFrac: x }, `size-${clip.id}`)} format={(x) => `${Math.round(x * 1000) / 10}%`} />
           </Row>
           <Row label={t('common.align')}>
             <Select value={clip.align || 'left'} className="vd-align" onChange={(e) => set(t('common.align'), { align: e.target.value })}>
@@ -615,7 +640,7 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
                 const base = ADJUST_PRESETS[clip.preset]?.adjust?.[key] ?? 0;
                 return (
                   <Row key={key} label={label}>
-                    <Slider className={`vd-adjust-${key}`} value={clip.adjust?.[key] ?? base} min={min} max={max} step={step} onChange={(x) => set(label, { adjust: { ...(clip.adjust || {}), [key]: x } }, `adjust-${key}-${clip.id}`)} format={(x) => Number(x).toFixed(2)} />
+                    <Slider className={`vd-adjust-${key}`} value={clip.adjust?.[key] ?? base} min={min} max={max} step={step} onChange={(x) => set(label, { adjust: { ...(clip.adjust || {}), [key]: x } }, `adjust-${key}-${clip.id}`)} format={(x) => adjustValue(key, x)} />
                   </Row>
                 );
               })}

@@ -1234,8 +1234,21 @@ const NOT_ANIMATED = new Set(['sound', 'pointer', 'edges']);
 /** The animations a clip can come in with (`edge` 'in') or go out with ('out'), by name, None first. */
 export function animationsFor(clip, edge = 'in') {
     if (!clip?.timing || NOT_ANIMATED.has(clip.type)) return [];
+    if (PLAIN_ANIMATED.has(clip.type)) {
+        // One it already has stays in the list, so it reads as what it is.
+        const now = animationName(edge === 'out' ? clip.exit : clip.enter);
+        return PLAIN_ANIMATIONS.includes(now) || !ANIMATIONS[now] ? [...PLAIN_ANIMATIONS] : [...PLAIN_ANIMATIONS, now];
+    }
     return Object.keys(ANIMATIONS).filter((name) => name !== 'type' || (edge === 'in' && clip.type === 'text'));
 }
+
+/**
+ * Layers over the whole picture or about the whole film (a colour look, the
+ * progress bar, the bottom shade, the end card): spinning or sliding one in
+ * makes no sense, so they come and go plainly (B11).
+ */
+const PLAIN_ANIMATED = new Set(['adjust', 'progress', 'gradient', 'outro']);
+const PLAIN_ANIMATIONS = ['none', 'fade', 'wipe'];
 
 /**
  * The envelope of an animation by name, at its own length or at `seconds`

@@ -120,7 +120,14 @@ test('every kind of layer but a sound, a pointer and the fade at the two ends ca
   assert.deepEqual(animationsFor(sound, 'in'), []);
   assert.deepEqual(animationsFor({ type: 'edges', timing: { start: 0, end: 5 } }), []);
   assert.deepEqual(animationsFor({ type: 'pointer', timing: { start: 0, end: 5 } }), []);
-  for (const clip of [video, clipById(doc, s.ids[0]), { type: 'shape', timing: { start: 0, end: 5 } }, { type: 'chart', timing: { start: 0, end: 5 } }, { type: 'adjust', timing: { start: 0, end: 5 } }]) {
+  // A colour look, the progress bar, the bottom shade and the end card come and go plainly (B11).
+  for (const type of ['adjust', 'progress', 'gradient', 'outro']) {
+    assert.deepEqual(animationsFor({ type, timing: { start: 0, end: 5 } }, 'in'), ['none', 'fade', 'wipe'], type);
+    assert.deepEqual(animationsFor({ type, timing: { start: 0, end: 5 } }, 'out'), ['none', 'fade', 'wipe'], type);
+  }
+  const spun = { type: 'outro', timing: { start: 0, end: 5 }, enter: ANIMATIONS.spin };
+  assert.deepEqual(animationsFor(spun, 'in'), ['none', 'fade', 'wipe', 'spin'], 'one it has already stays in the list');
+  for (const clip of [video, clipById(doc, s.ids[0]), { type: 'shape', timing: { start: 0, end: 5 } }, { type: 'chart', timing: { start: 0, end: 5 } }]) {
     const ins = animationsFor(clip, 'in');
     assert.equal(ins[0], 'none', clip.type);
     assert.ok(!ins.includes('type'), `${clip.type}: typing on is not offered`);

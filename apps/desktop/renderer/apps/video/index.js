@@ -966,7 +966,25 @@ function VideoEditor({ app, shell, boot }) {
       audioSays(entry, err);
     }
   }, [shell, audioSoundOf, audioSays, edit, toast]);
-  const audioRemove = useCallback((id) => keepAudio(removeEntry(audioRef.current, id)), [keepAudio]);
+  // Taken off the list with an Undo, which puts it back where it was (B11).
+  const audioRemove = useCallback((id) => {
+    const before = audioRef.current;
+    const at = before.findIndex((e) => e.id === id);
+    if (at < 0) return;
+    const entry = before[at];
+    keepAudio(removeEntry(before, id));
+    toast(t('video.taken-off-sound', { name: entry.name }), {
+      ms: 8000,
+      action: {
+        label: t('common.undo'),
+        run: () => {
+          const now = audioRef.current;
+          if (now.some((e) => e.id === id)) return;
+          keepAudio([...now.slice(0, at), entry, ...now.slice(at)]);
+        },
+      },
+    });
+  }, [keepAudio, toast]);
 
   const saveTo = useCallback(async (target) => {
     try {
@@ -1444,7 +1462,7 @@ function VideoEditor({ app, shell, boot }) {
     const can = Boolean(first && motionProps(first).length && time >= first.timing.start - 1e-6 && time <= first.timing.end + 1e-6 && !laneLocked(first.id));
     const at = can ? motionPointAt(first, time - first.timing.start) : null;
     cmds['clip.point'] = at === null
-      ? { label: t('video.set-a-movement-point-here'), icon: 'plus', disabled: !can, tip: t('video.picked-clip-held'), run: () => edit(t('video.set-movement-point'), (d) => addMotionPoint(d, first.id, time)) }
+      ? { label: t('video.set-a-movement-point-here'), icon: 'plus', disabled: !can, tip: t('video.picked-clip-held-playhead'), run: () => edit(t('video.set-movement-point'), (d) => addMotionPoint(d, first.id, time)) }
       : { label: t('video.remove-this-movement-point'), icon: 'trash', tip: t('video.picked-clip-no'), run: () => edit(t('video.remove-movement-point'), (d) => removeMotionPoint(d, first.id, at)) };
   }
   for (const kind of ['none', ...TRANSITIONS]) {

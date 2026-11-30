@@ -21,20 +21,21 @@ import { TITLE_PRESETS, OVERLAYS } from '@rutba/studio/project';
 import { paintShapeTile, ICONS, WORDART_PRESETS, CHART_KINDS, ADJUST_PRESETS, buildPlan, paintFrame } from '@rutba/studio/host';
 import { insertCatalogFor } from '@rutba/studio/insert-catalog';
 import { SOUND_EFFECTS, effectSamples } from '@rutba/studio/effects';
+import { VIDEO_ENDINGS, endingOf } from '@rutba/studio/audio-library';
 import { SHAPE_GROUP_NAMES, SHAPE_NAMES, ICON_GROUP_NAMES, ICON_NAMES, WORDART_NAMES } from './library-words.js';
 import { TitleTile, TITLE_NAMES } from './ribbon.js';
 import { CHART_NAMES, ADJUST_NAMES, LIST_NAMES, OVERLAY_NAMES, KIND_ICONS } from './layer-names.js';
 
 export const LIBRARY_TABS = ['media', 'titles', 'shapes', 'icons', 'charts', 'overlays', 'sounds'];
 
-const TAB_NAMES = () => ({ media: t('common.media'), titles: t('video.titles'), shapes: t('common.shapes'), icons: t('common.icons'), charts: t('common.charts'), overlays: t('video.library.overlays'), sounds: t('video.library.sounds') });
+const TAB_NAMES = () => ({ media: t('common.media'), titles: t('video.titles'), shapes: t('common.shapes'), icons: t('common.icons'), charts: t('common.charts'), overlays: t('video.library.over-whole-picture'), sounds: t('video.library.sounds') });
 const TAB_ICONS = { media: 'video', titles: 'textbox', shapes: 'shape', icons: 'star', charts: 'chart', overlays: 'layers', sounds: 'volume' };
 
 /** What each new kind of layer is when the library adds it; a function, as its sample words are in the reader's language. */
 export const NEW_LAYERS = {
   textblock: (list) => ({
     type: 'textblock', list, fx: 0.5, fy: 0.55, fw: 0.66, sizeFrac: 0.035, color: '#ffffff',
-    text: list === 'none' ? t('common.your-words-here') : [t('video.library.first-point'), t('video.library.second-point'), t('video.library.third-point')].join('\n'),
+    text: list === 'none' ? t('common.your-words-here') : [t('video.library.first-item'), t('video.library.second-item'), t('video.library.third-item')].join('\n'),
   }),
   chart: (chart) => ({
     type: 'chart', chart, fx: 0.5, fy: 0.5, fw: 0.6, fh: 0.5,
@@ -216,7 +217,7 @@ function AudioLibrary({ audio, has }) {
       </div>
       <form className="vd-audio-address" onSubmit={(e) => { e.preventDefault(); addAddress(); }}>
         <input type="text" inputMode="url" className="vd-audio-address-box" placeholder="https://" aria-label={t('video.library.web-address-sound')} value={address} onChange={(e) => { setAddress(e.target.value); setProblem(''); }} />
-        <Button icon="link" label="" title={t('video.library.add-address-list')} className="vd-audio-add-address" disabled={!address.trim()} onClick={addAddress} />
+        <Button icon="link" label={t('common.add')} title={t('video.library.add-address-list')} className="vd-audio-add-address" disabled={!address.trim()} onClick={addAddress} />
       </form>
       {problem ? <p className="vd-lib-problem" role="alert">{problem}</p> : null}
       <p className="vd-audio-rights">{t('video.library.use-only-music')}</p>
@@ -235,7 +236,7 @@ function AudioLibrary({ audio, has }) {
               <Button icon={playing === e.id ? 'stop' : 'play'} label="" title={playing === e.id ? t('common.stop') : t('video.library.listen')} className="vd-lib-listen" disabled={working === e.id} onClick={() => listen(e)} />
               <Icon name={e.kind === 'remote' ? 'globe' : 'volume'} size={13} />
               <span className="vd-lib-name">{e.name}</span>
-              <Button icon="plus" label="" title={t('video.library.add-playhead')} className="vd-lib-add-sound" disabled={working === e.id} onClick={() => add(e)} />
+              <Button icon="plus" label="" title={VIDEO_ENDINGS.includes(endingOf(e.kind === 'remote' ? e.url : e.path)) ? t('video.library.add-sound-playhead') : t('video.library.add-playhead')} className="vd-lib-add-sound" disabled={working === e.id} onClick={() => add(e)} />
               <Button icon="trash" label="" title={t('common.remove-list')} className="vd-audio-remove" onClick={() => { if (playing === e.id) hush(); audio.onRemove(e.id); }} />
             </li>
           )))}
@@ -394,7 +395,8 @@ export default function Library({ doc, media, tab, setTab, onAddSource, onAddFil
     const looks = ADJUST_NAMES();
     const overlays = OVERLAY_NAMES();
     const lookKeys = Object.keys(ADJUST_PRESETS).filter((k) => k !== 'none' && has(looks[k] || k));
-    const overlayKeys = Object.keys(OVERLAYS).filter((k) => has(overlays[k] || k));
+    // The QR code is an object, not a layer over the picture: it is in Titles' quick adds (B11).
+    const overlayKeys = Object.keys(OVERLAYS).filter((k) => k !== 'qr' && has(overlays[k] || k));
     const tipOf = (k, name) => (WHOLE_PROJECT.includes(k) ? t('video.library.name-added-over', { name }) : AFTER_PROJECT.includes(k) ? t('video.library.name-added-after', { name }) : t('video.library.name-added-playhead', { name }));
     body = (
       <>

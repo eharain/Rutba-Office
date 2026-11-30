@@ -38,7 +38,7 @@ export const LIST_NAMES = () => ({
 
 /** The overlays, by the keys of the studio's OVERLAYS. */
 export const OVERLAY_NAMES = () => ({
-  qr: t('common.qr-code'), progress: t('video.layer-names.progress-bar'), gradient: t('video.layer-names.bottom-shade'), edges: t('video.layer-names.fade-out'), outro: t('video.layer-names.outro-card'),
+  qr: t('common.qr-code'), progress: t('video.layer-names.progress-bar'), gradient: t('video.layer-names.dark-band-bottom'), edges: t('video.layer-names.fade-out'), outro: t('video.ribbon.end-card'),
 });
 
 /** What a clip of each kind is called before it has words or a name of its own. */

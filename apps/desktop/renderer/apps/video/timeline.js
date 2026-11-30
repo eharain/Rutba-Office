@@ -205,7 +205,7 @@ export default function Timeline({
       show();
       return;
     }
-    dragPoint(e, t('video.timeline.move-point-movement'), (d, to) => moveMotionPoint(d, clip.id, at, to - clip.timing.start), { onClick: show });
+    dragPoint(e, t('video.timeline.move-movement-point'), (d, to) => moveMotionPoint(d, clip.id, at, to - clip.timing.start), { onClick: show });
   };
 
   /* ── dragging clips: move, trim either end, change lanes ───────────── */
@@ -488,7 +488,7 @@ function Clip({ clip, pps, h, selected, media, mediaVersion, missing, source, on
           data-at={at}
           // Held inside the clip, so the first and the last can be seen and caught.
           style={{ left: Math.max(6, Math.min(w - 6, at * pps)) }}
-          data-tip={t('video.timeline.point-movement-time', { time: timecode(clip.timing.start + at) })}
+          data-tip={t('video.timeline.movement-point-time', { time: timecode(clip.timing.start + at) })}
           onPointerDown={(e) => onPoint?.(e, clip, at)}
         />
       ))}

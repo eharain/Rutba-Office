@@ -206,6 +206,8 @@ export const CSS = `
 .vd-motion .rw-btn { margin-top: 6px; }
 .vd-motion-points .rw-btn { margin-top: 0; }
 .vd-num { width: 76px; }
+.vd-num-unit { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.vd-unit { color: var(--ink-2); font-size: 11.5px; white-space: nowrap; }
 .vd-slider { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .vd-slider input { flex: 1; width: 0; accent-color: var(--accent); min-width: 0; }
 .vd-slider-value { flex: none; min-width: 38px; white-space: nowrap; text-align: end; font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 11.5px; }

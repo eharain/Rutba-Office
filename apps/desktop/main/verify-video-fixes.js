@@ -204,8 +204,9 @@ export async function verifyVideoFixes(h, { dir }) {
 
     /* ── a QR code that waits for its address ── */
     await seekTo(0.5);
-    await tab('overlays');
-    await click('.vd-lib-overlay[data-key="overlay-qr"]');
+    // The QR code is in Titles' quick adds (B11), no longer under the layers over the picture.
+    await tab('titles');
+    await click('.vd-lib-overlay[data-key="quick-qr"]');
     const added = await ok(until(async () => (await count('qr')) === 1 && Boolean(await waiting()), 'the QR code and its box on the frame', 6000));
     const qrId = await js(`document.querySelector('.vd-clip[data-kind="qr"]')?.dataset.id || ''`);
     const caret = await ok(until(() => js(`document.activeElement?.classList.contains('vd-qr-data') || false`), 'the caret in the address box', 4000));
