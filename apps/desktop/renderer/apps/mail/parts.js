@@ -392,6 +392,8 @@ export function syncProblemWords({ kind, folder, to, count = 1 } = {}) {
       return t('mail.parts.mail-server-would-not', { folder: name(folder) });
     case 'deleteFolder':
       return t('mail.parts.mail-server-would-not-delete-folder', { folder: name(folder) });
+    case 'emptyLabel':
+      return t('mail.parts.mail-server-would-not-move-mail', { folder: name(folder), to: name(to) });
     default:
       return t('mail.parts.mail-server-would-not-make');
   }

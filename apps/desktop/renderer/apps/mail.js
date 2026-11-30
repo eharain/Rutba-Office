@@ -49,6 +49,8 @@ import { CertificatesDialog, installSmimeStyles, unsafeDecrypted } from './mail/
 import { PrintDialog, pageWords } from '../print.js';
 import { messagePrintHtml } from './mail/print.js';
 import { BulkAccountsDialog, installBulkStyles } from './mail/accounts-bulk.js';
+import { ArchiveLabelDialog } from './mail/archive-label.js';
+import { addOffer, answerOf, labelName } from './mail/label-offer.js';
 import { PasswordAgain } from './mail/password-again.js';
 import { createReader } from '../read-aloud/reader.js';
 import { ReadAloudBar } from '../read-aloud/bar.js';
@@ -291,6 +293,37 @@ function MailWindow({ app, shell, opened = null }) {
   useEffect(() => {
     loadAccounts().catch(() => {});
   }, [loadAccounts]);
+
+  // B62: on a Gmail account where 2.27 made an "Archive" label, the offer to
+  // move its mail to All Mail, asked of each account as the main window opens
+  // and told after a fetch of a whole account; one shown at a time.
+  const [labelOffers, setLabelOffers] = useState([]);
+  const labelAnswered = useRef(new Set());
+  useEffect(() => {
+    if (alone) return undefined;
+    const take = (offer) => setLabelOffers((q) => addOffer(q, offer, labelAnswered.current));
+    shell.mail.accounts?.()
+      .then((found) => {
+        for (const a of found || []) if (!a.local) shell.mail.archiveLabelOffer?.({ accountId: a.id }).then(take).catch(() => {});
+      })
+      .catch(() => {});
+    return shell.on('mail:archiveLabelOffer', take);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shell]);
+  const answerLabelOffer = useCallback(
+    async (offer, choice, deleteLabel) => {
+      const sent = answerOf(offer, choice, deleteLabel);
+      try {
+        await shell.mail.archiveLabelAnswer(sent);
+        if (sent.answer === 'move') toast(tn(offer.count, 'mail.moving-count-message', { allMail: labelName(offer.allMail) }), { tone: 'good' });
+      } catch (err) {
+        toast(err.message, { tone: 'bad' });
+      }
+      labelAnswered.current.add(offer.accountId);
+      setLabelOffers((q) => q.filter((o) => o.accountId !== offer.accountId));
+    },
+    [shell, toast]
+  );
 
   const loadArchives = useCallback(async () => {
     const list = await shell.mail.archives();
@@ -3260,6 +3293,10 @@ function MailWindow({ app, shell, opened = null }) {
             </Select>
           </Field>
         </Dialog>
+      ) : null}
+
+      {labelOffers.length && !dialog ? (
+        <ArchiveLabelDialog key={labelOffers[0].accountId} offer={labelOffers[0]} onAnswer={(choice, deleteLabel) => answerLabelOffer(labelOffers[0], choice, deleteLabel)} />
       ) : null}
 
       {placeNow !== 'docked' ? composeView : null}

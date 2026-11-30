@@ -459,9 +459,83 @@ export function createMailSync({ store, account: liveAccount, connect, describe,
         ctx.listed = null;
         return null;
       }
+      case 'emptyLabel':
+        return emptyLabel(client, accountId, change, ctx);
       default:
         return null;
     }
+  }
+
+  /**
+   * A Gmail label emptied into All Mail, with the person's yes (B62): the
+   * messages it had when they were counted (UIDs below `uidNext`, under the
+   * same UIDVALIDITY, `labelValidity`) are moved, which on Gmail takes the label off them and
+   * leaves them in All Mail. Mail that came under the label since is left
+   * there. The label itself goes only when the person agreed and the server
+   * says it is empty. Here, what moved leaves the label's folder, and the
+   * folder goes with the label.
+   */
+  async function emptyLabel(client, accountId, change, ctx) {
+    const no = (what) => (client.usable ? what : Promise.reject(new Error('The connection was lost.')));
+    const have = await listed(client, ctx);
+    if (!have.has(change.folder)) {
+      store.removeFolder(accountId, change.folder);
+      return null; // gone already
+    }
+    if (!have.has(change.to)) return no('All Mail is not at the server.');
+    const top = Number(change.uidNext) - 1;
+    let moved = [];
+    const lock = await client.getMailboxLock(change.folder).catch(() => null);
+    if (!lock) return no('The label is not at the server.');
+    try {
+      if (change.labelValidity && String(client.mailbox?.uidValidity) !== String(change.labelValidity)) return no('The label changed at the server since it was counted.');
+      if (top >= 1) {
+        const found = await client.search({ uid: `1:${top}` }, { uid: true });
+        moved = Array.isArray(found) ? found.filter((u) => u <= top) : [];
+        if (moved.length && (await client.messageMove(uidSet(moved), change.to, { uid: true })) === false) return no('The server did not move them.');
+      }
+    } finally {
+      lock.release();
+    }
+    if (change.deleteEmpty) {
+      const status = await client.status(change.folder, { messages: true });
+      if (status?.messages === 0) {
+        await client.mailboxDelete(change.folder);
+        ctx.listed = null;
+        store.removeFolder(accountId, change.folder);
+        broadcast?.('mail:new', { accountId, folder: change.to, count: 0 });
+        return null;
+      }
+    }
+    if (top >= 1) {
+      const gone = store.list(accountId, change.folder, { limit: 1e7 }).rows.filter((r) => r.uid != null && r.uid <= top).map((r) => r.id);
+      if (gone.length) store.removeMany(accountId, change.folder, gone);
+    }
+    broadcast?.('mail:new', { accountId, folder: change.to, count: 0 });
+    return null;
+  }
+
+  /**
+   * How many messages a folder has at the server, and the UID the next one
+   * will be given: STATUS, on a connection of its own, in turn with the
+   * account's other jobs. Null where the server cannot be reached or has no
+   * such folder.
+   */
+  function status(accountId, folder) {
+    const account = liveAccount(accountId);
+    if (!account) return Promise.resolve(null);
+    return serial(accountId, async () => {
+      let client = null;
+      try {
+        client = await connect(account);
+        const s = await client.status(folder, { messages: true, uidNext: true, uidValidity: true });
+        return s ? { messages: Number(s.messages) || 0, uidNext: Number(s.uidNext) || 1, uidValidity: s.uidValidity != null ? String(s.uidValidity) : null } : null;
+      } catch {
+        return null;
+      } finally {
+        await client?.logout().catch(() => client?.close?.());
+      }
+    });
   }
 
   /** A change refused: what it touched made again as the server has it. */
@@ -890,6 +964,7 @@ export function createMailSync({ store, account: liveAccount, connect, describe,
     kick,
     flush,
     fetch,
+    status,
     watch,
     unwatch,
     watching: (accountId) => Boolean(watchers.get(accountId)),

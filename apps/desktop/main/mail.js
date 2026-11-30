@@ -961,6 +961,29 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       references: m.references?.length ? m.references : undefined,
     };
   }
+  /**
+   * Gmail accounts asked about the "Archive" label an earlier version made
+   * (B62), by account: 'never' (declined for good) or 'moved' (the person
+   * said yes). "Not now" is kept for this run only; the count each offer
+   * gave, so a yes moves what was counted and nothing that came after.
+   */
+  const ARCHIVE_LABEL_KEY = 'mail.archiveLabel';
+  const archiveLabelLater = new Set();
+  const archiveOffers = new Map();
+  const archiveOffered = new Set();
+  /**
+   * The label 2.27 made on a Gmail account when a message was archived: a
+   * folder at the top named Archive that is not the server's All Mail. 2.28
+   * and later archive into All Mail, so the mail under it is better there.
+   */
+  function oldArchiveLabel(accountId) {
+    const account = accounts().find((a) => a.id === accountId);
+    if (!account || account.local || !account.server?.gmail) return null;
+    const all = (store.folders(accountId) || []).filter((f) => !f.local);
+    const allMail = all.find((f) => f.specialUse === '\\All')?.path || null;
+    const label = all.find((f) => /^archive$/i.test(f.path) && f.specialUse !== '\\All')?.path || null;
+    return allMail && label ? { label, allMail } : null;
+  }
   /** Accounts whose older drafts have all reached the server (B61), those being taken now, and the drafts tried in this run of the program. */
   const DRAFTS_CARRIED_KEY = 'mail.draftsCarried';
   const carryingDrafts = new Set();
@@ -1622,6 +1645,14 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       if (r.added || r.changed) broadcast?.('mail:new', { accountId, folder, count: r.added || 0, filed: r.filed || null, junked: r.junked || 0 });
       // The whole account fetched, its folders known: drafts an earlier version kept only here go to the server, in the background (B61).
       if (!folder) service.carryOldDrafts({ accountId }).catch(() => {});
+      // And on Gmail, the offer to move the mail under the "Archive" label 2.27 made to All Mail, told once a run (B62).
+      if (!folder && !archiveOffered.has(accountId)) {
+        service.archiveLabelOffer({ accountId }).then((offer) => {
+          if (!offer) return;
+          archiveOffered.add(accountId);
+          broadcast?.('mail:archiveLabelOffer', offer);
+        }).catch(() => {});
+      }
       return { added: r.added || 0, filed: r.filed || null, autoReplied: r.autoReplied || 0, junked: r.junked || 0, total };
     },
 
@@ -2336,6 +2367,54 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       } finally {
         carryingDrafts.delete(accountId);
       }
+    },
+
+    /**
+     * On a Gmail account where 2.27 made an "Archive" label, the offer to move
+     * the mail under it to All Mail (B62): the label, where it goes, and how
+     * many messages the server has under it now. Null where there is nothing
+     * to offer: not Gmail, no such label, an empty one, the server not
+     * reached, the person already answered (or said "Not now" in this run),
+     * or a move already waiting to go. Asks nothing and moves nothing.
+     */
+    archiveLabelOffer: async ({ accountId }) => {
+      if ((stores.settings.get(ARCHIVE_LABEL_KEY, {}) || {})[accountId] || archiveLabelLater.has(accountId)) return null;
+      const found = oldArchiveLabel(accountId);
+      if (!found) return null;
+      if (store.changes(accountId).items.some((c) => c.kind === 'emptyLabel')) return null;
+      const counted = await mailSync.status(accountId, found.label);
+      if (!counted?.messages) return null;
+      archiveOffers.set(accountId, { ...found, ...counted });
+      return { accountId, address: find(accountId).email, label: found.label, allMail: found.allMail, count: counted.messages };
+    },
+
+    /**
+     * The person's answer to that offer. 'move' moves the messages counted,
+     * at the server, as a change on the account's line, and with `deleteLabel`
+     * deletes the label after, only if it is empty then; 'never' leaves the
+     * label alone and never asks again; 'later' asks again at the next start.
+     */
+    archiveLabelAnswer: ({ accountId, answer, deleteLabel = false }) => {
+      const answered = () => stores.settings.get(ARCHIVE_LABEL_KEY, {}) || {};
+      if (answer === 'later') {
+        archiveLabelLater.add(accountId);
+        archiveOffers.delete(accountId);
+        return { answer };
+      }
+      if (answer === 'never') {
+        stores.settings.set(ARCHIVE_LABEL_KEY, { ...answered(), [accountId]: 'never' });
+        archiveOffers.delete(accountId);
+        return { answer };
+      }
+      if (answer !== 'move') throw new Error('The answer is move, later or never.');
+      const offer = archiveOffers.get(accountId);
+      if (!offer) throw new Error('Mail has not counted the mail under that label yet.');
+      const queued = mailSync.record(accountId, { kind: 'emptyLabel', folder: offer.label, to: offer.allMail, uidNext: offer.uidNext, labelValidity: offer.uidValidity, deleteEmpty: Boolean(deleteLabel), counted: offer.messages });
+      if (!queued) throw new Error('This account has no server to move them at.');
+      stores.settings.set(ARCHIVE_LABEL_KEY, { ...answered(), [accountId]: 'moved' });
+      archiveOffers.delete(accountId);
+      mailSync.kick(accountId);
+      return { answer, count: offer.messages, deleteLabel: Boolean(deleteLabel) };
     },
 
     /** Look inside an archive without importing any of it. */

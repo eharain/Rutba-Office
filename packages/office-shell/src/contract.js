@@ -193,6 +193,8 @@ export const METHODS = {
     'sendFrom',     // ({ account?, to, cc, bcc, subject, text, html, attachments: [{ filename, content, contentType }], headers }) -> { messageId, refused, accountId, from }   sent now from the default account (or the one named) and kept in Sent; a 'text/calendar; method=REQUEST' attachment goes as the invitation
     'saveDraft',    // ({ accountId, draft, replaces }) -> { id, folder }   kept here and in the Drafts folder of the account's server, where one copy stays however often it is saved
     'composing',    // ({ draft: { accountId, folder, id, draftId } | null }) -> { open }   the draft this window has open in Compose, which the tools for assistants leave alone
+    'archiveLabelOffer',  // ({ accountId }) -> { accountId, address, label, allMail, count } | null   on Gmail, the "Archive" label 2.27 made and how many messages are under it, to offer once to move them to All Mail
+    'archiveLabelAnswer', // ({ accountId, answer: 'move' | 'later' | 'never', deleteLabel }) -> { answer, count?, deleteLabel? }   the person's answer: move what was counted (and delete the label if then empty and agreed), ask at the next start, or never ask again
     'import',       // ({ path, accountId }) -> { folders, messages }
     'importScan',   // ({ path }) -> { kind, folders, messages }
     'export',       // ({ accountId, folder, path, format }) -> { messages }
@@ -698,6 +700,7 @@ export const EVENTS = [
   'mail:sent',        // { id, to, refused }
   'mail:sendFailed',  // { id, message, attempts, gaveUp }         // { accountId, folder, count }
   'mail:syncProblem', // { accountId, kind, folder, to, count }   a change the mail server refused, put back as the server has it
+  'mail:archiveLabelOffer', // { accountId, address, label, allMail, count }   on Gmail, the "Archive" label 2.27 made has mail under it: the main window offers once to move it to All Mail
   'mail:syncState',   // { accountId, offline, error, at }   an account's fetches and changes reaching its server, or not
   'mail:sealing',     // { done, total }   the mail store being sealed again with the profile's password (set, changed or taken away)
   'theme:changed',    // { dark }
@@ -791,6 +794,7 @@ export const EVENT_PACK = {
   'mail:sent': 'mail',
   'mail:sendFailed': 'mail',
   'mail:syncProblem': 'mail',
+  'mail:archiveLabelOffer': 'mail',
   'mail:syncState': 'mail',
   'mail:sealing': 'mail',
   'ai:changed': 'ai',
