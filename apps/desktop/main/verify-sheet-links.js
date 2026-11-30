@@ -29,6 +29,37 @@ export async function verifySheetLinks(h, { file }) {
     const js = (code) => win.webContents.executeJavaScript(code);
     await until(() => js(`document.querySelectorAll('.sh-cell').length > 4`), 'the grid', 8000);
 
+    // A note opens in a box beside its cell when the pointer comes over the cell, as in Excel, and no
+    // longer in the tip (a2c4fb8e, B67). The pointer is moved there as a person moves it: first onto A1,
+    // which has no note, then onto the cell. What the box says and where it stands are read, then the
+    // pointer goes back to A1 and the box must go with it.
+    const centreOf = (ref) => js(`(() => { const r = document.querySelector('.sh-cell[data-ref="${ref}"]')?.getBoundingClientRect(); return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null; })()`);
+    const pointAt = async (ref) => {
+      const at = await centreOf(ref);
+      if (at) win.webContents.sendInputEvent({ type: 'mouseMove', x: at.x, y: at.y });
+      return Boolean(at);
+    };
+    const noteBox = async (ref) => {
+      await pointAt('A1');
+      await until(() => js(`!document.querySelector('.sh-note-box')`), 'no note box over A1', 3000).catch(() => {});
+      if (!(await pointAt(ref))) return null;
+      // The harness's wait answers only whether the box came; what it says is read once it has.
+      const came = await until(() => js(`Boolean(document.querySelector('.sh-note-box'))`), `the note beside ${ref}`, 3000).then(() => true, () => false);
+      const box = came ? await js(`(() => {
+        const b = document.querySelector('.sh-note-box');
+        const c = document.querySelector('.sh-cell[data-ref="${ref}"]');
+        if (!b || !c) return null;
+        const r = b.getBoundingClientRect();
+        const cr = c.getBoundingClientRect();
+        return { author: b.querySelector('b')?.textContent ?? null, words: b.querySelector('span')?.textContent ?? null, role: b.getAttribute('role'),
+          beside: r.left >= cr.right || r.right <= cr.left, level: Math.abs(r.top - cr.top) <= 4, tip: c.dataset.tip ?? null };
+      })()`) : null;
+      await pointAt('A1');
+      const gone = await until(() => js(`!document.querySelector('.sh-note-box')`), 'the note box gone with the pointer', 3000).then(() => true).catch(() => false);
+      return box ? { ...box, gone } : null;
+    };
+    const tellsNote = (box, author, words) => Boolean(box) && box.author === `${author}:` && box.words === words && box.role === 'note' && box.beside && box.level && box.tip === null && box.gone;
+
     const shown = await js(`(() => {
       const noted = [...document.querySelectorAll('.sh-cell.noted')];
       const linked = [...document.querySelectorAll('.sh-cell.link')];
@@ -36,9 +67,10 @@ export async function verifySheetLinks(h, { file }) {
       return { noted: noted.map((c) => c.dataset.ref + ':' + (c.dataset.tip || '')), linked: linked.map((c) => c.dataset.ref + ':' + (c.dataset.tip || '')),
         mark: mark ? mark.borderTopColor : null, underline: linked[0] ? getComputedStyle(linked[0]).textDecorationLine : null, chips: document.querySelector('.rw-status')?.textContent || '' };
     })()`);
+    const kimsNote = await noteBox('B2');
     check('sheets: a cell with a note wears a red corner and tells the note on hover; a cell with a link is underlined and tells where it goes',
-      shown.noted.length === 1 && /^B2:Kim Lee: Check this figure/.test(shown.noted[0]) && shown.mark === 'rgb(208, 54, 47)' && shown.linked.length === 1 && /^A4:The ledger row — Ledger!A2 \(Ctrl\+click to open\)$/.test(shown.linked[0]) && /underline/.test(shown.underline || '') && /1 note/.test(shown.chips),
-      JSON.stringify(shown).slice(0, 300));
+      shown.noted.length === 1 && shown.noted[0] === 'B2:' && tellsNote(kimsNote, 'Kim Lee', 'Check this figure against the ledger.') && shown.mark === 'rgb(208, 54, 47)' && shown.linked.length === 1 && /^A4:The ledger row \u2014 Ledger!A2 \(Ctrl\+click to open\)$/.test(shown.linked[0]) && /underline/.test(shown.underline || '') && /1 note/.test(shown.chips),
+      `${JSON.stringify(shown).slice(0, 300)}; on hover ${JSON.stringify(kimsNote)}`);
 
     // Ctrl+click follows the link to the ledger, on the other sheet.
     await js(`(() => { document.querySelector('.sh-cell.link').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, ctrlKey: true })); return 1; })()`);
@@ -97,9 +129,10 @@ export async function verifySheetLinks(h, { file }) {
     await js(`(() => { const set = (sel, v) => { const el = document.querySelector(sel); const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); }; set('.sh-note-text', 'Confirm with the supplier.'); set('.sh-note-author', 'Sam Roe'); return 1; })()`);
     await until(() => js(`!document.querySelector('.sh-note-ok')?.disabled`), 'the OK button', 3000).catch(() => {});
     await js(`(() => { document.querySelector('.sh-note-ok')?.click(); return 1; })()`);
-    const noted = await until(() => js(`(() => { const c = document.querySelector('.sh-cell[data-ref="C3"]'); return Boolean(c) && c.classList.contains('noted') && /Sam Roe: Confirm with the supplier\\./.test(c.dataset.tip || '') ? c.dataset.tip : false; })()`), 'the noted cell', 5000).catch(() => false);
+    const noted = await until(() => js(`Boolean(document.querySelector('.sh-cell[data-ref="C3"]')?.classList.contains('noted'))`), 'the noted cell', 5000).catch(() => false);
+    const samsNote = noted === true ? await noteBox('C3') : null;
     const counted = await js(`/2 notes/.test(document.querySelector('.rw-status')?.textContent || '')`);
-    check('sheets: Shift+F2 puts a note on the cell through the dialog — it wears the corner, tells itself, and the status bar counts it', noteDialog === true && noted !== false && counted === true, `dialog ${noteDialog}, tip ${JSON.stringify(noted)}, counted ${counted}`);
+    check('sheets: Shift+F2 puts a note on the cell through the dialog \u2014 it wears the corner, tells itself, and the status bar counts it', noteDialog === true && noted === true && tellsNote(samsNote, 'Sam Roe', 'Confirm with the supplier.') && counted === true, `dialog ${noteDialog}, noted ${noted}, on hover ${JSON.stringify(samsNote)}, counted ${counted}`);
 
     await clickIn(win, 'Save');
     await until(() => {
