@@ -68,8 +68,18 @@ with `progress`), `finish`, `keep` (moving the film into place), then
 
 Other events: `missing` (sources the project names that are not there),
 `again` (the film is being made again: on the processor after the graphics
-encoder stalled, or lower to fit a size), and `box` (a message Office would
-have shown in a box; none is shown).
+encoder stalled, `"on":"part"` with a new graphics encoder from the last
+finished part, or lower to fit a size), `resume` (going on from a finished
+part, `from` seconds into the film), and `box` (a message Office would have
+shown in a box; none is shown).
+
+A film is made in parts of ten seconds. When the graphics encoder stalls
+after a part is finished, the run goes on from the end of that part with a
+new encoder and does not start the film again; only when that stalls too is
+the processor's encoder tried, which starts from the beginning, since it
+writes another stream. The film's `wrote` line then gives `resumedFrom`.
+Each run is a new Office, so a run that was stopped starts again: the parts
+are kept only while that Office runs, as in the window.
 
 Every step before the first frame has a deadline, so a run never waits for
 ever at "Starting the encoder": a step past its deadline ends the run as

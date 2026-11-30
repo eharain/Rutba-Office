@@ -12,16 +12,25 @@
 // Where there is none, the engine's renderVideo plays the plan in real time
 // into a canvas stream and a MediaRecorder, as before: MP4 where the machine
 // records it, WebM otherwise, taking as long as the project runs.
+//
+// Our own export is made in parts of ten seconds (S30). One that stalls or
+// is stopped keeps its scratch file and where its last finished part ends,
+// for as long as Rutba Office runs: the next go with the same project and
+// the same choices cuts the file back to that part and goes on from there.
+// A graphics encoder that stalls is given one more go from the part before
+// the processor's encoder is tried, which writes another stream and so
+// starts from the beginning.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Dialog, Field, Input, Select, Progress, t } from '@rutba/office-ui';
 import { timecode } from '@rutba/media/timeline';
-import { chooseVideo, chooseAudio, encodeMovie } from '@rutba/media/export';
+import { chooseVideo, chooseAudio, encodeMovie, PART_SECONDS } from '@rutba/media/export';
 import { FrameReader } from '@rutba/media/frames';
 import { buildPlan, paintFrame, renderVideo, soundLayers, clipFromSoundLayer, pickMimeType, extensionFor, loadVideo, releaseVideos, videoTimesAt, mixAudioOffline } from '@rutba/studio/host';
 import { planPatches, projectMedia, projectDuration, cutToRange, chaptersText } from '@rutba/studio/project';
 import { pictureOrAbort, readFrame } from '../../recording/has-picture.js';
 import { runStep, soundLevels, figuresPath, filmFigures } from './export-steps.js';
+import { exportKey, unfinishedExport, forgetUnfinished, passFromParts } from './export-parts.js';
 import { EXPORT_PRESETS, FIT_SIZES, MEGABYTE, bitrateWords, encodeToFit, fitPlan, megabytes, parseMegabytes, presetById, presetFrame, presetBytes, presetWarnings, presetDoc, projectFrame } from '@rutba/studio/presets';
 
 /** Each destination by name, as the Export box's cards show them. */
@@ -239,8 +248,11 @@ export async function renderStills(doc, media, shell, { stills, quality = 'high'
   }
 }
 
-async function exportMp4(doc, media, shell, target, { quality, range, preset, relayout, fit = null, onAgain = null, onProgress, onStall = null, onStep = null, signal, hardware = true }) {
+async function exportMp4(doc, media, shell, target, { quality, range, preset, relayout, fit = null, onAgain = null, onProgress, onStall = null, onStep = null, onResume = null, signal, hardware = true, fresh = false }) {
   const { source, want, assets } = await prepare(doc, media, { range, preset, relayout, fit, onStep });
+  const docKey = exportKey(doc);
+  // A new go from the beginning, asked for: the part kept is let go of.
+  if (fresh) await forgetUnfinished(shell);
   const readers = {};
   const videos = {};
   let temp = null;
@@ -263,18 +275,19 @@ async function exportMp4(doc, media, shell, target, { quality, range, preset, re
       return canvas;
     };
     const audioBitrate = Number(plan.opts?.audioBitrate) > 0 ? Math.round(Number(plan.opts.audioBitrate)) : 128000;
-    // One pass to a fresh scratch file: answers the movie, its size as read back from the file written.
+    // One pass to a scratch file: answers the movie, its size as read back from the file written.
+    // The same film stopped part way before goes on from its last finished part, in the file it was writing (S30).
     const pass = async (bitrate) => {
-      if (temp) await shell.fs.dropTemp({ path: temp }).catch(() => {});
-      temp = (await shell.fs.temp({ ext: '.mp4' })).path;
-      const file = temp;
-      const sink = {
-        write: (bytes) => shell.fs.append({ path: file, bytes }),
-        patch: (offset, bytes) => shell.fs.patch({ path: file, offset, bytes }),
-      };
-      const movie = await encodeMovie({ sink, width: plan.W, height: plan.H, fps: plan.fps, duration: plan.duration, bitrate, audioBitrate, paint, sound, onProgress, onStall, onStep: (name) => onStep?.(name, null), signal, hardware });
-      const written = await shell.fs.stat({ path: file }).catch(() => null);
-      return { ...movie, size: written?.size ?? movie.size };
+      const key = exportKey({ source, quality, bitrate, audioBitrate, W: plan.W, H: plan.H, fps: plan.fps, duration: plan.duration });
+      const was = temp;
+      temp = null;
+      const made = await passFromParts(shell, {
+        key, docKey, of: plan.duration, was, onResume,
+        encode: ({ sink, resume, onPart }) => encodeMovie({ sink, width: plan.W, height: plan.H, fps: plan.fps, duration: plan.duration, bitrate, audioBitrate, paint, sound, onProgress, onStall, onStep: (name) => onStep?.(name, null), signal, hardware, partSeconds: PART_SECONDS, resume, onPart }),
+      });
+      temp = made.temp;
+      const written = await shell.fs.stat({ path: temp }).catch(() => null);
+      return { ...made.movie, size: written?.size ?? made.movie.size };
     };
     let fitted = null;
     let out;
@@ -338,21 +351,40 @@ export async function exportProject(doc, media, shell, target, { format, ...opti
   const started = performance.now();
   if (format?.fast) {
     let out;
+    // Whether a second go may help: not for a cancel, nor for a stall a second go would meet again.
+    const againHelps = (err) => {
+      if (err?.name === 'AbortError' || options.signal?.aborted) return false;
+      // The sound is encoded on the processor already: a second go would stall the same way.
+      if (err?.what === 'sound encoder') return false;
+      // So would a step that is not the graphics encoder's or decoder's: reading, mixing, moving the file (B85).
+      if (err?.stalled && !['graphics encoder', 'decoder'].includes(err?.what)) return false;
+      return err?.code !== 'NO_ENCODER';
+    };
     try {
       out = await exportMp4(doc, media, shell, target, options);
-    } catch (err) {
-      // A graphics encoder that gave up part way, or stalled (sent nothing for
-      // fifteen seconds): once more on the processor, and the box says why.
-      if (err?.name === 'AbortError' || options.signal?.aborted) throw err;
-      // The sound is encoded on the processor already: a second go would stall the same way.
-      if (err?.what === 'sound encoder') throw err;
-      // So would a step that is not the graphics encoder's or decoder's: reading, mixing, moving the file (B85).
-      if (err?.stalled && !['graphics encoder', 'decoder'].includes(err?.what)) throw err;
-      if (err?.code === 'NO_ENCODER') throw err;
-      options.onSoftware?.({ stalled: Boolean(err?.stalled), decoder: err?.what === 'decoder', reason: err?.message || String(err) });
-      out = await exportMp4(doc, media, shell, target, { ...options, hardware: false });
+    } catch (first) {
+      let err = first;
+      if (!againHelps(err)) throw err;
+      // A graphics encoder that stalled after a part was made: once more on
+      // it, a new one, from the end of that part (S30, B50), and the box says so.
+      const at = unfinishedExport(doc);
+      if (err?.stalled && err?.what === 'graphics encoder' && at) {
+        options.onFromPart?.({ ...at, reason: err?.message || String(err) });
+        try {
+          out = await exportMp4(doc, media, shell, target, { ...options, fresh: false });
+        } catch (second) {
+          if (!againHelps(second)) throw second;
+          err = second;
+        }
+      }
+      if (!out) {
+        // A graphics encoder that gave up part way, or stalled (sent nothing for
+        // fifteen seconds): once more on the processor, and the box says why.
+        options.onSoftware?.({ stalled: Boolean(err?.stalled), decoder: err?.what === 'decoder', reason: err?.message || String(err) });
+        out = await exportMp4(doc, media, shell, target, { ...options, fresh: false, hardware: false });
+      }
     }
-    return { size: out.size, seconds: (performance.now() - started) / 1000, duration: out.duration, fast: true, hardware: out.video.hardware, codec: out.video.codec, audio: out.audio?.codec || null, fallbacks: out.fallbacks, spent: out.spent, sources: out.sources, fit: out.fit, frame: out.frame, heard: out.heard };
+    return { size: out.size, seconds: (performance.now() - started) / 1000, duration: out.duration, fast: true, hardware: out.video.hardware, codec: out.video.codec, audio: out.audio?.codec || null, fallbacks: out.fallbacks, spent: out.spent, sources: out.sources, fit: out.fit, frame: out.frame, heard: out.heard, resumedFrom: out.resumedFrom ?? null };
   }
   // A recording plays through in real time, so a second go takes as long as the first.
   // Each is looked at before it is kept: one with the sound and no picture (a
@@ -623,6 +655,9 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
   const choose = (id) => { setPreset(id); setShort(0); };
   const warnings = presetWarnings(p, length);
   const cannot = !format || length <= 0 || (fitOn && (!fit || fit.tooSmall));
+  // The last export of this project stopped part way (S30): the same choices go on from there, unless asked not to.
+  const stopped = useMemo(() => (format?.fast ? unfinishedExport(doc) : null), [doc, format]);
+  const [fresh, setFresh] = useState(false);
   return (
     <Dialog
       title={t('video.export-video')}
@@ -637,7 +672,7 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
             className="vd-export-go"
             label={t('common.export')}
             disabled={cannot}
-            onClick={() => onExport({ quality, range: which === 'range' ? doc.range : null, format, preset, fit: fit ? { limit: fit.limit, video: fit.video, audio: fit.audio, short: fit.short, frame: fit.frame } : null, cover: coverAsked(cover, length) })}
+            onClick={() => onExport({ quality, range: which === 'range' ? doc.range : null, format, preset, fit: fit ? { limit: fit.limit, video: fit.video, audio: fit.audio, short: fit.short, frame: fit.frame } : null, cover: coverAsked(cover, length), fresh: Boolean(stopped && fresh) })}
           />
         </>
       }
@@ -672,6 +707,15 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
           </Select>
         </Field>
       </div>
+      {stopped ? (
+        <div className="vd-export-stopped" data-at={stopped.at}>
+          <div className="rw-hint">{t('video.export.last-export-project', { at: timecode(stopped.at), of: timecode(stopped.of) })}</div>
+          <label className="vd-export-fresh">
+            <input type="checkbox" checked={fresh} onChange={(e) => setFresh(e.target.checked)} />
+            <span>{t('video.export.start-again-beginning')}</span>
+          </label>
+        </div>
+      ) : null}
       <div className="rw-hint">
         {format?.fast
           ? (format.hardware

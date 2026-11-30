@@ -164,6 +164,28 @@ export function withDeadline(work, ms, what, { setTimer = setTimeout, clearTimer
   return Promise.race([Promise.resolve(work), late]).finally(() => clearTimer(timer));
 }
 
+/**
+ * How often a long export makes a finished part, in seconds (S30): the
+ * encoder is emptied and the file's place marked, so a stall or a stop
+ * after it goes on from there and does not start the film again.
+ */
+export const PART_SECONDS = 10;
+
+/** A part made before that this encoder cannot go on from: a different encoder writes a different stream. */
+export function notSameError(why) {
+  const err = new Error(`the part made before cannot be gone on from: ${why}`);
+  err.name = 'NotSameError';
+  err.code = 'NOT_SAME_ENCODER';
+  return err;
+}
+
+const sameBytes = (a, b) => {
+  if (a == null || b == null) return a == null && b == null;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
+
 /** An encoder that stopped sending frames without saying why. */
 export function stalledError(what, ms) {
   const err = new Error(`the ${what} sent nothing for ${Math.round(ms / 1000)} seconds`);
@@ -181,11 +203,22 @@ export function stalledError(what, ms) {
  * `sound` is the mixed AudioBuffer or null; `sink` takes the file (see
  * Mp4Writer). `hardware: false` keeps to the software encoder (a retry after
  * the hardware one failed). Answers { size, duration, frames, seconds (how
- * long it took), video: { codec, hardware }, audio: { codec } | null }.
+ * long it took), video: { codec, hardware }, audio: { codec } | null,
+ * resumedFrom (seconds) | null }.
+ *
+ * Parts (S30): with `partSeconds`, every so many seconds of film, on a key
+ * frame, the encoder is emptied and `onPart(part)` is given where the file
+ * stands. `resume: part` goes on from such a part: `sink` is the same file
+ * cut back to `part.size`, the sound already encoded is used again, and
+ * the frames before it are not painted again. An encoder whose stream is
+ * not the part's (another codec, or another description: the processor's
+ * after the graphics card's) throws a NOT_SAME_ENCODER error before
+ * anything is written, and the file is as it was.
  */
 export async function encodeMovie({
   sink, width, height, fps = 30, duration, bitrate = 8e6, audioBitrate = 128000,
   paint, sound = null, onProgress, onStall = null, onStep = null, signal, hardware = true, keySeconds = 2,
+  partSeconds = 0, onPart = null, resume = null,
   stallMs = STALL_MS, noticeMs = STALL_NOTICE_MS, askMs = ASK_MS, soundMs = SOUND_MS,
   VideoEncoderCtor = globalThis.VideoEncoder, VideoFrameCtor = globalThis.VideoFrame,
   AudioEncoderCtor = globalThis.AudioEncoder, AudioDataCtor = globalThis.AudioData,
@@ -203,22 +236,33 @@ export async function encodeMovie({
     err.code = 'NO_ENCODER';
     throw err;
   }
+  const frames = Math.max(1, Math.round(duration * fps));
+  const resumed = resume && resume.writer && !resume.writer.finished ? resume : null;
+  if (resumed) {
+    if (resumed.codec !== video.codec) throw notSameError(`it was made with ${resumed.codec}, this encoder writes ${video.codec}`);
+    if (resumed.width !== w || resumed.height !== h || resumed.fps !== fps || resumed.frames !== frames) throw notSameError('the film is not the same size or length');
+  }
   let audio = null;
   let sounds = null;
-  if (sound) {
+  if (resumed) {
+    // The sound was encoded whole before the first part: used again as it was.
+    audio = resumed.audio;
+    sounds = resumed.sounds;
+  } else if (sound) {
     onStep?.('sound-encode');
     audio = await chooseAudio({ sampleRate: sound.sampleRate, channels: Math.min(2, sound.numberOfChannels), bitrate: audioBitrate, Encoder: AudioEncoderCtor, askMs });
     // The sound encoder watches its own queue; the whole of it has a deadline too, by the film's length.
     if (audio) sounds = await withDeadline(encodeSound(sound, { config: audio.config, signal, Encoder: AudioEncoderCtor, Data: AudioDataCtor }), soundMs + Math.round(sound.duration || 0) * 1000, 'sound encoder');
   }
 
-  const writer = new Mp4Writer({
+  const writer = resumed ? resumed.writer : new Mp4Writer({
     sink,
     video: { codec: video.codec, width: w, height: h },
     audio: audio ? { codec: audio.codec, sampleRate: audio.config.sampleRate, channels: audio.config.numberOfChannels, bitrate: audio.config.bitrate, description: sounds.description } : null,
   });
   onStep?.('file');
-  await withDeadline(writer.start(), askMs, 'file being written');
+  if (resumed) writer.rewind(resumed.mark, sink);
+  else await withDeadline(writer.start(), askMs, 'file being written');
   onStep?.('frames');
 
   const pending = [];
@@ -261,7 +305,17 @@ export async function encodeMovie({
       lastOut = now();
       excused = 0;
       if (noticed !== false) { noticed = false; onStall?.(null); }
-      if (meta?.decoderConfig) writer.configure('video', { description: meta.decoderConfig.description ? bytesOf(meta.decoderConfig.description) : null, colour: meta.decoderConfig.colorSpace || null });
+      if (meta?.decoderConfig) {
+        const description = meta.decoderConfig.description ? bytesOf(meta.decoderConfig.description) : null;
+        // Going on from a part: only a stream the part's decoder reads too, else nothing of it is written.
+        if (resumed && !sameBytes(description, writer.track('video').description)) {
+          failed = failed || notSameError('this encoder describes its stream differently');
+          poke();
+          return;
+        }
+        writer.configure('video', { description, colour: meta.decoderConfig.colorSpace || null });
+      }
+      if (failed?.code === 'NOT_SAME_ENCODER') return;
       const data = new Uint8Array(chunk.byteLength);
       chunk.copyTo(data);
       pending.push({ data, timestamp: chunk.timestamp, duration: chunk.duration || 0, key: chunk.type === 'key' });
@@ -272,7 +326,7 @@ export async function encodeMovie({
   enc.addEventListener?.('dequeue', poke);
   enc.configure(video.config);
 
-  let soundAt = 0;
+  let soundAt = resumed ? resumed.soundAt : 0;
   const writeSoundTo = async (us) => {
     if (!sounds) return;
     while (soundAt < sounds.chunks.length && sounds.chunks[soundAt].timestamp <= us) {
@@ -290,16 +344,39 @@ export async function encodeMovie({
     }
   };
 
-  const frames = Math.max(1, Math.round(duration * fps));
   const frameUs = 1e6 / fps;
   const keyEvery = Math.max(1, Math.round(keySeconds * fps));
+  // A part ends on a key frame, so the next part starts on one: none of its frames needs one before it.
+  const partEvery = partSeconds > 0 ? keyEvery * Math.max(1, Math.round(partSeconds / keySeconds)) : 0;
+  const start = resumed ? resumed.frame : 0;
+  // The flush has the same deadline as the frames: chunks still coming keep it alive, nothing for `stallMs` ends it.
+  const flushAll = async () => {
+    let flushed = false;
+    if (came >= sent) { lastOut = now(); excused = 0; }
+    const flushing = enc.flush().then(() => { flushed = true; }, (err) => { failed = failed || err; flushed = true; });
+    while (!flushed && !failed) {
+      await Promise.race([flushing, new Promise((r) => setTimeout(r, 50))]);
+      if (!flushed) watch({ flushing: true });
+    }
+    if (failed) throw failed;
+  };
   // Where the time went, in milliseconds: painting (the caller's decoding
   // included), handing frames to the encoder, writing, and waiting on it.
   const spent = { setup: now() - started, paint: 0, encode: 0, write: 0, wait: 0 };
   try {
-    for (let i = 0; i < frames; i++) {
+    if (resumed) onProgress?.(start / frames);
+    for (let i = start; i < frames; i++) {
       if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError');
       if (failed) throw failed;
+      if (partEvery && i > start && i % partEvery === 0) {
+        // A part finished: every frame before this one in the file, and where it stands marked.
+        const t0 = now();
+        await flushAll();
+        await own(drain);
+        const mark = await own(() => writer.mark());
+        await onPart?.({ writer, mark, frame: i, soundAt, sounds, audio, codec: video.codec, hardware: video.hardware, width: w, height: h, fps, frames, size: mark.position, seconds: i / fps });
+        spent.write += now() - t0;
+      }
       let t = now();
       const source = await own(() => paint(i, i / fps));
       spent.paint += now() - t;
@@ -329,15 +406,7 @@ export async function encodeMovie({
       spent.wait += now() - t;
       onProgress?.((i + 1) / frames);
     }
-    // The flush has the same deadline: chunks still coming keep it alive, nothing for `stallMs` ends it.
-    let flushed = false;
-    if (came >= sent) { lastOut = now(); excused = 0; }
-    const flushing = enc.flush().then(() => { flushed = true; }, (err) => { failed = failed || err; flushed = true; });
-    while (!flushed && !failed) {
-      await Promise.race([flushing, new Promise((r) => setTimeout(r, 50))]);
-      if (!flushed) watch({ flushing: true });
-    }
-    if (failed) throw failed;
+    await flushAll();
     onStep?.('finish');
     await drain();
     await writeSoundTo(Infinity);
@@ -345,7 +414,7 @@ export async function encodeMovie({
     const total = now() - started;
     const ms = Object.fromEntries(Object.entries(spent).map(([k, v]) => [k, Math.round(v)]));
     ms.finish = Math.round(total - Object.values(spent).reduce((a, b) => a + b, 0));
-    return { size: out.size, duration: out.duration, frames, seconds: total / 1000, spent: ms, video: { codec: video.codec, hardware: video.hardware }, audio: audio ? { codec: audio.codec } : null };
+    return { size: out.size, duration: out.duration, frames, seconds: total / 1000, spent: ms, video: { codec: video.codec, hardware: video.hardware }, audio: audio ? { codec: audio.codec } : null, resumedFrom: resumed ? start / fps : null };
   } finally {
     try { enc.close(); } catch { /* closed */ }
   }

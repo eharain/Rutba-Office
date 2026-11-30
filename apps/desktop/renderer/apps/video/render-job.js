@@ -104,11 +104,14 @@ export async function runRenderJob({ shell, media, job, say = (o) => sayLine(o) 
           },
           onStall: (seconds) => say({ event: 'stall', step, seconds }),
           onSoftware: ({ stalled, decoder, reason }) => say({ event: 'again', on: 'processor', stalled, decoder, reason }),
+          // A graphics encoder that stalled after a finished part: a new one, from that part (S30).
+          onFromPart: ({ at, reason }) => say({ event: 'again', on: 'part', from: at, reason }),
+          onResume: (part) => say(part ? { event: 'resume', from: part.at, of: part.of } : { event: 'again', on: 'start', reason: 'this encoder cannot go on from the part made before' }),
           onAgain: ({ size, limit }) => say({ event: 'again', over: size, limit }),
           onNoPicture: () => say({ event: 'again', reason: 'no picture' }),
         });
         const beside = await writeBesideFilm(doc, shell, job.export.to, out, { range });
-        say({ event: 'wrote', kind: 'film', file: job.export.to, bytes: out.size, seconds: out.duration, made: Math.round(out.seconds * 10) / 10, hardware: Boolean(out.hardware) });
+        say({ event: 'wrote', kind: 'film', file: job.export.to, bytes: out.size, seconds: out.duration, made: Math.round(out.seconds * 10) / 10, hardware: Boolean(out.hardware), ...(out.resumedFrom != null ? { resumedFrom: out.resumedFrom } : {}) });
         if (beside.chapters) say({ event: 'wrote', kind: 'chapters', file: beside.chapters });
         if (beside.figures) say({ event: 'wrote', kind: 'figures', file: beside.figures });
       }

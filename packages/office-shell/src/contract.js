@@ -73,6 +73,7 @@ export const METHODS = {
     'patch',        // ({ path, offset, bytes }) -> { size }: bytes written over what is at offset, in a file `temp` made in this run (an MP4's mdat size, once its samples are in)
     'keepTemp',     // ({ path, to }) -> { stat }: a finished file `temp` made, moved to where it was asked to go (replacing what is there), its scratch folder gone
     'dropTemp',     // ({ path }) -> void — a file `temp` made, and its folder, gone
+    'cut',          // ({ path, size }) -> { size }: a file `temp` made in this run cut back to its first `size` bytes (an export going on from its last finished part), never made longer
     'exists',       // ({ path }) -> boolean
   ],
   // Thumbnails are served over rutba://thumb; a window that drew one itself

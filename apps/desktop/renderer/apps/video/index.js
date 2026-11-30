@@ -1256,7 +1256,7 @@ function VideoEditor({ app, shell, boot }) {
 
   /* ── export ────────────────────────────────────────────────────────── */
 
-  const runExport = useCallback(async ({ quality, range, format, preset = 'project', fit = null, cover = null }) => {
+  const runExport = useCallback(async ({ quality, range, format, preset = 'project', fit = null, cover = null, fresh = false }) => {
     setExportOpen(false);
     setLastPreset(preset);
     shell.store.set({ key: 'video.exportPreset', value: preset }).catch(() => {});
@@ -1295,6 +1295,11 @@ function VideoEditor({ app, shell, boot }) {
         relayout: relayoutRef.current,
         signal: abort.signal,
         fit,
+        fresh,
+        // The same film stopped part way before: on from its last finished part, the bar from there (S30).
+        onResume: (part) => setExporting((e) => (e ? { ...e, progress: part ? part.at / part.of : 0, since: null, from: 0, stalled: null, note: part ? t('video.going-last-go', { at: timecode(part.at) }) : t('video.encoder-cannot-go') } : e)),
+        // A graphics encoder that stalled after a part: a new one, from that part, before the processor's.
+        onFromPart: ({ at }) => setExporting((e) => (e ? { ...e, stalled: null, note: t('video.graphics-encoder-stalled-going', { at: timecode(at) }) } : e)),
         // Over the size: the next go starts from nothing, with the reason on the box.
         onAgain: ({ size, limit, video }) => setExporting((e) => (e ? { ...e, progress: 0, since: null, from: 0, note: t('video.came-out-size', { size: megabytes(size), limit: megabytes(limit), rate: bitrateWords(video) }) } : e)),
         onProgress: (p) => {

@@ -430,6 +430,16 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
       await fsp.rmdir(path.dirname(p)).catch(() => {});
       return { stat: statOf(to) };
     },
+    // An export that stalled or was stopped goes on from its last finished
+    // part: what was written after it is cut away first. Only shorter.
+    cut: async ({ path: p, size }) => {
+      if (!temps.has(p) || takes.has(p)) throw new Error('Only a scratch file made in this run is cut back.');
+      const n = Math.floor(Number(size));
+      const was = (await fsp.stat(p)).size;
+      if (!Number.isFinite(n) || n < 0 || n > was) throw new Error('A scratch file is only cut back, to a size it has.');
+      await fsp.truncate(p, n);
+      return { size: n };
+    },
     dropTemp: async ({ path: p }) => {
       if (!temps.delete(p)) return;
       await fsp.rm(p, { force: true });

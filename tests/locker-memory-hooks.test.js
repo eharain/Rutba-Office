@@ -30,7 +30,7 @@ function entriesOf(src, ns) {
 }
 
 // Calls that only ever touch the scratch files made in this run, never a person's file.
-const SCRATCH_ONLY = new Set(['temp', 'append', 'patch', 'dropTemp']);
+const SCRATCH_ONLY = new Set(['temp', 'append', 'patch', 'dropTemp', 'cut']);
 
 test('every shell file call that takes a path asks the table first', () => {
   const src = read('packages/office-shell/src/electron/ipc.js');

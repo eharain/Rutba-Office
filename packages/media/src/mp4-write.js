@@ -278,6 +278,40 @@ export class Mp4Writer {
     await this.sink.write(out);
   }
 
+  /**
+   * Where the file stands now, every byte of it written out: the place an
+   * export stopped part way goes on from (S30). Answers { position, tracks }.
+   */
+  async mark() {
+    if (!this.started) await this.start();
+    await this.flush();
+    return {
+      position: this.position,
+      tracks: this.tracks.map((t) => ({ samples: t.samples.length, chunks: t.chunks.length, count: t.chunks.length ? t.chunks[t.chunks.length - 1].count : 0 })),
+    };
+  }
+
+  /**
+   * Back to a mark, the samples after it forgotten, writing on to `sink`:
+   * the same file, cut back to the mark's size. The next sample starts a
+   * chunk of its own.
+   */
+  rewind(mark, sink = this.sink) {
+    if (this.finished) throw new Error('The file is already finished.');
+    if (!mark || mark.tracks?.length !== this.tracks.length) throw new Error('That mark is not of this file.');
+    this.tracks.forEach((t, i) => {
+      const m = mark.tracks[i];
+      t.samples.length = Math.min(t.samples.length, m.samples);
+      t.chunks.length = Math.min(t.chunks.length, m.chunks);
+      if (t.chunks.length) t.chunks[t.chunks.length - 1].count = m.count;
+    });
+    this.sink = sink;
+    this.position = mark.position;
+    this.pending = [];
+    this.pendingBytes = 0;
+    this.lastTrack = null;
+  }
+
   /** The tables, the mdat's size patched, the moov written. Answers { size, duration } (seconds). */
   async finish() {
     if (!this.started) await this.start();

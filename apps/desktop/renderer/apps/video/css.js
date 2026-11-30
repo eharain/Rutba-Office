@@ -146,6 +146,8 @@ export const CSS = `
 .vd-export-too-low svg { flex: none; margin-top: 1px; color: var(--warn); }
 .vd-export-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .vd-export-warn { font-size: 12px; color: var(--bad, #c62828); }
+.vd-export-stopped { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.vd-export-fresh { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .vd-export-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .vd-export-row.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .vd-export-row .vd-export-format { padding: 7px 0 0; }
