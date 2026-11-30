@@ -29,6 +29,7 @@ import { msg } from '@rutba/office-ui';
 import { partsOfSentence } from '@rutba/office-shell/speech-text';
 import { DEFAULT_VOICE_KEY, voiceFor as chooseVoice, unread } from './voice-choice.js';
 import { AHEAD, AHEAD_MOST_SECONDS, pauseAfter, trimmedWithPause } from './sound.js';
+import { itemsFrom } from './start.js';
 
 const VOICES_KEY = 'readAloud.voices';
 export { DEFAULT_VOICE_KEY };
@@ -345,13 +346,16 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
     voicesFor,
     voiceFor,
     state,
-    /** Reads pieces from the first: [{ text, source, language }]. */
-    async read(pieces, { onSentence: os = () => {}, onEnd: oe = () => {} } = {}) {
+    /**
+     * Reads pieces, [{ text, source, language }], from the first, or `from` ({ piece, offset }: where the
+     * person's selection begins, S25) on to the end.
+     */
+    async read(pieces, { onSentence: os = () => {}, onEnd: oe = () => {}, from = null } = {}) {
       await ready;
       await readDefault();
       stopSound();
       forget();
-      items = itemsOf(pieces);
+      items = itemsFrom(itemsOf(pieces), from);
       parts = partsOf(items);
       firstPart = [];
       parts.forEach((p, k) => { if (p.k === 0) firstPart[p.item] = k; });

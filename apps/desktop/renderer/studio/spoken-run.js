@@ -35,6 +35,7 @@ import { Button, Icon, Select, t, tn } from '@rutba/office-ui';
 import { linesOf, typedLinesOf, LINE_GAP, spokenCueLog, readingSeconds, TYPED_LINE, studioTyping, typedShownSeconds, TYPING_TIMINGS } from '@rutba/studio/spoken';
 import { useAddedVoices, voiceOrFirst, makeLine, useLinePlayer, AddVoiceButton, VoiceFields, SpeakChoice, SpeakBox, LineList } from '../spoken/voices.js';
 import { wait, sayLine } from './say-line.js';
+import { lineIndexAt } from '../read-aloud/start.js';
 
 /**
  * The reading of a title's lines.
@@ -209,6 +210,12 @@ export function SpokenTitleProps({ s, item, Field }) {
   const set = (patch) => s.changeStack((st) => s.withItem(st, item.id, patch));
   const setSpoken = (patch) => set({ spoken: { ...sp, ...patch } });
   const voice = voiceOrFirst(run.voices, sp.voice);
+  // With words selected in the lines, Read the lines starts at the line they begin in (S25).
+  const linesBox = useRef(null);
+  const fromSelected = () => {
+    const el = linesBox.current;
+    return el && el.selectionEnd > el.selectionStart ? lineIndexAt(el.value, el.selectionStart, linesOf) : 0;
+  };
   const Row = useMemo(() => function SpokenRow({ label, children }) { return <Field label={label}>{children}</Field>; }, [Field]);
 
   const hear = async (i) => {
@@ -228,7 +235,7 @@ export function SpokenTitleProps({ s, item, Field }) {
     <section className="st-col-section st-spoken">
       <h3 className="st-spoken-head">{t('common.spoken-lines')}{!run.ready ? <AddVoiceButton shell={s.shell} /> : null}</h3>
       <Field label={t('studio.spoken-run.lines-to-read')}>
-        <textarea className="rw-input st-spoken-lines" dir="auto" rows={4} value={item.lines || ''} placeholder={t('studio.spoken-run.one-line-each')} onChange={(e) => set({ lines: e.target.value })} />
+        <textarea ref={linesBox} className="rw-input st-spoken-lines" dir="auto" rows={4} value={item.lines || ''} placeholder={t('studio.spoken-run.one-line-each')} onChange={(e) => set({ lines: e.target.value })} />
       </Field>
       {run.ready ? (
         <>
@@ -239,17 +246,17 @@ export function SpokenTitleProps({ s, item, Field }) {
           <LineList lines={lines} lengths={reading ? run.state.lengths : []} current={reading ? run.state.index : -1} playing={player.playing} disabled={hearing || reading || Boolean(s.recording) || Boolean(s.live)} onPlay={hear} />
           {sp.play !== false && (s.airStack || s.stack)?.sound !== 'on' ? <p className="st-col-note st-spoken-quiet">{t('studio.spoken-run.sound-not-voice')}</p> : null}
           {!item.on && sp.show !== false ? <p className="st-col-note">{t('studio.spoken-run.title-not-frame')}</p> : null}
-          <ReadButton s={s} item={item} />
+          <ReadButton s={s} item={item} from={fromSelected} />
         </>
       ) : null}
     </section>
   );
 }
 
-function ReadButton({ s, item, compact = false }) {
+function ReadButton({ s, item, compact = false, from = () => 0 }) {
   const run = s.spoken;
   const reading = run.state.itemId === item.id;
-  const go = () => run.start(item.id).catch((err) => s.toast?.(t('common.lines-could-not', { reason: err?.message || String(err) }), { tone: 'bad', ms: 8000 }));
+  const go = () => run.start(item.id, { from: from() }).catch((err) => s.toast?.(t('common.lines-could-not', { reason: err?.message || String(err) }), { tone: 'bad', ms: 8000 }));
   if (reading) {
     return (
       <Button

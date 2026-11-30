@@ -75,6 +75,7 @@ import { untrackedOk } from './word/untracked.js';
 import { loadModelFile, modelDrawer, pngOf, MODEL_PICTURE, DEFAULT_MODEL_VIEW } from '../model3d.js';
 import { RotationDialog } from '../rotation-dialog.js';
 import { createReader } from '../read-aloud/reader.js';
+import { fromSource } from '../read-aloud/start.js';
 import { ReadAloudBar } from '../read-aloud/bar.js';
 import { inputWhileReading, movesCaret } from '../read-aloud/keys.js';
 
@@ -1824,14 +1825,18 @@ export default function Word({ app, shell, boot }) {
             patchView({ reading: false });
             return;
           }
-          const pieces = blocks.slice(at).map((b, i) => ({
+          // With words selected, from the first selected word on to the end (S25).
+          const picked = sel && !sel.collapsed ? (sel.from ?? sel.anchor) : null;
+          const first = picked ? picked.block : at;
+          const pieces = blocks.slice(first).map((b, i) => ({
             text: b.text || (b.runs || []).map((r) => r.text).join(''),
-            source: { block: at + i },
+            source: { block: first + i },
             language: (b.runs || []).find((r) => r.lang)?.lang || null,
           })).filter((p) => p.text && p.text.trim());
           if (!pieces.length) return toast(t('word.nothing-read'));
           patchView({ reading: true });
           reader().read(pieces, {
+            from: picked ? fromSource(pieces, (s) => s.block === picked.block, picked.offset) : null,
             onSentence: (it) => {
               const { block } = it.source;
               readMark.current = true;

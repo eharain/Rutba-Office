@@ -45,6 +45,8 @@
 import { RecentFiles } from '../../start-page.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createReader } from '../../read-aloud/reader.js';
+import { offsetOfSelected } from '../../read-aloud/start.js';
+import { selectionStart, textOf, upTo } from '../../read-aloud/selection.js';
 import { ReadAloudBar } from '../../read-aloud/bar.js';
 import {
   Ribbon, Group, Rows, Button, Spacer, Chip, Empty, Spinner, Dialog, Input, ZoomSlider, useToast, useCommands, useMenu, useWheelZoom,
@@ -1259,14 +1261,27 @@ export default function PdfApp({ app, shell, boot }) {
       return;
     }
     const list = pagesRef.current;
-    const from = Math.max(0, list.findIndex((p) => p.key === currentRef.current));
+    // With words selected on a page, from the first selected word on to the end (S25); else from this page.
+    const picked = selectionStart(globalThis.getSelection?.(), (el) => el.classList?.contains('textLayer'));
+    const pickedKey = picked ? upTo(picked.element, (el) => el.classList?.contains('pdf-page') && el.dataset?.key)?.dataset.key : null;
+    const pickedAt = pickedKey ? list.findIndex((p) => p.key === pickedKey) : -1;
+    const from = pickedAt >= 0 ? pickedAt : Math.max(0, list.findIndex((p) => p.key === currentRef.current));
+    const spoken = (text) => text.replace(/-\n(?=\p{Ll})/gu, '').replace(/\s*\n\s*/g, ' ');
     const pieces = [];
+    let start = null;
     for (const p of list.slice(from)) {
       const source = sourcesRef.current[p.source];
       if (!source) continue;
       let text = '';
       try { text = await pageText(source.doc, p.page); } catch { text = ''; }
-      if (text.trim()) pieces.push({ text: text.replace(/-\n(?=\p{Ll})/gu, '').replace(/\s*\n\s*/g, ' '), source: { key: p.key }, language: null });
+      if (!text.trim()) continue;
+      if (pickedAt >= 0 && p.key === pickedKey && !start) {
+        // The text layer holds the page's text as pageText does: the offset there, moved as the line ends are, then the selected words looked for near it.
+        const near = spoken(textOf(picked.element).slice(0, picked.offset)).length;
+        const at = offsetOfSelected(spoken(text), picked.selected, near);
+        start = { piece: pieces.length, offset: at >= 0 ? at : near };
+      }
+      pieces.push({ text: spoken(text), source: { key: p.key }, language: null });
     }
     if (!pieces.length) {
       toast(t('pdf.no-words-read'), { ms: 5000 });
@@ -1274,6 +1289,7 @@ export default function PdfApp({ app, shell, boot }) {
     }
     setReadingAloud(true);
     reader().read(pieces, {
+      from: start,
       onSentence: (it) => { if (it.source.key !== currentRef.current) goTo(it.source.key); },
       onEnd: () => setReadingAloud(false),
     });

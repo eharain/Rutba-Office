@@ -11,6 +11,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createReader } from '../read-aloud/reader.js';
+import { offsetOfSelected } from '../read-aloud/start.js';
 import { ReadAloudBar } from '../read-aloud/bar.js';
 import { Button, Icon, Spacer, Chip, Empty, Spinner, Panel, Content, Dialog, Field, Select, ZoomSlider, useToast, useMenu, useCommands, useWheelZoom, menuItems, t, tn, msg, language } from '@rutba/office-ui';
 import { StartPage, START_PAGE_CSS, wantsStart } from '../start-page.js';
@@ -2182,8 +2183,17 @@ export default function Slides({ app, shell, boot }) {
         const notes = arg === 'slide' || !slide?.notes ? [] : [{ text: slide.notes, source: { notes: true }, language: null }];
         const pieces = [...boxes, ...notes].filter((p) => p.text && p.text.trim());
         if (!pieces.length) return toast(arg === 'notes' ? t('slides.slide-no-notes') : t('slides.nothing-read-slide'));
+        // With words selected in the box picked on this slide, from the first selected word on (S25).
+        const caret = lastCaret.current;
+        let from = null;
+        if (caret && caret.slide === index && caret.row == null && caret.end > caret.start && selectedShape?.id === caret.id) {
+          const k = pieces.findIndex((p) => p.source.shape === caret.id);
+          const at = k >= 0 ? offsetOfSelected(pieces[k].text, String(caret.text || '').slice(caret.start, caret.end), caret.start) : -1;
+          if (at >= 0) from = { piece: k, offset: at };
+        }
         patchView({ readingAloud: true });
         reader().read(pieces, {
+          from,
           onSentence: (it) => { if (it.source.shape) setSelected(it.source.shape); },
           onEnd: () => patchView({ readingAloud: false }),
         });
