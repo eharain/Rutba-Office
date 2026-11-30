@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Dialog, Button, Icon, formatBytes, msg, t, tn, language } from '@rutba/office-ui';
 import { DEFAULT_VOICE_KEY } from './read-aloud/voice-choice.js';
+import { PronunciationSection, PRONUNCIATION_CSS } from './read-aloud/pronunciation.js';
 
 /**
  * Removing Rutba Office asks whether what was added here goes too (C9), and
@@ -334,6 +335,7 @@ export function VoicesDialog({ shell, onClose }) {
       }
     >
       <style>{VOICES_CSS}</style>
+      <style>{PRONUNCIATION_CSS}</style>
       <p className="voices-lead">
         {t('voices-dialog.speech-made-computer')}
         {' '}
@@ -372,6 +374,7 @@ export function VoicesDialog({ shell, onClose }) {
           </div>
         </section>
       ) : null}
+      <PronunciationSection shell={shell} />
 
       {confirmAnyway ? (
         <Dialog

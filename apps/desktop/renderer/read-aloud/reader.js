@@ -26,7 +26,7 @@
 // profile.
 
 import { msg } from '@rutba/office-ui';
-import { partsOfSentence } from '@rutba/office-shell/speech-text';
+import { PRONUNCIATIONS_KEY, applyPronunciations, partsOfSentence } from '@rutba/office-shell/speech-text';
 import { DEFAULT_VOICE_KEY, voiceFor as chooseVoice, unread } from './voice-choice.js';
 import { AHEAD, AHEAD_MOST_SECONDS, pauseAfter, trimmedWithPause } from './sound.js';
 import { itemsFrom } from './start.js';
@@ -120,7 +120,11 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
   // reader is made and again each time a reading begins, so a default chosen since is the one used.
   let defaultId = '';
   let addedAll = [];
+  // The pronunciation list (S32): an added voice has it applied where its words are said (the main process);
+  // the system's voice has it applied here. Read again each time a reading begins.
+  let words = [];
   const readDefault = () => Promise.all([
+    shell.store?.get({ key: PRONUNCIATIONS_KEY, fallback: [] }).then((v) => { words = Array.isArray(v) ? v : []; }).catch(() => { words = []; }),
     shell.store?.get({ key: DEFAULT_VOICE_KEY, fallback: '' }).then((v) => { defaultId = typeof v === 'string' ? v : ''; }).catch(() => {}),
     Promise.resolve(shell.speech?.voices ? shell.speech.voices() : []).then((v) => { addedAll = Array.isArray(v) ? v.filter((x) => x && x.id) : []; }).catch(() => { addedAll = []; }),
   ]);
@@ -298,7 +302,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
   function utter(i, mine, queued) {
     const it = items[i];
     const v = voiceFor(it.language);
-    const u = new SpeechSynthesisUtterance(it.text);
+    const u = new SpeechSynthesisUtterance(applyPronunciations(it.text, words));
     const chosen = v?.kind === 'system' ? (synth.getVoices?.() || []).find((x) => x.name === v.name) : null;
     if (chosen) u.voice = chosen;
     if (it.language) u.lang = it.language;

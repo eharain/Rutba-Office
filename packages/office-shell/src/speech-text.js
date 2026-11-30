@@ -85,6 +85,165 @@ export function joinParts(parts, { gap = PART_GAP } = {}) {
   return { samples: out, rate };
 }
 
+// The pronunciation list (S32): words said another way, kept in the profile
+// under PRONUNCIATIONS_KEY as [{ word, say, matchCase }]. Applied to the
+// words handed to a voice only: what is on the screen is never changed.
+
+/** Where the profile keeps the list. */
+export const PRONUNCIATIONS_KEY = 'speech.pronunciations';
+/** The most entries kept, and the most characters in a word or in how it is said. */
+export const PRONUNCIATIONS_MOST = 2000;
+export const PRONUNCIATION_LENGTH_MOST = 200;
+
+const W = /[\p{L}\p{N}\p{M}]/u;
+// A mark that joins two words into one token: "BD-252", "216.87", "it's", "a/b", "x_y", "me@here".
+const JOINER = new RegExp(`[-.'${String.fromCharCode(0x2019)}_/@&+:]`, 'u');
+// A currency sign or the like stuck to a number belongs to it: "£216" is not the word "216".
+const STUCK = /[\p{Sc}#%]/u;
+const isW = (c) => c !== undefined && W.test(c);
+const isDigit = (c) => c !== undefined && /\p{Nd}/u.test(c);
+
+/** The list as it is kept: words and sayings trimmed, empty ones left out, one entry a word (the last wins). */
+export function cleanPronunciations(list) {
+  const out = new Map();
+  for (const e of Array.isArray(list) ? list : []) {
+    const word = String(e?.word ?? '').replace(/\s+/g, ' ').trim().slice(0, PRONUNCIATION_LENGTH_MOST);
+    const say = String(e?.say ?? '').replace(/\s+/g, ' ').trim().slice(0, PRONUNCIATION_LENGTH_MOST);
+    if (!word || !say) continue;
+    const matchCase = e?.matchCase === true;
+    const key = matchCase ? `=${word}` : `~${word.toLowerCase()}`;
+    out.delete(key);
+    out.set(key, { word, say, matchCase });
+  }
+  return [...out.values()].slice(-PRONUNCIATIONS_MOST);
+}
+
+/** Whether the word may start at `i` in `s`: not inside or joined to another word, nor stuck to a sign. */
+function startsWord(s, i) {
+  const a = s[i - 1];
+  if (a === undefined) return true;
+  if (isW(a) || STUCK.test(a)) return false;
+  if (JOINER.test(a) && (isW(s[i - 2]) || STUCK.test(s[i - 2] ?? ''))) return false;
+  // A thousands comma: "1,216" is one number.
+  if (a === ',' && isDigit(s[i - 2]) && isDigit(s[i])) return false;
+  return true;
+}
+
+/** Whether the word may end at `j` in `s` (j is the index after its last character). */
+function endsWord(s, j) {
+  const b = s[j];
+  if (b === undefined) return true;
+  if (isW(b) || b === '%') return false;
+  if (JOINER.test(b) && isW(s[j + 1])) return false;
+  if (b === ',' && isDigit(s[j - 1]) && isDigit(s[j + 1])) return false;
+  return true;
+}
+
+/**
+ * The text as the voice is to say it: each word on the list, matched whole
+ * (never inside a longer word, nor a part of "BD-252", "216.87" or "£216"),
+ * as written when the entry says to match case and in any case otherwise,
+ * replaced by how it is said. The longest entry that fits wins; what is put
+ * in is not looked at again.
+ */
+export function applyPronunciations(text, list) {
+  const s = String(text ?? '');
+  const entries = cleanPronunciations(list);
+  if (!entries.length || !s) return s;
+  // By first character (lower case), the longest first.
+  const byFirst = new Map();
+  for (const e of entries) {
+    const k = e.word[0].toLowerCase();
+    if (!byFirst.has(k)) byFirst.set(k, []);
+    byFirst.get(k).push(e);
+  }
+  for (const l of byFirst.values()) l.sort((x, y) => y.word.length - x.word.length || Number(y.matchCase) - Number(x.matchCase));
+  let out = '';
+  let i = 0;
+  while (i < s.length) {
+    const cands = startsWord(s, i) ? byFirst.get(s[i].toLowerCase()) : null;
+    let hit = null;
+    if (cands) {
+      for (const e of cands) {
+        const piece = s.slice(i, i + e.word.length);
+        const same = e.matchCase ? piece === e.word : piece.toLowerCase() === e.word.toLowerCase();
+        if (same && endsWord(s, i + e.word.length)) { hit = e; break; }
+      }
+    }
+    if (hit) {
+      out += hit.say;
+      i += hit.word.length;
+    } else {
+      out += s[i];
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/** The list as a plain file a person can read and edit: a line a word, "word = how it is said". */
+export function pronunciationsToText(list) {
+  const lines = [
+    '# Pronunciations for Rutba Office: one word a line, then = and how it is said.',
+    '# A line ending in (match case) is used only where the word is written exactly so.',
+  ];
+  for (const e of cleanPronunciations(list)) lines.push(`${e.word} = ${e.say}${e.matchCase ? ' (match case)' : ''}`);
+  return `${lines.join('\n')}\n`;
+}
+
+/** A plain file read back: [{ word, say, matchCase }]; lines starting with # and lines with no = are passed over. */
+export function pronunciationsFromText(text) {
+  const out = [];
+  const s = String(text ?? '');
+  for (const raw of (s.charCodeAt(0) === 0xfeff ? s.slice(1) : s).split(/\r\n?|\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const at = line.indexOf('=');
+    if (at <= 0) continue;
+    let say = line.slice(at + 1).trim();
+    const matchCase = /\(match case\)$/i.test(say);
+    if (matchCase) say = say.replace(/\(match case\)$/i, '').trim();
+    out.push({ word: line.slice(0, at).trim(), say, matchCase });
+  }
+  return cleanPronunciations(out);
+}
+
+/**
+ * What a voice is handed for a text of any length: the list applied, then
+ * cut into pieces it says one after another (no piece longer than PART_MOST
+ * characters unless one word is). Nothing is cut short or left out.
+ */
+export function spokenParts(text, { list = [], language, most = PART_MOST } = {}) {
+  return speakableParts(applyPronunciations(text, list), { most, language });
+}
+
+/**
+ * One `say` as the voice is handed it (S32, B98), where the main process
+ * serves an added voice: the pronunciation list (`words()`, read at each
+ * call) applied, and a long text cut at its sentences and clauses into
+ * pieces said one after another by `say` and joined again. So no line is cut
+ * short or refused for its length, and no one piece keeps the voice busy for
+ * long. A text of one piece goes as it is; an answer the engine marks
+ * cancelled is passed back as it is, for the caller to ask again.
+ */
+export async function sayInParts(say, args, words = () => []) {
+  const a = args && typeof args === 'object' ? args : {};
+  if (typeof a.text !== 'string') return say(a);
+  let list = [];
+  try { list = words() || []; } catch { list = []; }
+  const parts = spokenParts(a.text, { list, language: a.language });
+  if (parts.length <= 1) return say({ ...a, text: parts[0] ?? a.text });
+  const outs = [];
+  for (const text of parts) {
+    const out = await say({ ...a, text });
+    if (out?.cancelled) return out;
+    outs.push({ samples: out?.samples instanceof Float32Array ? out.samples : new Float32Array(out?.samples || []), rate: out?.rate || 24000, spelt: out?.spelt });
+  }
+  const joined = joinParts(outs);
+  const spelt = outs.flatMap((o) => (Array.isArray(o.spelt) ? o.spelt : []));
+  return spelt.length ? { ...joined, spelt } : joined;
+}
+
 function stretch(samples, from, to) {
   const src = samples instanceof Float32Array ? samples : Float32Array.from(samples);
   if (from === to) return src;

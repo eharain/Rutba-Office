@@ -27,6 +27,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CHILD_BOOTSTRAP, CHILD_MODULE, WORKER_RESOLUTION, isHeld } from '@rutba/office-shell/electron/pack-resolve';
 import { safePath } from '@rutba/office-shell/electron/addons-compat';
+import { sayInParts } from '@rutba/office-shell/speech-text';
 
 /** The engine's import and register() together, at start. */
 export const ENGINE_BUDGET_MS = 5000;
@@ -100,9 +101,10 @@ export function engineContext({ registry, electron, names }) {
  * @param {number} [o.budgetMs]
  * @param {(url: string) => Promise<object>} [o.importer]
  * @param {(file: string) => boolean} [o.held]  whether the module is in an add-ons folder whose imports are held (pack-resolve.js)
+ * @param {() => Array<{ word: string, say: string, matchCase?: boolean }>} [o.words]  the pronunciation list, read at each call (S32)
  * @returns {Promise<{ namespaces: object, methods: object, engine: string|null, problem: string|null, stop: () => void }>}
  */
-export async function loadEngine({ registry, contract, electron = null, budgetMs = ENGINE_BUDGET_MS, importer = (url) => import(url), held = isHeld }) {
+export async function loadEngine({ registry, contract, electron = null, budgetMs = ENGINE_BUDGET_MS, importer = (url) => import(url), held = isHeld, words = () => [] }) {
   const none = (problem = null, engine = null) => ({ namespaces: {}, methods: {}, engine, problem, stop: () => {} });
   const engine = registry?.engine?.();
   if (!engine) return none();
@@ -130,7 +132,8 @@ export async function loadEngine({ registry, contract, electron = null, budgetMs
     return none(`The speech engine could not start: ${err?.message || err}`, engine.id);
   }
   // Exactly the contract's calls, each answered as a promise; anything else the service has stays inside it.
-  const wrapped = Object.fromEntries((sp.calls || []).map((c) => [c, async (args) => service[c](args)]));
+  // Every window's added voice is said through `say` here (Read Aloud, the Recorder, Live Broadcast, Video).
+  const wrapped = Object.fromEntries((sp.calls || []).map((c) => [c, c === 'say' ? (args) => sayInParts((a) => service.say(a), args, words) : async (args) => service[c](args)]));
   return {
     namespaces: { [sp.namespace]: wrapped },
     methods: { [sp.namespace]: [...sp.calls] },

@@ -62,6 +62,7 @@ import { readToastBlock, WINDOWS_PAGE } from './windows-toasts.js';
 import { installPackResolution, closeAddonsFolder } from '@rutba/office-shell/electron/pack-resolve';
 import { addonsForRun } from './addons-wiring.js';
 import { loadEngine } from './engine-host.js';
+import { PRONUNCIATIONS_KEY } from '@rutba/office-shell/speech-text';
 import { createLanguageWords, builtInInUse, codeLabels } from '@rutba/office-shell/electron/language-packs';
 import { createFontFinder, fontFiles, systemFontDirs, readFacesOfFile, fontsNeeded, needsOf, fontPackFaces, windowFonts, fontSlots } from '@rutba/office-shell/electron/language-fonts';
 import { facesOf } from '@rutba/pdf/truetype';
@@ -467,7 +468,8 @@ createShell({
     // The speech engine, if one may be used: its main run like an app pack's, with a time budget (C6, C13).
     // What it imports is only what it carries (pack-resolve.js).
     if (addonsHere.folder) closeAddonsFolder(addonsHere.folder.dir);
-    engineRun = await loadEngine({ registry: addonsHere.start.registry, contract: addonsHere.contract, electron: await import('electron') });
+    // The pronunciation list (Voices and languages) is read at each call, so a change counts from the next line said (S32).
+    engineRun = await loadEngine({ registry: addonsHere.start.registry, contract: addonsHere.contract, electron: await import('electron'), words: () => stores.settings.get(PRONUNCIATIONS_KEY, []) });
     if (engineRun.problem) console.error(`[addons] ${engineRun.problem}`);
     electron.once('will-quit', () => engineRun?.stop());
 

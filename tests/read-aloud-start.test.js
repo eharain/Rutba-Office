@@ -121,3 +121,15 @@ test("the page selection's start as an offset into the text layer, line breaks c
   assert.equal(selectionStart({ isCollapsed: true, rangeCount: 1 }, () => true), null, 'nothing selected');
   assert.equal(selectionStart(sel(b, 0, 'x'), (n) => n.classList?.contains('other')), null, 'not in a text layer');
 });
+
+test("the system's voice is handed the pronunciation list's sayings; the sentence told is the screen's words (S32)", async () => {
+  globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  const heard = [];
+  const synth = { getVoices: () => [], speak: (u) => heard.push(u), cancel() {}, pause() {}, resume() {} };
+  const shell = { store: { get: async ({ key, fallback }) => (key === 'speech.pronunciations' ? [{ word: 'PMT', say: 'P M T', matchCase: true }] : fallback), set: async () => {} } };
+  const reader = createReader({ shell, synth });
+  const told = [];
+  await reader.read([{ text: 'The PMT is due.', source: {} }], { onSentence: (it) => told.push(it.text) });
+  assert.equal(heard[0].text, 'The P M T is due.');
+  assert.deepEqual(told, ['The PMT is due.']);
+});
