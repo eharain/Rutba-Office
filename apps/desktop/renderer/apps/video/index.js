@@ -19,7 +19,7 @@ import { Spacer, Chip, Empty, Button, Icon, Panel, Content, useToast, useCommand
 import { History } from '@rutba/editing/history';
 import { timecode } from '@rutba/media/timeline';
 import { PlayMeter, METER_CSS } from './meter.js';
-import { buildPlan, startAudioPreview, soundLayers, clipFromSoundLayer, driveVideoElements, pauseVideoElements, unsupportedReason, loadVideo, releaseVideos } from '@rutba/studio/host';
+import { buildPlan, startAudioPreview, soundLayers, clipFromSoundLayer, driveVideoElements, pauseVideoElements, unsupportedReason, loadVideo, releaseVideos, frameToSourcePoint } from '@rutba/studio/host';
 import {
   emptyProject, normaliseProject, addMedia, splitAt, splitAll, trimStart, trimEnd, removeClips, closeGap, copyClips,
   pasteClips, duplicateClips, unlinkClips, linkClips, addMarker, nextMarker, previousMarker, setTransition, addTitle,
@@ -829,6 +829,14 @@ function VideoEditor({ app, shell, boot }) {
     }
   }, [edit, setPanel]);
   const awaitsAddress = useRef(null);
+  // Which point of a picture's source is drawn at a point of the frame (fractions), the picture as it is without its zoom: what "Zoom to this" aims at (S41).
+  const pointOnPicture = useCallback((pictureId, fx, fy) => {
+    const p = planRef.current;
+    const layer = p?.layers.find((l) => l.id === pictureId);
+    if (!layer) return null;
+    const at = frameToSourcePoint(p, { ...layer, keys: null }, layer.timing?.start ?? 0, fx * p.W, fy * p.H);
+    return at ? { ...at, aspect: p.W / p.H } : null;
+  }, []);
   // A logo or other picture the person picks: its path, or null.
   const pickPicture = useCallback(async () => {
     const picked = await shell.dialog.open({ title: t('video.choose-the-logo'), filters: [{ name: t('common.pictures'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'svg', 'gif'] }], multiple: false }).catch(() => null);
@@ -1755,6 +1763,7 @@ function VideoEditor({ app, shell, boot }) {
                 <Inspector
                   doc={doc} selected={selected} edit={edit} onSeek={seek} missing={missing} kindName={kindName} time={time}
                   pickPicture={pickPicture} brandLogo={brand.logo?.url || doc.intro?.brand?.logo?.url || null}
+                  toSource={pointOnPicture}
                   renderSpoken={(clip, Row) => <SpokenLines key={clip.id} shell={shell} doc={doc} clip={clip} edit={edit} madeFolder={madeFolder} media={media} toast={toast} Row={Row} />}
                 />
               </Panel>

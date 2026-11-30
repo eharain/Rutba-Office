@@ -26,9 +26,10 @@ import { PITCH_STEPS } from '@rutba/studio/stretch';
 import { WORDART_PRESETS, CHART_KINDS, ADJUST_PRESETS } from '@rutba/studio/host';
 import { dataToText, textToData } from '@rutba/studio/chart-data';
 import { WORDART_NAMES } from './library-words.js';
-import { KIND_ICONS, BOXED_KINDS, OVERLAY_KINDS, CHART_NAMES, ADJUST_NAMES, LIST_NAMES, layerLabel } from './layer-names.js';
+import { KIND_ICONS, BOXED_KINDS, OVERLAY_KINDS, CHART_NAMES, ADJUST_NAMES, LIST_NAMES, HIGHLIGHT_NAMES, HIGHLIGHT_DRAW_NAMES, layerLabel } from './layer-names.js';
 import { insetRect, cornerOf } from '@rutba/studio/recorder';
 import { pointerOf, applyAutoZoom, updateZoom, setZooms } from '@rutba/studio/pointer';
+import { pictureUnder, zoomOnHighlight, addRegionZoom, HIGHLIGHT_KINDS, HIGHLIGHT_DRAWS } from '@rutba/studio/highlight';
 import { composeIntro } from '@rutba/studio/intro';
 import { fillsWhole, focusFromPointer } from '@rutba/studio/reshape';
 import { transitionName } from './timeline.js';
@@ -147,7 +148,7 @@ function PlacementProps({ clip, set, aspect }) {
               <Percent className="vd-fh" min={2} max={200} value={clip.fh} onChange={(v) => set(t('common.resize'), { fh: v }, `fh-${clip.id}`)} />
             </Row>
           ) : null}
-          {clip.type === 'qr' ? null : <Row label={t('common.angle')}>
+          {clip.type === 'qr' || clip.type === 'highlight' ? null : <Row label={t('common.angle')}>
             <Unit unit="°">
               <input
                 className="rw-input vd-num vd-rot"
@@ -512,7 +513,102 @@ function PointerProps({ doc, screen, pointer, edit, onSeek }) {
   );
 }
 
-export default function Inspector({ doc, selected, edit, onSeek, missing, kindName, renderSpoken = null, time = 0, pickPicture = null, brandLogo = null }) {
+const HIGHLIGHT_COLOURS = ['#ffd54a', '#e2445c', '#3b82f6', '#2bb673', '#ffffff', '#111111'];
+
+/**
+ * A ring or box that points at a part of the picture (S41): what it is
+ * drawn as, its colour and line, how much of the rest of the frame it
+ * darkens and how it comes in, and the zoom of the picture under it to it.
+ * Once zoomed it is pinned to that picture, and stays on its part as the
+ * picture zooms.
+ */
+function HighlightProps({ doc, clip, set, edit, toSource }) {
+  const picture = pictureUnder(doc, clip.id);
+  const pinned = clip.on ? clipById(doc, clip.on) : null;
+  const kinds = HIGHLIGHT_NAMES();
+  const draws = HIGHLIGHT_DRAW_NAMES();
+  return (
+    <section className="vd-insp-section vd-highlight-props">
+      <h3>{t('video.inspector.pointing-part')}</h3>
+      <Row label={t('common.shape')}>
+        <Select className="vd-highlight-kind" value={clip.kind || 'ring'} onChange={(e) => set(t('common.shape'), { kind: e.target.value })}>
+          {HIGHLIGHT_KINDS.map((k) => <option key={k} value={k}>{kinds[k] || k}</option>)}
+        </Select>
+      </Row>
+      <Row label={t('common.colour')}>
+        <span className="vd-swatches">
+          {HIGHLIGHT_COLOURS.map((c) => (
+            <button key={c} type="button" className={`vd-swatch${String(clip.color || '#ffd54a').toLowerCase() === c ? ' on' : ''}`} style={{ background: c }} aria-label={c} onClick={() => set(t('common.colour'), { color: c })} />
+          ))}
+        </span>
+      </Row>
+      <Row label={t('common.line')}>
+        <Slider className="vd-highlight-line" value={clip.thickness ?? 0.006} min={0.002} max={0.02} step={0.001} onChange={(x) => set(t('common.line'), { thickness: x }, `hl-line-${clip.id}`)} format={(x) => `${Math.round(x * 1000) / 10}%`} />
+      </Row>
+      <Row label={t('video.inspector.darken-the-rest')}>
+        <Slider className="vd-highlight-dim" value={clip.dim ?? 0} min={0} max={0.8} step={0.05} onChange={(x) => set(t('video.inspector.darken-the-rest'), { dim: x }, `hl-dim-${clip.id}`)} format={(x) => `${Math.round(x * 100)}%`} />
+      </Row>
+      <Row label={t('video.inspector.comes-in')}>
+        <Select className="vd-highlight-draw" value={clip.draw || 'draw'} onChange={(e) => set(t('video.inspector.comes-in'), { draw: e.target.value })}>
+          {HIGHLIGHT_DRAWS.map((k) => <option key={k} value={k}>{draws[k] || k}</option>)}
+        </Select>
+      </Row>
+      <Button icon="zoomIn" label={t('video.inspector.zoom-to-this')} className="vd-highlight-zoom" disabled={!picture || !toSource} onClick={() => edit(t('video.inspector.zoom-to-this'), (d) => zoomOnHighlight(d, clip.id, toSource))} />
+      {picture ? null : <div className="vd-prop-note">{t('video.inspector.no-video-clip')}</div>}
+      {pinned ? (
+        <>
+          <div className="vd-prop-note">{t('video.inspector.stays-part-picture')}</div>
+          <Button icon="close" label={t('video.inspector.stop-following-picture')} className="vd-highlight-free" onClick={() => set(t('video.inspector.stop-following-picture'), { on: undefined })} />
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * Zooms to parts of a video clip or a still (S41), each with its time: when
+ * it starts and how long it lasts, how close it goes, and where across and
+ * down the picture it goes to. A ring or box over the picture adds one aimed
+ * at itself; one is added here on the middle at the playhead.
+ */
+function RegionZoomProps({ clip, edit, onSeek, local }) {
+  const zooms = clip.autoZoom || [];
+  const length = lengthOf(clip);
+  const levels = [1.4, 1.8, 2.2, 2.6, 3];
+  const change = (i, c, group) => edit(t('common.zoom'), (d) => updateZoom(d, clip.id, i, c), group);
+  return (
+    <section className="vd-insp-section vd-region-zoom">
+      <h3>{t('video.inspector.zoom-part')}</h3>
+      {zooms.map((z, i) => (
+        <div key={i} className="vd-region-zoom-row" data-level={z.level}>
+          <Row label={t('video.inspector.starts-at')}>
+            <button type="button" className="vd-marker-time" onClick={() => onSeek(clip.timing.start + z.start)}>{timecode(clip.timing.start + z.start)}</button>
+            <Seconds className="vd-zoom-start" value={z.start} max={Math.max(0, length - 0.4)} onChange={(v) => change(i, { start: v, end: Math.min(length, v + (z.end - z.start)) }, `zs-${clip.id}-${i}`)} />
+          </Row>
+          <Row label={t('common.length')}>
+            <Seconds className="vd-zoom-length" value={z.end - z.start} min={0.4} max={Math.max(0.4, length - z.start)} onChange={(v) => change(i, { end: Math.min(length, z.start + v) }, `zl-${clip.id}-${i}`)} />
+          </Row>
+          <Row label={t('video.inspector.how-close')}>
+            <Select className="vd-zoom-level" value={String(z.level)} aria-label={t('video.inspector.how-close')} onChange={(e) => change(i, { level: Number(e.target.value) })}>
+              {[...new Set([...levels, z.level])].sort((a, b) => a - b).map((l) => <option key={l} value={String(l)}>{t('video.inspector.level-times', { level: l })}</option>)}
+            </Select>
+          </Row>
+          <Row label={t('video.inspector.across')}>
+            <Percent className="vd-zoom-x" min={0} max={100} value={z.x} onChange={(v) => change(i, { x: v }, `zx-${clip.id}-${i}`)} />
+          </Row>
+          <Row label={t('common.down')}>
+            <Percent className="vd-zoom-y" min={0} max={100} value={z.y} onChange={(v) => change(i, { y: v }, `zy-${clip.id}-${i}`)} />
+          </Row>
+          <Button icon="trash" label={t('video.inspector.remove-zoom')} className="vd-zoom-remove" onClick={() => edit(t('video.inspector.remove-zoom'), (d) => updateZoom(d, clip.id, i, null))} />
+        </div>
+      ))}
+      <Button icon="zoomIn" label={t('video.inspector.add-zoom')} className="vd-region-zoom-add" disabled={local > length - 0.5} onClick={() => edit(t('video.inspector.add-zoom'), (d) => addRegionZoom(d, clip.id, local))} />
+      <div className="vd-prop-note">{t('video.inspector.across-down-picture')}</div>
+    </section>
+  );
+}
+
+export default function Inspector({ doc, selected, edit, onSeek, missing, kindName, renderSpoken = null, time = 0, pickPicture = null, brandLogo = null, toSource = null }) {
   const stored = selected.length ? clipById(doc, selected[0]) : null;
   if (!stored) return <ProjectProps doc={doc} edit={edit} onSeek={onSeek} missing={missing} />;
 
@@ -751,6 +847,11 @@ export default function Inspector({ doc, selected, edit, onSeek, missing, kindNa
         const pointer = clip.type === 'pointer' ? clip : clip.type === 'video' ? pointerOf(doc, clip.id) : null;
         return pointer ? <PointerProps doc={doc} screen={screen} pointer={pointer} edit={edit} onSeek={onSeek} /> : null;
       })()}
+
+      {/* A zoom to a part of any picture; a screen recording with its pointer has its zooms above, with the clicks'. */}
+      {isPicture && !(clip.type === 'video' && pointerOf(doc, clip.id)) ? <RegionZoomProps clip={stored} edit={edit} onSeek={onSeek} local={local} /> : null}
+
+      {clip.type === 'highlight' ? <HighlightProps doc={doc} clip={clip} set={set} edit={edit} toSource={toSource} /> : null}
 
       {clip.type === 'video' && clip.fw ? <InsetProps clip={clip} set={set} aspect={doc.sources?.[clip.url]?.width ? doc.sources[clip.url].height / doc.sources[clip.url].width : 9 / 16} /> : null}
 

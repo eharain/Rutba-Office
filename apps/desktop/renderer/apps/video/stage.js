@@ -52,7 +52,7 @@ function resizedUpright(ctx, plan, layer, start, kind, k) {
     return { fit: undefined, fx: +(x / plan.W).toFixed(4), fy: +(y / plan.H).toFixed(4), fw: +(w / plan.W).toFixed(4) };
   }
   // A shape, a paragraph and a chart are drawn in a box centred on their point.
-  if (layer.type === 'shape' || layer.type === 'textblock' || layer.type === 'chart') return resizeCentred({ width: plan.W, height: plan.H }, layer, start, kind, k);
+  if (layer.type === 'shape' || layer.type === 'textblock' || layer.type === 'chart' || layer.type === 'highlight') return resizeCentred({ width: plan.W, height: plan.H }, layer, start, kind, k);
   // An icon is square on the frame: its width alone, its height following.
   if (layer.type === 'icon') {
     const r = resizeCentred({ width: plan.W, height: plan.H }, layer, start, kind, k);

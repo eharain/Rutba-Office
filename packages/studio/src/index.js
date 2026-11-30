@@ -1668,48 +1668,82 @@ function drawInset(ctx, plan, entry, x, y, w, h, layer) {
 export const INSET_SHAPES = ['rect', 'rounded', 'circle'];
 
 /**
- * Where a point of a video layer's source (fractions of its picture) is
- * drawn in the frame at `time`: through the layer's crop, its zoom and pan
- * as keyed at that instant, and its fit, as a whole picture or as an inset.
- * Answers { x, y, scale } in frame pixels (`scale` the frame's pixels to a
- * source pixel), or null when that point is cropped, zoomed or fitted out
- * of sight, or the layer is turned (a recording of a screen never is). What
- * the pointer layer draws by, so a ring stays on its button as the screen
- * zooms.
+ * How a picture (a video layer, or a still on the timeline) is laid on the
+ * frame as it stands now: its source size, the part of the source drawn
+ * (crop, zoom and pan), the box that part is drawn into and the box it is
+ * cut to. Null for a turned picture, or one not loaded.
  */
-export function sourcePointToFrame(plan, layer, time, px, py) {
-    const entry = layer && layer.type === 'video' ? videoEntry(plan, layer) : null;
+function pictureGeometry(plan, layer) {
+    const entry = layer?.type === 'video' ? videoEntry(plan, layer) : layer?.type === 'image' ? layer.src : null;
     const iw = entry?.width || 0;
     const ih = entry?.height || 0;
     if (!iw || !ih || layer.turn) return null;
+    const s = srcRect(iw, ih, layer);
+    const { W, H } = plan;
+    if (layer.type === 'image' && !layer.fit) {
+        if (layer.corners) return null;
+        const box = { x: layer.x, y: layer.y, w: layer.w, h: layer.h };
+        return { iw, ih, s, box, clip: box };
+    }
+    if (layer.type === 'video' && layer.fw) {
+        const rw = W * layer.fw;
+        const rh = layer.fh ? H * layer.fh : rw * (s.sh / Math.max(1, s.sw));
+        const rx = W * (layer.fx ?? 0.3);
+        const ry = H * (layer.fy ?? 0.3);
+        const f = layer.fit === 'contain' ? containRect(s.sw, s.sh, rw, rh) : coverRect(s.sw, s.sh, rw, rh);
+        return { iw, ih, s, box: { x: rx + (rw - f.w) / 2, y: ry + (rh - f.h) / 2, w: f.w, h: f.h }, clip: { x: rx, y: ry, w: rw, h: rh } };
+    }
+    const fit = layer.fit || 'cover';
+    const f = fit === 'cover' ? coverRect(s.sw, s.sh, W, H) : containRect(s.sw, s.sh, W, H);
+    const at = fit === 'cover' ? coverPlace(W, H, f, layer) : { x: (W - f.w) / 2, y: (H - f.h) / 2 };
+    return { iw, ih, s, box: { x: at.x, y: at.y, w: f.w, h: f.h }, clip: { x: 0, y: 0, w: W, h: H } };
+}
+
+/**
+ * Where a point of a picture's source (fractions of it) is drawn in the
+ * frame at `time`: through the layer's crop, its zoom and pan as keyed at
+ * that instant, and its fit, as a whole picture or as an inset. A video
+ * layer or a still on the timeline. Answers { x, y, scale } in frame pixels
+ * (`scale` the frame's pixels to a source pixel), or null when that point is
+ * cropped, zoomed or fitted out of sight, or the layer is turned (a
+ * recording of a screen never is). What the pointer layer draws by, so a
+ * ring stays on its button as the screen zooms, and a highlight on its
+ * region (S41).
+ */
+export function sourcePointToFrame(plan, layer, time, px, py) {
+    if (!layer || (layer.type !== 'video' && layer.type !== 'image')) return null;
     return withLayerStateAt(plan, layer, time, () => {
-        const s = srcRect(iw, ih, layer);
+        const g = pictureGeometry(plan, layer);
+        if (!g) return null;
+        const { iw, ih, s, box, clip } = g;
         const u = (px * iw - s.sx) / s.sw;
         const v = (py * ih - s.sy) / s.sh;
         if (u < -0.001 || u > 1.001 || v < -0.001 || v > 1.001) return null;
-        const { W, H } = plan;
-        let box;
-        let clip = null;
-        if (layer.fw) {
-            const rw = W * layer.fw;
-            const rh = layer.fh ? H * layer.fh : rw * (s.sh / Math.max(1, s.sw));
-            const rx = W * (layer.fx ?? 0.3);
-            const ry = H * (layer.fy ?? 0.3);
-            const f = layer.fit === 'contain' ? containRect(s.sw, s.sh, rw, rh) : coverRect(s.sw, s.sh, rw, rh);
-            box = { x: rx + (rw - f.w) / 2, y: ry + (rh - f.h) / 2, w: f.w, h: f.h };
-            clip = { x: rx, y: ry, w: rw, h: rh };
-        } else {
-            const fit = layer.fit || 'cover';
-            const f = fit === 'cover' ? coverRect(s.sw, s.sh, W, H) : containRect(s.sw, s.sh, W, H);
-            const at = fit === 'cover' ? coverPlace(W, H, f, layer) : { x: (W - f.w) / 2, y: (H - f.h) / 2 };
-            box = { x: at.x, y: at.y, w: f.w, h: f.h };
-            clip = { x: 0, y: 0, w: W, h: H };
-        }
         let x = box.x + u * box.w;
         if (layer.flipX) x = box.x + box.w - u * box.w;
         const y = box.y + v * box.h;
         if (x < clip.x - 1 || x > clip.x + clip.w + 1 || y < clip.y - 1 || y > clip.y + clip.h + 1) return null;
         return { x, y, scale: box.w / s.sw };
+    });
+}
+
+/**
+ * The other way: which point of a picture's source (fractions of it) is
+ * drawn at frame pixel (x, y) at `time`. Answers { x, y, scale }, or null
+ * when no part of the picture is drawn there.
+ */
+export function frameToSourcePoint(plan, layer, time, x, y) {
+    if (!layer || (layer.type !== 'video' && layer.type !== 'image')) return null;
+    return withLayerStateAt(plan, layer, time, () => {
+        const g = pictureGeometry(plan, layer);
+        if (!g) return null;
+        const { iw, ih, s, box, clip } = g;
+        if (x < clip.x - 1 || x > clip.x + clip.w + 1 || y < clip.y - 1 || y > clip.y + clip.h + 1) return null;
+        let u = (x - box.x) / box.w;
+        if (layer.flipX) u = 1 - u;
+        const v = (y - box.y) / box.h;
+        if (u < -0.001 || u > 1.001 || v < -0.001 || v > 1.001) return null;
+        return { x: (s.sx + u * s.sw) / iw, y: (s.sy + v * s.sh) / ih, scale: box.w / s.sw };
     });
 }
 

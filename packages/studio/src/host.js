@@ -41,11 +41,13 @@ export {
   // the extension registry
   registerLayerType, registeredLayerTypes,
   // where a source's point is drawn (the pointer layer's)
-  sourcePointToFrame, fontCss,
+  sourcePointToFrame, frameToSourcePoint, fontCss,
 } from './index.js';
 
 // The pointer layer of a screen recording: registered by importing it.
 import './pointer.js';
+// The ring or box that points at a part of the picture (S41): registered by importing it.
+export { HIGHLIGHT, HIGHLIGHT_KINDS, HIGHLIGHT_DRAWS, newHighlight, pictureUnder, zoomOnHighlight, addRegionZoom } from './highlight.js';
 
 /**
  * Load pictures and answer with the entries alone, an array, which is what

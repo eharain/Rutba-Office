@@ -18,13 +18,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Icon, t } from '@rutba/office-ui';
 import { timecode } from '@rutba/media/timeline';
 import { TITLE_PRESETS, OVERLAYS } from '@rutba/studio/project';
-import { paintShapeTile, ICONS, WORDART_PRESETS, CHART_KINDS, ADJUST_PRESETS, buildPlan, paintFrame } from '@rutba/studio/host';
+import { paintShapeTile, ICONS, WORDART_PRESETS, CHART_KINDS, ADJUST_PRESETS, buildPlan, paintFrame, HIGHLIGHT_KINDS, newHighlight } from '@rutba/studio/host';
 import { insertCatalogFor } from '@rutba/studio/insert-catalog';
 import { SOUND_EFFECTS, effectSamples } from '@rutba/studio/effects';
 import { VIDEO_ENDINGS, endingOf } from '@rutba/studio/audio-library';
 import { SHAPE_GROUP_NAMES, SHAPE_NAMES, ICON_GROUP_NAMES, ICON_NAMES, WORDART_NAMES } from './library-words.js';
 import { TitleTile, TITLE_NAMES } from './ribbon.js';
-import { CHART_NAMES, ADJUST_NAMES, LIST_NAMES, OVERLAY_NAMES, KIND_ICONS } from './layer-names.js';
+import { CHART_NAMES, ADJUST_NAMES, LIST_NAMES, OVERLAY_NAMES, KIND_ICONS, HIGHLIGHT_NAMES } from './layer-names.js';
 
 export const LIBRARY_TABS = ['media', 'titles', 'shapes', 'icons', 'charts', 'overlays', 'sounds'];
 
@@ -45,6 +45,8 @@ export const NEW_LAYERS = {
   }),
   adjust: (preset) => ({ type: 'adjust', preset }),
   overlay: (key) => ({ ...OVERLAYS[key] }),
+  // A ring or a box that points at a part of the picture (S41); a ring is round on whatever frame it is put on.
+  highlight: (kind) => newHighlight(kind),
 };
 
 /** The overlays that are added over the whole project, and the one added after it; the rest go at the playhead. */
@@ -397,9 +399,25 @@ export default function Library({ doc, media, tab, setTab, onAddSource, onAddFil
     const lookKeys = Object.keys(ADJUST_PRESETS).filter((k) => k !== 'none' && has(looks[k] || k));
     // The QR code is an object, not a layer over the picture: it is in Titles' quick adds (B11).
     const overlayKeys = Object.keys(OVERLAYS).filter((k) => k !== 'qr' && has(overlays[k] || k));
+    const marks = HIGHLIGHT_NAMES();
+    const markKeys = HIGHLIGHT_KINDS.filter((k) => has(marks[k] || k));
     const tipOf = (k, name) => (WHOLE_PROJECT.includes(k) ? t('video.library.name-added-over', { name }) : AFTER_PROJECT.includes(k) ? t('video.library.name-added-after', { name }) : t('video.library.name-added-playhead', { name }));
     body = (
       <>
+        {markKeys.length ? (
+          <div className="vd-lib-group vd-lib-marks">
+            <h4>{t('video.library.point-part-picture')}</h4>
+            <p className="vd-lib-empty">{t('video.library.ring-box-drawn')}</p>
+            <div className="vd-lib-grid wide">
+              {markKeys.map((k) => (
+                <button key={k} type="button" className="vd-lib-tile vd-lib-layer-tile" data-key={`highlight-${k}`} aria-label={marks[k] || k} data-tip={t('video.library.name-added-playhead', { name: marks[k] || k })} onClick={() => onGraphic(NEW_LAYERS.highlight(k))}>
+                  <LayerTile patches={[LOOK_SAMPLE, { ...NEW_LAYERS.highlight(k), id: 'tile', draw: 'none', thickness: 0.02, dim: 0.35 }]} />
+                  <span className="vd-lib-name">{marks[k] || k}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {overlayKeys.length ? (
           <div className="vd-lib-group">
             <h4>{t('video.library.on-the-frame')}</h4>

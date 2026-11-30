@@ -25,6 +25,7 @@
     "./presets": "./src/presets.js",
     "./reshape": "./src/reshape.js",
     "./pointer": "./src/pointer.js",
+    "./highlight": "./src/highlight.js",
     "./stretch": "./src/stretch.js",
     "./effects": "./src/effects.js",
     "./starters": "./src/starters.js",
@@ -50,6 +51,7 @@
     "./src/charts.js",
     "./src/toolset.js",
     "./src/host.js",
-    "./src/pointer.js"
+    "./src/pointer.js",
+    "./src/highlight.js"
   ]
 }

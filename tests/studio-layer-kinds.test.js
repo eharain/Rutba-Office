@@ -39,6 +39,8 @@ const SAMPLE = {
   progress: OVERLAYS.progress,
   edges: OVERLAYS.edges,
   outro: OVERLAYS.outro,
+  // A ring or box that points at a part of the picture (S41).
+  highlight: { type: 'highlight', kind: 'ring', fx: 0.5, fy: 0.5, fw: 0.12 },
 };
 
 test('every kind the library adds becomes a clip on a free track above the pictures', () => {

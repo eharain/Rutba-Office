@@ -1603,7 +1603,7 @@ export const TITLE_PRESETS = {
  * code, the shade along the bottom, a progress bar, the fade at the two ends
  * and an outro card.
  */
-export const GRAPHIC_TYPES = ['icon', 'shape', 'wordart', 'textblock', 'chart', 'adjust', 'qr', 'gradient', 'progress', 'edges', 'outro', 'caption', 'text', 'image'];
+export const GRAPHIC_TYPES = ['icon', 'shape', 'wordart', 'textblock', 'chart', 'adjust', 'qr', 'gradient', 'progress', 'edges', 'outro', 'caption', 'text', 'image', 'highlight'];
 
 /** Those that lie over the whole film when added: they are about all of it. */
 const WHOLE_FILM = new Set(['progress', 'edges']);

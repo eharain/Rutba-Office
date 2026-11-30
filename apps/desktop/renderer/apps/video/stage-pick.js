@@ -21,7 +21,7 @@
 import { layerBounds, withLayerStateAt } from '@rutba/studio/host';
 
 /** The kinds that stand in a box of their own on the frame, which the grips on the preview move and resize. */
-export const BOXED_KINDS = ['textblock', 'chart', 'qr'];
+export const BOXED_KINDS = ['textblock', 'chart', 'qr', 'highlight'];
 
 /** The kinds of clip that are picked on the frame. */
 const PICTURE = new Set(['video', 'image', 'text', 'shape', 'icon', 'wordart', ...BOXED_KINDS, 'outro']);

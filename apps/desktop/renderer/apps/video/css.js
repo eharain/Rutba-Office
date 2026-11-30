@@ -100,6 +100,7 @@ export const CSS = `
 .vd-clip.k-text { background: linear-gradient(180deg, #7b4bd1, #5f37a8); }
 .vd-clip.k-shape { background: linear-gradient(180deg, #b7792a, #8c5b1d); }
 .vd-clip.k-icon { background: linear-gradient(180deg, #8a4fb8, #66398a); }
+.vd-clip.k-highlight { background: linear-gradient(180deg, #c9a227, #94761a); }
 /* The starters in one row under the empty preview's words, centred on them however wide the row is. */
 .vd-starters { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 6px; margin-top: 16px; width: max-content; max-width: 92vw; position: relative; left: 50%; transform: translateX(-50%); }
 .vd-starters-head { font-size: 12px; color: rgba(255,255,255,0.62); margin-inline-end: 4px; white-space: nowrap; }
@@ -189,6 +190,8 @@ export const CSS = `
 .vd-insp-kind.k-text { background: #7b4bd1; }
 .vd-insp-kind.k-shape { background: #b7792a; }
 .vd-insp-kind.k-icon { background: #8a4fb8; }
+.vd-insp-kind.k-highlight { background: #c9a227; }
+.vd-region-zoom-row { border-top: 1px solid var(--rw-border, rgba(127,127,127,0.25)); padding-top: 6px; margin-top: 6px; }
 .vd-insp-kind.k-wordart { background: #c2477a; }
 .vd-insp-kind.k-textblock { background: #6a55c9; }
 .vd-insp-kind.k-chart { background: #2f8f8a; }
