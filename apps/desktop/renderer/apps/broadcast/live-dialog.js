@@ -122,7 +122,7 @@ export function StreamForm({ shell, toast, platforms, editing, focusKey, onDone,
         {help.line}
         {help.url ? <>{' '}<a href={help.url} onClick={(e) => { e.preventDefault(); shell.shell.openExternal({ url: help.url }).catch(() => {}); }}>{help.link}</a></> : null}
       </p>
-      {help.note ? <p className="lv-note" role="note"><Icon name="info" size={14} />{help.note}</p> : null}
+      {help.note ? <p className="lv-pnote" role="note"><Icon name="info" size={14} />{help.note}</p> : null}
       {!fixed ? (
         <label className="lv-field">
           <span>{t('broadcast.live-dialog.server-address')}</span>
@@ -269,8 +269,8 @@ export const LIVE_CSS = `
 .lv-pt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-weight: 600; }
 .lv-help { margin: 12px 0 10px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
 .lv-help a { color: var(--accent); }
-.lv-note { display: flex; align-items: flex-start; gap: 6px; margin: -4px 0 10px; padding: 6px 8px; border-radius: 6px; background: var(--sunken); font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
-.lv-note svg { flex: none; margin-top: 2px; }
+.lv-pnote { display: flex; align-items: flex-start; gap: 6px; margin: -4px 0 10px; padding: 6px 8px; border-radius: 6px; background: var(--sunken); font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.lv-pnote svg { flex: none; margin-top: 2px; }
 .lv-url, .lv-keyfield, .lv-name { height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; box-sizing: border-box; width: 100%; font: inherit; background: var(--surface); color: var(--ink); }
 .lv-keyfield { flex: 1; min-width: 0; width: auto; }
 .lv-paste, .lv-addkey, .lv-add-stream { border: 1px solid var(--line) !important; }

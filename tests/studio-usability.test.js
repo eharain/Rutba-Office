@@ -399,7 +399,7 @@ const PLATFORMS = { youtube: { name: 'YouTube', url: 'rtmp://a.rtmp.youtube.com/
 test('point 18: what YouTube and Instagram ask beyond the steps is a note of its own', async () => {
   const { StreamForm } = await screens();
   const html = renderToStaticMarkup(React.createElement(StreamForm, { shell: {}, platforms: PLATFORMS, editing: null }));
-  assert.match(html, /class="lv-note" role="note"/);
+  assert.match(html, /class="lv-pnote" role="note"/);
   assert.match(textOf(html), /The first time, YouTube can take up to 24 hours to allow live streaming\. Ask for it a day ahead\./);
   const help = textOf(html.match(/<p class="lv-help">[\s\S]*?<\/p>/)[0]);
   assert.doesNotMatch(help, /24 hours/, 'the steps no longer carry the wait');
