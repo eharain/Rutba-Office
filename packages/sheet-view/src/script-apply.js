@@ -2,6 +2,8 @@
 // edits applied as one undo step.
 
 import { applyFormat } from './styles-write.js';
+import { readStyles } from './styles.js';
+import { BUILTIN_FORMATS } from './numfmt.js';
 import { pixelsToCharWidth } from './geometry.js';
 
 /** Points, as Office Scripts measure a width or height, to the grid's pixels. */
@@ -131,6 +133,11 @@ export function applyScriptEdits(view, edits = []) {
             }
           }
           view.pkg.write_('xl/styles.xml', xml);
+          // The view draws from the styles it has read: read them again, or
+          // the formats are in the file but not on the screen until the
+          // workbook is opened again (B76, B71).
+          view.styles = readStyles(view.pkg, { BUILTIN_FORMATS });
+          view._stylesDirty = true;
           break;
         }
         // getFormat().setColumnWidth / setRowHeight, in points as Office Scripts take them,
