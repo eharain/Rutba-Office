@@ -180,16 +180,24 @@ test('each message of a conversation prints as the pane shows it, a decrypted on
 
 test('a message\'s pictures from the web are fetched once, only https pictures, without cookies', async () => {
   const asked = [];
-  const reply = (status, type, bytes, length = null) => ({
-    ok: status === 200,
-    headers: { get: (h) => (h === 'content-type' ? type : h === 'content-length' ? length : null) },
-    arrayBuffer: async () => bytes.buffer,
-  });
+  // Answers as net.fetch gives them: a Response, its body a stream.
+  const reply = (status, type, bytes, length = null) => new Response(status === 200 ? bytes : null, { status, headers: { 'content-type': type, ...(length ? { 'content-length': length } : {}) } });
+  // A body that says no length and keeps coming, a megabyte at a time: how much of it was asked for is counted (R4).
+  const MB = 1024 * 1024;
+  let pulled = 0;
+  const endless = new ReadableStream({
+    pull(controller) {
+      pulled += MB;
+      if (pulled > WEB_PICTURE_LIMIT + 10 * MB) controller.close();
+      else controller.enqueue(new Uint8Array(MB));
+    },
+  }, { highWaterMark: 0 });
   const web = {
     'https://img.example.com/a.png': reply(200, 'image/png', new Uint8Array([1, 2, 3])),
     'https://img.example.com/page': reply(200, 'text/html', new Uint8Array([60])),
     'https://img.example.com/gone.png': reply(404, 'image/png', new Uint8Array([])),
     'https://img.example.com/huge.png': reply(200, 'image/png', new Uint8Array([1]), String(WEB_PICTURE_LIMIT + 1)),
+    'https://img.example.com/endless.png': new Response(endless, { status: 200, headers: { 'content-type': 'image/png' } }),
   };
   const holds = [];
   const print = createPrintService({
@@ -201,8 +209,9 @@ test('a message\'s pictures from the web are fetched once, only https pictures, 
       return web[url];
     },
   });
-  const { held } = await print.webPictures({ urls: ['https://img.example.com/a.png', 'https://img.example.com/a.png', 'http://img.example.com/a.png', 'https://img.example.com/page', 'https://img.example.com/gone.png', 'https://img.example.com/huge.png', 'https://img.example.com/throws.png'] });
+  const { held } = await print.webPictures({ urls: ['https://img.example.com/a.png', 'https://img.example.com/a.png', 'http://img.example.com/a.png', 'https://img.example.com/page', 'https://img.example.com/gone.png', 'https://img.example.com/huge.png', 'https://img.example.com/endless.png', 'https://img.example.com/throws.png'] });
   assert.deepEqual(held, { 'https://img.example.com/a.png': 'rutba://blob/1' });
+  assert.ok(pulled <= WEB_PICTURE_LIMIT + 2 * MB, `a body with no length is read only to the limit (${pulled} bytes asked for)`);
   assert.equal(asked.filter((a) => a.url === 'https://img.example.com/a.png').length, 1, 'each address once');
   assert.ok(!asked.some((a) => a.url.startsWith('http:')), 'never plain http');
   assert.ok(asked.every((a) => a.init.credentials === 'omit' && a.init.referrerPolicy === 'no-referrer'));

@@ -39,6 +39,34 @@ export const WEB_PICTURE_LIMIT = 15 * 1024 * 1024;
 export const WEB_PICTURES_MOST = 100;
 
 /**
+ * A response's body, read a piece at a time with a running count: null once it passes `limit` bytes,
+ * the rest never read (R4), and null for a response with no body to read as a stream.
+ */
+export async function readUpTo(res, limit) {
+  const reader = res?.body?.getReader?.();
+  if (!reader) return null;
+  const parts = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.byteLength;
+  }
+  return out;
+}
+
+/**
  * The files a page an app laid out draws from: every rutba://file address in it, as paths. Read as
  * Chromium reads an address, in whatever case its first part is written.
  */
@@ -408,8 +436,9 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
           const type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
           if (!/^image\/(png|jpeg|webp|gif|bmp|svg\+xml|avif)$/.test(type)) return;
           if (Number(res.headers.get('content-length')) > WEB_PICTURE_LIMIT) return;
-          const bytes = new Uint8Array(await res.arrayBuffer());
-          if (!bytes.length || bytes.length > WEB_PICTURE_LIMIT) return;
+          // Read as it comes, counted, and stopped at the limit: a server that says no length, or a wrong one, is not read to the end.
+          const bytes = await readUpTo(res, WEB_PICTURE_LIMIT);
+          if (!bytes?.length) return;
           held[url] = holdBlob(bytes, type, '', { group: 'print-web', generation }).url;
         } catch {
           /* left out: the page says some could not be fetched */
