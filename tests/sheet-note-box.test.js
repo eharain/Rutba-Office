@@ -29,6 +29,21 @@ test('the pointer over a noted cell opens the box; leaving it, or a scroll, clos
   assert.match(between('const onScroll = () => {', 'requestAnimationFrame(syncViewport)'), /setNoteShown\(null\);/);
 });
 
+test('an edit or a save, or the grid changing size, leaves the note open while the pointer is on its cell', () => {
+  // Every edit and save hands the window a new document, and the grid's watch on its size is set up
+  // again; its first call used to be taken for a scroll and shut the note under a pointer that had not moved.
+  const effect = between('const onScroll = () => {', 'return () => {');
+  assert.match(effect, /const ro = new ResizeObserver\(onResize\);/);
+  assert.doesNotMatch(effect, /new ResizeObserver\(onScroll\)/);
+  const resize = between('const onResize = () => {', 'el.addEventListener(');
+  assert.doesNotMatch(resize, /setNoteShown\(null\)/);
+  // Kept only on the copy of the cell the pointer is over, measured again where it now stands.
+  assert.match(resize, /document\.querySelectorAll\('\.sh-cell:hover'\)\]\.find\(\(c\) => c\.dataset\.ref === n\.ref\);\s*if \(!over\) return null;/);
+  assert.match(resize, /const r = over\.getBoundingClientRect\(\);/);
+  assert.match(resize, /\{ \.\.\.n, top: r\.top, left: r\.left, right: r\.right \}/);
+  assert.match(resize, /frame = requestAnimationFrame\(syncViewport\);/);
+});
+
 test('the note is no longer said in the tip', () => {
   const tip = between('const tipFor = (cell) => {', 'if (cell.link)');
   assert.match(tip, /if \(cell\.note\) return undefined;/);

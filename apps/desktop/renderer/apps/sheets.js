@@ -693,8 +693,22 @@ export default function Sheets({ app, shell, boot }) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(syncViewport);
     };
+    // The grid's size changing is no scroll, and nor is the observer's first call, which comes each
+    // time this is set up again (after every edit and every save): an open note stays while the
+    // pointer is still on its cell, moved to where that cell now stands, and goes once it is not.
+    const onResize = () => {
+      setNoteShown((n) => {
+        if (!n) return n;
+        const over = [...document.querySelectorAll('.sh-cell:hover')].find((c) => c.dataset.ref === n.ref);
+        if (!over) return null;
+        const r = over.getBoundingClientRect();
+        return r.top === n.top && r.left === n.left && r.right === n.right ? n : { ...n, top: r.top, left: r.left, right: r.right };
+      });
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(syncViewport);
+    };
     el.addEventListener('scroll', onScroll, { passive: true });
-    const ro = new ResizeObserver(onScroll);
+    const ro = new ResizeObserver(onResize);
     ro.observe(el);
     return () => {
       el.removeEventListener('scroll', onScroll);
