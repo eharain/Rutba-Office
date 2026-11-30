@@ -19,6 +19,7 @@ import { addItem, emptyStack } from '@rutba/studio/stack';
 import { seedSetup, restoreSetup, readSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { probeMedia } from '@rutba/media/probe';
 import { letGoOfStudioWindows } from './verify-let-go.js';
+import { shownAs } from './verify-keys.js';
 
 /** The picture size in an FLV AVC sequence header's first SPS. */
 export function spsSize(body) {
@@ -122,15 +123,20 @@ async function tallChecks(h, { dir }) {
     await click('.st-frame-shape [data-value="tall"]');
     const tallShown = await ok(until(() => js(`(() => { const c = document.querySelector('.st-tall-frame canvas'); return Boolean(c) && Number(c.dataset.frames) > 3 && /window/.test(c.dataset.layers) && /camera/.test(c.dataset.layers); })()`), 'the tall frame', 12000));
     const frameRatio = await js(`(() => { const r = document.querySelector('.st-tall-frame').getBoundingClientRect(); return Math.round((r.width / r.height) * 1000) / 1000; })()`);
+    // The note says plainly which the tall picture is (b442e5ad, S18 point 24): it follows the wide until a picture is dragged.
+    const side = `(() => { const n = document.querySelector('.st-tall-side'); return n ? { kept: n.dataset.kept, marked: n.classList.contains('kept'), note: n.querySelector('.st-tall-note')?.textContent ?? null } : null; })()`;
+    const following = await js(side);
     const before = await js(`(() => { const b = document.querySelector('.st-tall-box'); return { id: b.dataset.id, top: b.style.top }; })()`);
     await js(`(() => { const b = document.querySelector('.st-tall-box'); const r = b.getBoundingClientRect(); const at = (x, y) => ({ clientX: x, clientY: y, bubbles: true, pointerId: 1, button: 0 }); b.dispatchEvent(new PointerEvent('pointerdown', at(r.left + 20, r.top + 20))); window.dispatchEvent(new PointerEvent('pointermove', at(r.left + 20, r.top + 80))); window.dispatchEvent(new PointerEvent('pointerup', at(r.left + 20, r.top + 80))); return 1; })()`);
     await wait(500);
     const keptTall = await ok(until(async () => { const d = await readSetup(js); return Boolean(d?.stack?.tall?.['screen-camera']?.length); }, 'the tall layout kept', 6000));
-    const noted = await js(`document.querySelector('.st-tall-note')?.textContent || ''`);
+    const noted = await js(side);
     if (process.env.RUTBA_VERIFY_CAPTURE) { win.webContents.invalidate(); await wait(700); fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, 'live-setup-tall.png'), (await win.webContents.capturePage()).toPNG()); }
     check('broadcast tall: Set up has Wide and Tall over the frame; Tall shows the scene in a tall frame made from the wide layout; a picture dragged is kept for the scene',
-      tallShown && Math.abs(frameRatio - 0.5625) < 0.01 && keptTall && /kept for this scene/.test(noted),
-      JSON.stringify({ tallShown, frameRatio, before, keptTall, noted }));
+      tallShown && Math.abs(frameRatio - 0.5625) < 0.01 && keptTall
+        && following?.kept === '0' && !following.marked && following.note === shownAs('Follows the wide picture. Drag a picture here to set the tall one apart.')
+        && noted?.kept === '1' && noted.marked && noted.note === shownAs('Kept for this scene: it no longer follows the wide picture.'),
+      JSON.stringify({ tallShown, frameRatio, before, keptTall, following, noted }));
     await click('.st-tall-reset');
     await wait(300);
     await click('.st-frame-shape [data-value="wide"]');
