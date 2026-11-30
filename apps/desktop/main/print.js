@@ -31,6 +31,13 @@ import { createPrinterFacts, cupsState } from './printer-facts.js';
 const { openPdf } = pdfRead;
 const { assemble } = pdfAssemble;
 
+/** How long the list of printers waits for Windows to name the default, before it goes without (B65). */
+export const DEFAULT_WAIT_MS = 250;
+
+/** The largest picture from the web a message's print fetches, and how many it fetches at most. */
+export const WEB_PICTURE_LIMIT = 15 * 1024 * 1024;
+export const WEB_PICTURES_MOST = 100;
+
 /**
  * The files a page an app laid out draws from: every rutba://file address in it, as paths. Read as
  * Chromium reads an address, in whatever case its first part is written.
@@ -146,8 +153,9 @@ const cleanup = (dir) => {
   }
 };
 
-export function createPrintService({ docs, holdBlob = null, electron: given = null, facts: knownFacts = null, checkRun = false }) {
+export function createPrintService({ docs, holdBlob = null, electron: given = null, facts: knownFacts = null, checkRun = false, webFetch = null }) {
   // `electron` is for the tests: the hidden window, without a window. `facts` too: Windows, without asking it.
+  // `webFetch` too: the web, without reaching it (webPictures).
   // `checkRun` is a run of the window checks, which never reaches a printer (`send`).
   let electron = given;
   let facts = knownFacts;
@@ -247,10 +255,21 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
    * a job for the hidden window. The page is the app's own HTML, and the window runs nothing in it.
    * A picture drawn from the Locker makes it a job of the Locker's: held in memory, never written out.
    */
-  const pageSource = ({ html, name }) => {
+  /**
+   * A job a window hands over: a page of HTML it laid out, or a PDF it already has (`pdf`: the PDF app's
+   * pages as they stand, a Data Files template as the window draws it; B9). A PDF says its own paper.
+   * `locked` is the window's word that what it shows came from the Locker: such a PDF is never written
+   * to a temporary file on its way to the printer.
+   */
+  const pageSource = ({ html, pdf = null, name, locked: fromLocker = false }) => {
+    if (pdf != null) {
+      const bytes = Buffer.from(pdf);
+      if (!bytes.length) throw new Error('There is nothing to print.');
+      return { pdf: bytes, name: String(name || 'The page'), locked: Boolean(fromLocker), stay: true };
+    }
     if (typeof html !== 'string' || !html.trim()) throw new Error('There is nothing to print.');
     const table = memoryFiles();
-    const locked = Boolean(table && filesDrawn(html).some((p) => table.isUnder(p) || table.isLocked?.(p)));
+    const locked = Boolean(fromLocker) || Boolean(table && filesDrawn(html).some((p) => table.isUnder(p) || table.isLocked?.(p)));
     return { html, name: String(name || 'The page'), locked, stay: true };
   };
   const PAGE_PDF = { printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } };
@@ -335,9 +354,9 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
      * How many sheets a page an app laid out takes. Chromium lays it out to say, as it will for the
      * printer: a message or a list has no geometry to count from before it is drawn.
      */
-    pageSummary: async ({ html, name, preview = false }) => {
-      const source = pageSource({ html, name });
-      const bytes = await withJob(source, (win) => win.webContents.printToPDF(PAGE_PDF));
+    pageSummary: async ({ html, pdf = null, name, preview = false, locked = false }) => {
+      const source = pageSource({ html, pdf, name, locked });
+      const bytes = source.pdf || (await withJob(source, (win) => win.webContents.printToPDF(PAGE_PDF)));
       const pages = pdfPages(bytes);
       // The count is made by laying the page out as a PDF; page one of it is the dialog's small picture
       // of what is about to print, when it asks for one, in place of being thrown away.
@@ -345,11 +364,11 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
     },
 
     /** A page an app laid out, written as a PDF: all of it, or the pages asked for. */
-    pagePdf: async ({ html, name, path: target, pages = null }) => {
-      const source = pageSource({ html, name });
+    pagePdf: async ({ html, pdf = null, name, path: target, pages = null, locked = false }) => {
+      const source = pageSource({ html, pdf, name, locked });
       // What is in the Locker is saved only back into it: a PDF of it somewhere else is the Locker's Send.
       if (source.locked) throw Object.assign(new Error(`${source.name} is in the Locker, so a PDF of it is not written outside it. To have a copy somewhere else, use Unlock or Send in the Locker.`), { code: 'LOCKER_ONLY' });
-      const whole = await withJob(source, (win) => win.webContents.printToPDF(PAGE_PDF));
+      const whole = source.pdf || (await withJob(source, (win) => win.webContents.printToPDF(PAGE_PDF)));
       const wanted = pagesWanted(pages, pdfPages(whole));
       const bytes = wanted ? pdfOfPages(whole, wanted) : whole;
       fs.writeFileSync(target, bytes);
@@ -357,9 +376,42 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
     },
 
     /** A page an app laid out, sent to a printer: asked and answered as `document` is. */
-    page: async ({ html, name, options = {}, printer = null, copies = 1, silent = false, pages = null }) => {
-      const source = await onlyPages(pageSource({ html, name }), pagesOf(pages, options), PAGE_PDF);
+    page: async ({ html, pdf = null, name, options = {}, printer = null, copies = 1, silent = false, pages = null, locked = false }) => {
+      const source = await onlyPages(pageSource({ html, pdf, name, locked }), pagesOf(pages, options), PAGE_PDF);
       return send(source, { printer, copies, silent, paper: options.paper, landscape: options.orientation === 'landscape' });
+    },
+
+    /**
+     * A message's pictures from the web, fetched once for its print and held as the pictures a window
+     * makes are (B13). Mail asks only when the reading pane already shows them. The print window is then
+     * handed the held copies and reaches nothing on the web, so laying the message out to count it, to
+     * draw page one and to print it is one fetch of each picture, not one for every layout: a sender's
+     * tracker sees one open, not several. Only https addresses, with no cookies and no referrer, only
+     * pictures, each no larger than WEB_PICTURE_LIMIT, at most WEB_PICTURES_MOST of them. An address
+     * that fails is left out of `held`, and the page says that some pictures could not be fetched.
+     */
+    webPictures: async ({ urls = [] } = {}) => {
+      if (!holdBlob) throw new Error('This build holds no pictures for the printer.');
+      const wanted = [...new Set((Array.isArray(urls) ? urls : []).map(String))].filter((u) => /^https:\/\//i.test(u)).slice(0, WEB_PICTURES_MOST);
+      if (!wanted.length) return { held: {} };
+      const fetchOne = webFetch || (async (url, init) => (await load()).net.fetch(url, init));
+      const held = {};
+      const generation = String(++pictureCount);
+      await Promise.all(wanted.map(async (url) => {
+        try {
+          const res = await fetchOne(url, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+          if (!res.ok) return;
+          const type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+          if (!/^image\/(png|jpeg|webp|gif|bmp|svg\+xml|avif)$/.test(type)) return;
+          if (Number(res.headers.get('content-length')) > WEB_PICTURE_LIMIT) return;
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          if (!bytes.length || bytes.length > WEB_PICTURE_LIMIT) return;
+          held[url] = holdBlob(bytes, type, '', { group: 'print-web', generation }).url;
+        } catch {
+          /* left out: the page says some could not be fetched */
+        }
+      }));
+      return { held };
     },
 
     /**
@@ -427,16 +479,19 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
      * The printers this machine can reach, the default one first, each with its `state`: '' when it is
      * ready or nothing is known, 'offline', 'paused', 'paper' or 'trouble' (printer-facts.js).
      *
-     * Electron names the printers and nothing more, so which is the default is read from Windows, at
-     * once. The states take Windows a second or two: they are read only when asked for (`states`), which
-     * the dialog does after it has drawn its list.
+     * Electron names the printers and nothing more, so which is the default is read from Windows. The
+     * list is not kept waiting for it (B65): on a busy computer that read takes seconds, and the dialog's
+     * Print button waits for the list. So the default comes with the list only when Windows names it in
+     * a moment (or named it before); otherwise none is marked, and the dialog asks again with `settle`,
+     * which waits for Windows. The states take Windows a second or two: they are read only when asked
+     * for (`states`), which the dialog does after it has drawn its list.
      */
     printers: async (payload, win) => {
       if (!win) return [];
       facts ||= createPrinterFacts();
-      const list = await win.webContents.getPrintersAsync();
-      const known = payload?.states ? await facts.states() : null;
-      const first = known ? Object.keys(known).find((name) => known[name].default) || null : await facts.defaultName();
+      const quick = () => (facts.defaultSoon ? facts.defaultSoon(DEFAULT_WAIT_MS) : facts.defaultName());
+      const [list, known] = await Promise.all([win.webContents.getPrintersAsync(), payload?.states ? facts.states() : null]);
+      const first = known ? Object.keys(known).find((name) => known[name].default) || null : await (payload?.settle ? facts.defaultName() : quick());
       return list
         .map((p) => ({
           name: p.name,

@@ -122,22 +122,53 @@ const DEFAULT_KEY = 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Wind
 export function createPrinterFacts({ platform = process.platform, reg = regRunner({ timeout: 4000 }), spooler = spoolerRunner() } = {}) {
   // One question at a time: a dialog opened again while the system is still answering shares the answer.
   let asking = null;
-  return {
-    /** The default printer's name, quickly; null when Windows does not say, and on another system. */
-    defaultName: async () => {
-      if (platform !== 'win32') return null;
+  // The default printer, the same way: one reg.exe at a time, and the last name it gave kept, so a
+  // dialog opened after the first one knows the default at once (undefined until Windows has said).
+  let reading = null;
+  let known;
+  const readDefault = () => {
+    if (platform !== 'win32') return Promise.resolve(null);
+    reading ||= (async () => {
       try {
-        return defaultPrinterOf(await reg(['query', DEFAULT_KEY, '/v', 'Device']));
+        // A read that failed or ran out of time keeps the name an earlier read gave.
+        const text = await reg(['query', DEFAULT_KEY, '/v', 'Device']);
+        if (text != null) known = defaultPrinterOf(text);
+        else if (known === undefined) known = null;
       } catch {
-        return null;
+        if (known === undefined) known = null;
+      } finally {
+        reading = null;
       }
+      return known;
+    })();
+    return reading;
+  };
+  return {
+    /** The default printer's name, as Windows says it now; null when Windows does not say, and on another system. */
+    defaultName: () => readDefault(),
+    /**
+     * The default printer's name without keeping anyone waiting (B65): reg.exe takes a few hundredths
+     * of a second on a quiet computer and several seconds on a busy one. The name Windows last gave
+     * comes at once (and is read again behind it, for the next dialog); never asked yet, the answer is
+     * waited for up to `ms`, and undefined means "not known yet", not "none".
+     */
+    defaultSoon: (ms = 250) => {
+      if (platform !== 'win32') return Promise.resolve(null);
+      const fresh = readDefault();
+      if (known !== undefined) return Promise.resolve(known);
+      // A moment's timer, kept: the dialog is waiting on it.
+      return Promise.race([fresh, new Promise((resolve) => { setTimeout(() => resolve(undefined), ms); })]);
     },
     /** Every printer's state and which is the default, slowly; null when nothing is known. */
     states: () => {
       if (platform !== 'win32') return Promise.resolve(null);
       asking ||= (async () => {
         try {
-          return printerStatesOf(await spooler());
+          const states = printerStatesOf(await spooler());
+          // The spooler names the default too: the next quick read has it at once.
+          const named = states && Object.keys(states).find((name) => states[name].default);
+          if (named) known = named;
+          return states;
         } catch {
           return null;
         } finally {

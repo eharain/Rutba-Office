@@ -366,14 +366,15 @@ export const METHODS = {
   ],
   print: [
     'summary',      // ({ id, options }) -> { kind, pages, setup, sheets? } — before anything is drawn
-    'printers',     // ({ states? }) -> [{ name, description, default, state }], the default first; state '' | 'offline' | 'paused' | 'paper' | 'trouble', read from the system only with `states` (it takes a second or two)
+    'printers',     // ({ states?, settle? }) -> [{ name, description, default, state }], the default first; state '' | 'offline' | 'paused' | 'paper' | 'trouble', read from the system only with `states` (it takes a second or two); without `settle` the default is named only if the system names it at once
     'preview',      // ({ id, options }) -> { first }: page one of that print as a PDF, for the dialog's small picture
     'pdf',          // ({ id, path, options, pages? }) -> { path }: a workbook or deck laid out on pages; `pages` (or options.pages) the page numbers to keep, counted from 1, none for all
     'document',     // ({ id, options, printer, copies, silent, pages? }) -> { ok, reason, said? }; `silent` with a printer named sends it straight there, else the system's dialog is shown; reason null | 'cancelled' | 'settings' | 'failed'; options.orientation 'auto' lets the workbook's or the slides' shape say which way; `pages` as for pdf
-    'pageSummary',  // ({ html, name, preview? }) -> { kind: 'page', pages, first? }: a page an app laid out itself (a message, a calendar, cards, pictures), counted by laying it out; `first` is page one as a PDF, with `preview`
-    'pagePdf',      // ({ html, name, path, pages? }) -> { path, pages }: that page written as a PDF, all of it or the pages named
-    'page',         // ({ html, name, options, printer, copies, silent, pages? }) -> { ok, reason, said? }: that page sent to a printer as `document` sends one, all of it or the pages named
+    'pageSummary',  // ({ html | pdf, name, preview?, locked? }) -> { kind: 'page', pages, first? }: a page an app laid out itself (a message, a calendar, cards, pictures), counted by laying it out, or a PDF a window has (the PDF app's pages, a Data Files template), counted as it is; `first` is page one as a PDF, with `preview`
+    'pagePdf',      // ({ html | pdf, name, path, pages?, locked? }) -> { path, pages }: that page written as a PDF, all of it or the pages named
+    'page',         // ({ html | pdf, name, options, printer, copies, silent, pages? }) -> { ok, reason, said? }: that page sent to a printer as `document` sends one, all of it or the pages named
     'picture',      // ({ bytes, type, name }) -> { url, size }: a picture a window made, held for the page that prints it
+    'webPictures',  // ({ urls }) -> { held: { url: heldUrl } }: a message's pictures from the web, fetched once for its print (only when shown)
     'toPDF',        // ({ landscape, margins, pageSize }) -> { bytes }
     'print',        // ({ silent }) -> void
   ],
@@ -384,6 +385,7 @@ export const METHODS = {
     'unlock',       // ({ id, password }) -> open's answer, or with { wrong: true }: a protected file read with its password (the user's or the owner's), held in memory with it
     'close',        // ({ id }) -> { closed }
     'assemble',     // ({ pages: [{ source, page, rotate }], path, title }) -> { path, size } | { bytes, size }: written whole, or handed back
+    'printPages',   // ({ pages, title }) -> { bytes, locked }: the pages as one PDF for the print dialog; `locked` when one is in the Locker
     'text',         // ({ id, page }) -> string: the words a page's content draws
     'addText',      // ({ id, pages: [{ page, lines: [{ words: [{ text, x, y, width, size, angle }] }] }] }) -> { id, ...open's answer, written, bytes }: an invisible text layer as an incremental update, a new source
     'inspect',      // ({ path, password }) -> { pages: [{ width, height, rotate, text }], encrypted, locked, access, title }: a file read and let go, for the checks
@@ -507,7 +509,7 @@ export const METHODS = {
     'signInReopen', // () -> { opened }   the browser opened again on the sign-in that is waiting
     'signOut',      // () -> state
     'resume',       // () -> state   connects again with the sign-in kept
-    'setOptions',   // ({ startWithOffice?: boolean, ring?: boolean }) -> state   whether Talk connects when Office starts, and whether a call makes a sound
+    'setOptions',   // ({ startWithOffice?: boolean, ring?: boolean, startTold?: true }) -> state   whether Talk connects when Office starts, whether a call makes a sound, and that the person was told the first once
     'ringing',      // () -> [{ type: 'call.incoming', callId, from, video, sdp }]   the calls ringing here now, as the introducer said them, for a window opened while one rings
     'send',         // (msg) -> { sent }   a contact request, presence, a call's set-up, to the introducer
     'message',      // ({ to | group, text }) -> { id, from, to | group, text, at, mine, state }   kept here and sent; state: 'sending', then 'sent', then 'arrived'

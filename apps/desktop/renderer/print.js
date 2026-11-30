@@ -58,6 +58,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, Field, Input, Select, Button, Chip, useToast, basename, t, tn, msg } from '@rutba/office-ui';
 import { printFileStem, pagesTyped, wayChosen, wayOfShape, printerToOpenOn, printOutcome, PAPERS, paperKey, startingPaper, oneAtATime } from './print-page.js';
 import { openDocument, drawPage } from './pdfjs.js';
+import { printFault } from './print-faults.js';
 
 /** What a printer that is not ready says after its name in the list: the keys are the print service's states. */
 const STATE_WORDS = { offline: msg('print.offline'), paused: msg('print.paused'), paper: msg('print.out-of-paper'), trouble: msg('print.needs-attention') };
@@ -276,10 +277,17 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
     return undefined;
   };
 
-  // The printers, twice: at once with the default one named, and again when the system has said which
-  // are offline, paused or out of paper (that takes it a second or two, and the list is not kept waiting).
+  // The printers, at once, and the default among them as soon as the system names it (B65): on a busy
+  // computer that takes seconds, and Print is not greyed for it. A Print pressed before then waits for
+  // it (`settled`), so a job never goes to whichever printer sorted first. Then again when the system
+  // has said which are offline, paused or out of paper (a second or two more).
+  const settled = useRef(null);
   useEffect(() => {
     let alive = true;
+    let named;
+    settled.current = new Promise((resolve) => {
+      named = resolve;
+    });
     (async () => {
       let list = [];
       try {
@@ -287,24 +295,50 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
       } catch {
         list = [];
       }
-      if (!alive) return;
+      if (!alive) return named(null);
       setPrinters(list);
       setPrinter(printerToOpenOn(list));
-      if (!list.length) return;
-      try {
-        const marked = await shell.print.printers({ states: true });
-        if (!alive || !Array.isArray(marked) || !marked.length) return;
-        setPrinters(marked);
-        // The default the quick read could not name is taken from the slow one, unless a printer was chosen meanwhile.
-        if (!chose.current && !list.some((p) => p.default)) setPrinter(printerToOpenOn(marked));
-      } catch {
-        /* the list stays as it is, unmarked */
+      if (!list.length || list.some((p) => p.default)) named(printerToOpenOn(list));
+      if (!list.length) return undefined;
+      // The default the quick read could not name is taken from the first read that does, unless a printer was chosen meanwhile.
+      const take = (more) => {
+        if (!alive || !Array.isArray(more) || !more.length) return false;
+        const found = more.find((p) => p.default)?.name;
+        if (!found) return false;
+        if (!chose.current) setPrinter(found);
+        named(found);
+        return true;
+      };
+      const waiting = [];
+      if (!list.some((p) => p.default)) {
+        waiting.push(Promise.resolve().then(() => shell.print.printers({ settle: true })).then(take, () => false));
       }
+      waiting.push(
+        Promise.resolve()
+          .then(() => shell.print.printers({ states: true }))
+          .then((marked) => {
+            if (alive && Array.isArray(marked) && marked.length) setPrinters(marked);
+            return take(marked);
+          }, () => false), // the list stays as it is, unmarked
+      );
+      await Promise.all(waiting);
+      // Windows named no default at all: the first printer listed is the one, as it is shown.
+      return named(printerToOpenOn(list));
     })();
     return () => {
       alive = false;
+      named(null);
     };
   }, [shell]);
+
+  /** The printer a press of Print sends to: the one chosen, or the default once the system has named it. */
+  const shown = useRef('');
+  shown.current = printer;
+  const printerToSend = async () => {
+    if (chose.current || !settled.current) return shown.current;
+    const found = await settled.current;
+    return chose.current ? shown.current : found || shown.current;
+  };
 
   // How many pages, recomputed whenever a choice changes. The engines answer
   // this from geometry alone, so it costs nothing to ask on every keystroke.
@@ -313,6 +347,22 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
   // for the choices to settle, and an answer to an older choice is dropped.
   const jobNow = useRef(job);
   jobNow.current = job;
+  // A job is a page of HTML the app lays out for the options chosen, or a PDF it already has (`pdf`: the
+  // PDF app's pages, a Data Files template; B9), asked for once: its pages do not change with the options.
+  const jobPdf = useRef(null);
+  const jobBody = async (laid) => {
+    const now = jobNow.current;
+    if (typeof now?.pdf !== 'function') return { html: await now.html(laid) };
+    jobPdf.current ||= Promise.resolve().then(() => now.pdf());
+    try {
+      // The bytes, or { bytes, locked } where the app learns whether they came from the Locker as it gets them.
+      const got = await jobPdf.current;
+      return { pdf: got?.bytes ?? got, locked: Boolean(got?.locked ?? now.locked) };
+    } catch (err) {
+      jobPdf.current = null;
+      throw err;
+    }
+  };
   /**
    * A job's choices as it is laid out and printed by: with no way round chosen, the way the job says
    * its own shape asks for, and upright when it says nothing.
@@ -332,9 +382,8 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
         lanes.current
           .picture(async () => {
             if (!alive) return null;
-            const html = await jobNow.current.html(laidBy(options));
             // Counted by laying it out as a PDF, and page one of that PDF is the small picture at the top.
-            return shell.print.pageSummary({ html, name: jobNow.current.name, preview: true });
+            return shell.print.pageSummary({ ...(await jobBody(laidBy(options))), name: jobNow.current.name, preview: true });
           })
           .then((got) => {
             if (!alive || got.dropped || !got.value) return;
@@ -345,7 +394,7 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
           })
           .catch((err) => {
             if (!alive) return;
-            setSummary({ error: err?.message || String(err) });
+            setSummary({ error: printFault(err) });
             setFirst(null);
           });
       }, 250);
@@ -357,7 +406,7 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
     lanes.current
       .count(() => (alive ? shell.print.summary({ id: doc.id, options }) : null))
       .then((got) => alive && !got.dropped && setSummary(got.value))
-      .catch((err) => alive && setSummary({ error: err.message }));
+      .catch((err) => alive && setSummary({ error: printFault(err) }));
     return () => {
       alive = false;
     };
@@ -432,21 +481,22 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
     setBusy(true);
     try {
       await remember();
-      const how = { printer, copies: Math.max(1, Math.min(99, Number(copies) || 1)), silent: !system, ...(only ? { pages: only } : {}) };
+      const target = await printerToSend();
+      const how = { printer: target, copies: Math.max(1, Math.min(99, Number(copies) || 1)), silent: !system, ...(only ? { pages: only } : {}) };
       const laid = job ? laidBy(options) : options;
       const answer = job
-        ? await shell.print.page({ html: await job.html(laid), name: job.name, options: laid, ...how })
+        ? await shell.print.page({ ...(await jobBody(laid)), name: job.name, options: laid, ...how })
         : await shell.print.document({ id: doc.id, options, ...how });
       const came = printOutcome(answer, { system, count: only ? only.length : pages });
-      if (came.kind === 'sent-count') toast(tn(came.count, 'print.sent-count-page', { printer }), { tone: 'good' });
-      else if (came.kind === 'sent') toast(t('print.sent-to-printer', { printer }), { tone: 'good' });
+      if (came.kind === 'sent-count') toast(tn(came.count, 'print.sent-count-page', { printer: target }), { tone: 'good' });
+      else if (came.kind === 'sent') toast(t('print.sent-to-printer', { printer: target }), { tone: 'good' });
       else if (came.kind === 'sent-system') toast(t('print.sent-through-system'), { tone: 'good' });
       else if (came.kind === 'settings') toast(t('print.printer-did-not'), { tone: 'bad', ms: 8000 });
       else if (came.kind === 'failed') toast(t('print.printer-did-not-take'), { tone: 'bad', ms: 8000 });
       // A print that went closes the dialog. One that did not leaves it open, to try another printer or save a PDF.
       if (came.done) onClose();
     } catch (err) {
-      toast(err.message, { tone: 'bad' });
+      toast(printFault(err), { tone: 'bad' });
     } finally {
       setBusy(false);
     }
@@ -456,16 +506,16 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
   const savePage = async () => {
     setBusy(true);
     try {
-      const html = await job.html(laidBy(options));
+      const body = await jobBody(laidBy(options));
       const folder = (await shell.app.paths().catch(() => ({}))).documents || '';
       const file = `${printFileStem(job.name)}.pdf`;
       const target = await shell.dialog.save({ title: t('print.save-as-pdf'), defaultPath: folder ? `${folder}/${file}` : file, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
       if (!target) return;
-      await shell.print.pagePdf({ html, name: job.name, path: target, ...(only ? { pages: only } : {}) });
+      await shell.print.pagePdf({ ...body, name: job.name, path: target, ...(only ? { pages: only } : {}) });
       toast(t('common.saved-name', { name: basename(target) }), { tone: 'good', ms: 3000 });
       onClose();
     } catch (err) {
-      toast(err?.message || String(err), { tone: 'bad', ms: 6000 });
+      toast(printFault(err), { tone: 'bad', ms: 6000 });
     } finally {
       setBusy(false);
     }
@@ -550,6 +600,10 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
         </div>
       </div>
 
+      {typeof job?.pdf === 'function' ? (
+        // A PDF's pages carry their own paper and way round: nothing here would change them.
+        <p className="rw-hint rw-print-own-paper">{t('print.each-page-prints')}</p>
+      ) : (
       <div style={{ display: 'flex', gap: 12 }}>
         <Field label={t('common.paper')}>
           <Select value={options.paper} onChange={(e) => change({ paper: e.target.value })} style={{ width: 110 }}>
@@ -584,6 +638,7 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
           </Select>
         </Field>
       </div>
+      )}
 
       {kind === 'sheet' ? (
         <>
