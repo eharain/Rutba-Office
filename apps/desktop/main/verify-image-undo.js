@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { noisyPicture } from './verify-image-edits.js';
 import { labelKeyed } from './verify-keys.js';
+import { raise } from './verify-steady.js';
 
 export async function verifyImageUndo({ open, check, until, wait, press, errorsIn }, { dir }) {
   try {
@@ -37,7 +38,7 @@ export async function verifyImageUndo({ open, check, until, wait, press, errorsI
     const enhanced = await click('Auto enhance');
     await until(async () => (await levelOf('inBlack')) !== levelsBefore || (await levelOf('inWhite')) !== 255, 'Auto enhance on the levels', 4000).catch(() => {});
     const afterAuto = { black: await levelOf('inBlack'), white: await levelOf('inWhite'), saturation: await valueOf('saturation') };
-    win.focus();
+    raise(win);
     await js(`document.querySelector('.im-canvas')?.focus(), 1`);
     await press(wc, 'Z', { modifiers: ['control'] });
     await until(async () => (await levelOf('inBlack')) === levelsBefore && (await levelOf('inWhite')) === 255, 'Auto enhance taken back', 4000).catch(() => {});

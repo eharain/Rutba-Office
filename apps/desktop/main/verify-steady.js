@@ -27,6 +27,21 @@
 // None of this passes a window that does the wrong thing: every try is judged
 // by the same test as before, and the tries are in the detail.
 
+/**
+ * Bring a window's page to the front of the keyboard. Off the desktop the
+ * window itself is never activated: that would take the keyboard from
+ * whoever is working at the machine, and from a window of another lane's
+ * check beside it, which the page there sees as a blur from outside (B64).
+ * The page needs no activation to take synthetic input: sendInputEvent and
+ * insertText reach a page whose window is not the desktop's. Watched on a
+ * display of its own (RUTBA_WINDOW_DISPLAY=secondary or above) the window is
+ * brought forward too, as a person watching expects.
+ */
+export function raise(win) {
+  if (process.env.RUTBA_WINDOW_DISPLAY !== 'offscreen') win.focus();
+  win.webContents.focus();
+}
+
 /** Begin noting, in a window's page, what reaches it from outside a check: 'blur' (the window, not a field) and 'resize'. */
 export const outside = (js) => js(`(() => {
   if (window.__rutbaOutside) return window.__rutbaOutside.length;

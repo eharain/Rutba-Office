@@ -11,6 +11,7 @@
 import { BrowserWindow } from 'electron';
 import { localToUtc, localZone } from '@rutba/calendar';
 import { labelKeyed } from './verify-keys.js';
+import { raise } from './verify-steady.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -112,7 +113,7 @@ export async function verifyCalendarFixes({ open, check, until, wait, errorsIn }
     check('calendar: Send invitation opens a message with the invitation attached, its size shown, not 0 B', /\.ics$/.test(sent.name || '') && sent.size && !/^0\s*B$/.test(sent.size.trim()), JSON.stringify(sent));
     if (mail && !mail.isDestroyed()) mail.destroy();
     mail = null;
-    win.focus();
+    raise(win);
 
     // Its times on its own zone's clock, beside this computer's.
     await until(() => js(`[...document.querySelectorAll('.cal-agenda-item')].some((b) => /Zone call/.test(b.textContent))`), 'the event in the agenda', 4000).catch(() => {});

@@ -12,6 +12,7 @@
 // the model proves the edit reached the thing that saves the file.
 
 import { clipboard } from '@rutba/office-shell/electron/clipboard';
+import { raise } from './verify-steady.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -87,8 +88,7 @@ export async function verifyEditing({ windows, doc }) {
     await new Promise((resolve) => {
       win.webContents.once('did-finish-load', () => setTimeout(resolve, 1100));
     });
-    win.focus();
-    win.webContents.focus();
+    raise(win);
     // Keys reach only a page that believes it has focus, and the desktop's
     // focus is not this run's to keep: any program started beside it — a
     // console window, a build — can take it for a moment, and a key sent then

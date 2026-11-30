@@ -11,6 +11,7 @@ import { decodeWithSystem } from '@rutba/office-shell/electron/windows-codec';
 import { noisyPicture } from './verify-image-edits.js';
 import { NAME_OF } from './verify-pictures-tiff.js';
 import { machineNow, machineWords } from './verify-cost.js';
+import { raise } from './verify-steady.js';
 
 /** A DNG-shaped file whose IFD0 is the camera's preview: one JPEG strip, the orientation given. */
 function dngWithPreview(jpeg, { width, height, orientation }) {
@@ -113,7 +114,7 @@ export async function verifyPicturesDrawn({ open, check, until, wait, press, err
       await until(async () => { size = await js(shown); return Boolean(size?.w); }, `${name} drawn`, 20000).catch(() => {});
       seen.push({ name, size });
       if (k + 1 < files.length) {
-        win.focus();
+        raise(win);
         await js(`document.querySelector('.pv-stage')?.focus?.(), 1`);
         await press(win.webContents, 'Right');
       }

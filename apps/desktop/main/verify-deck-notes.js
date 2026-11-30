@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildPptx } from '@rutba/presentation';
+import { raise } from './verify-steady.js';
 
 /**
  * @param {object} h the harness: open, check, until, wait, errorsIn, doc, sessionFor
@@ -26,7 +27,7 @@ export async function verifyDeckNotes(h, { dir }) {
     const empty = await box();
 
     // Typed, then a pause: kept on the first slide.
-    win.focus();
+    raise(win);
     await js(`document.querySelector('[data-role="slide-notes"]').focus(), 1`);
     wc.insertText('Welcome everyone.');
     const kept = await until(() => notesOf(0) === 'Welcome everyone.', 'the notes kept after a pause', 4000).then(() => true).catch(() => false);

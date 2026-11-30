@@ -14,6 +14,7 @@ import { clipboard } from '@rutba/office-shell/electron/clipboard';
 import { readHTML } from '@rutba/office-shell/electron/clipboard';
 import { buildXlsx } from '@rutba/ooxml/build';
 import { labelKeyed } from './verify-keys.js';
+import { raise } from './verify-steady.js';
 
 export async function verifySheetSelectPaste({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }) {
   const file = path.join(dir, 'select-paste.xlsx');
@@ -26,7 +27,7 @@ export async function verifySheetSelectPaste({ open, check, until, wait, press, 
     const text = (ref) => String((model().cells || []).find((c) => c.ref === ref)?.text ?? '');
     const range = () => { const s = model().selection; return `${s.top},${s.left},${s.bottom},${s.right}`; };
     await until(() => js(`Boolean(document.querySelector('.sh-cell[data-ref="B3"]'))`), 'the grid', 8000);
-    win.focus();
+    raise(win);
     const centre = (selector) => js(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null; })()`);
     // The empty grid has no drawn cell: its place from the headings.
     const spot = (ref) => js(`(() => {

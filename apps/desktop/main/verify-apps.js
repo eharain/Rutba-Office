@@ -367,6 +367,7 @@ import { createSelector } from './verify-select.js';
 // One floor for every wait on a window, sized for a loaded machine (verify-waits.js).
 import { until } from './verify-waits.js';
 import { gaveUp } from './verify-waits.js';
+import { raise } from './verify-steady.js';
 import { saidLoad } from './verify-load.js';
 import { readRegistry, idOf, callSite } from './verify-ids.js';
 import { labelKeyed, shownAs } from './verify-keys.js';
@@ -395,16 +396,7 @@ const READY_IN = {
 /** An app with no mark of its own above is ready when its window says so (renderer/index.js, Ready). */
 const READY_ANY = 'html[data-ready]';
 
-/**
- * Bring a window's page to the front of the keyboard. Off the desktop the
- * window itself is never activated — that would take the keyboard from
- * whoever is working at the machine — and the page needs no activation to
- * take synthetic input.
- */
-function raise(win) {
-  if (process.env.RUTBA_WINDOW_DISPLAY !== 'offscreen') win.focus();
-  win.webContents.focus();
-}
+// raise(win), the page given the keyboard without taking the desktop's, is verify-steady.js's.
 
 
 async function press(wc, keyCode, { modifiers = [], char = false } = {}) {

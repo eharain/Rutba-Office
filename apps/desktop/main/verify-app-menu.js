@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildDocx } from '@rutba/ooxml/build';
 import { labelKeyed } from './verify-keys.js';
+import { raise } from './verify-steady.js';
 
 const APPS = ['home', 'word', 'sheets', 'slides', 'pdf', 'base', 'mail', 'calendar', 'contacts', 'pictures', 'image', 'video', 'recorder', 'talk'];
 
@@ -118,7 +119,7 @@ export async function verifyAppMenu(h, { dir }) {
       const wc = win.webContents;
       const js = (code) => wc.executeJavaScript(code);
       await until(() => js(`Boolean(document.querySelector('.rw-appmark'))`), 'the app mark', 15000);
-      win.focus();
+      raise(win);
       await wait(300);
       await openMenu(js);
       await until(() => js(`document.activeElement?.closest('.rw-menu') != null`), 'the keyboard in the menu', 5000);

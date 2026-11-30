@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pngOf } from '../../../tests/fixtures/cube-glb.js';
+import { raise } from './verify-steady.js';
 
 export async function verifyPicturesMarks({ open, check, until, wait, press, errorsIn }, { dir }) {
   try {
@@ -32,7 +33,7 @@ export async function verifyPicturesMarks({ open, check, until, wait, press, err
     // Open bravo, press 4.
     await js(`[...document.querySelectorAll('.pv-tile')].find((t) => t.dataset.name === 'bravo.png')?.click(), 1`);
     await until(() => js(`Boolean(document.querySelector('.pv-stars'))`), 'the details', 5000).catch(() => {});
-    win.focus();
+    raise(win);
     await press(wc, '4');
     await until(() => js(`document.querySelectorAll('.pv-star.on').length === 4`), 'four stars', 3000).catch(() => {});
     const stars = await js(`document.querySelectorAll('.pv-star.on').length`);

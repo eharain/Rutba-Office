@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pngOf } from '../../../tests/fixtures/cube-glb.js';
 import { labelKeyed } from './verify-keys.js';
+import { raise } from './verify-steady.js';
 
 export async function verifyPicturesFollow({ open, check, until, wait, press, errorsIn }, { dir }) {
   try {
@@ -41,7 +42,7 @@ export async function verifyPicturesFollow({ open, check, until, wait, press, er
     // Bravo: three stars and a tag.
     await js(`[...document.querySelectorAll('.pv-tile')].find((t) => t.dataset.name === 'bravo.png')?.click(), 1`);
     await until(() => js(`Boolean(document.querySelector('.pv-stars'))`), 'the details', 5000).catch(() => {});
-    win.focus();
+    raise(win);
     await press(wc, '3');
     await until(() => js(`document.querySelectorAll('.pv-star.on').length === 3`), 'three stars', 3000).catch(() => {});
     await js(`(() => { const i = document.querySelector('.pv-tag-input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'garden'); i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);

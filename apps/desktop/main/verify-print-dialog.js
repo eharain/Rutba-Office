@@ -27,6 +27,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildDocx, buildXlsx } from '@rutba/ooxml/build';
+import { raise } from './verify-steady.js';
 
 /**
  * @param {object} h the harness: open, check, until, wait, press, errorsIn
@@ -69,8 +70,7 @@ export async function verifyPrintDialog({ open, check, until, wait, press, error
         choose: (find, value) => js(`(() => { const n = ${find}; if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(n, ${JSON.stringify(value)}); n.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`),
         /** Ctrl+P, and the dialog with its sheets counted. */
         dialog: async () => {
-          win.focus();
-          win.webContents.focus();
+          raise(win);
           await press(win.webContents, 'p', { modifiers: ['control'] });
           const opened = await ok(until(() => js(`Boolean(${q('.rw-print-what')})`), 'the print dialog', 8000));
           await until(async () => (await count()).numbers.length > 0, 'the sheets counted', 25000).catch(() => {});

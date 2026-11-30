@@ -22,6 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { BrowserWindow } from 'electron';
 import { labelKeyed } from './verify-keys.js';
+import { raise } from './verify-steady.js';
 
 /**
  * @param {object} h the harness: open, check, until, wait, errorsIn
@@ -177,7 +178,7 @@ export async function verifyMailWindow(h) {
     // machine another check's message can be dated between the three, so it
     // is read from the list rather than assumed to be the first of three.
     const above = await js(`(() => { const rows = [...document.querySelectorAll('.ml-row')]; const i = rows.findIndex((r) => r.classList.contains('selected')); return i > 0 ? rows[i - 1].querySelector('.ml-subject')?.textContent || '' : ''; })()`);
-    win.focus();
+    raise(win);
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Up' });
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Up' });
     const up = Boolean(above) && await until(() => js(`(document.querySelector('.ml-row.selected .ml-subject')?.textContent || '') === ${JSON.stringify(above)}`), 'Up to the row above', 5000).then(() => true).catch(() => false);

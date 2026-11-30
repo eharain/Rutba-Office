@@ -11,7 +11,7 @@ import path from 'node:path';
 import { Deck, buildPptx } from '@rutba/presentation';
 import { cubeGlb } from '../../../tests/fixtures/cube-glb.js';
 import { labelKeyed } from './verify-keys.js';
-import { still, pressWatch, pressLanded, missed } from './verify-steady.js';
+import { still, pressWatch, pressLanded, missed, raise } from './verify-steady.js';
 
 /**
  * @param {object} h the harness: open, check, until, wait, errorsIn, doc
@@ -90,7 +90,7 @@ export async function verifyDeckModel3d(h, { dir }) {
       handle = await still(handleAt, wait);
       if (!handle) break;
       await pressWatch(js, '.sl-model3d-handle');
-      win.focus();
+      raise(win);
       wc.sendInputEvent({ type: 'mouseMove', x: handle.x, y: handle.y });
       wc.sendInputEvent({ type: 'mouseDown', x: handle.x, y: handle.y, button: 'left', clickCount: 1 });
       await wait(300);

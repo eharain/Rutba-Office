@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { steadily, still, missed } from '../apps/desktop/main/verify-steady.js';
+import { steadily, still, missed, raise } from '../apps/desktop/main/verify-steady.js';
 
 const MAIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'desktop', 'main');
 const read = (f) => fs.readFileSync(path.join(MAIN, f), 'utf8');
@@ -112,4 +112,33 @@ test('the checks that try again say so in their detail, and judge every try by t
   // The library waits on its own list, and no check here waits a fixed time for a file to be read.
   const video = read('verify-video-library.js');
   assert.match(video, /'the clip in the library', SIGNAL_WAIT\)/);
+});
+
+/** A window that notes which of its two focus calls were made. */
+function windowNoting() {
+  const calls = [];
+  return { calls, focus: () => calls.push('window'), webContents: { focus: () => calls.push('page') } };
+}
+
+test('raise gives the page the keyboard, and the window itself only where the run is watched (B64)', () => {
+  const was = process.env.RUTBA_WINDOW_DISPLAY;
+  try {
+    process.env.RUTBA_WINDOW_DISPLAY = 'offscreen';
+    const away = windowNoting();
+    raise(away);
+    assert.deepEqual(away.calls, ['page'], 'off the desktop the window is never activated');
+    process.env.RUTBA_WINDOW_DISPLAY = 'secondary';
+    const watched = windowNoting();
+    raise(watched);
+    assert.deepEqual(watched.calls, ['window', 'page']);
+  } finally {
+    if (was === undefined) delete process.env.RUTBA_WINDOW_DISPLAY;
+    else process.env.RUTBA_WINDOW_DISPLAY = was;
+  }
+});
+
+test('no window check activates its window itself: each goes through raise (B64)', () => {
+  const own = fs.readdirSync(MAIN).filter((f) => /^verify-.*\.js$/.test(f) && f !== 'verify-steady.js')
+    .filter((f) => /\b(win|ew)\.focus\(\)/.test(read(f)));
+  assert.deepEqual(own, []);
 });

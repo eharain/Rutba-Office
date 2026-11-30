@@ -14,6 +14,7 @@ import { clipboard, readImage, writeImage } from '@rutba/office-shell/electron/c
 import { probeImage } from '@rutba/imaging/probe';
 import { straightenRect } from '@rutba/imaging/pipeline';
 import { labelKeyed } from './verify-keys.js';
+import { raise } from './verify-steady.js';
 
 /**
  * Image keeps its edits (A7.2, A7.3): Export offers "{name} edited" beside
@@ -50,7 +51,7 @@ async function verifyImageKeepsEdits({ open, check, until, wait, press }, { root
     await until(() => js(`document.querySelector('.im-canvas-wrap')?.dataset.result === '160x100'`), 'the harbour picture', 10000);
     const flipped = await flip(js);
     await until(() => js(`[...document.querySelectorAll('.im-op')].some((n) => n.dataset.op === 'flip')`), 'the flip', 4000).catch(() => {});
-    win.focus();
+    raise(win);
     await press(win.webContents, 'e', { modifiers: ['control'] });
     await until(() => offered.length >= 1, 'the Export dialog', 5000).catch(() => {});
     const name = offered[0] || '';
@@ -81,7 +82,7 @@ async function verifyImageKeepsEdits({ open, check, until, wait, press }, { root
     await until(() => ejs(`document.querySelector('.im-canvas-wrap')?.dataset.result === '120x80'`), 'the picture from the document', 10000);
     const eflipped = await flip(ejs);
     await until(() => ejs(`[...document.querySelectorAll('.im-op')].some((n) => n.dataset.op === 'flip')`), 'the flip there', 4000).catch(() => {});
-    ew.focus();
+    raise(ew);
     const offeredBefore = offered.length;
     await press(ew.webContents, 'e', { modifiers: ['control'] });
     await until(() => offered.length > offeredBefore, 'its Export dialog', 5000).catch(() => {});

@@ -9,6 +9,7 @@
 // alone with RUTBA_VERIFY_ONLY=import-dialog.
 import fs from 'node:fs';
 import path from 'node:path';
+import { raise } from './verify-steady.js';
 
 /** Press Import on the ribbon (or the empty page's Import…) with the dialog's answer planned. */
 async function importThrough(win, file) {
@@ -53,7 +54,7 @@ export async function verifyContactsImportDialog({ open, check, until, errorsIn 
       Boolean(pressed) && came.length === 2 && /2 added/.test(said) && !/ENOENT/.test(said), JSON.stringify({ pressed, said, came }));
     // Typed into the search box, key by key: the box shows it and the list is that card alone.
     await js(`(() => { const i = document.querySelector('.ct-search input'); i?.focus(); return Boolean(i); })()`);
-    win.focus();
+    raise(win);
     for (const ch of 'dialog') { win.webContents.insertText(ch); await new Promise((r) => setTimeout(r, 60)); }
     let found = null;
     await until(async () => (found = await js(`({ typed: document.querySelector('.ct-search input')?.value, items: [...document.querySelectorAll('.ct-list .ct-item')].map((n) => n.textContent.trim().slice(0, 40)) })`)).items.length === 1, 'the list filtered', 6000).catch(() => {});

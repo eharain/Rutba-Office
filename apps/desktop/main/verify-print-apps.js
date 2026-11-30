@@ -10,6 +10,7 @@ import pdfReader from '@rutba/pdf/reader';
 import pdfRedact from '@rutba/pdf/redact';
 import { labelKeyed } from './verify-keys.js';
 import { noisyPicture } from './verify-image-edits.js';
+import { raise } from './verify-steady.js';
 
 const { openPdf } = pdfReader;
 const { pageGlyphs } = pdfRedact;
@@ -38,8 +39,7 @@ export async function verifyPrintApps({ open, check, until, wait, press, errorsI
     const file = path.join(root, `${name}.pdf`);
     fs.rmSync(file, { force: true });
     const out = { opened: false, said: null, wrote: false, pages: 0, text: '', pictures: 0 };
-    win.focus();
-    wc.focus();
+    raise(win);
     await press(wc, 'p', { modifiers: ['control'] });
     out.opened = await until(() => js(`Boolean(${save})`), `${name}: the print dialog`, 8000).then(() => true).catch(() => false);
     if (!out.opened) return out;

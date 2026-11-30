@@ -21,6 +21,7 @@ import { dialog } from 'electron';
 import { encodeTiff } from '@rutba/imaging/encode';
 import { decodePicture } from '@rutba/imaging/decode';
 import { labelKeyed } from './verify-keys.js';
+import { raise } from './verify-steady.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAX = path.resolve(HERE, '../../../tests/fixtures/pictures/wic-bw-ccitt4.tif');
@@ -127,7 +128,7 @@ export async function verifyPicturesTiff({ open, check, until, wait, press, erro
     const sized = await until(() => js(`(() => { const dd = [...document.querySelectorAll('dt')].find((d) => d.textContent === 'Dimensions')?.nextElementSibling; return (dd?.textContent || '').startsWith(${JSON.stringify(sizeSaid)}); })()`), 'the page size in the details', 5000).then(() => true).catch(() => false);
     await capture(win, 'pictures-tiff-page2.png');
     // Page Down, from the keyboard.
-    win.focus();
+    raise(win);
     await js(`document.querySelector('.pv-stage')?.focus?.(), 1`);
     await press(win.webContents, 'PageDown');
     const third = await atPage(2);
@@ -205,7 +206,7 @@ export async function verifyImageFormats({ open, check, until, wait, press, erro
       await wait(250);
       saveTo = path.join(root, `page three.${ext}`);
       const before = offered.length;
-      win.focus();
+      raise(win);
       await press(win.webContents, 'e', { modifiers: ['control'] });
       await until(() => offered.length > before && fs.existsSync(saveTo), `the ${format} file`, 10000).catch(() => {});
       await wait(400);
@@ -303,7 +304,7 @@ export async function verifyPicturesFormats({ open, check, until, wait, press, e
       seen.push({ name: f.name, drawn, colourOk, centre: c?.rgb, said });
       if (f.format === 'TGA' || f.format === 'HDR' || f.format === 'PSD') await capture(win, `pictures-formats-${f.format.toLowerCase()}.png`);
       if (k + 1 < files.length) {
-        win.focus();
+        raise(win);
         await js(`document.querySelector('.pv-stage')?.focus?.(), 1`);
         await press(win.webContents, 'Right');
       }

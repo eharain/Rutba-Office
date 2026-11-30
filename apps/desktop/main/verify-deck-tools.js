@@ -14,6 +14,7 @@ import { BrowserWindow, screen } from 'electron';
 import { buildPptx } from '@rutba/presentation';
 import { putShapeDown } from './verify-shape-place.js';
 import { labelKeyed } from './verify-keys.js';
+import { raise } from './verify-steady.js';
 
 const PITCH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'templates', 'files', 'deck-pitch.pptx');
 
@@ -73,7 +74,7 @@ export async function verifyDeckTools(h, { dir }) {
     await until(async () => (await items(js)).includes('Oval'), 'the Shapes menu', 3000).catch(() => {});
     await pick(js, 'Oval');
     const waiting = await until(() => js(`Boolean(document.querySelector('[data-role="shape-draw"]'))`), 'the drawing surface', 3000).then(() => true).catch(() => false);
-    win.focus();
+    raise(win);
     await press(wc, 'Escape');
     await until(() => js(`!document.querySelector('[data-role="shape-draw"]')`), 'the choice put away', 3000).catch(() => {});
     const putAway = await js(`!document.querySelector('[data-role="shape-draw"]')`) && (model(1).slide?.shapes || []).length === 0;
@@ -121,7 +122,7 @@ export async function verifyDeckTools(h, { dir }) {
     await until(() => js(`Boolean(document.querySelector('.sl-idea.on[data-idea="side-bar"]'))`), 'the side bar marked', 4000).catch(() => {});
     await wait(300);
     const after = { bands: bands(), listed: await js(`[...document.querySelectorAll('.sl-idea')].map((n) => n.dataset.idea)`), on: await js(`[...document.querySelectorAll('.sl-idea.on')].map((n) => n.dataset.idea)`) };
-    win.focus();
+    raise(win);
     await js(`document.activeElement?.blur?.(), 1`);
     await press(wc, 'Z', { modifiers: ['control'] });
     await until(() => bands() === 0, 'the slide as it was', 4000).catch(() => {});
