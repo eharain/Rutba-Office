@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  voiceTracks, setVoice, soundOnLane, soundChoices, normaliseCut, cutsOf, startingCuts, docForCut, cutTargets, SHORT_SECONDS, MAX_CUTS,
+  voiceTracks, setVoice, soundOnLane, soundChoices, normaliseCut, cutsOf, startingCuts, docForCut, cutTargets, cutsForJob, exportCuts, SHORT_SECONDS, MAX_CUTS,
 } from '../apps/desktop/renderer/apps/video/cuts.js';
 import { emptyProject, planPatches } from '../packages/studio/src/project.js';
 
@@ -119,4 +119,59 @@ test('wired: the Export box lists the cuts, the window writes each in turn, a vo
   assert.match(win, /cuts: kept \}\)/, 'the cuts are kept in the project');
   assert.match(win, /cuts: lastExport\.cuts \|\| null/);
   assert.match(read('apps/desktop/renderer/apps/video/inspector.js'), /setVoice\(d, \[sound\.id\], e\.target\.value\)/);
+});
+
+test('the command line\'s cuts: the project\'s, else the usual; the usual whatever it keeps; some by name (S40)', () => {
+  const doc = film();
+  assert.deepEqual(cutsForJob(doc, { from: 'project' }).map((c) => c.name), ['Silent', 'English', 'Urdu', 'Tall', 'Short'], 'none kept: the usual ones, as the Export box starts');
+  const kept = { ...doc, cuts: [{ name: 'Urdu tall', preset: 'vertical', sound: 'voice:Urdu' }, { name: 'Teaser', length: 'first', seconds: 15 }] };
+  assert.deepEqual(cutsForJob(kept, { from: 'project' }).map((c) => [c.name, c.preset, c.sound, c.length, c.seconds]), [
+    ['Urdu tall', 'vertical', 'voice:Urdu', 'all', SHORT_SECONDS],
+    ['Teaser', 'project', 'all', 'first', 15],
+  ]);
+  assert.deepEqual(cutsForJob(kept, { from: 'usual' }).map((c) => c.name), ['Silent', 'English', 'Urdu', 'Tall', 'Short']);
+  assert.deepEqual(cutsForJob(doc, { from: 'usual', names: [' tall', 'SILENT'] }).map((c) => c.name), ['Tall', 'Silent'], 'by name, in the order given, any case');
+  assert.throws(() => cutsForJob(kept, { from: 'project', names: ['Tall'] }), (err) => err.code === 'BAD_INPUT' && /"Tall" is not one of the cuts: Urdu tall, Teaser\./.test(err.message));
+});
+
+test('each cut written in turn beside the film, as the window writes them; one that fails is said and the rest go on', async () => {
+  const doc = { ...film(), range: null };
+  const cuts = [...startingCuts(doc), { name: 'Nothing', preset: 'project', sound: 'all', length: 'range', seconds: 60 }].map(normaliseCut);
+  // A cut In to Out in a project with none is the whole film; one asked of an empty project has nothing in it.
+  const said = [];
+  const asked = [];
+  const done = await exportCuts(doc, cuts, 'D:\films\Launch.mp4', 'mp4', {
+    say: (o) => said.push(o),
+    make: async ({ cut, doc: d, range, length, file, at, of }) => {
+      asked.push({ name: cut.name, preset: cut.preset, range, length, file, at, of, heard: heard(d) });
+      if (cut.name === 'Urdu') throw new Error('The encoder stopped.');
+      return { size: 100 };
+    },
+  });
+  assert.deepEqual(asked.map((a) => [a.name, a.file, a.preset, a.range, a.length]), [
+    ['Silent', 'D:\films\Launch (Silent).mp4', 'project', null, 120],
+    ['English', 'D:\films\Launch (English).mp4', 'project', null, 120],
+    ['Urdu', 'D:\films\Launch (Urdu).mp4', 'project', null, 120],
+    ['Tall', 'D:\films\Launch (Tall).mp4', 'vertical', null, 120],
+    ['Short', 'D:\films\Launch (Short).mp4', 'vertical', { in: 0, out: SHORT_SECONDS }, SHORT_SECONDS],
+    ['Nothing', 'D:\films\Launch (Nothing).mp4', 'project', null, 120],
+  ]);
+  assert.deepEqual(asked[0].heard, [], 'the silent cut mutes every sound');
+  assert.deepEqual(asked[1].heard, ['en1', 'music'], 'a voice with the rest');
+  assert.deepEqual(done.made.map((m) => m.cut), ['Silent', 'English', 'Tall', 'Short', 'Nothing']);
+  assert.deepEqual(done.failed.map((f) => [f.cut, f.reason]), [['Urdu', 'The encoder stopped.']]);
+  assert.deepEqual(said.filter((s) => s.event === 'cut').map((s) => [s.name, s.at, s.of]), cuts.map((c, i) => [c.name, i + 1, cuts.length]));
+  assert.deepEqual(said.filter((s) => s.event === 'failed'), [{ event: 'failed', cut: 'Urdu', reason: 'The encoder stopped.' }]);
+
+  // A cut with nothing in it is said and not made; a cancel stops them all.
+  const empty = await exportCuts({ ...emptyProject(), patches: [] }, [normaliseCut({ name: 'Wide' })], 'D:\a.mp4', 'mp4', { make: async () => assert.fail('nothing to make') });
+  assert.equal(empty.made.length, 0);
+  assert.equal(empty.failed[0].cut, 'Wide');
+  const abort = new AbortController();
+  let calls = 0;
+  await assert.rejects(exportCuts(doc, cuts, 'D:\a.mp4', 'mp4', {
+    signal: abort.signal,
+    make: async () => { calls += 1; abort.abort(); throw Object.assign(new Error('cancelled'), { name: 'AbortError' }); },
+  }), { name: 'AbortError' });
+  assert.equal(calls, 1, 'Cancel stops every cut after it');
 });

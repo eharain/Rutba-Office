@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { parseArgs, readSpeakList, readPronunciations, foldersFor, eventOf, EXIT } from '../tools/video-render-job.mjs';
+import { parseArgs, readSpeakList, readPronunciations, foldersFor, eventOf, EXIT, USAGE } from '../tools/video-render-job.mjs';
 import { pronunciationsToText } from '@rutba/office-shell/speech-text';
 import { renderJobFrom, readRenderJob, renderLine, startRender, RENDER_MARK } from '../apps/desktop/main/render-run.js';
 import { soundLevels, filmFigures, figuresPath, stillFiles, stillStamp, coverFile, pickVoice, EXIT_CODES } from '../apps/desktop/renderer/apps/video/export-steps.js';
@@ -246,4 +246,34 @@ test('the tall version from the command line: --preset vertical, and --focus whe
   assert.throws(() => check({ x: 2, y: 0 }), /focus is not a point/);
   const runner = fs.readFileSync(new URL('../apps/desktop/renderer/apps/video/render-job.js', import.meta.url), 'utf8');
   assert.match(runner, /const doc = job\.focus \? focusAll\(read\.doc, job\.focus\) : read\.doc;/);
+});
+
+test('several cuts in one Export from the command line: --cuts project, usual or some by name (S40)', () => {
+  const at = (argv) => parseArgs(argv, here).job;
+  assert.deepEqual(at(['launch.rvid', '--export', 'out/launch.mp4', '--cuts', 'project']).cuts, { from: 'project' });
+  assert.deepEqual(at(['launch.rvid', '--export', 'out/launch.mp4', '--cuts=Usual', '--cover', '4']).cuts, { from: 'usual' });
+  assert.deepEqual(at(['launch.rvid', '--export', 'launch.mp4', '--cuts', 'Silent, Tall ,']).cuts, { from: 'project', names: ['Silent', 'Tall'] });
+  const refused = (argv, words) => assert.throws(() => parseArgs(argv, here), (err) => err.code === 'BAD_INPUT' && words.test(err.message), words.source);
+  refused(['launch.rvid', '--frames', '1', '--out-dir', 'o', '--cuts', 'project'], /give --export too/);
+  refused(['launch.rvid', '--export', 'a.mp4', '--cuts', 'usual', '--preset', 'vertical'], /its own size and length/);
+  refused(['launch.rvid', '--export', 'a.mp4', '--cuts', 'usual', '--from', '2'], /its own size and length/);
+  refused(['launch.rvid', '--export', 'a.mp4', '--cuts', 'usual', '--cover', '2', '--cover-to', 'c.jpg'], /beside its own cut/);
+  refused(['launch.rvid', '--export', 'a.mp4', '--cuts', ' , '], /project, usual, or the names/);
+  refused(['launch.rvid', '--export', 'a.mp4', '--cuts'], /needs a value/);
+  // The help says how to ask for it.
+  assert.match(USAGE, /--cuts <which>[\s\S]*project[\s\S]*usual[\s\S]*"Silent,Tall"/);
+  // The main process checks the job's cuts as well.
+  const project = path.resolve(here, 'a.rvid');
+  const check = (job) => readRenderJob('job.json', { read: () => JSON.stringify({ project, ...job }), exists: () => true });
+  const film = { to: path.resolve(here, 'a.mp4') };
+  assert.deepEqual(check({ export: film, cuts: { from: 'project', names: ['Tall'] } }).cuts, { from: 'project', names: ['Tall'] });
+  assert.throws(() => check({ frames: { times: [1], dir: here }, cuts: { from: 'usual' } }), /beside a film/);
+  assert.throws(() => check({ export: film, cuts: { from: 'all' } }), /not project, usual, or a list of names/);
+  assert.throws(() => check({ export: film, cuts: { from: 'project', names: [] } }), /not project, usual, or a list of names/);
+  // The window's job runs each cut as Export's Several cuts does, from the same list, a cover each.
+  const runner = fs.readFileSync(new URL('../apps/desktop/renderer/apps/video/render-job.js', import.meta.url), 'utf8');
+  assert.match(runner, /const cuts = job\.export && job\.cuts \? cutsForJob\(doc, job\.cuts\) : null;/);
+  assert.match(runner, /exportCuts\(doc, cuts, job\.export\.to, format\.ext,/);
+  assert.match(runner, /if \(job\.cover && !cuts\)/);
+  assert.match(runner, /if \(cutsFailed\) \{/);
 });

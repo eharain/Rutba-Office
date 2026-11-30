@@ -157,3 +157,57 @@ export function cutTargets(target, cuts, ext) {
     return file;
   });
 }
+
+/**
+ * The cuts a command-line Export asks for (S40): `from` 'project' is the
+ * list the project keeps, or the usual cuts when it keeps none, as the
+ * Export box starts; 'usual' is the usual cuts whatever it keeps. `names`
+ * picks some of that list by name, in the order given. A name the list does
+ * not have is bad input, saying the names it does have.
+ */
+export function cutsForJob(doc, { from = 'project', names = null } = {}) {
+  const kept = cutsOf(doc);
+  const list = from === 'usual' || !kept.length ? startingCuts(doc) : kept;
+  if (!names || !names.length) return list;
+  const key = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return names.map((name) => {
+    const found = list.find((c) => key(c.name) === key(name));
+    if (!found) throw Object.assign(new Error(`"${name}" is not one of the cuts: ${list.map((c) => c.name).join(', ')}.`), { code: 'BAD_INPUT' });
+    return found;
+  });
+}
+
+/**
+ * Each cut written in turn beside `target`, as the window's Export writes
+ * them: `make({ cut, doc, range, length, file, at, of })` writes one and
+ * answers what it made. A cut with nothing in it, or one that fails, is
+ * said and the rest go on; a cancel stops them all. Answers
+ * { made: [{ cut, file, out }], failed: [{ cut, reason, error }] }.
+ */
+export async function exportCuts(doc, cuts, target, ext, { make, say = () => {}, signal = null }) {
+  const files = cutTargets(target, cuts, ext);
+  const made = [];
+  const failed = [];
+  for (const [i, cut] of cuts.entries()) {
+    if (signal?.aborted) break;
+    const { doc: cutDoc, range, length } = docForCut(doc, cut);
+    const file = files[i];
+    say({ event: 'cut', name: cut.name, at: i + 1, of: cuts.length, file, preset: cut.preset, sound: cut.sound, seconds: Math.round(length * 1000) / 1000 });
+    if (!(length > 0)) {
+      const reason = t('video.export.nothing-export-yet');
+      failed.push({ cut: cut.name, reason });
+      say({ event: 'failed', cut: cut.name, reason });
+      continue;
+    }
+    try {
+      const out = await make({ cut, doc: cutDoc, range, length, file, at: i + 1, of: cuts.length });
+      made.push({ cut: cut.name, file, out });
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) throw err;
+      const reason = String(err?.message || err);
+      failed.push({ cut: cut.name, reason, error: err });
+      say({ event: 'failed', cut: cut.name, reason });
+    }
+  }
+  return { made, failed };
+}

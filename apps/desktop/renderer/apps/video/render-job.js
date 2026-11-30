@@ -18,6 +18,7 @@ import { exportProject, exportFormat, renderStills, writeBesideFilm } from './ex
 import { wavBytes } from '@rutba/studio/effects';
 import { makeLine } from '../../spoken/voices.js';
 import { exportEnding, runStep, EXPORT_CODES, stillFiles, coverFile, pickVoice } from './export-steps.js';
+import { cutsForJob, exportCuts } from './cuts.js';
 
 export const RENDER_MARK = 'rutba-render ';
 
@@ -71,6 +72,8 @@ async function speakLines(shell, { lines, dir }, { say, onStep }) {
 /** Do the job. `say` takes each line; answers the ending, also said last. */
 export async function runRenderJob({ shell, media, job, say = (o) => sayLine(o) }) {
   let step = null;
+  // The cuts that could not be written (S40): the run goes on past them and ends as failed.
+  let cutsFailed = null;
   const onStep = (name, detail) => {
     step = name;
     say({ event: 'step', step: name, ...(detail ? { at: detail.at, of: detail.of } : {}) });
@@ -90,12 +93,14 @@ export async function runRenderJob({ shell, media, job, say = (o) => sayLine(o) 
       const quality = job.quality || 'high';
       say({ event: 'project', file: job.project, seconds: projectDuration(doc), clips: doc.patches.length });
 
+      // Several cuts in one Export (S40): each cut beside the film named, with its own size, sound and length.
+      const cuts = job.export && job.cuts ? cutsForJob(doc, job.cuts) : null;
       if (job.export) {
         const format = await exportFormat();
         if (!format) throw Object.assign(new Error('This computer has no encoder to write a film with.'), { code: EXPORT_CODES.NO_ENCODER });
         let shown = 0;
-        const out = await exportProject(doc, media, shell, job.export.to, {
-          format, quality, range, preset, relayout, onStep,
+        const watch = {
+          onStep,
           onProgress: (p) => {
             const now = performance.now();
             if (p < 1 && now - shown < 1000) return;
@@ -109,16 +114,39 @@ export async function runRenderJob({ shell, media, job, say = (o) => sayLine(o) 
           onResume: (part) => say(part ? { event: 'resume', from: part.at, of: part.of } : { event: 'again', on: 'start', reason: 'this encoder cannot go on from the part made before' }),
           onAgain: ({ size, limit }) => say({ event: 'again', over: size, limit }),
           onNoPicture: () => say({ event: 'again', reason: 'no picture' }),
-        });
-        const beside = await writeBesideFilm(doc, shell, job.export.to, out, { range });
-        say({ event: 'wrote', kind: 'film', file: job.export.to, bytes: out.size, seconds: out.duration, made: Math.round(out.seconds * 10) / 10, hardware: Boolean(out.hardware), ...(out.resumedFrom != null ? { resumedFrom: out.resumedFrom } : {}) });
-        if (beside.chapters) say({ event: 'wrote', kind: 'chapters', file: beside.chapters });
-        if (beside.figures) say({ event: 'wrote', kind: 'figures', file: beside.figures });
+        };
+        // One film, or each cut in turn; what each wrote is said with the cut it belongs to.
+        const writeFilm = async (d, file, { range: r, preset: p, cut = null }) => {
+          const out = await exportProject(d, media, shell, file, { format, quality, range: r, preset: p, relayout, ...watch });
+          const beside = await writeBesideFilm(d, shell, file, out, { range: r });
+          const of = cut ? { cut } : {};
+          say({ event: 'wrote', kind: 'film', file, ...of, bytes: out.size, seconds: out.duration, made: Math.round(out.seconds * 10) / 10, hardware: Boolean(out.hardware), ...(out.resumedFrom != null ? { resumedFrom: out.resumedFrom } : {}) });
+          if (beside.chapters) say({ event: 'wrote', kind: 'chapters', file: beside.chapters, ...of });
+          if (beside.figures) say({ event: 'wrote', kind: 'figures', file: beside.figures, ...of });
+          return out;
+        };
+        if (cuts) {
+          const done = await exportCuts(doc, cuts, job.export.to, format.ext, {
+            say,
+            make: async ({ cut, doc: d, range: r, length, file }) => {
+              const out = await writeFilm(d, file, { range: r, preset: cut.preset, cut: cut.name });
+              if (job.cover) {
+                const [m] = await renderStills(d, media, shell, { stills: [{ at: Math.min(Number(job.cover.at), length), file: coverFile({ cover: job.cover, film: file }), kind: 'jpg' }], quality, range: r, preset: cut.preset, relayout, onStep });
+                say({ event: 'wrote', kind: 'cover', cut: cut.name, file: m.file, at: m.at, bytes: m.size, width: m.width, height: m.height });
+              }
+              return out;
+            },
+          });
+          // A cut that failed is said and the rest go on; the run ends as failed when any did.
+          if (done.failed.length) cutsFailed = done.failed;
+        } else {
+          await writeFilm(doc, job.export.to, { range, preset });
+        }
       }
 
       const stills = [];
       if (job.frames) stills.push(...stillFiles({ times: job.frames.times, dir: job.frames.dir, name: job.frames.name || stemOf(job.project), kind: job.frames.kind }).map((s) => ({ ...s, what: 'frame' })));
-      if (job.cover) {
+      if (job.cover && !cuts) {
         const file = coverFile({ cover: job.cover, film: job.export?.to, project: job.project });
         stills.push({ at: Number(job.cover.at), file, kind: /\.png$/i.test(file) ? 'png' : 'jpg', what: 'cover' });
       }
@@ -128,6 +156,12 @@ export async function runRenderJob({ shell, media, job, say = (o) => sayLine(o) 
       }
     }
     if (job.speak) await speakLines(shell, job.speak, { say, onStep });
+    if (cutsFailed) {
+      const first = cutsFailed[0];
+      throw Object.assign(first.error instanceof Error ? first.error : new Error(first.reason), {
+        message: `${cutsFailed.length} of the cuts could not be written: ${cutsFailed.map((f) => `${f.cut} (${f.reason})`).join('; ')}`,
+      });
+    }
     ending = exportEnding(null, step);
   } catch (err) {
     ending = exportEnding(err, step);

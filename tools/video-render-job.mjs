@@ -20,6 +20,17 @@ What to make (one or more):
                              as <film>.figures.json, and its chapters as <film>.chapters.txt
   --frames <t1,t2,...>       stills at these times, in seconds, into --out-dir
   --cover <t>                a cover picture at this time, beside the film (<film>.cover.jpg)
+  --cuts <which>             several cuts in one Export, with --export: each cut is written beside
+                             the film named, as <film> (<cut>).mp4, with its chapters, figures and,
+                             with --cover, its own cover. <which> is one of:
+                               project   the cuts the project keeps (Export's Several cuts),
+                                         or the usual ones when it keeps none
+                               usual     the usual cuts: silent, with each voice, tall, and
+                                         a short first minute, tall
+                               <names>   some of those, by name, as "Silent,Tall"
+                             Each cut has its own size, sound and length, so --preset, --from
+                             and --to are not given with it. A cut that fails is said, the rest
+                             go on, and the run ends as failed (1).
   --speak <lines.json>       each line spoken to a wav of its own, into --out-dir (no project needed);
                              or a script (.txt), a line a line, "Name: words" naming who says it
 
@@ -60,7 +71,7 @@ const seconds = (v, what) => {
 export function parseArgs(argv, cwd = process.cwd()) {
   const opts = { verbose: false, help: false };
   const loose = [];
-  const takes = new Set(['--export', '--frames', '--cover', '--cover-to', '--speak', '--out-dir', '--format', '--preset', '--quality', '--from', '--to', '--office', '--quiet-limit', '--voice', '--pronunciations', '--focus']);
+  const takes = new Set(['--export', '--frames', '--cover', '--cover-to', '--speak', '--out-dir', '--format', '--preset', '--quality', '--from', '--to', '--office', '--quiet-limit', '--voice', '--pronunciations', '--focus', '--cuts']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const eq = /^(--[a-z-]+)=(.*)$/.exec(a);
@@ -105,6 +116,19 @@ export function parseArgs(argv, cwd = process.cwd()) {
     if (job.range.to !== undefined && job.range.to <= job.range.from) throw bad('--to must come after --from.');
   }
   if (opts.export) job.export = { to: whole(opts.export) };
+  if (opts.cuts !== undefined) {
+    if (!job.export) throw bad('--cuts are written beside the film: give --export too.');
+    if (opts.preset || opts.from !== undefined || opts.to !== undefined) throw bad('Each cut has its own size and length: leave out --preset, --from and --to with --cuts.');
+    if (opts['cover-to']) throw bad('With --cuts each cover goes beside its own cut: leave out --cover-to.');
+    const which = opts.cuts.trim();
+    if (!which) throw bad('--cuts is project, usual, or the names of some cuts, as "Silent,Tall".');
+    if (/^(project|usual)$/i.test(which)) job.cuts = { from: which.toLowerCase() };
+    else {
+      const names = which.split(',').map((s) => s.trim()).filter(Boolean);
+      if (!names.length) throw bad('--cuts is project, usual, or the names of some cuts, as "Silent,Tall".');
+      job.cuts = { from: 'project', names };
+    }
+  }
   const outDir = opts['out-dir'] ? whole(opts['out-dir']) : null;
   if (opts.frames) {
     const times = opts.frames.split(',').map((s) => s.trim()).filter(Boolean).map((s) => seconds(s, 'Each of --frames'));

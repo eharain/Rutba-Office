@@ -50,6 +50,11 @@ export function readRenderJob(file, { read = (p) => fs.readFileSync(p, 'utf8'), 
     if (!exists(job.project)) throw bad(`There is no project at ${job.project}.`);
   }
   if (job.export && !whole(job.export.to)) throw bad('The export names no film to write, or not by a whole path.');
+  if (job.cuts !== undefined) {
+    if (!job.export) throw bad('The cuts are written beside a film: the job names none.');
+    const c = job.cuts;
+    if (!c || !['project', 'usual'].includes(c.from) || (c.names !== undefined && !(Array.isArray(c.names) && c.names.length && c.names.every((n) => typeof n === 'string' && n.trim())))) throw bad('The cuts asked for are not project, usual, or a list of names.');
+  }
   if (job.frames) {
     if (!Array.isArray(job.frames.times) || !job.frames.times.length || job.frames.times.some((t) => !Number.isFinite(Number(t)) || Number(t) < 0)) throw bad('The frames are asked for at no times, or at a time that is not a number of seconds.');
     if (!whole(job.frames.dir)) throw bad('The frames name no folder, or not by a whole path.');

@@ -23,6 +23,32 @@ Run it from the Office source tree (after `node build/bundle.js` in
 
 Several can go in one run: `--export film.mp4 --cover 4 --frames 10,20 --out-dir stills`.
 
+### Several cuts in one Export
+
+`--cuts` with `--export` writes several films from the project at once, as
+Export's "Several cuts in one Export" does, from the same list:
+
+- `--cuts project`: the cuts the project keeps (set in Export's Several
+  cuts and saved with it), or the usual ones when it keeps none.
+- `--cuts usual`: the usual cuts, whatever the project keeps: silent; with
+  each voice (or with its sound, when it has no voice tracks); tall; and a
+  short first minute, tall.
+- `--cuts "Silent,Tall"`: some of those, by name, in that order. A name
+  the list does not have is bad input (2), and the message gives the names
+  it has.
+
+Each cut is written beside the film named, as `film (Silent).mp4`,
+`film (Tall).mp4`, with its own chapters and figures, and with `--cover`
+its own cover (`film (Tall).cover.jpg`, at that time or at the cut's end
+when it is shorter). Each cut has its own destination, sound and length,
+so `--preset`, `--from` and `--to` are not given with `--cuts`. Before
+each cut the run says `{"event":"cut","name":"Tall","at":3,"of":4,...}`,
+and each `wrote` line names its `cut`. A cut that fails is said as
+`{"event":"failed","cut":"Urdu","reason":"..."}` and the rest go on; the
+run then ends as failed (1), its reason naming each cut that failed.
+
+    node tools/video-render.mjs launch.rvid --export out\launch.mp4 --cuts project --cover 4
+
 The tall 9:16 version of a wide project is `--preset vertical`: the project is laid out again for the tall frame, not letterboxed. Pictures that fill the frame are cropped round their focus point; boxes and titles grow and keep to their edges; titles and captions are wrapped into lines that fit, and a long caption becomes several short ones in a row of no more than seven words a line. With `--from` and `--to` it is a tall clip of that stretch: `node tools/video-render.mjs wide.rvid --export tall.mp4 --preset vertical --from 12 --to 40 --focus 0.7`.
 
 Other options:
