@@ -321,16 +321,21 @@ can be found before people have it.
    run on a clean runner, at this commit. Watch
    it to the end (`gh run watch`) and look at the draft's files
    (`gh release view v<version>`): the installer, the portable executable,
-   `latest.yml`, the blockmap and, from 2.28.0, the command-line install
-   `rutba-office-<version>-install.zip`.
+   `latest.yml`, the blockmap and the command-line install
+   `rutba-office-install.zip`.
 
-   The install zip holds one script, `Install-Rutba-Office-<version>.cmd`,
-   which the Windows build fills from `apps/desktop/build/install.cmd.template`
-   with the SHA-256 of the installer it has just built
-   (`apps/desktop/build/write-install-zip.js`). The script fetches that
-   installer from the release, stops unless the file has that SHA-256, and
-   starts it. The download page links the zip as a file of the release and
-   makes none of its own.
+   The install zip holds one script, `Install-Rutba-Office.cmd`, which is
+   `apps/desktop/build/install.cmd.template` as it stands, with CRLF line
+   ends (`apps/desktop/build/write-install-zip.js`). From 2.29.0 it has no
+   version in its name or its text and no value filled in, so every release
+   carries the same zip, byte for byte, and the download page links
+   `https://github.com/eharain/Rutba-Office/releases/latest/download/rutba-office-install.zip`.
+   Each time it runs, the script asks GitHub which release is the latest,
+   downloads that release's installer, and starts it only when the file has
+   the SHA-256 GitHub lists for it. The download page
+   links the zip as a file of the release and makes none of its own. (In
+   2.28.0 the zip was `rutba-office-2.28.0-install.zip`, its script filled
+   with that installer's SHA-256.)
 
    The release is made as a draft, which nobody sees and the updater's
    feed leaves out. Every file is uploaded to it, then `latest.yml` is read
@@ -350,7 +355,7 @@ can be found before people have it.
    It reads each installer back from the draft, holds it to `latest.yml`,
    signs it, uploads the `.sig` beside it and publishes. Nothing is signed
    while the draft has no install zip, or has one that the workflow did not
-   upload or that is not the zip the draft's own installer gives. An installed copy
+   upload or that is not the fixed zip this build ships. An installed copy
    installs nothing without a good `.sig`
    (`apps/desktop/main/update-signature.js`). The key is never put in
    Actions or in any repository. There are two keys, and each copy accepts
