@@ -17,17 +17,21 @@ const PLACE_BOX = {
 };
 const placeName = (p) => ({ fill: t('common.fill'), centre: t('common.centre'), left: t('studio.properties.left-side'), right: t('studio.properties.right-side'), tl: t('common.top-left'), tr: t('common.top-right'), bl: t('common.bottom-left'), br: t('common.bottom-right') }[p] || p);
 
-/** A number field in percent: typed as a person types, applied when it is a number. */
+/** A number field in percent of the frame: typed as a person types, applied when it is a number. */
 function Percent({ label, value, onChange, className }) {
   const [text, setText] = useState(String(Math.round(value * 1000) / 10));
   useEffect(() => { setText(String(Math.round(value * 1000) / 10)); }, [value]);
   return (
     <Field label={label}>
-      <Input className={`rw-input ${className}`} inputMode="decimal" value={text} onChange={(e) => {
-        setText(e.target.value);
-        const n = Number(e.target.value);
-        if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(n / 100);
-      }} />
+      {/* The unit beside the number, not in the label, so 50 reads as half the frame (S18 point 9). */}
+      <span className="st-percent">
+        <Input className={`rw-input ${className}`} inputMode="decimal" value={text} aria-label={t('studio.properties.label-percent-frame', { label })} onChange={(e) => {
+          setText(e.target.value);
+          const n = Number(e.target.value);
+          if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(n / 100);
+        }} />
+        <span className="st-unit" aria-hidden="true">%</span>
+      </span>
     </Field>
   );
 }
@@ -64,10 +68,10 @@ function ItemProps({ s, item }) {
         </div>
       </Field>
       <div className="st-fourfields">
-        <Percent label={t('studio.properties.left')} className="st-box-x" value={box.x} onChange={(x) => setBox({ x })} />
-        <Percent label={t('studio.properties.top')} className="st-box-y" value={box.y} onChange={(y) => setBox({ y })} />
-        <Percent label={t('studio.properties.width')} className="st-box-w" value={box.w} onChange={(w) => setBox({ w })} />
-        <Percent label={t('studio.properties.height')} className="st-box-h" value={box.h} onChange={(h) => setBox({ h })} />
+        <Percent label={t('common.left')} className="st-box-x" value={box.x} onChange={(x) => setBox({ x })} />
+        <Percent label={t('common.top')} className="st-box-y" value={box.y} onChange={(y) => setBox({ y })} />
+        <Percent label={t('common.width')} className="st-box-w" value={box.w} onChange={(w) => setBox({ w })} />
+        <Percent label={t('common.height')} className="st-box-h" value={box.h} onChange={(h) => setBox({ h })} />
       </div>
       <Toggle on={item.keep} label={t('studio.properties.keep-its-shape')} className="st-keep" onChange={(keep) => s.changeStack((st) => s.withItem(st, item.id, { keep }))} />
       <Field label={t('common.shape')}>

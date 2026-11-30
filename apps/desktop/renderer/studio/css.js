@@ -205,6 +205,9 @@ export const STUDIO_CSS = `
 .st-place i { position: absolute; background: var(--ink-3); border-radius: 2px; }
 .st-fourfields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .st-fourfields input { width: 100%; }
+.st-percent { display: flex; align-items: center; gap: 4px; }
+.st-percent input { flex: 1; min-width: 0; }
+.st-unit { color: var(--ink-3); font-size: 12px; }
 .st-props .st-bar { display: flex; flex-direction: column; align-items: stretch; gap: 12px; min-height: 0; }
 .st-props .st-bar .rw-input { width: 100%; }
 .st-props .st-level { width: 100%; }

@@ -77,3 +77,15 @@ test('point 11: the no-voice message says where a voice is added', async () => {
   assert.match(noVoiceText(), /^No voice has been added\. Add one in Voices and languages, on the menu\.$/);
   assert.match(studio('spoken-run.js'), /new Error\(noVoiceText\(\)\)/);
 });
+
+test('point 9: Left, Top, Width and Height show their unit, percent of the frame', async () => {
+  const html = await drawProps(S({ selItem: ITEM }));
+  for (const cls of ['st-box-x', 'st-box-y', 'st-box-w', 'st-box-h']) {
+    const at = html.indexOf(cls);
+    assert.ok(at > 0, cls);
+    const after = html.slice(at, at + 400);
+    assert.match(after, /class="st-unit"[^>]*>%<\/span>/, `${cls} has % beside it`);
+  }
+  assert.match(html, /aria-label="Width, in percent of the frame"/);
+  assert.doesNotMatch(html, />(Left|Top|Width|Height) %</, "the label carries no unit of its own");
+});
