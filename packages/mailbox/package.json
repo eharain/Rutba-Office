@@ -18,6 +18,7 @@
     "./props": "./src/props.js",
     "./signature": "./src/signature.js",
     "./schedule": "./src/schedule.js",
+    "./recipients": "./src/recipients.js",
     "./search": "./src/search-index.js",
     "./query": "./src/query.js",
     "./archive": "./src/archive.js",

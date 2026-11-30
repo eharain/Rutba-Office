@@ -223,16 +223,29 @@ export function parseParameters(value) {
   return { value: head.trim(), params };
 }
 
-/** `"A Person" <a@b.c>, other@d.e` → addresses. */
+/**
+ * `"A Person" <a@b.c>, other@d.e` → addresses.
+ *
+ * A name with a comma in it, typed without quotes (`Last, First <a@b.c>`),
+ * is one recipient: the comma is part of the name when no address comes
+ * before it, which is how RFC 5322 reads a display name. Split there, the
+ * bare word went out as a recipient of its own and a server gave it the
+ * sender's own domain (B87). A semicolon still always separates.
+ */
 export function parseAddresses(value) {
   if (!value) return [];
   const out = [];
   let depth = 0;
   let quote = false;
   let current = '';
-  const flush = () => {
-    const raw = current.trim();
+  const pieces = [];
+  const cut = (sep) => {
+    pieces.push({ raw: current.trim(), sep });
     current = '';
+  };
+  const bare = (raw) => raw && !/[@<>()]/.test(raw);
+  const named = (raw) => /^[^<]*[^\s<][^<]*<[^>]*>/.test(raw);
+  const flush = (raw) => {
     if (!raw) return;
     const angle = /<([^>]*)>/.exec(raw);
     let address = angle ? angle[1].trim() : raw;
@@ -256,13 +269,31 @@ export function parseAddresses(value) {
       if (ch === '<' || ch === '(') depth++;
       else if (ch === '>' || ch === ')') depth--;
       else if ((ch === ',' || ch === ';') && depth <= 0) {
-        flush();
+        cut(ch);
         continue;
       }
     }
     current += ch;
   }
-  flush();
+  cut(null);
+  // Bare words each followed by a comma wait for what comes next: a named
+  // <address> takes them into its name; anything else leaves them as they are.
+  let held = [];
+  for (const piece of pieces) {
+    if (held.length && named(piece.raw)) {
+      flush(`${held.join(', ')}, ${piece.raw}`);
+      held = [];
+      continue;
+    }
+    if (bare(piece.raw) && piece.sep === ',') {
+      held.push(piece.raw);
+      continue;
+    }
+    for (const word of held) flush(word);
+    held = [];
+    flush(piece.raw);
+  }
+  for (const word of held) flush(word);
   return out;
 }
 

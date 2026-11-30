@@ -16,6 +16,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { MailStore, messageKey } from '@rutba/mailbox/store';
 import { parseMessage, attachmentFileName } from '@rutba/mailbox/mime';
+import { recipientLine, recipientAddresses, badRecipients } from '@rutba/mailbox/recipients';
 import { scan, read as readArchive, identify } from '@rutba/mailbox/import';
 import { writeMbox } from '@rutba/mailbox/mbox';
 import { markFromInternet } from '@rutba/office-shell/runs';
@@ -266,9 +267,10 @@ function mailOptions(account, draft, { bcc = true } = {}) {
   const file = (a) => ({ filename: a.filename, ...(a.contentType ? { contentType: a.contentType } : {}), ...(a.content ? { content: a.content } : { path: a.path }) });
   return {
     from: { name: account.name, address: account.email },
-    to: draft.to,
-    cc: draft.cc || undefined,
-    bcc: bcc ? draft.bcc || undefined : undefined,
+    // Each line read once, by the shared reading, and written back with its names quoted (B87).
+    to: recipientLine(draft.to),
+    cc: recipientLine(draft.cc) || undefined,
+    bcc: bcc ? recipientLine(draft.bcc) || undefined : undefined,
     subject: draft.subject || '',
     text: draft.text || '',
     html: draft.html || undefined,
@@ -1084,7 +1086,10 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
     // sends through is a local, imported account (seed-mail's mbox), the
     // one kind of account that never has one to store.
     const credentials = CHECK_RUN ? { user: account.imap?.user || account.email } : await credentialsFor(account);
-    const list = (v) => String(v || '').split(',').map((s) => (/<([^>]+)>/.exec(s)?.[1] || s).trim()).filter(Boolean);
+    // A bare word is never sent: a server would give it this account's own domain (B87).
+    const bad = badRecipients(draft.to, draft.cc, draft.bcc);
+    if (bad.length) throw Object.assign(new Error(`Not sent: ${bad.join(', ')} ${bad.length === 1 ? 'is' : 'are'} not a whole address (name@example.com).`), { code: 'bad-recipient', bad });
+    const list = (v) => recipientAddresses(v);
     const recipients = [...list(draft.to), ...list(draft.cc), ...list(draft.bcc)];
     // The message as it goes: made here, so the copy kept in Sent is it.
     let made = null;

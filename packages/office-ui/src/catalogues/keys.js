@@ -3550,6 +3550,7 @@ export default {
   "mail.no-unread-messages": "There are no unread messages in the list to read.",
   "mail.not-email-address": "Not an email address",
   "mail.not-junk": "Not junk",
+  "mail.not-sent-not": "Not sent. These are not whole addresses: {names}. Write each one as name@example.com.",
   "mail.not-sent-yet": "Not sent yet, and still in the Outbox.",
   "mail.not-sent-yet-still": "Not sent yet, and still in the Outbox: {error}",
   "mail.nothing-is-waiting": "Nothing is waiting.",

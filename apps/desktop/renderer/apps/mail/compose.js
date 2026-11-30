@@ -63,7 +63,9 @@ function AddressInput({ value, onChange, shell, placeholder, autoFocus }) {
   };
   const pick = (hit) => {
     const { head } = tokenOf(value);
-    const piece = hit.name && hit.name !== hit.email ? `${hit.name} <${hit.email}>` : hit.email;
+    // A name with a comma or a semicolon in it goes in quotes, so it stays one recipient.
+    const name = /[,;]/.test(hit.name || '') ? `"${String(hit.name).replace(/"/g, '')}"` : hit.name;
+    const piece = hit.name && hit.name !== hit.email ? `${name} <${hit.email}>` : hit.email;
     onChange([...head, piece].join(', ') + ', ');
     setHits([]);
     setOpen(false);

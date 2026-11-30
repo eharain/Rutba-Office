@@ -30,6 +30,7 @@
 
 import path from 'node:path';
 import { readCalendar, dateTimeAt } from '@rutba/calendar';
+import { recipientLine, badRecipients } from '@rutba/mailbox/recipients';
 import { STEPS, STEP_WORDS, LOCAL_BOOK, DATABASES_KEY, FOLDERS_KEY, RECORDER_KEY, stepOf, allows, refuse, folderEntries, databaseSetting } from './reach.js';
 
 const MAX_CHARS = 60000;
@@ -42,6 +43,16 @@ const same = (a, b) => words(a).toLowerCase() === words(b).toLowerCase();
 const MOST_SHOWN = 200000;
 
 const stripHtml = (html) => String(html || '').replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, '').replace(/<br\s*\/?>|<\/p>|<\/div>|<\/li>|<\/tr>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+/**
+ * Every recipient a whole address, or nothing is made (B87): a bare word in a
+ * draft went out with the account's own domain put after it by the server.
+ * A name with a comma in it is still one recipient (recipients.js).
+ */
+function checkRecipients(...lines) {
+  const bad = badRecipients(...lines);
+  if (!bad.length) return;
+  throw Object.assign(new Error(`${bad.join(', ')} ${bad.length === 1 ? 'is' : 'are'} not a whole address, so nothing was made. Write each recipient as name@example.com or Name <name@example.com>, separated by commas.`), { refusal: true });
+}
 const notThere = (what, name) => Object.assign(new Error(`Rutba Office has no ${what} called ${name}. list_allowed names those the AI tools may use.`), { refusal: true });
 
 const STR = { type: 'string' };
@@ -53,7 +64,7 @@ const MESSAGE = {
 };
 const OUTGOING = {
   account: { type: 'string', description: 'The mail account it is from (its address).' },
-  to: { type: 'string', description: 'Addresses, separated by commas.' },
+  to: { type: 'string', description: 'Addresses, separated by commas: name@example.com, or Name <name@example.com>. A name with a comma in it stays one recipient. A recipient with no @ or no domain is refused.' },
   cc: STR,
   bcc: STR,
   subject: STR,
@@ -308,14 +319,18 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
   };
 
   /** The outgoing message as Mail keeps a draft. */
-  const draftOf = (args) => ({
-    to: words(args.to),
-    cc: words(args.cc) || undefined,
-    bcc: words(args.bcc) || undefined,
-    subject: words(args.subject),
-    text: String(args.text ?? ''),
-    attachments: (Array.isArray(args.attachments) ? args.attachments : []).map(attachment),
-  });
+  const draftOf = (args) => {
+    const lines = { to: words(args.to), cc: words(args.cc), bcc: words(args.bcc) };
+    checkRecipients(lines.to, lines.cc, lines.bcc);
+    return {
+      to: recipientLine(lines.to),
+      cc: recipientLine(lines.cc) || undefined,
+      bcc: recipientLine(lines.bcc) || undefined,
+      subject: words(args.subject),
+      text: String(args.text ?? ''),
+      attachments: (Array.isArray(args.attachments) ? args.attachments : []).map(attachment),
+    };
+  };
 
   /** The answer for a request shown to the person: what they chose, or that it waits. */
   const answered = (r, waitingWords) => {

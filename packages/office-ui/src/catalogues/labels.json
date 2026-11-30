@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 9918,
+"count": 9919,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -3810,6 +3810,7 @@
   "mail.no-unread-messages": {"english":"There are no unread messages in the list to read.","space":{"short":40,"medium":79,"complete":119},"source":"16ae6324c70a","was":"mail.there-are-no-unread-messages-in"},
   "mail.not-email-address": {"english":"Not an email address","space":{"short":20,"medium":40,"complete":60},"source":"cba0e7cedda3","was":"mail.not-an-email-address"},
   "mail.not-junk": {"english":"Not junk","space":{"short":12,"medium":24,"complete":48},"source":"6669541639ab","was":"mail.not-junk"},
+  "mail.not-sent-not": {"english":"Not sent. These are not whole addresses: {names}. Write each one as name@example.com.","space":{"short":60,"medium":112,"complete":168},"source":"5c5681f17a7c"},
   "mail.not-sent-yet": {"english":"Not sent yet, and still in the Outbox.","space":{"short":31,"medium":61,"complete":92},"source":"a71ab808c55c","was":"mail.not-sent-yet-and-still-in"},
   "mail.not-sent-yet-still": {"english":"Not sent yet, and still in the Outbox: {error}","space":{"short":42,"medium":76,"complete":114},"source":"d87cb0a6df2b","was":"mail.not-sent-yet-and-still-in-2"},
   "mail.nothing-is-waiting": {"english":"Nothing is waiting.","space":{"short":19,"medium":38,"complete":57},"source":"ca4fb9abe74f","was":"mail.nothing-is-waiting"},

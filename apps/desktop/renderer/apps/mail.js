@@ -39,6 +39,7 @@ import { RulesDialog } from './mail/rules.js';
 import { PromptDialog } from '@rutba/office-ui/proofing';
 import { attachmentExtension } from '@rutba/mailbox/mime';
 import { withSignature, withSignatureHtml, signatureTextToHtml } from '@rutba/mailbox/signature';
+import { recipientAddresses, badRecipients } from '@rutba/mailbox/recipients';
 import { textToHtml } from './mail/richtext.js';
 import { isOpenedId, openedFileOf, carriesFiles, emlSources, emlNameFor, OpenedBar, installEmlStyles } from './mail/eml.js';
 import { isArchiveId, ArchiveBanner, ExportHoldDialog, SearchHelp, installArchiveStyles, indexedCount } from './mail/archive.js';
@@ -1175,11 +1176,14 @@ function MailWindow({ app, shell, opened = null }) {
     async (draft, at) => {
       const from = draft.accountId || accountId;
       if (!from || from === EVERYTHING) return toast(t('mail.choose-account-send'), { tone: 'bad' });
+      // A bare word or an address with no domain is said before anything goes (B87).
+      const notWhole = badRecipients(draft.to, draft.cc, draft.bcc);
+      if (notWhole.length) return toast(t('mail.not-sent-not', { names: notWhole.join(', ') }), { tone: 'bad', ms: 9000 });
       if (draft.smime?.encrypt && String(draft.bcc || '').trim()) {
         return toast(t('mail.encrypted-mail-not'), { tone: 'bad', ms: 9000 });
       }
       if (draft.smime?.encrypt) {
-        const addresses = [draft.to, draft.cc].join(',').split(',').map((s) => (/<([^>]+)>/.exec(s)?.[1] || s).trim()).filter(Boolean);
+        const addresses = recipientAddresses(draft.to, draft.cc);
         const can = await shell.mail.canEncryptFor({ addresses });
         if (!can.ok) return toast(t('mail.cannot-encrypted-names', { names: can.missing.join(', ') }), { tone: 'bad' });
       }
