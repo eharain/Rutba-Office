@@ -71,12 +71,17 @@ export async function verifyImageTextEdit(h, { dir }) {
   })()`);
 
   // Insert, Text: the box waits to be dragged out, not typed in yet; dragged, it is typed in, the words selected, the type bar above.
+  // The new box lands in the middle at 0.6 of the picture's width (0.2 to 0.8 across), and a press on the
+  // box itself leaves it there to be typed in (468faccc), so the drag starts at the left, clear of it, and
+  // higher: its middle, width and top each differ from where the box came in by more than the check allows.
+  // It is wide enough to hold each line typed below on one row, so Home and Shift+Home go to the line's start.
+  const DRAG = { x0: 0.05, y0: 0.3, x1: 0.75, y1: 0.45 };
   await d.tab('Insert');
   await d.press('[data-insert="text"]');
   const waiting = await until(() => js(`Boolean(document.querySelector('.im-stage-layers[data-placing]'))`), 'the text box waiting to be placed', 6000).then(() => true).catch(() => false);
   const typedAtOnce = Boolean(await box());
   await d.acted();
-  const dragged = await dragOn(0.25, 0.45, 0.65, 0.6);
+  const dragged = await dragOn(DRAG.x0, DRAG.y0, DRAG.x1, DRAG.y1);
   const opened = await until(async () => { const b = await box(); return b && b.focused && b.start === 0 && b.end === b.value.length && b.value.length > 0; }, 'the text box with its words selected', 6000).then(() => true).catch(() => false);
   const b0 = await box();
   const wide = b0 ? b0.w / (b0.k * W) : null;
@@ -86,7 +91,7 @@ export async function verifyImageTextEdit(h, { dir }) {
   await d.capture('image-text-edit-1-new.png');
   check('image text edit: Insert, Text waits for the box to be dragged out; dragged, typing starts in it: a text box over the new layer as wide as the drag, its words at its top, selected, the type bar above, no dialog',
     waiting && !typedAtOnce && dragged === 'dragged' && opened && !dialog && Array.isArray(bar) && ['type-font', 'type-size', 'type-bold', 'type-italic', 'type-colour', 'type-done'].every((r) => bar.includes(r))
-      && Math.abs(b0.x - 0.45) < 0.03 && Math.abs(wide - 0.4) < 0.06 && Math.abs(top - 0.45) < 0.05,
+      && Math.abs(b0.x - (DRAG.x0 + DRAG.x1) / 2) < 0.03 && Math.abs(wide - (DRAG.x1 - DRAG.x0)) < 0.06 && Math.abs(top - DRAG.y0) < 0.05,
     JSON.stringify({ waiting, typedAtOnce, dragged, box: b0, wide, top, bar, dialog }));
   const id = b0?.layer;
 
