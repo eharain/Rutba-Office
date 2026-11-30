@@ -952,7 +952,7 @@ function VideoEditor({ app, shell, boot }) {
    * the one its address is fetched into, once. Why it could not be had is one
    * of three plain reasons (entrySound), and a load that failed is not kept.
    */
-  const audioSoundOf = useCallback((entry) => {
+  const audioSoundOf = useCallback(async (entry) => {
     const run = { id: `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, stopped: false };
     return entrySound(entry, {
       exists: (path) => shell.fs.exists({ path }).catch(() => false),
@@ -970,6 +970,7 @@ function VideoEditor({ app, shell, boot }) {
       remember: (file) => keepAudio(rememberFile(audioRef.current, entry.id, file)),
       forget: (file) => media.forgetSound(file),
       stopped: () => run.stopped,
+      folder: await audioFolder(),
     });
   }, [shell, media, audioFolder, keepAudio]);
   const audioCancel = useCallback((entryId) => {

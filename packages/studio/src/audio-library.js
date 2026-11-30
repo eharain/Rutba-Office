@@ -147,15 +147,23 @@ const soundProblem = (reason, cause = null) => Object.assign(new Error(reason), 
  *   remember(path)                   the file an address was fetched into, to be kept with the entry
  *   forget(path)                     a load that failed is not kept, so the next asking reads the file again
  *   stopped() -> boolean             the person stopped the fetch
+ *   folder                           the library's own folder for fetched sound (webAudioFolder)
  */
-export async function entrySound(entry, { exists, fetchRemote, decode, remember = () => {}, forget = () => {}, stopped = () => false } = {}) {
+export async function entrySound(entry, { exists, fetchRemote, decode, remember = () => {}, forget = () => {}, stopped = () => false, folder = null } = {}) {
     let file = entry?.kind === 'remote' ? entry.file : entry?.path;
     if (entry?.kind === 'remote') {
-        if (!(file && (await exists(file)))) {
+        const have = Boolean(file && (await exists(file)));
+        // A sound fetched before the library had a folder of its own sits
+        // beside some project (B11): fetched again into the library folder,
+        // so a later project never leans on another's folder. When the web
+        // cannot be reached, the old file still plays.
+        const astray = have && folder && !inFolder(file, folder);
+        if (!have || astray) {
             let made = null;
             try {
                 made = await fetchRemote(entry.url);
             } catch (err) {
+                if (astray && !stopped()) return playable(file, decode, forget);
                 throw soundProblem(stopped() ? 'cancelled' : 'fetch', err);
             }
             if (stopped()) throw soundProblem('cancelled');
@@ -166,6 +174,11 @@ export async function entrySound(entry, { exists, fetchRemote, decode, remember 
     } else if (!(file && (await exists(file)))) {
         throw soundProblem('gone');
     }
+    return playable(file, decode, forget);
+}
+
+/** A file's sound decoded, or the 'play' problem; a load that failed is not kept. */
+async function playable(file, decode, forget) {
     let buffer = null;
     try { buffer = await decode(file); } catch { buffer = null; }
     if (!buffer) {
@@ -173,6 +186,13 @@ export async function entrySound(entry, { exists, fetchRemote, decode, remember 
         throw soundProblem('play');
     }
     return { file, buffer };
+}
+
+/** Whether a file is inside a folder (or one under it), either slash, any case. */
+export function inFolder(file, folder) {
+    const norm = (p) => String(p || '').replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
+    const f = norm(folder);
+    return Boolean(f) && norm(file).startsWith(`${f}/`);
 }
 
 /** The entries whose name holds `query`, any case. */

@@ -170,3 +170,38 @@ test('a fetch the person stopped is neither a failure nor a sound: nothing is re
   assert.equal(decoded, false);
   assert.ok(!SOUND_PROBLEMS.includes('cancelled'), 'it is the person\'s own doing, and has no message');
 });
+
+test('a sound fetched before the library had its own folder is fetched again into it (B11 point 10)', async () => {
+  const LIB = 'C:/Users/a/Music/Rutba Recordings';
+  const old = { ...REMOTE, file: 'D:/Films/Launch/Made in Video/rain.mp3' };
+  const kept = [];
+  const fetched = [];
+  const options = (more = {}) => ({
+    exists: async () => true,
+    decode: async () => SOUND,
+    fetchRemote: async (url) => { fetched.push(url); return { path: `${LIB}/rain.mp3` }; },
+    remember: (p) => kept.push(p),
+    folder: LIB,
+    ...more,
+  });
+  // Beside an old project: fetched again into the library folder, and that file kept with the entry.
+  const moved = await entrySound(old, options());
+  assert.equal(moved.file, `${LIB}/rain.mp3`);
+  assert.deepEqual(fetched, [REMOTE.url]);
+  assert.deepEqual(kept, [`${LIB}/rain.mp3`]);
+  // Already in the library folder (either slash, any case): played from there, not fetched.
+  fetched.length = 0;
+  const home = await entrySound({ ...REMOTE, file: 'c:/users/A/music/rutba recordings/rain.mp3' }, options());
+  assert.equal(home.file, 'c:/users/A/music/rutba recordings/rain.mp3');
+  assert.deepEqual(fetched, []);
+  // The web out of reach: the old file still plays rather than nothing.
+  const offline = await entrySound(old, options({ fetchRemote: async () => { throw new Error('offline'); } }));
+  assert.equal(offline.file, old.file);
+  // Stopped by the person: stopped, as any fetch is.
+  assert.equal(await reasonOf(entrySound(old, options({ fetchRemote: async () => { throw new Error('stopped'); }, stopped: () => true }))), 'cancelled');
+  // A file from the computer is never moved; with no folder handed in, nothing changes.
+  fetched.length = 0;
+  assert.equal((await entrySound(FILE, options())).file, FILE.path);
+  assert.equal((await entrySound(old, options({ folder: null }))).file, old.file);
+  assert.deepEqual(fetched, []);
+});
