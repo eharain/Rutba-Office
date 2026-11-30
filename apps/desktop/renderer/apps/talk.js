@@ -23,7 +23,7 @@ import { NewGroup, GroupPeople } from './talk/groups.js';
 import { Report } from './talk/report.js';
 import { MissedCalls } from './talk/missed.js';
 import { TalkSettings } from './talk/settings.js';
-import { createRinger, soundFor, incomingCall, onAirNow } from './talk/ring.js';
+import { createRinger, soundFor, incomingCall, onAirNow, ringOptions } from './talk/ring.js';
 import { MeetingRoom } from '../meeting/meet-room.js';
 import { MeetSetup, MeetJoin, MeetCard, MeetingView, AirChip } from './talk/meeting.js';
 import { airMarks, meetingCode, meetingLine, meetRefusal, goneText, serverFaultText, withholdOf } from './talk/meet-lines.js';
@@ -516,13 +516,15 @@ export default function Talk({ app, shell }) {
   const [hushed, setHushed] = useState(null);
   const quiet = (state?.presence || 'online') === 'busy';
   const sound = soundFor({ on: sounds, incoming: Boolean(ringing) && !quiet && hushed !== ringing?.callId, call: call?.state || null });
-  useEffect(() => { if (sound) ringer.play(sound); else ringer.stop(); }, [ringer, sound]);
+  // The ring the person chose and how loud (Settings, B14).
+  const { tone: ringTone, volume: ringVolume } = ringOptions(state || {});
+  useEffect(() => { if (sound) ringer.play(sound, { tone: ringTone, volume: ringVolume }); else ringer.stop(); }, [ringer, sound, ringTone, ringVolume]);
   // A ring whose connection dropped is not left ringing: the call is over for this window, and kept as a missed call.
   useEffect(() => {
     if (state?.phase && state.phase !== 'online' && ringRef.current) { ringRef.current = null; setRinging(null); }
   }, [state?.phase]);
   const askedInto = state?.meetings?.[0]?.meeting?.id || null;
-  useEffect(() => { if (askedInto && sounds && !ringing && !callRef.current && !roomRef.current) ringer.once('chime'); }, [ringer, askedInto, sounds]);
+  useEffect(() => { if (askedInto && sounds && !ringing && !callRef.current && !roomRef.current) ringer.once('chime', { volume: ringVolume }); }, [ringer, askedInto, sounds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const track = useCallback((c) => { setCall(c); setCallTick((n) => n + 1); if (c.state === 'ended') setTimeout(() => setCall((x) => (x === c ? null : x)), 1500); }, []);
 

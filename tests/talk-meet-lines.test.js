@@ -38,8 +38,8 @@ test('whether a meeting will be streamed live is in its code, so nothing kept be
 });
 
 test("the meeting an event carries is found in its place or its notes, and a link that is nearly one is not", () => {
-  assert.deepEqual(meetingIn(link(PLAIN), ''), { code: PLAIN, link: link(PLAIN), live: false });
-  assert.deepEqual(meetingIn('Room 4', `Agenda attached.\n\nJoin: ${link(LIVE)}.\nSee you there`), { code: LIVE, link: link(LIVE), live: true });
+  assert.deepEqual(meetingIn(link(PLAIN), ''), { code: PLAIN, link: link(PLAIN), live: false, recorded: false });
+  assert.deepEqual(meetingIn('Room 4', `Agenda attached.\n\nJoin: ${link(LIVE)}.\nSee you there`), { code: LIVE, link: link(LIVE), live: true, recorded: false });
   assert.equal(meetingIn(`<a href="${link(PLAIN)}">join</a>`).code, PLAIN);
   assert.equal(meetingIn('Room 4', 'No link here'), null);
   assert.equal(meetingIn(undefined, null), null);
@@ -91,7 +91,7 @@ test("an event takes its meeting: the link where the place was empty, the note u
   assert.equal(kept.description, `${liveNotice({ name: '' })}\n\nBring the figures.\n\n${meetingNote(meeting).split('\n').slice(1).join('\n')}`, 'the live notice first, above what was written (B12)');
   const plain = { link: link(PLAIN), live: false };
   assert.equal(withMeeting({ description: 'Bring the figures.' }, plain).description, `Bring the figures.\n\n${meetingNote(plain)}`, 'a plain meeting\'s join lines under what was written');
-  assert.deepEqual(meetingIn(kept.location, kept.description), { code: LIVE, link: link(LIVE), live: true }, 'and the meeting is found again');
+  assert.deepEqual(meetingIn(kept.location, kept.description), { code: LIVE, link: link(LIVE), live: true, recorded: false }, 'and the meeting is found again');
 
   const again = withMeeting(kept, meeting);
   assert.equal(again.description, kept.description, 'not written twice');

@@ -14,7 +14,7 @@ export const countText = (n) => (n > 99 ? '99+' : n > 0 ? String(n) : '');
 /** What waits in Talk: the messages not read and the missed calls not looked at. */
 export const waitingIn = (state) => (state?.unreadTotal || 0) + (state?.missed || 0);
 
-const CODE = '(?:live|meet)-[A-Za-z0-9_-]{20}';
+const CODE = '(?:live|meet|rec|lrec)-[A-Za-z0-9_-]{20}';
 const LINK = new RegExp(`https?://[^\\s/<>"']+/m/(${CODE})(?![A-Za-z0-9_-])`);
 const ASKED = new RegExp(`^(?:https?://[^/\\s]+/m/|rutba-office://talk/meet/)?(${CODE})/?(?:[?#].*)?$`);
 
@@ -25,13 +25,16 @@ export function meetingCode(link) {
 }
 
 /** Whether a meeting was set up to be streamed live: its code says so, wherever the link is kept. */
-export const isLive = (code) => String(code || '').startsWith('live-');
+export const isLive = (code) => /^(?:live|lrec)-/.test(String(code || ''));
 
-/** The first meeting link in some words (an event's place and notes): { code, link, live } or null. */
+/** Whether a meeting was set up to be recorded, by its code: `rec-` or `lrec-`, once the server gives them (B14). */
+export const isRecorded = (code) => /^(?:rec|lrec)-/.test(String(code || ''));
+
+/** The first meeting link in some words (an event's place and notes): { code, link, live, recorded } or null. */
 export function meetingIn(...texts) {
   for (const text of texts) {
     const m = LINK.exec(String(text || ''));
-    if (m) return { code: m[1], link: m[0], live: isLive(m[1]) };
+    if (m) return { code: m[1], link: m[0], live: isLive(m[1]), recorded: isRecorded(m[1]) };
   }
   return null;
 }

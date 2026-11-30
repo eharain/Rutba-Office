@@ -19,6 +19,8 @@
 // Talk is on. A link to somewhere else is never opened from here: the
 // notification opens the event, where the link is.
 
+import { codeIsLive, codeIsRecorded } from './talk-notify.js';
+
 const DAY_MS = 86_400_000;
 /** How far ahead events are read: a reminder may be set two weeks before. */
 export const AHEAD_MS = 15 * DAY_MS;
@@ -35,7 +37,7 @@ export const FIRST_MS = 4000;
 /** What has been told: { key: when its event ends }. */
 export const TOLD_KEY = 'notifications.calendarTold';
 
-const CODE = '(?:live|meet)-[A-Za-z0-9_-]{20}';
+const CODE = '(?:live|meet|rec|lrec)-[A-Za-z0-9_-]{20}';
 const LINK = new RegExp(`https?://[^\\s/<>"']+/m/(${CODE})(?![A-Za-z0-9_-])`);
 
 /** The code of the first Talk meeting linked in some words (an event's place and notes), or null. */
@@ -133,8 +135,9 @@ export function watchCalendar({ notifier, calendar, settings, on, open = () => {
       allDay: Boolean(due.occ.allDay),
       location,
       join,
-      // A link to a meeting streamed live is said so, with Talk or without.
-      live: due.kind === 'meeting' && String(due.code || '').startsWith('live-'),
+      // A link to a meeting streamed live or recorded is said so, with Talk or without.
+      live: due.kind === 'meeting' && codeIsLive(due.code),
+      recorded: due.kind === 'meeting' && codeIsRecorded(due.code),
       app: 'calendar',
       open: at,
       ...(join ? { on: { join: () => open({ app: 'talk', query: { meet: due.code } }) } } : {}),

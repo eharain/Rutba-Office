@@ -65,20 +65,27 @@ export function createNotify({ broadcast, person, group }) {
   };
 }
 
-const MEETING_LINK = /https?:\/\/[^\s/<>"']+\/m\/((?:live|meet)-[A-Za-z0-9_-]{20})(?![A-Za-z0-9_-])/;
+const MEETING_LINK = /https?:\/\/[^\s/<>"']+\/m\/((?:live|meet|rec|lrec)-[A-Za-z0-9_-]{20})(?![A-Za-z0-9_-])/;
+
+/** What a meeting's code says of it: streamed live (`live-`, `lrec-`), recorded (`rec-`, `lrec-`). */
+export const codeIsLive = (code) => /^(?:live|lrec)-/.test(String(code || ''));
+export const codeIsRecorded = (code) => /^(?:rec|lrec)-/.test(String(code || ''));
 
 /**
  * The Talk meeting an event carries, for a reminder that a meeting is about
  * to start: Calendar keeps a planned meeting's link in the event's place and
  * notes (calendar-talk.js), and whatever reminds of the event can offer to
  * join it. Given those words, the first meeting link in them as
- * { id, live }, or null. `id` is what Talk opens on (?meet=<id>); a reminder
- * of one with `live` must say it will be streamed.
+ * { id, live, recorded }, or null. `id` is what Talk opens on (?meet=<id>);
+ * a reminder of one with `live` must say it will be streamed, and of one
+ * with `recorded` that it will be recorded. Only the code tells, so
+ * `recorded` is known once the server gives a recorded meeting a `rec-` or
+ * `lrec-` code (B14); today's codes say only `live`.
  */
 export function meetingInEvent(...texts) {
   for (const text of texts) {
     const m = MEETING_LINK.exec(String(text ?? ''));
-    if (m) return { id: m[1], live: m[1].startsWith('live-') };
+    if (m) return { id: m[1], live: codeIsLive(m[1]), recorded: codeIsRecorded(m[1]) };
   }
   return null;
 }

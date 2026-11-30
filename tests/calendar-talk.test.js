@@ -152,7 +152,7 @@ test("the meeting is set up with the event's name and time, and the event takes 
   assert.ok(made.description.startsWith('Bring the figures.\n\n'));
   assert.ok(made.description.includes(pageOf(MEET)));
   assert.ok(!made.description.includes(liveNotice()));
-  assert.deepEqual(meetingOf(made), { code: MEET, link: pageOf(MEET), live: false });
+  assert.deepEqual(meetingOf(made), { code: MEET, link: pageOf(MEET), live: false, recorded: false });
 });
 
 test('"This meeting will be streamed live" is chosen at set-up and written into the invitation', async () => {
@@ -177,7 +177,7 @@ test('a refusal, a Talk that is not there, and a Talk that fails all come back a
 });
 
 test("the meeting an event or an invitation carries is read from its place and notes", () => {
-  assert.deepEqual(meetingOf({ location: pageOf(LIVE), description: '' }), { code: LIVE, link: pageOf(LIVE), live: true });
+  assert.deepEqual(meetingOf({ location: pageOf(LIVE), description: '' }), { code: LIVE, link: pageOf(LIVE), live: true, recorded: false });
   assert.equal(meetingOf({ location: 'Room 4', description: `Join: ${pageOf(MEET)}` }).code, MEET);
   assert.equal(meetingOf({ location: 'Room 4', description: 'https://example.com/m/not-a-meeting' }), null);
   assert.equal(meetingOf(null), null);

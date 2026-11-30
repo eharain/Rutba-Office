@@ -4,10 +4,14 @@
 // else may hold meetings on it (server-share.js). One short dialog; nothing
 // here is a place to type a server address.
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Dialog } from '@rutba/office-ui';
 import { t } from '../talk-words.js';
 import { ServerShare } from './server-share.js';
+import { createRinger, ringOptions, RINGTONE_NAMES, RING_VOLUME } from './ring.js';
+
+/** The rings' names as the list shows them. */
+const RINGTONE_WORDS = () => ({ rise: t('talk.settings.rising'), bell: t('common.bell'), pulse: t('talk.settings.desk-telephone'), soft: t('common.soft') });
 
 /** A person blocked, as the list names them: someone blocked from another computer before names were kept has none. */
 export const blockedName = (p) => p?.name || p?.email || t('talk.settings.someone-you-blocked');
@@ -15,6 +19,11 @@ export const blockedName = (p) => p?.name || p?.email || t('talk.settings.someon
 export function TalkSettings({ shell, state, toast, onClose, servers = null }) {
   const [busy, setBusy] = useState(null);
   const online = state.phase === 'online';
+  // The ring chosen and its volume, kept with Talk's settings; Play lets the person hear one ring of it here.
+  const ringChoice = ringOptions(state);
+  const sampler = useMemo(() => createRinger(), []);
+  useEffect(() => () => sampler.close(), [sampler]);
+  const tones = RINGTONE_WORDS();
   const blocked = state.blockedPeople || (state.blocked || []).map((id) => ({ id, name: '', email: '' }));
   const set = (options) => shell.talk.setOptions(options).catch((err) => toast(err?.message || String(err), { tone: 'bad', ms: 5000 }));
   const unblock = async (p) => {
@@ -39,6 +48,20 @@ export function TalkSettings({ shell, state, toast, onClose, servers = null }) {
         <input type="checkbox" className="tk-ring-sound" checked={state.ring !== false} onChange={(e) => set({ ring: e.target.checked })} />
         <span><strong>{t('talk.settings.play-sound-calls')}</strong><small>{t('talk.settings.ring-someone-calls')}</small></span>
       </label>
+      <div className="tk-ring-choice" data-tone={ringChoice.tone} data-volume={ringChoice.volume}>
+        <label className="tk-ring-tone-row">
+          <span>{t('talk.settings.ringtone')}</span>
+          <select className="tk-ring-tone" value={ringChoice.tone} disabled={state.ring === false} onChange={(e) => set({ ringTone: e.target.value })}>
+            {RINGTONE_NAMES.map((k) => <option key={k} value={k}>{tones[k]}</option>)}
+          </select>
+        </label>
+        <label className="tk-ring-volume-row">
+          <span>{t('common.volume')}</span>
+          <input type="range" className="tk-ring-volume" min={RING_VOLUME.min} max={RING_VOLUME.max} step={10} value={ringChoice.volume} disabled={state.ring === false} aria-valuetext={`${ringChoice.volume}%`} onChange={(e) => set({ ringVolume: Number(e.target.value) })} />
+          <span className="tk-ring-volume-n">{ringChoice.volume}%</span>
+        </label>
+        <Button label={t('common.play')} title={t('talk.settings.play-one-ring')} className="tk-ring-play" disabled={state.ring === false} onClick={() => sampler.once('ring', ringChoice)} />
+      </div>
       <h3 className="tk-settings-head">{t('talk.settings.blocked-people')}</h3>
       {!blocked.length ? <p className="tk-none">{t('talk.settings.nobody-is-blocked')}</p> : (
         <>

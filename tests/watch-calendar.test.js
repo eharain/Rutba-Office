@@ -200,6 +200,19 @@ test('a meeting whose link is a streamed one says so before the person joins, wi
   }
 });
 
+test('a meeting whose code says it is recorded (B14) says so too, once the server gives such codes', () => {
+  const said = (code) => {
+    const s = setup({ now: at(11, 55), events: [event('rec', at(12), { summary: 'Review', location: `https://talk.example.org/m/${code}` })] });
+    s.start();
+    return s.shown[0].body;
+  };
+  assert.equal(said('rec-ABCDEFGHIJ0123456789'), 'In 5 minutes · This meeting will be recorded');
+  assert.equal(said('lrec-ABCDEFGHIJ0123456789'), 'In 5 minutes · This meeting will be streamed live · This meeting will be recorded');
+  // Today's codes read as they always did.
+  assert.equal(said('live-ABCDEFGHIJ0123456789'), 'In 5 minutes · This meeting will be streamed live');
+  assert.equal(said(CODE), 'In 5 minutes');
+});
+
 test('what is due of one occurrence: reminders before the start or the end, one at a set time, each time once, none for a cancelled event', () => {
   const occ = { id: 'e1', start: at(11), end: at(12), original: at(11), allDay: false, attendees: 0, status: null, location: '' };
   const dues = duesOf(occ, { alarms: [remind(15), remind(15), { before: 10, related: 'END' }, { before: null, at: at(9) }, { before: null, at: at(13) }, null, { before: 'soon' }] });

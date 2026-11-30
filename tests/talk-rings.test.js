@@ -257,8 +257,8 @@ test('the Talk pack starts Talk as it is registered, and never when the person t
 test('a reminder of an event can offer its Talk meeting: the first link in the event\'s place and notes, and whether it is live', () => {
   const a = 'meet-aaaaaaaaaaaaaaaaaaaa';
   const b = 'live-bbbbbbbbbbbbbbbbbbbb';
-  assert.deepEqual(meetingInEvent('Room 4', `Agenda attached.\nJoin: https://introducer.rutba.io/m/${a}`), { id: a, live: false });
-  assert.deepEqual(meetingInEvent(`https://introducer.rutba.io/m/${b}`, `https://introducer.rutba.io/m/${a}`), { id: b, live: true });
+  assert.deepEqual(meetingInEvent('Room 4', `Agenda attached.\nJoin: https://introducer.rutba.io/m/${a}`), { id: a, live: false, recorded: false });
+  assert.deepEqual(meetingInEvent(`https://introducer.rutba.io/m/${b}`, `https://introducer.rutba.io/m/${a}`), { id: b, live: true, recorded: false });
   // Not a meeting's page, a code too long, or nothing at all.
   assert.equal(meetingInEvent('https://example.com/meet', `https://introducer.rutba.io/m/${a}x`, null, undefined), null);
   assert.equal(meetingInEvent(), null);

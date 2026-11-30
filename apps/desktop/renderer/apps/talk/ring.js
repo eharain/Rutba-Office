@@ -23,6 +23,43 @@ export const SOUNDS = {
 };
 
 /**
+ * The rings a person can choose from (B14), each a phrase of notes as a
+ * ring is: 'rise' is the ring Talk always had.
+ */
+export const RINGTONES = {
+  rise: [[0, 0.18, 784], [0.22, 0.3, 988], [0.7, 0.18, 784], [0.92, 0.3, 988]],
+  // Two bell strokes, a fifth apart, left to ring out.
+  bell: [[0, 0.6, 1047], [0.65, 0.9, 698]],
+  // A quick double pulse, as a desk telephone.
+  pulse: [[0, 0.12, 880], [0.16, 0.12, 880], [0.6, 0.12, 880], [0.76, 0.12, 880]],
+  // One low, soft rise, for a quiet room.
+  soft: [[0, 0.5, 523], [0.55, 0.7, 659]],
+};
+export const RINGTONE_NAMES = Object.keys(RINGTONES);
+/** How loud Talk's sounds are, in per cent of the level they were made at: from 10 to 200, 100 as they always were. */
+export const RING_VOLUME = { min: 10, max: 200, usual: 100 };
+
+/** A ringtone and a volume as kept, each one that is known, else the usual. */
+export function ringOptions({ ringTone, ringVolume } = {}) {
+  const v = Math.round(Number(ringVolume));
+  return {
+    tone: RINGTONE_NAMES.includes(ringTone) ? ringTone : 'rise',
+    volume: Number.isFinite(v) && ringVolume !== null && ringVolume !== '' ? Math.max(RING_VOLUME.min, Math.min(RING_VOLUME.max, v)) : RING_VOLUME.usual,
+  };
+}
+
+/**
+ * A sound as it is made with the person's choices: a ring in the tone they
+ * chose, and every sound at their volume, never louder than 0.6.
+ */
+export function soundWith(name, { tone = 'rise', volume = RING_VOLUME.usual } = {}) {
+  const base = SOUNDS[name];
+  if (!base) return null;
+  const notes = name === 'ring' ? RINGTONES[tone] || RINGTONES.rise : base.notes;
+  return { ...base, notes, level: Math.min(0.6, base.level * (volume / 100)) };
+}
+
+/**
  * Which sound a Talk window should be making now, or null.
  *
  * @param {object} o
@@ -132,27 +169,29 @@ export function createRinger({ makeContext = () => new (globalThis.AudioContext 
      * again while it plays, it goes on as it was. False when it could not be
      * made: a computer with no sound, which is no fault to show anyone.
      */
-    play(name) {
-      const sound = SOUNDS[name];
+    play(name, choices = {}) {
+      const sound = soundWith(name, choices);
       if (!sound || !sound.every) return false;
-      if (playing === name) return true;
+      // The same sound with the same choices goes on as it was; a tone or a volume changed starts it again.
+      const key = `${name}:${choices.tone || ''}:${choices.volume ?? ''}`;
+      if (playing === key) return true;
       stop();
       try { phrase(sound); } catch { return false; }
-      playing = name;
+      playing = key;
       timer = setTimer(() => { try { phrase(sound); } catch { stop(); } }, sound.every);
       return true;
     },
 
     /** A sound made once ('chime'), over whatever else is playing. */
-    once(name) {
-      const sound = SOUNDS[name];
+    once(name, choices = {}) {
+      const sound = soundWith(name, choices);
       if (!sound) return false;
       try { phrase(sound); } catch { return false; }
       return true;
     },
 
     stop,
-    playing: () => playing,
+    playing: () => (playing ? playing.split(':')[0] : null),
 
     /** The window is closing: nothing sounds on, and the sound device is let go. */
     close() {

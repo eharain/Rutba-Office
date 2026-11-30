@@ -58,6 +58,9 @@ export const TALK_CSS = `
 .tk-settings .tk-option { align-items: flex-start; margin-bottom: 6px; }
 .tk-settings .tk-option input { margin-top: 3px; }
 .tk-settings .tk-option small { line-height: 1.4; }
+.tk-ring-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 10px 26px; }
+.tk-ring-choice label { display: flex; align-items: center; gap: 6px; }
+.tk-ring-volume-n { min-width: 3.5em; font-variant-numeric: tabular-nums; }
 .tk-settings-head { margin: 16px 0 2px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .tk-settings .tk-none { margin: 6px 0; }
 .tk-own-server { margin: 8px 0 14px; }

@@ -55,6 +55,10 @@ const PRESENCE_KEY = 'talk.presence';
 /** Whether Talk connects when Office starts (on unless turned off), and whether a call makes a sound (the same). */
 export const START_KEY = 'talk.start';
 export const RING_KEY = 'talk.ring';
+/** The ring chosen and its volume in per cent (B14): kept as they are given, read through ring.js's ringOptions. */
+export const RING_TONE_KEY = 'talk.ringTone';
+export const RING_VOLUME_KEY = 'talk.ringVolume';
+const RING_TONES = ['rise', 'bell', 'pulse', 'soft'];
 /** Whether the person has been told, once, that Talk connects as Office starts and where that is changed (B14). */
 export const START_TOLD_KEY = 'talk.start-told';
 /** The people blocked from this copy, by the name they had then: { [id]: { name, email } }. The introducer keeps who is blocked; an older one says ids only. */
@@ -116,7 +120,7 @@ export function createTalkService({ stores, broadcast, dataDir, connect = (url) 
     const told = settings.get(TOLD_KEY, {}) || {};
     // Each request with how its person was told, as the asker sees it.
     const outgoing = state.requests.outgoing.map((r) => ({ ...r, told: told[r.id] || null }));
-    return { ...state, ...conversations.snapshot(), ...meetings.snapshot(), requests: { ...state.requests, outgoing }, server: settings.get(SERVER_KEY, DEFAULT_SERVER), relay: relayChoice(), presence: settings.get(PRESENCE_KEY, 'online'), startWithOffice: settings.get(START_KEY, true) !== false, ring: settings.get(RING_KEY, true) !== false, startTold: settings.get(START_TOLD_KEY, false) === true, blockedPeople: blockedPeople() };
+    return { ...state, ...conversations.snapshot(), ...meetings.snapshot(), requests: { ...state.requests, outgoing }, server: settings.get(SERVER_KEY, DEFAULT_SERVER), relay: relayChoice(), presence: settings.get(PRESENCE_KEY, 'online'), startWithOffice: settings.get(START_KEY, true) !== false, ring: settings.get(RING_KEY, true) !== false, ringTone: settings.get(RING_TONE_KEY, 'rise'), ringVolume: settings.get(RING_VOLUME_KEY, 100), startTold: settings.get(START_TOLD_KEY, false) === true, blockedPeople: blockedPeople() };
   };
 
   /* ── the people blocked, with the names they are known by ─────────── */
@@ -613,7 +617,9 @@ ${link}
     },
 
     /** Talk's own choices: whether it connects when Office starts, whether a call makes a sound, and that the person has been told the first. */
-    setOptions: ({ startWithOffice, ring, startTold } = {}) => {
+    setOptions: ({ startWithOffice, ring, startTold, ringTone, ringVolume } = {}) => {
+      if (RING_TONES.includes(ringTone)) settings.set(RING_TONE_KEY, ringTone);
+      if (Number.isFinite(ringVolume)) settings.set(RING_VOLUME_KEY, Math.max(10, Math.min(200, Math.round(ringVolume))));
       if (typeof startWithOffice === 'boolean') settings.set(START_KEY, startWithOffice);
       if (startTold === true) settings.set(START_TOLD_KEY, true);
       if (typeof ring === 'boolean') settings.set(RING_KEY, ring);

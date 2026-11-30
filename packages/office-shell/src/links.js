@@ -15,7 +15,7 @@ export function parseLink(text) {
   const asked = String(text || '').trim();
   const m = /^rutba-office:\/\/talk\/invite\/([A-Za-z0-9_-]{8,128})\/?$/.exec(asked);
   if (m) return { app: 'talk', query: { invite: m[1] } };
-  const meet = /^rutba-office:\/\/talk\/meet\/((?:live|meet)-[A-Za-z0-9_-]{20})\/?$/.exec(asked);
+  const meet = /^rutba-office:\/\/talk\/meet\/((?:live|meet|rec|lrec)-[A-Za-z0-9_-]{20})\/?$/.exec(asked);
   if (meet) return { app: 'talk', query: { meet: meet[1] } };
   // A mailto: link, Office Mail being the mail app Windows opens them with
   // (Mail 2.25): Mail opens a message to write, filled from the link, and

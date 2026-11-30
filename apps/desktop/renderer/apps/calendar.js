@@ -19,7 +19,7 @@ import { AccountsDialog } from '../dav-accounts.js';
 import { mailWords } from './calendar-words.js';
 import { RoomDeskDialog } from './calendar-room-desk.js';
 import { invitePeople, canMeet, meetingOf, addMeeting, joinMeeting, canJoinMeeting, openTalk, meetingGuests } from './calendar-talk.js';
-import { liveNotice, meetRefusal, ownMeetingRule } from '../talk-words.js';
+import { liveNotice, recordedNotice, meetRefusal, ownMeetingRule } from '../talk-words.js';
 
 /** Why an event's Talk meeting could not be set up, in words. */
 const meetProblemText = (code) => (code === 'no-talk' ? t('calendar.talk-not-installed')
@@ -1193,6 +1193,7 @@ export default function Calendar({ app, shell, boot }) {
               <div className="cal-meet" data-meeting={meetingOf(form).code}>
                 <span>{t('calendar.event-talk-meeting')}</span>
                 {meetingOf(form).live ? <span className="cal-meet-live">{liveNotice({ name: form.organizer?.name || '' })}</span> : null}
+                {meetingOf(form).recorded ? <span className="cal-meet-live cal-meet-recorded">{recordedNotice({ name: form.organizer?.name || '' })}</span> : null}
               </div>
             ) : (
               <div className="cal-meet">
@@ -1282,6 +1283,7 @@ export default function Calendar({ app, shell, boot }) {
           <div className="cal-detail-meet" data-meeting={openedMeeting.code}>
             {canJoinMeeting(shell) ? <Button primary icon="camera" className="cal-join" label={t('calendar.join-the-meeting')} onClick={() => joinMeeting(shell, openedMeeting.link)} /> : <span>{t('calendar.joining-needs-talk')}</span>}
             {openedMeeting.live ? <span className="cal-meet-live">{liveNotice({ name: opened.event?.organizer?.name || '' })}</span> : null}
+            {openedMeeting.recorded ? <span className="cal-meet-live cal-meet-recorded">{recordedNotice({ name: opened.event?.organizer?.name || '' })}</span> : null}
           </div>
         ) : null}
         {opened.event?.description ? <p className="cal-detail-notes">{opened.event.description}</p> : null}

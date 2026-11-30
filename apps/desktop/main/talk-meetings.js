@@ -24,8 +24,13 @@
 
 import { groupKey } from './talk-conversations.js';
 
-/** A meeting's code: `live-` when it was set up to be streamed live, `meet-` when not. */
-export const MEETING_CODE = /^(live|meet)-[A-Za-z0-9_-]{20}$/;
+/**
+ * A meeting's code: `live-` when it was set up to be streamed live, `meet-`
+ * when not. `rec-` (recorded, not streamed) and `lrec-` (streamed and
+ * recorded) are read as well, for when the server gives them (B14): it gives
+ * only `live-` and `meet-` today, and those read as they always did.
+ */
+export const MEETING_CODE = /^(live|meet|rec|lrec)-[A-Za-z0-9_-]{20}$/;
 const OVER_FILE = 'meetings.json';
 const OVER_CAP = 200;
 
@@ -37,7 +42,7 @@ const OVER_CAP = 200;
  */
 export function meetingCode(link) {
   const text = String(link || '').trim();
-  const m = /^(?:https?:\/\/[^/\s]+\/m\/|rutba-office:\/\/talk\/meet\/)?((?:live|meet)-[A-Za-z0-9_-]{20})\/?(?:[?#].*)?$/.exec(text);
+  const m = /^(?:https?:\/\/[^/\s]+\/m\/|rutba-office:\/\/talk\/meet\/)?((?:live|meet|rec|lrec)-[A-Za-z0-9_-]{20})\/?(?:[?#].*)?$/.exec(text);
   return m ? m[1] : null;
 }
 
