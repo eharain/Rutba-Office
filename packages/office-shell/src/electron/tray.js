@@ -59,8 +59,13 @@ export function paintMark(bitmap, width, height) {
   return out;
 }
 
-/** The apps the menu opens, as it names them. */
-const appWords = (app) => ({ talk: t('common.talk'), mail: t('common.mail'), calendar: t('common.calendar') })[app] || app;
+/**
+ * The apps the menu opens, as it names them: by their English names in every
+ * language, as the apps are branded (D-2026-11-14-21), a pack's own word never
+ * alone on a short label.
+ */
+const APP_NAMES = { talk: 'Talk', mail: 'Mail', calendar: 'Calendar' };
+const appWords = (app) => APP_NAMES[app] || app;
 
 /**
  * What Office says the first time it stays by the clock after its last

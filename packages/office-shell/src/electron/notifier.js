@@ -114,7 +114,8 @@ export function wordsOf(note, { showText = true, now = Date.now(), timeOf = defa
     case 'missed':
       return { title: count > 1 ? tn(count, 'talk.lines.count-missed-call') : t('talk.lines.missed-call'), body: from || t('shell.notifier.someone-in-talk'), actions: [] };
     case 'chat': {
-      const who = from || t('common.talk');
+      // With nobody named, the app's English name, as it is branded in every language (D-2026-11-14-21).
+      const who = from || 'Talk';
       const title = note.group ? t('shell.notifier.name-in-group', { name: who, group: short(note.group, 60) }) : who;
       const words = showText ? short(note.text) : '';
       const many = tn(count, 'mail.count-new-message');

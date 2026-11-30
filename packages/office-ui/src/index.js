@@ -7,7 +7,7 @@ import { Icon } from './icons.js';
 import { useControlNames, splitTip, labelFirstControl, modality, focusDocument, nameControl } from './a11y.js';
 export { labelFirstControl, nameControls, splitTip, cycleRegions, focusDocument } from './a11y.js';
 import { useRibbonKeys } from './keytips.js';
-import { t, tFilled, versionsOf, labelOf, labelOfCall, endDraw } from './messages.js';
+import { t, tFilled, versionsOf, labelOf, labelOfCall, endDraw, awaitCall, callWaiting } from './messages.js';
 
 export { Icon };
 export * from './commands.js';
@@ -72,7 +72,13 @@ export function tipKeyAttrs(text) {
  * with no new call (its own state changed), the element keeps the key it
  * had for the same text. Any other text is read by its words. With
  * `{ calls: false }` (an element that may draw the person's own words) no
- * text takes a call's key: each is read by its words alone (wordsLabelFor).
+ * text takes a call's key as it is drawn: each is read by its words alone
+ * (wordsLabelFor). A bare text such an element draws waits instead for a
+ * call none of the elements the code draws took, given it once the draw is
+ * committed (awaitCall, endDraw), so a menu's or a list's item the code
+ * labels has its key and the full key as its tip with no pack too, while a
+ * file named "save" beside a Save button never takes the button's
+ * (D-2026-11-14-22, B23).
  *
  * Calls live until the draw that follows them is committed, or the task
  * ends: after each commit what no element took is dropped (endDraw).
@@ -89,6 +95,7 @@ export function tipKeyAttrs(text) {
  */
 export function useLabels(texts, { calls = true } = {}) {
   const kept = useRef([]);
+  const [, redraw] = useState(0);
   useLayoutEffect(endDraw);
   const read = calls ? labelFor : wordsLabelFor;
   return texts.map((text, i) => {
@@ -96,6 +103,13 @@ export function useLabels(texts, { calls = true } = {}) {
     const was = kept.current[i];
     const l = fresh || (was && was.text === text ? was.label : null);
     kept.current[i] = { text, label: l };
+    if (!l && !calls && typeof text === 'string' && text && callWaiting(text)) {
+      awaitCall(text, (label) => {
+        if (kept.current[i]?.text !== text || kept.current[i].label) return;
+        kept.current[i] = { text, label };
+        redraw((n) => n + 1);
+      });
+    }
     return l;
   });
 }
@@ -1642,7 +1656,7 @@ export function Menu({ x, y, rtl = false, items, onClose, keyboard = false, nest
             }}
           >
             {item.icon ? <Icon name={item.icon} /> : <span style={{ width: 15 }} />}
-            <span className="rw-menu-label">{item.label}</span>
+            <span className={`rw-menu-label${itemMarks[i]?.bare ? ' bare' : ''}`}>{item.label}</span>
             <span className="rw-menu-more" aria-hidden="true"><Icon name={rtl ? 'chevronLeft' : 'chevronRight'} /></span>
           </button>
         ) : (
@@ -1665,7 +1679,7 @@ export function Menu({ x, y, rtl = false, items, onClose, keyboard = false, nest
           >
             {/* A gallery's sample, where an item shows what it makes (a WordArt style), in place of an icon. */}
             {item.preview ? <span className="rw-menu-preview">{item.preview}</span> : item.mark ? <span className="rw-menu-mark">{item.mark}</span> : item.icon ? <Icon name={item.icon} /> : <span style={{ width: 15 }} />}
-            <span className="rw-menu-label">{item.label}</span>
+            <span className={`rw-menu-label${itemMarks[i]?.bare ? ' bare' : ''}`}>{item.label}</span>
             {/* What the item will do, said at its end. */}
             {item.hint ? <span className="rw-menu-hint">{item.hint}</span> : null}
             {item.key ? <span className="key" aria-hidden="true">{item.key}</span> : null}

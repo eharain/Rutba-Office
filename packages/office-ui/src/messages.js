@@ -169,7 +169,47 @@ function calledBare(shown, key) {
  * same task never takes it. The UI kit calls this after each React commit.
  */
 export function endDraw() {
+  // A menu's or a list's item waiting for a call (awaitCall) takes what the elements the code draws left,
+  // in the order the items were drawn, before the rest is dropped (D-2026-11-14-22, B23).
+  for (const w of waitingItems.splice(0)) {
+    const list = bareCalls.get(w.text);
+    if (!list?.length) continue;
+    const key = list.shift();
+    if (!list.length) bareCalls.delete(w.text);
+    try { w.take(partsOf(key, true)); } catch { /* an item gone since it was drawn */ }
+  }
   bareCalls.clear();
+}
+
+/**
+ * Items of a menu or a list waiting for a call: [{ text, take }]. Such an
+ * item may show the person's own words (a file named "save"), so it never
+ * takes a call as it is drawn, as a button does: once the draw is committed
+ * (endDraw), after every element the code draws has taken its own call, it
+ * takes a call of its words that none of them took. A file named "save"
+ * beside a Save button finds the button's call taken. The limit, as for a
+ * button: a call made in the same task for words no element drew (four step
+ * names made, one shown) goes to an item showing the same words.
+ */
+const waitingItems = [];
+let waitingEmptying = false;
+
+/** Whether a call that gave this bare text is still untaken in this task: an item drawing it may wait for it. */
+export function callWaiting(shown) {
+  return Boolean(bareCalls.get(String(shown ?? ''))?.length);
+}
+
+/** An item drawing a bare text waits for a call of it no other element takes (endDraw); `take` is given its label. */
+export function awaitCall(shown, take) {
+  waitingItems.push({ text: String(shown ?? ''), take });
+  if (!waitingEmptying) {
+    waitingEmptying = true;
+    // A draw never committed (one written to text, as the checks do) leaves no item waiting into a later task.
+    setTimeout(() => {
+      waitingItems.length = 0;
+      waitingEmptying = false;
+    }, 0);
+  }
 }
 
 /**

@@ -6,6 +6,14 @@
 // stay English there. They are marked for the catalogue here, each written
 // out as msg() needs it, and the window's own copy of the registry is put
 // into its language once, as language.js settles it, before any app reads it.
+//
+// App names are the exception (D-2026-11-14-21): an app is branded by its
+// English name in every language, so a localized name never stands alone.
+// The registry's name and short name stay English here; a pack's own word
+// for an app is kept beside them as `local`, for a sentence that needs one.
+// A short label (a button, a tab, a title) shows the English name alone:
+// brandName() turns a pack's word for an app back into its English name, for
+// the shared places that draw one (the title bar, the tray).
 
 import { APPS, WRITABLE, NEW_DOCUMENTS } from '@rutba/office-formats/registry';
 import { msg, t } from '@rutba/office-ui';
@@ -36,10 +44,65 @@ export const REGISTRY_WORDS = [
   msg('common.blank-presentation'), msg('common.pitch-deck'),
 ];
 
-/** The window's copy of the registry, its words put into the window's language. */
+/** Each app's English name and short name, as the registry has them before any language. */
+const BRAND = Object.fromEntries(Object.entries(APPS).map(([k, a]) => [k, { name: a.name, short: a.short }]));
+
+/** A pack's own words for each app, by key: { short, name }, each '' when the pack has none. Filled as the registry is put into the window's language. */
+const LOCAL = {};
+
+const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+
+/**
+ * A pack's own word for an app, or '' when there is none: no pack, an
+ * English one, or a pack that left the name as it is. With no pack the
+ * translation system answers the key's name ("data files"), which is the
+ * English name in other letters, not a local word.
+ */
+export function localAppWord(english) {
+  const shown = t(english);
+  return shown && !same(shown, english) ? shown : '';
+}
+
+/**
+ * The English name of an app, for a short label that was given a pack's word
+ * for it, or the key's name with no pack (a window titled with
+ * t('common.worksheets')); any other text as it is. With `key`, only that
+ * app's names are looked for, so a window's own title is the only text that
+ * can change. D-2026-11-14-21: on a button, tab or other short label the
+ * English name alone.
+ */
+export function brandName(text, key = null) {
+  if (typeof text !== 'string' || !text) return text;
+  // Read from what was settled once, never asked of the translation system here: this runs as windows draw.
+  const apps = key ? (BRAND[key] ? [[key, BRAND[key]]] : []) : Object.entries(BRAND);
+  for (const [k, b] of apps) {
+    if (same(text, b.name) || (LOCAL[k]?.name && same(text, LOCAL[k].name))) return b.name;
+    if (same(text, b.short) || (LOCAL[k]?.short && same(text, LOCAL[k].short))) return b.short;
+  }
+  return text;
+}
+
+/**
+ * An app's name in a sentence: the English name, with the pack's own word
+ * beside it in brackets only when asked (`withLocal`), where the sentence
+ * needs one, and only when the pack has one.
+ */
+export function appInSentence(key, { withLocal = false } = {}) {
+  const b = BRAND[key];
+  if (!b) return '';
+  const local = withLocal ? LOCAL[key]?.short || '' : '';
+  return local ? `${b.short} (${local})` : b.short;
+}
+
+/** The window's copy of the registry, its words put into the window's language; app names stay English. */
 export function registryInLanguage() {
-  for (const app of Object.values(APPS)) {
-    for (const key of ['name', 'short', 'noun', 'tagline']) if (app[key]) app[key] = t(app[key]);
+  for (const [k, app] of Object.entries(APPS)) {
+    const b = BRAND[k];
+    app.name = b.name;
+    app.short = b.short;
+    LOCAL[k] = { short: localAppWord(b.short), name: localAppWord(b.name) };
+    app.local = LOCAL[k].short;
+    for (const key of ['noun', 'tagline']) if (app[key]) app[key] = t(app[key]);
   }
   for (const list of Object.values(WRITABLE)) for (const w of list) w.label = t(w.label);
   for (const d of NEW_DOCUMENTS) d.label = t(d.label);

@@ -1046,6 +1046,8 @@ textarea,
   font: inherit;
   text-align: start;
 }
+/* A label shown bare, as its key's name with no pack (D-2026-11-14-22): cut to fit, the full key its tip. */
+.rw-menu-label.bare { min-width: 0; max-width: 28em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rw-menu button:hover:not(:disabled),
 .rw-menu button:focus-visible { background: var(--selected); color: var(--ink); outline: none; }
 .rw-menu button:hover:not(:disabled) svg { color: var(--accent-text); opacity: 1; }

@@ -12,7 +12,7 @@ import { APPS, APP_GROUPS, openFilters, saveFilters, NEW_DOCUMENTS } from '@rutb
 import { appFor, kindFromExtension } from '@rutba/office-formats/sniff';
 import { pathOf, installedPacks } from '@rutba/office-shell/client';
 import { WhatsNew } from './whatsnew.js';
-import { filtersInLanguage } from './registry-words.js';
+import { filtersInLanguage, brandName } from './registry-words.js';
 import { TemplateGallery } from './template-gallery.js';
 import { AiBadge, AiConfirm, AI_TOOLS_CSS } from './ai-tools.js';
 
@@ -492,7 +492,9 @@ export function useUpdate(shell) {
 }
 
 /** The frame. Apps supply the ribbon, the body and the status bar. */
-export function AppFrame({ app, shell, title, subtitle, dirty, ribbon, status, menu, right, titleAfter, children }) {
+export function AppFrame({ app, shell, title: given, subtitle, dirty, ribbon, status, menu, right, titleAfter, children }) {
+  // A window titled with its app's name shows the English name, whatever word a pack has for it (D-2026-11-14-21).
+  const title = brandName(given, app?.key);
   const [platform, setPlatform] = useState('win32');
   const update = useUpdate(shell);
   // The release this window said "Not now" to, and the one its status
