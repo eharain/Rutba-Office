@@ -264,14 +264,55 @@ export function addQuery(view, { name = 'Query', source, steps = [], read = null
 }
 
 /** Data → Refresh All, or one query's Refresh: each run again on its source as it is now. */
+/** Every source a query reads: its own, and the other table of each Append and Merge step. */
+function sourcesOf(q) {
+  return [q.source, ...(q.steps || []).map((s) => s?.with)].filter(Boolean);
+}
+
+/**
+ * The queries in the order Refresh All runs them: one that reads a table
+ * another query fills (or a range on the sheet it loads to) after that one,
+ * so it reads what was just loaded (B77). Otherwise as they are listed. A
+ * ring of queries reading each other keeps the listed order for the rest.
+ */
+export function refreshOrder(list) {
+  const fills = (a, src) => {
+    if (!a.load) return false;
+    if (src.kind === 'table') return String(src.table).toLowerCase() === String(a.load.table).toLowerCase();
+    if (src.kind === 'range') return String(src.sheet) === String(a.load.sheet);
+    return false;
+  };
+  const after = new Map(list.map((q) => [q, list.filter((a) => a !== q && sourcesOf(q).some((src) => fills(a, src)))]));
+  const out = [];
+  const done = new Set();
+  const visiting = new Set();
+  const visit = (q) => {
+    if (done.has(q) || visiting.has(q)) return;
+    visiting.add(q);
+    for (const a of after.get(q)) visit(a);
+    visiting.delete(q);
+    done.add(q);
+    out.push(q);
+  };
+  for (const q of list) visit(q);
+  return out;
+}
+
 export function refreshQueries(view, { id = null, read = null } = {}) {
   const list = readQueries(view);
-  const chosen = list.filter((q) => !id || q.id === id);
+  const chosen = refreshOrder(list.filter((q) => !id || q.id === id));
   if (!chosen.length) return 0;
   for (const q of chosen) syncLoadSheet(view, q);
-  const results = chosen.map((q) => ({ q, table: runSteps(sourceTable(view, q.source, read, new Set([q.id])), q.steps, { table: (s) => sourceTable(view, s, read, new Set([q.id])) }) }));
+  const run = (q) => runSteps(sourceTable(view, q.source, read, new Set([q.id])), q.steps, { table: (s) => sourceTable(view, s, read, new Set([q.id])) });
+  // Each is run once before the edit opens, so a source that cannot be read
+  // changes nothing. Then, in order, each is loaded before the next is run
+  // again, so a query built on a table another query fills reads it as this
+  // same Refresh All brought it up to date. The first reads nothing loaded
+  // here, so its answer stands.
+  const dry = chosen.map(run);
   queryEdit(view, 'refresh', () => {
-    for (const { q, table } of results) {
+    for (const [i, q] of chosen.entries()) {
+      const table = i === 0 ? dry[0] : run(q);
       if (!view.sheetNames().includes(q.load.sheet)) { view.workbook.addSheet(q.load.sheet); view._rebuildDerivedState(); }
       writeResult(view, q, table);
       q.loaded = table.rows.length;
@@ -279,7 +320,7 @@ export function refreshQueries(view, { id = null, read = null } = {}) {
     }
     writeQueries(view, list);
   });
-  return results.length;
+  return chosen.length;
 }
 
 /** The editor's Close & Load on a query already loaded: its name, source and steps changed, and it run again. */
