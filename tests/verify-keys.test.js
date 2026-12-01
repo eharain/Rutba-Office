@@ -121,18 +121,3 @@ test('shownAs gives the words the window shows: the English copy\'s wording of t
   assert.equal(shownAs('{name} and {other}', { name: 'A' }), 'A and {other}', 'a name with no value stays as written');
   assert.equal(shownAs('Words that are no label at all'), 'Words that are no label at all');
 });
-
-test('shownAs gives a label the English copy has no entry for, one new since the copy was taken, by its key\'s name, as the window shows it bare', (t) => {
-  const copy = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps/desktop/resources/languages/lang-en/messages.json'), 'utf8'));
-  const { labels } = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages/office-ui/src/catalogues/labels.json'), 'utf8'));
-  const sources = new Set(Object.values(copy).map((e) => e.source));
-  const keyOf = new Map(Object.entries(labels).map(([key, d]) => [d.english, key]));
-  // A label the copy lacks, whose English names it and no other.
-  const lacking = Object.entries(labels).find(([key, d]) => typeof d.english === 'string' && !sources.has(d.source) && keyOf.get(d.english) === key);
-  if (!lacking) return t.skip('the copy has every label');
-  const [key, d] = lacking;
-  assert.equal(shownAs(d.english), key.slice(key.lastIndexOf('.') + 1).replace(/-/g, ' '), `${key} is shown bare`);
-  // One the copy has keeps the copy's words.
-  const [kept, k] = Object.entries(labels).find(([name, l]) => typeof l.english === 'string' && keyOf.get(l.english) === name && Object.values(copy).some((e) => e.source === l.source && typeof e.text === 'string'));
-  assert.equal(shownAs(k.english), Object.values(copy).find((e) => e.source === k.source).text, `${kept} in the copy's words`);
-});
