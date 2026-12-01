@@ -33,7 +33,8 @@ export async function verifyTalkManage({ open, check, until, wait, errorsIn }) {
     const js = (code) => win.webContents.executeJavaScript(code);
     await until(() => js(`Boolean(document.querySelector('.tk-signin'))`), 'the sign-in', 8000);
     await js(`window.rutbaOffice.talk.signIn({ token: 'amira', server: ${JSON.stringify(`ws://127.0.0.1:${port}/ws`)} }).then(() => 1)`);
-    await until(() => js(`document.querySelectorAll('.tk-contact').length === 2`), 'the two contacts', 8000);
+    // The contacts alone: Meet now and Missed calls above them are rows of the same look (.tk-contact).
+    await until(() => js(`document.querySelectorAll('.tk-contact[data-contact]').length === 2`), 'the two contacts', 8000);
     ben = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, partition: 'talk-manage-ben' } });
     await ben.loadURL(`http://127.0.0.1:${port}/ben`);
     const bjs = (code) => ben.webContents.executeJavaScript(code);
