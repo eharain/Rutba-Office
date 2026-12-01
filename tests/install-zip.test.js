@@ -79,7 +79,8 @@ test('the script holds the two public update keys every installed copy holds, an
 });
 
 test('cmd never runs the PowerShell part, and finds each label it goes to once', () => {
-  const lines = TEMPLATE.split('\n');
+  // A checkout may end the template's lines with CRLF (a Windows runner does): the build makes them CRLF either way.
+  const lines = TEMPLATE.split(/\r?\n/);
   const at = lines.indexOf(':signature_check');
   assert.ok(at > 0, 'the PowerShell part starts at its own line');
   assert.equal(lines.filter((l) => l === ':signature_check').length, 1);
