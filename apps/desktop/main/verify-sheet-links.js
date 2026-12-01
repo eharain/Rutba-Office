@@ -132,7 +132,7 @@ export async function verifySheetLinks(h, { file }) {
     const noted = await until(() => js(`Boolean(document.querySelector('.sh-cell[data-ref="C3"]')?.classList.contains('noted'))`), 'the noted cell', 5000).catch(() => false);
     const samsNote = noted === true ? await noteBox('C3') : null;
     const counted = await js(`/2 notes/.test(document.querySelector('.rw-status')?.textContent || '')`);
-    check('sheets: Shift+F2 puts a note on the cell through the dialog \u2014 it wears the corner, tells itself, and the status bar counts it', noteDialog === true && noted === true && tellsNote(samsNote, 'Sam Roe', 'Confirm with the supplier.') && counted === true, `dialog ${noteDialog}, noted ${noted}, on hover ${JSON.stringify(samsNote)}, counted ${counted}`);
+    check('sheets: Shift+F2 puts a note on the cell through the dialog: it wears the corner, tells itself, and the status bar counts it', noteDialog === true && noted === true && tellsNote(samsNote, 'Sam Roe', 'Confirm with the supplier.') && counted === true, `dialog ${noteDialog}, noted ${noted}, on hover ${JSON.stringify(samsNote)}, counted ${counted}`);
 
     await clickIn(win, 'Save');
     await until(() => {
