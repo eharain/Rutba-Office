@@ -312,6 +312,17 @@ export function priorityNote(priority) {
 /** The folder-removal suites' runs, on Node and again on Office's own Electron, for the Gate section: their skips said apart. */
 const removalPart = (r) => (r ? `the folder-removal suites on Node and again on Office's own Electron: ${n(r.tests)} tests in ${r.runs ? `${n(r.runs)} ${r.runs === 1 ? 'run' : 'runs'}` : 'its runs'}, ${n(r.passed)} passing${r.skipped ? ` and ${n(r.skipped)} skipped` : ''}` : null);
 
+/**
+ * A check's name or a closing reason as the release note may carry it: many
+ * checks are named with a long dash, which no committed note may hold (the
+ * owner's rule, kept by the pre-commit hook), so a long dash reads as a colon
+ * and a short one between two numbers as "to". The 2.29.0 record was refused
+ * by the hook for one check's name.
+ */
+export const plainDashes = (text) => String(text)
+  .replace(/(\d)\s*\u2013\s*(\d)/g, '$1 to $2')
+  .replace(/\s*[\u2013\u2014]\s*/g, ': ');
+
 /** The release note's Gate section, in the note's own plain style. */
 export function gateSection(counts, { version, date, fewer = [], platform = process.platform, arch = process.arch, reran = [], apps = null, commit = null, closedByReason = [], hosts = null, unsettled = null, priority = null, carried = '' }) {
   const t = engineCounts(counts);
@@ -327,12 +338,12 @@ export function gateSection(counts, { version, date, fewer = [], platform = proc
   ].filter(Boolean);
   const list = parts.length > 1 ? `${parts.slice(0, -1).join('; ')}; and ${parts.at(-1)}` : parts[0];
   const again = reran.length
-    ? `\n\n${wrap(`${reran.length === 1 ? 'One check' : `${n(reran.length)} checks`} failed beside the others and passed when run again alone at the end of the same gate:`)}\n\n${reran.map((r) => `- ${r}`).join('\n')}`
+    ? `\n\n${wrap(`${reran.length === 1 ? 'One check' : `${n(reran.length)} checks`} failed beside the others and passed when run again alone at the end of the same gate:`)}\n\n${reran.map((r) => `- ${plainDashes(r)}`).join('\n')}`
     : '';
   const less = fewer.length ? `\n\n${wrap(`Fewer checks than the gate before, allowed by hand: ${fewer.join('; ')}.`)}` : '';
   // Failures closed with a reason and no fixing commit: each said here, so the list is never got round quietly (PM, 11 Nov 2026).
   const byReason = closedByReason.length
-    ? `\n\n${wrap(`${closedByReason.length === 1 ? 'One failed check was' : `${n(closedByReason.length)} failed checks were`} closed with a reason rather than a fixing commit:`)}\n\n${closedByReason.map((c) => `- ${c.id} ${c.name}: ${c.reason}`).join('\n')}`
+    ? `\n\n${wrap(`${closedByReason.length === 1 ? 'One failed check was' : `${n(closedByReason.length)} failed checks were`} closed with a reason rather than a fixing commit:`)}\n\n${closedByReason.map((c) => `- ${c.id} ${plainDashes(c.name)}: ${plainDashes(c.reason)}`).join('\n')}`
     : '';
   // Where each pass ran, when some ran on another machine: the host and its system, as that machine said (PM, 11 Nov 2026).
   const where = hosts ? `\n\n${wrap(hosts)}` : '';
