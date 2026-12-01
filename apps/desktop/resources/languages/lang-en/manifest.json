@@ -2,7 +2,7 @@
   "id": "lang-en",
   "kind": "language",
   "format": 2,
-  "version": "2.28.0",
+  "version": "2.29.0",
   "revision": 1,
   "tag": "en",
   "tags": [
@@ -24,7 +24,7 @@
     "one",
     "other"
   ],
-  "labels": 9918,
+  "labels": 10226,
   "source": true,
   "status": "source",
   "review": "source text",
@@ -34,9 +34,9 @@
     "complete"
   ],
   "coverage": {
-    "labels": 9918,
-    "short": 9918,
-    "medium": 9918,
-    "complete": 9918
+    "labels": 10226,
+    "short": 10226,
+    "medium": 10226,
+    "complete": 10226
   }
 }

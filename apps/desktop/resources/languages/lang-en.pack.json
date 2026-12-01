@@ -5,7 +5,7 @@
     "id": "lang-en",
     "kind": "language",
     "format": 2,
-    "version": "2.28.0",
+    "version": "2.29.0",
     "revision": 1,
     "tag": "en",
     "tags": [
@@ -27,7 +27,7 @@
       "one",
       "other"
     ],
-    "labels": 9918,
+    "labels": 10226,
     "source": true,
     "status": "source",
     "review": "source text",
@@ -37,10 +37,10 @@
       "complete"
     ],
     "coverage": {
-      "labels": 9918,
-      "short": 9918,
-      "medium": 9918,
-      "complete": 9918
+      "labels": 10226,
+      "short": 10226,
+      "medium": 10226,
+      "complete": 10226
     },
     "files": {
       "LICENSE.txt": {
@@ -48,18 +48,18 @@
         "sha512": "lZv7fPP4yk2KjfLYdj7ic0gTKl7smGQrcot+JDqzvEFnA4g8yEKoKj1ed9XREPlJvDJbllaiJNmL3HJtMZJtHA=="
       },
       "manifest.json": {
-        "size": 674,
-        "sha512": "NdF8qZPTabI3CZqGuiqNUHh12QVLFcNN/94o0NlkPvLAYmRa0c1n3m72XyMKUDpJt7+NxNGNElGhSfe6E/K7mA=="
+        "size": 679,
+        "sha512": "g3Bab5umL3jYnyVH8PPmTIReUpeZQmSef3Os9R4k1G2AtkOmyLWJXvPlJ13rOFNQixctIX1tevH9igZq4IoHMA=="
       },
       "messages.json": {
-        "size": 1220780,
-        "sha512": "G3wZbQWNHia69DKnOWUCrzI3nns+GbXnzrLvFIw8C/umSN2+76KfPjjLqsYl0KDjBvsNmANMlQJS+gqEVJoxjA=="
+        "size": 1263814,
+        "sha512": "gmo9ycWD9c1dkFCCIkMQYirNzb0jpFIPqFVhxmU4sW6BtNhAC4w+jd3cVuDo1sKHpOL/CiucvOvk7+wU6tX6ow=="
       },
       "versions.json": {
-        "size": 1478934,
-        "sha512": "YZ/uBqbHIECZnTzdcck7o5t24KpC/Ia2yU1W1wT2v0O5TWdKZciNBcTmSuGyVqD7QvZtVoluTq20HDAqbTeOog=="
+        "size": 1535273,
+        "sha512": "tkWYdoEUPjxdTQgiZMfLtzN24Mrg52Ml5DnO9ASK21mA499Z1B8aT7HKkUWW563v3oSylp5i4RO/GD0kEEod+g=="
       }
     }
   },
-  "signature": "R7Vb74W1HkNjsCzTEHCDx1kOzseh+vaqvgalX5pEWQwBQHHUbpBj+oW8v623mby+Nb8Tla+p9S4mYwHos7joAw=="
+  "signature": "gOuvOWwu5kNh6X85Dfp2ZkDcCm2wh1JamNMeTkPYQSE+72ncgAd5X1bt6opBhPmSY5i9cKkxbwCtts0VHbHvCQ=="
 }
