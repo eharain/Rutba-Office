@@ -381,7 +381,7 @@ export const TOOLS_CSS = `
 [dir='rtl'] .im-colour.fore { left: auto; right: 0; }
 [dir='rtl'] .im-colour.back { right: auto; left: 0; }
 [dir='rtl'] .im-colour-swap { right: auto; left: -2px; }
-.im-options { flex: none; display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 4px 12px; background: var(--surface);
+.im-options { flex: none; display: flex; align-items: center; gap: 5px; min-height: 38px; padding: 4px 10px; background: var(--surface);
   border-bottom: 1px solid var(--line-soft); font-size: 12px; color: var(--ink-2); overflow-x: auto; overflow-y: hidden; white-space: nowrap; }
 .im-options::-webkit-scrollbar { height: 3px; }
 .im-options::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }

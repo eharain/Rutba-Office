@@ -330,6 +330,8 @@ export async function verifyImageTools(h, { dir }) {
         right: tools && stage ? tools.left >= stage.right - 1 : false,
         label: document.querySelector('.im-options-tool span')?.textContent || '',
         fits: (() => { const b = document.querySelector('.im-options'); return b ? b.scrollWidth <= b.clientWidth + 1 : false; })(),
+        over: (() => { const b = document.querySelector('.im-options'); return b ? b.scrollWidth - b.clientWidth : null; })(),
+        room: document.querySelector('.im-options')?.clientWidth ?? null,
         words: [...document.querySelectorAll('.im-options .rw-btn, .im-opt-seg button, .im-opt-label, .im-mask-props .im-prop-label')].map((n) => n.textContent.trim()).filter(Boolean),
       };
     })()`);
