@@ -1,5 +1,5 @@
 {
-  "ran": 6576,
+  "ran": 6975,
   "apps": {
     "shell": 249,
     "ribbon": 73,
@@ -12,16 +12,16 @@
     "slides": 382,
     "pictures": 49,
     "image": 108,
+    "video": 138,
     "recorder": 94,
     "broadcast": 35,
-    "talk": 81,
     "base": 70,
-    "pdf": 113,
+    "pdf": 114,
     "mail": 231,
     "calendar": 76,
     "contacts": 4,
     "locker": 77,
-    "video": 138
+    "talk": 81
   },
   "machine": 129,
   "fuzz:open": 9600,
