@@ -5,9 +5,9 @@ network switched off. The installer asks which apps to install, and only those
 are put on the computer; Add or remove apps on the launcher adds the others, or
 takes one away, whenever you want. Each app is a pack signed for its release.
 
-**[office.rutba.io](https://office.rutba.io)** ·
+**[rutba.tech](https://rutba.tech)** ·
 [Download](https://github.com/eharain/Rutba-Office/releases) ·
-[Contact us](https://office.rutba.io/contact)
+[Contact us](https://rutba.tech/contact/)
 
 | | | |
 |---|---|---|
@@ -102,8 +102,9 @@ taskbar icon, so Documents and Worksheets can be pinned and opened on their own.
 
 ### What the website links to
 
-[office.rutba.io](https://office.rutba.io) is the download page, and these are
-the addresses it can rely on. Names are produced by `electron-builder` from
+[rutba.tech](https://rutba.tech/download/) is the download page, and
+[office.rutba.io](https://office.rutba.io/download) has one too. These are
+the addresses they can rely on. Names are produced by `electron-builder` from
 `artifactName`, so they are stable across releases:
 
 ```
@@ -360,8 +361,8 @@ timeline that was never built when the file loaded faster than the window did.
 
 Copyright © 2026 Tech Style Ltd (Company No. 11101491), registered in England &
 Wales, [tech-style.co](https://tech-style.co). The product lives at
-[office.rutba.io](https://office.rutba.io), and questions go to
-[office.rutba.io/contact](https://office.rutba.io/contact).
+[rutba.tech](https://rutba.tech), and questions go to
+[rutba.tech/contact](https://rutba.tech/contact/).
 
 Dual-licensed under the GNU Affero General Public License v3.0 (see
 [LICENSE](LICENSE)) and a separate commercial licence for use without the
