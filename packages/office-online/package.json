@@ -1,0 +1,25 @@
+{
+  "name": "@rutba/office-online",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-or-later",
+  "description": "Rutba Office served to a browser: the window's contract answered over HTTP, with a push channel for its events, the document engine in a process of its own for each person, and written interfaces for the storage, the sign-in and the lease a host brings.",
+  "homepage": "https://rutba.io/office",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/eharain/Rutba-Office.git",
+    "directory": "packages/office-online"
+  },
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./parts": "./src/parts.js",
+    "./policy": "./src/policy.js",
+    "./wire": "./src/wire.js",
+    "./errors": "./src/errors.js"
+  },
+  "dependencies": {
+    "@rutba/office-shell": "*",
+    "@rutba/office-ui": "*"
+  }
+}
