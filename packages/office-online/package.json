@@ -17,7 +17,8 @@
     "./drive": "./src/drive.js",
     "./policy": "./src/policy.js",
     "./wire": "./src/wire.js",
-    "./errors": "./src/errors.js"
+    "./errors": "./src/errors.js",
+    "./signin": "./src/signin.js"
   },
   "dependencies": {
     "@rutba/office-shell": "*",

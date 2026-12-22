@@ -74,6 +74,20 @@ export const sourcePage = ({ version, source }) => page({
 
 export const messagePage = ({ title, message }) => page({ title, body: `<h1>${escape(title)}</h1>\n<p>${escape(message)}</p>` });
 
+/** A page of the sign-in: a few words, and where to go from here. `home` is where the program is mounted. */
+export const signInPage = ({ title, message, links = [], home = '' }) => page({
+  title: `${title} - Rutba Office`,
+  head: `<link rel="stylesheet" href="${escape(home)}/online/start.css">`,
+  body: `<main class="on-start on-sign">
+<h1>${escape(title)}</h1>
+<p>${escape(message)}</p>
+${links.map(({ href, text, main = false }) => `<p><a class="on-go${main ? ' primary' : ''}" href="${escape(href)}">${escape(text)}</a></p>`).join('\n')}
+</main>`,
+});
+
+/** What a provider's sign-out page holds in a frame: nothing to see, and only that provider may hold it. */
+export const goneCsp = (origin) => `default-src 'none'; frame-ancestors ${origin}`;
+
 /** The laid out sheet with the line that opens the print window. The nonce is this answer's alone. */
 export function printPage({ body, name }, nonce) {
   const html = String(body);
