@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pictureState, holdHiddenPictures, HELD_MARK } from '../apps/desktop/renderer/apps/mail/pictures.js';
+import { trackerReport } from '../apps/desktop/main/mail-insight.js';
 import { bodyDocument } from '../apps/desktop/renderer/apps/mail/parts.js';
 import { messagePrintBody, messagePrintHtml, remotePictureUrls } from '../apps/desktop/renderer/apps/mail/print.js';
 
@@ -143,4 +144,27 @@ test('printing follows the pane', () => {
   // Decrypted and not signed by anyone trusted: nothing, whatever Safety says.
   const guarded = messagePrintHtml({ ...MESSAGE, smime: { encrypted: { status: 'decrypted' } } }, { safe: true, remote: true });
   assert.ok(!asks(guarded, 'chart') && !asks(guarded, 'dot'));
+});
+
+test('the tracking-pixel count reads only the picture\'s own width and height', () => {
+  const pixels = (tag) => trackerReport({ html: tag }).hosts.reduce((n, h) => n + h.pixels, 0);
+  for (const tag of [
+    '<img src="http://t.example/a.png" width="600" height="200" style="border-width:1px">',
+    '<img src="http://t.example/a.png" style="max-width:1px">',
+    '<img src="http://t.example/a.png" style="min-width:0px; min-height:1px">',
+    '<img src="http://t.example/a.png" style="line-height:1px">',
+    '<img src="http://t.example/a.png" style="border-height: 0px; outline-width:1px">',
+    '<img src="http://t.example/a.png" style="width:180px; height:1.5em">',
+    '<img data-width="1" src="http://t.example/a.png" data-height="0">',
+    '<img alt="width=1" src="http://t.example/a.png">',
+    '<img src="http://t.example/a.png" width="180" height="100%">',
+  ]) assert.equal(pixels(tag), 0, tag);
+  for (const tag of [
+    '<img src="http://t.example/a.png" width="1" height="1">',
+    '<img src="http://t.example/a.png" width=0>',
+    '<img height=1px src="http://t.example/a.png">',
+    "<img src='http://t.example/a.png' style='width:1px; height:40px'>",
+    '<img src="http://t.example/a.png" style="color:red; HEIGHT : 0px !important">',
+    '<img src="http://t.example/a.png" style="height:0">',
+  ]) assert.equal(pixels(tag), 1, tag);
 });

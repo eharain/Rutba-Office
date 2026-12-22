@@ -91,6 +91,33 @@ function rootDomain(host) {
   return parts.slice(two ? -3 : -2).join('.');
 }
 
+/** The attributes written inside a tag, the first of each name, as a browser takes them. */
+function attributesOf(tag) {
+  const out = new Map();
+  for (const m of String(tag || '').matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) {
+    const name = m[1].toLowerCase();
+    if (!out.has(name)) out.set(name, m[2] ?? m[3] ?? m[4] ?? '');
+  }
+  return out;
+}
+
+/**
+ * Whether a picture is 1×1 or zero-sized, which is not decoration. Only its own
+ * width and height count: the attributes of those names, and those two in its
+ * style. A border-width, a max-width or a line-height says nothing about it.
+ */
+function isPixel(tag) {
+  const attributes = attributesOf(tag);
+  // Read as a number, not matched as a prefix: width="180" starts with a 1.
+  const small = (value) => {
+    const found = /^\s*(\d+)/.exec(value ?? '');
+    return found !== null && Number(found[1]) <= 1;
+  };
+  if (small(attributes.get('width')) || small(attributes.get('height'))) return true;
+  const style = (attributes.get('style') || '').replace(/\/\*[\s\S]*?(\*\/|$)/g, ' ');
+  return style.split(';').some((said) => /^\s*(width|height)\s*:\s*(0+([a-z]+|%)?|1px)\s*(!\s*important\s*)?$/i.test(said));
+}
+
 /**
  * Every remote resource the body would have fetched.
  *
@@ -108,19 +135,7 @@ function remoteHosts(html) {
     }
     if (!/^https?:$/.test(url.protocol)) return;
 
-    // A 1×1 or zero-sized image is not decoration. The dimension has to be
-    // read as a number, not matched as a prefix: `width="180"` starts with a 1
-    // and a pattern that stops there calls every logo a tracking pixel.
-    const dimension = (name) => {
-      const m = new RegExp(`\\b${name}\\s*=\\s*["']?(\\d+)`, 'i').exec(around || '');
-      return m ? Number(m[1]) : null;
-    };
-    const width = dimension('width');
-    const height = dimension('height');
-    const tiny =
-      (width !== null && width <= 1) ||
-      (height !== null && height <= 1) ||
-      /\b(?:width|height)\s*:\s*[01]px/i.test(around || '');
+    const tiny = isPixel(around);
 
     found.push({ host: url.hostname, url: url.href, how, pixel: tiny });
   };
