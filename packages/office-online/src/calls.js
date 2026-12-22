@@ -59,6 +59,13 @@ function tempEntry(desk, id) {
   return [...desk.scratch.entries.values()].find((e) => e.kind === 't' && e.id === id) || refuse('not-found', 'That file is no longer there.');
 }
 
+/** Any window may be asked for any kind, so the person's leave is asked for the app that owns it, not the window's. */
+async function mayMake(desk, kind) {
+  const app = appForKind(kind);
+  if (!app) refuse('desktop-only', DESKTOP_ONLY);
+  await desk.mayUse(app);
+}
+
 /** Where a save or an export goes: a new name, or a file of the person's that they chose to replace. */
 async function target(desk, token, own = null) {
   const said = readToken(token, ['new', 'f']);
@@ -181,8 +188,7 @@ export const calls = {
   doc: {
     new: async (at, { kind, template, design }) => {
       at.desk.room();
-      const app = appForKind(kind);
-      if (!app) refuse('desktop-only', DESKTOP_ONLY);
+      await mayMake(at.desk, kind);
       return opened(at, await at.desk.ask('new', { kind, ...(template ? { template } : {}), ...(design ? { design } : {}) }, at.win, LONG));
     },
 
@@ -190,6 +196,9 @@ export const calls = {
       const { desk, win } = at;
       desk.room();
       const said = readToken(token, ['f', 'v', 't']);
+      const app = appForName(said.name);
+      await mayMake(desk, kind || app);
+      if (app) await desk.mayUse(app);
       let entry;
       if (said.kind === 't') entry = tempEntry(desk, said.id);
       else {
@@ -202,9 +211,11 @@ export const calls = {
         entry = await fetchFile(desk, said, { lease: true });
       }
       try {
-        const app = appForName(entry.name);
-        if (!app) refuse('desktop-only', DESKTOP_ONLY);
-        const answer = await desk.ask('openAsync', { path: desk.scratch.pathOf(entry), kind: kind || APPS[app].kind, ...(password == null ? {} : { password }) }, win, LONG);
+        // The name in a token is only what the page was shown; the stored name decides.
+        const own = appForName(entry.name);
+        if (!own) refuse('desktop-only', DESKTOP_ONLY);
+        if (own !== app) await desk.mayUse(own);
+        const answer = await desk.ask('openAsync', { path: desk.scratch.pathOf(entry), kind: kind || APPS[own].kind, ...(password == null ? {} : { password }) }, win, LONG);
         return await opened(at, answer, { entry: answer?.id ? entry : null });
       } finally {
         entry.busy = false;
@@ -221,6 +232,7 @@ export const calls = {
       const { desk, win } = at;
       desk.room();
       const kept = desk.keptFrom(file, readToken(file, ['r']));
+      await mayMake(desk, kept.kind);
       const entry = desk.scratch.entryAt(kept.path);
       if (entry) desk.scratch.ready(entry);
       const answer = await desk.ask('recoverAsync', { file: kept.file, ...(password == null ? {} : { password }) }, win, LONG);

@@ -360,6 +360,11 @@ test('the host\'s own parts: who may use an app, where to sign in, and what is s
   const win = await windowFor(at);
   await win.ok('doc.new', { kind: 'word' });
   assert.equal((await win.call('doc.new', { kind: 'sheets' })).status, 403);
+  // A workbook called a letter in its token, and one asked for as a letter, are workbooks still.
+  await at.parts.storage.create({ person: { id: 'ann', name: 'Ann' }, name: 'budget.xlsx', bytes: corpus('xlsx/budget.xlsx') });
+  const book = (await ask(at, 'GET', '/api/files')).value.files.find((f) => f.name === 'budget.xlsx');
+  assert.equal((await win.call('doc.open', { path: book.path, kind: 'sheet' })).status, 403);
+  assert.equal((await win.call('doc.open', { path: book.path.replace('.xlsx', '.docx'), kind: 'doc' })).status, 403);
   barred = true;
   await until(async () => (await win.call('doc.new', { kind: 'word' })).status === 403);
   win.live.destroy();
