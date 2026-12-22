@@ -16,6 +16,8 @@ export const LIMITS = Object.freeze({
   longCallMs: 120 * 1000,
   /** Calls of one person waiting for an answer. */
   waiting: 64,
+  /** Whole files of one person on their way out of storage at once, to a window or to a download. */
+  fetches: 6,
   windows: 20,
   /** Pages of one person the server keeps a line open to. A browser has six to one server: past these, the page heard from longest ago asks instead. */
   lines: 3,

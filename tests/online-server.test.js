@@ -283,6 +283,41 @@ describe('the online server', { concurrency: 4 }, () => {
     for (const w of [win, second, ben]) w.live.destroy();
   });
 
+  test('only so many files of one person are on their way out of storage at once', async () => {
+    let go;
+    let gate;
+    const shut = () => { gate = new Promise((r) => { go = r; }); };
+    shut();
+    let asked = 0;
+    const real = developmentParts({ folder: path.join(base, 'fetches', 'files'), each: true }).storage;
+    const storage = { ...real, open: async (q) => { asked += 1; if (q.person.id === 'ann') await gate; return real.open(q); } };
+    const at = await start('fetches', { limits: { fetches: 2 }, storage });
+    const address = async (person) => `/api/download?file=${encodeURIComponent((await put(at, 'letter.docx', corpus('docx/letter.docx'), person)).value.path)}`;
+    const [ann, ben] = [await address('ann'), await address('ben')];
+    const get = (to, person) => ask(at, 'GET', to, { person, from: null });
+    const slow = [get(ann, 'ann'), get(ann, 'ann')];
+    await until(() => asked === 2);
+    assert.equal((await get(ann, 'ann')).status, 429);
+    const win = await windowFor(at);
+    assert.equal((await win.call('doc.open', { path: decodeURIComponent(ann.split('=')[1]), kind: 'doc' })).status, 429);
+    assert.equal((await get(ben, 'ben')).status, 200);
+    go();
+    assert.deepEqual((await Promise.all(slow)).map((r) => r.status), [200, 200]);
+    // Somebody who leaves keeps their places while storage still reads for them, and has them back after.
+    shut();
+    asked = 0;
+    const left = [0, 1].map(() => http.get({ host: '127.0.0.1', port: at.port, path: `/office${ann}`, headers: { 'x-test-person': 'ann' } }).on('error', () => {}));
+    await until(() => asked === 2);
+    for (const l of left) l.destroy();
+    await new Promise((r) => { setTimeout(r, 100); });
+    assert.equal((await get(ann, 'ann')).status, 429);
+    go();
+    await until(async () => (await get(ann, 'ann')).status === 200);
+    // Their places are free again, and the refused opening left nothing behind.
+    assert.ok((await win.ok('doc.open', { path: decodeURIComponent(ann.split('=')[1]), kind: 'doc' })).id);
+    win.live.destroy();
+  });
+
   test('one editor at a time: a lease taken away stops Save, and Save As keeps the work', async () => {
     const at = await start('lease', { limits: { graceMs: 400 } });
     const file = (await put(at, 'shared.docx', corpus('docx/letter.docx'))).value;

@@ -184,8 +184,9 @@ Errors are JSON: `{ "error": { "code", "message" } }`.
 
 - **Cross-site requests.** A request that changes anything must carry the
   `X-Office-Window` or `X-Office-Request` header, which a form on another site
-  cannot send, and an `Origin` that is the server's own. `Sec-Fetch-Site` is
-  checked where the browser sends it. No CORS header is ever sent.
+  cannot send. Where the browser names the site a request came from, in
+  `Origin` or `Sec-Fetch-Site`, it must be the server's own. No CORS header is
+  ever sent.
 - **Host name.** The development server answers only to `127.0.0.1` and
   `localhost`, so another name pointed at this computer gets nothing.
 - **Content security policy.** Scripts come from the program alone, never inline.
@@ -213,6 +214,7 @@ These are the defaults. A host can change them.
 | Parts in a file | 20,000 |
 | One call | 30 seconds; 120 for opening, saving and exporting |
 | Calls waiting, one person | 64 |
+| Files on their way out of storage, one person | 6 |
 | Windows, one person | 20 |
 | Event streams, one person | 3 |
 | Open documents, one person | 30 |

@@ -29,7 +29,9 @@ export async function fetchFile(desk, { id, version = null }, { lease = false } 
   const readOnly = Boolean(version || file.readOnly);
   const entry = desk.scratch.add({ kind: version ? 'v' : 'f', id, name: file.name, version: version || file.version, readOnly });
   entry.busy = true;
+  let fetched = null;
   try {
+    fetched = desk.fetching();
     if (lease && !readOnly) await desk.takeLease(entry);
     const got = await storage.open({ person: desk.person, id, version });
     if (got.bytes.byteLength > desk.limits.file) tooLarge(desk.limits);
@@ -42,6 +44,8 @@ export async function fetchFile(desk, { id, version = null }, { lease = false } 
     desk.releaseLease(entry);
     desk.scratch.drop(entry);
     throw err;
+  } finally {
+    fetched?.();
   }
 }
 

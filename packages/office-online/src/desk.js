@@ -39,6 +39,7 @@ export class Desk {
     this.limits = office.limits;
     this.scratch = new Scratch({ data: office.data, person: person.id });
     this.windows = new Map();
+    this.fetches = 0; // files on their way out of storage
     this.opening = new Map(); // a stored file's id -> what markOpening made, while a window is opening it
     this.docs = new Map(); // the engine's id -> { id, win, kind, entry, kept }
     this.orphans = new Set(); // made by one window for another to take up
@@ -299,6 +300,17 @@ export class Desk {
   forget(doc) {
     this.docs.delete(doc.id);
     this.releaseLease(doc.entry);
+  }
+
+  /** A file out of storage is in this server's memory whole: only so many at once. The caller says when it has gone on. */
+  fetching() {
+    if (this.fetches >= this.limits.fetches) refuse('too-many', 'Too many files are being fetched at once. Try again in a moment.');
+    this.fetches += 1;
+    let done = false;
+    return () => {
+      if (!done) this.fetches -= 1;
+      done = true;
+    };
   }
 
   room() {

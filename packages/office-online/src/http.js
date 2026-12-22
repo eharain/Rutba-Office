@@ -231,8 +231,17 @@ export function httpFor(office) {
     '/api/events': events,
     '/api/download': async (req, res, desk, query) => {
       const { id, version = null } = readToken(query.get('file'), ['f', 'v']);
-      const { file, bytes } = await office.part('storage').open({ person: desk.person, id, version });
-      send(res, 200, { 'content-type': 'application/octet-stream', 'content-disposition': attachment(file.name), 'content-security-policy': HELD_CSP }, bytes);
+      const fetched = desk.fetching();
+      try {
+        const { file, bytes } = await office.part('storage').open({ person: desk.person, id, version });
+        send(res, 200, { 'content-type': 'application/octet-stream', 'content-disposition': attachment(file.name), 'content-security-policy': HELD_CSP }, bytes);
+      } catch (err) {
+        fetched();
+        throw err;
+      }
+      // Its place is taken until the last of it has gone, and while storage is still reading for a person who left.
+      if (res.destroyed || res.writableFinished) fetched();
+      else res.on('close', fetched);
     },
   };
 
