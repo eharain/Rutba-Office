@@ -258,6 +258,75 @@ export function authenticationReport(message) {
   };
 }
 
+const fromList = (message) => (Array.isArray(message?.from) ? message.from : message?.from ? [message.from] : []);
+/** The first From address, lower case. */
+export const addressOf = (message) => String(fromList(message)[0]?.address || '').trim().toLowerCase();
+const domainOf = (value) => String(value || '').trim().toLowerCase().split('@').pop().replace(/\.+$/, '');
+
+/** A header's value without its comments and quoted words, which may hold anything. */
+function bare(value) {
+  let out = '';
+  let depth = 0;
+  let quoted = false;
+  const text = String(value || '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\\') { i++; continue; }
+    if (quoted) { if (c === '"') quoted = false; continue; }
+    if (c === '(') depth++;
+    else if (c === ')' && depth) depth--;
+    else if (depth) continue;
+    else if (c === '"') quoted = true;
+    else out += c;
+  }
+  return out;
+}
+
+/** Whether a domain a check vouched for is the From's: itself, one under it, or one above it. */
+const aligned = (checked, from) => checked === from
+  || checked.endsWith('.' + from)
+  || (checked.includes('.') && from.endsWith('.' + checked));
+
+/**
+ * Whether the delivering server's checks vouch for the sender shown.
+ *
+ * The message must pass as `authenticationReport` judges it, and the topmost
+ * Authentication-Results header, the one added last and so by the server that
+ * delivered it, must show a pass for the From's own domain: DMARC, or a DKIM
+ * signature or SPF sender of that domain. A pass for another domain says
+ * nothing about who the From is.
+ *
+ * @returns {{ ok: boolean, why: null|'none'|'failed'|'other' }}
+ *   'none' when the server recorded no check, 'failed' when one did not pass,
+ *   'other' when what passed was not this sender's.
+ */
+export function senderVouched(message) {
+  const report = authenticationReport(message);
+  if (!report.known) return { ok: false, why: 'none' };
+  if (!report.ok) return { ok: false, why: 'failed' };
+  const address = addressOf(message);
+  const from = domainOf(address);
+  if (fromList(message).length !== 1 || !address.includes('@') || !from) return { ok: false, why: 'other' };
+  const top = (message.headers || []).find((h) => String(h.key || h.name || '').toLowerCase() === 'authentication-results');
+  for (const clause of bare(top?.value).split(';')) {
+    const result = /^\s*(spf|dkim|dmarc)\s*=\s*([a-z]+)/i.exec(clause);
+    if (!result || result[2].toLowerCase() !== 'pass') continue;
+    const method = result[1].toLowerCase();
+    const property = (name) => {
+      const found = new RegExp(`(?:^|\\s)${name.replace('.', '\\.')}\\s*=\\s*([^\\s]+)`, 'i').exec(clause);
+      return found ? domainOf(found[1]) : null;
+    };
+    if (method === 'dmarc') {
+      const header = property('header.from');
+      if (!header || header === from) return { ok: true, why: null };
+      continue;
+    }
+    const checked = method === 'dkim' ? [property('header.d'), property('header.i')] : [property('smtp.mailfrom')];
+    if (checked.some((d) => d && aligned(d, from))) return { ok: true, why: null };
+  }
+  return { ok: false, why: 'other' };
+}
+
 /**
  * Everything the reader should know about a message before trusting it,
  * assembled in one pass so the window makes one call.

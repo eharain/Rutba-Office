@@ -272,3 +272,30 @@ test('a message marked safe is never junk, unless its sender is blocked', () => 
   assert.deepEqual(junkVerdict(flagged, s, marked), { junk: false, why: 'safeMessage', score: null });
   assert.equal(junkVerdict(flagged, { ...s, blocked: ['x@example.com'] }, marked).why, 'blocked');
 });
+
+test('a flagged message is let in on a listed or known name only when a check that passed was for the From\'s own domain', () => {
+  const s = junkSettings({ ...defaultJunk(), safe: ['boss@work.example'], safeRecipients: ['club@list.example'], trustContacts: true });
+  const isContact = (address) => address === 'pal@home.example';
+  const flagged = (from, to, ...auth) => ({
+    from: [{ address: from }],
+    to: [{ address: to }],
+    subject: 'Wire the money today',
+    text: 'Urgent.',
+    headers: [{ key: 'x-spam-flag', value: 'YES' }, ...auth.map((value) => ({ key: 'authentication-results', value }))],
+  });
+  const ways = [
+    ['safe', 'boss@work.example', 'me@home.example'],
+    ['safeRecipient', 'news@work.example', 'club@list.example'],
+    ['contact', 'pal@home.example', 'me@home.example'],
+  ];
+  for (const [why, from, to] of ways) {
+    const domain = from.split('@')[1];
+    const kept = (...auth) => junkVerdict(flagged(from, to, ...auth), s, { isContact });
+    assert.equal(kept(`mx.example; dmarc=pass header.from=${domain}`).why, why, 'DMARC');
+    assert.equal(kept(`mx.example; spf=pass smtp.mailfrom=bounce@${domain}`).why, why, 'SPF of its own domain');
+    assert.equal(kept(`mx.example; dkim=pass header.d=${domain}`).why, why, 'DKIM of its own domain');
+    assert.equal(kept('mx.example; spf=pass smtp.mailfrom=x@other.example; dkim=pass header.d=other.example').why, 'server', 'passes for another domain');
+    assert.equal(kept('mx.example; dmarc=pass header.from=other.example').why, 'server', 'DMARC of another domain');
+    assert.equal(kept('mx.example; spf=pass smtp.mailfrom=x@other.example', `mx.example; dkim=pass header.d=${domain}`).why, 'server', 'only the topmost header is the delivering server\'s');
+  }
+});
