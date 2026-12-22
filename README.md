@@ -128,6 +128,7 @@ npm run build     # bundle the renderer
 npm start         # run the app
 npm run dev       # run the app, rebuilding the window's code on every save
 npm run dist      # installers for this platform, into apps/desktop/release
+npm run online    # Documents and Worksheets in a browser, for this computer only (docs/ONLINE.md)
 ```
 
 Node 22.15 or later. Nothing else: no Python, no C++ toolchain, no native modules.
@@ -339,6 +340,7 @@ npm run gate            # all four passes, in the order that finds problems soon
 npm test                # the engine suite: 6,972 checks, no windows
 npm run verify:edit     # do keystrokes reach the document?
 npm run verify:apps     # does each app open, change and save a real file?
+npm run verify:online   # Documents and Worksheets in a hidden browser: open, edit, save, compare
 npm run smoke           # boot the real app, photograph every window, report
 npm run smoke -- word   # just one
 RUTBA_CORPUS_DIRS="D:\docs" npm run verify:corpus   # open every file in a folder in the real app, one window at a time
