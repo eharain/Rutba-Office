@@ -441,7 +441,8 @@ http.createServer(async (req, res) => {
 - **Signing out** ends the session here, then `onEnd` is called if it was the
   person's last, then the browser is sent to the provider's own sign-out. A
   provider that calls `/auth/logout-frame` when a person signs out there ends the
-  session here too.
+  session here too. That is front-channel sign-out. Back-channel sign-out, from server
+  to server, is not there.
 
 ### `access`
 
@@ -692,6 +693,8 @@ data folder; put that folder where the next server for that person can read it.
   from the recent list.
 - Each document has a tab of the browser's. Arrange All, Switch Windows and Unhide
   need the desktop program.
+- Several files can be put in the drive at once. A folder cannot be downloaded as one
+  file.
 - Text recognition, dictation, mail merge to e-mail, printers, add-ins that run on
   the computer, and opening a file in another program need the desktop program.
 
