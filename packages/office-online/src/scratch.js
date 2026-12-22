@@ -143,7 +143,7 @@ export class Scratch {
       if (entry) for (const base of [entry.base, encodeURIComponent(entry.base), encodeURI(entry.base)]) {
         if (text.startsWith(base, end)) { end += base.length; break; }
       }
-      out += text.slice(at, m.index) + (entry ? (words ? entry.name : this.tokenOf(entry)) : words ? 'the file' : '');
+      out += text.slice(at, m.index) + (entry ? (words ? entry.name : this.tokenOf(entry)) : words ? 'the file' : m[1] ? '/new/' : '');
       at = end;
       this.shown.lastIndex = end;
     }
