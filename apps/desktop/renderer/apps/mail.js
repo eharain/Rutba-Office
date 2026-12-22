@@ -154,9 +154,9 @@ function MailWindow({ app, shell, opened = null }) {
   const editAsked = useRef(0);
   const selectedWas = useRef(null);
   // Every new form (Reply, Reply all, Forward, New message, a message taken back, a mailto link) opens through here.
-  // While Read Aloud keeps a docked form out of sight, what was typed in it is kept in Drafts first, as opening a
-  // draft does (keepWriting); then the reading stops (setCompose) and the new form shows. Not kept: the reading
-  // stops and that form shows again, as it was, so nothing in it goes unseen.
+  // While a docked form is out of sight (Read Aloud reads, or Attachments or People is shown), what was typed in it
+  // is kept in Drafts first, as opening a draft does (keepWriting); then the reading stops (setCompose) and the new
+  // form shows, in Mail. Not kept: that form shows again, as it was, so nothing in it goes unseen.
   // A form is kept once however many ask at a time (createKeepOnce): Reply pressed twice saves one draft, not two.
   const keepWritingNow = useRef(null);
   const [keepFormOnce] = useState(() => createKeepOnce((writing) => keepWritingNow.current(writing)));
@@ -167,11 +167,13 @@ function MailWindow({ app, shell, opened = null }) {
     if (hidden) {
       if (!(await keepFormOnce(composeKey.current, hidden))) {
         stopReadingRef.current?.();
+        setView('mail');
         return false;
       }
       // Another form was asked for while that one was being kept.
       if (asked !== editAsked.current) return false;
     }
+    setView('mail');
     setCompose(next);
     return true;
   }, [setCompose, keepFormOnce]);
@@ -248,12 +250,17 @@ function MailWindow({ app, shell, opened = null }) {
     zoom: 1,
   });
   const setPref = useCallback(
-    (patch) =>
+    (patch) => {
+      // The reading pane moved or switched off can draw the form in another place, so what is
+      // typed, and that it was changed, is put in the draft first (B158).
+      const writing = patch.layout ? composeOpen.current?.() : null;
+      if (writing) updateCompose({ ...writing.draft, unsaved: writing.changed });
       setPrefs((p) => {
         const next = { ...p, ...patch };
         shell.store.set({ key: 'mail.view', value: next }).catch(() => {});
         return next;
-      }),
+      });
+    },
     [shell]
   );
 
@@ -478,11 +485,17 @@ function MailWindow({ app, shell, opened = null }) {
     return () => clearTimeout(timer);
   }, [searchStale, found, refreshList]);
 
+  // Attachments or People shown, and back, asks for the same list again.
+  const listAsked = useRef(null);
   useEffect(() => {
     refreshList();
     setChecked(new Set());
-    // A message's own window keeps its message whatever the list does.
-    if (alone) return;
+    const asked = loadIdentity({ allMail, unified, role, accountId, folder, query, fresh });
+    const sameList = listAsked.current === asked;
+    listAsked.current = asked;
+    // A message's own window keeps its message whatever the list does. So does a draft being written
+    // while only the view has changed: its form goes with its place in the list (B158).
+    if (alone || (sameList && composeOpen.current?.()?.draft.replaces)) return;
     setSelected(null);
     setMessage(null);
     setInsight(null);
@@ -2384,10 +2397,11 @@ function MailWindow({ app, shell, opened = null }) {
 
   // The reading pane's body: the message, or a docked form. While Read Aloud reads, the message being read is
   // shown and a docked form is kept as it was, out of sight, in the same place so nothing typed in it is lost.
+  // While Attachments or People is shown, the whole pane with the form in it is kept the same way (B158).
   const docked = placeNow === 'docked' && composeView;
   const hasDocked = Boolean(docked);
   const hiddenForReading = Boolean(reading) && hasDocked;
-  formHidden.current = hiddenForReading;
+  formHidden.current = hiddenForReading || (hasDocked && view !== 'mail');
   // With the reading pane off, a draft takes the list's place (the list is kept, out of sight, where it was).
   const draftInPlaceOfList = prefs.layout === 'off' && !alone && !composeAlone && hasDocked && asMessage;
   // The reading over, the docked form it kept out of sight takes the keys again, to go on writing.
@@ -2995,182 +3009,185 @@ function MailWindow({ app, shell, opened = null }) {
                 }}
               />
             </Content>
-          ) : (
+          ) : null}
+          {view === 'mail' || hasDocked ? (
             <>
-              <Panel
-                name="messages"
-                width={prefs.layout === 'bottom' ? undefined : 380}
-                resizable={prefs.layout !== 'bottom'}
-                style={{
-                  background: 'var(--surface)',
-                  ...(prefs.layout === 'bottom' ? { flex: 1 } : {}),
-                  ...(prefs.layout === 'off' ? { flex: 1 } : {}),
-                  ...(draftInPlaceOfList ? { display: 'none' } : {}),
-                }}
-              >
-                {openArchive ? (
-                  <ArchiveBanner
-                    archive={openArchive}
-                    onClose={() => closeArchive(openArchive.id)}
-                    onExport={() => setDialog({ kind: 'hold' })}
-                    onStopIndexing={() => shell.mail.stopIndexing({ id: openArchive.id }).catch(() => {})}
-                    onResumeIndexing={() => shell.mail.resumeIndexing({ id: openArchive.id }).catch(() => {})}
-                  />
-                ) : null}
-                {/* With the reading pane off, the Read Aloud bar sits above the list. */}
-                {prefs.layout === 'off' ? readingBar : null}
-                <div className="ml-tools">
-                  <Search value={query} onChange={setQuery} placeholder={scope === 'all' ? t('mail.search-all-mail') : unified ? t('mail.search-every-account') : t('mail.search-folder', { folder: current?.name || t('mail.mail') })} />
-                  <div className="ml-filters">
-                    {FILTERS.filter((f) => f.id !== 'people').map((f) => (
-                      <button key={f.id} type="button" className={`ml-filter${prefs.filter === f.id ? ' on' : ''}`} onClick={() => (prefs.filter === f.id ? setFresh((n) => n + 1) : setPref({ filter: f.id }))}>
-                        {f.icon ? <Icon name={f.icon} size={12} /> : null}
-                        <span>{f.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {query.trim() ? (
-                  <div className="ml-scope">
-                    <div className="ml-scope-seg" role="group" aria-label={t('mail.search-in')}>
-                      <button type="button" className={scope === 'folder' ? 'on' : ''} onClick={() => setScope('folder')}>
-                        {unified ? t('mail.these-accounts') : t('mail.this-folder')}
-                      </button>
-                      <button type="button" className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}>
-                        {t('mail.all-mail')}
-                      </button>
+              {view === 'mail' ? (
+                <Panel
+                  name="messages"
+                  width={prefs.layout === 'bottom' ? undefined : 380}
+                  resizable={prefs.layout !== 'bottom'}
+                  style={{
+                    background: 'var(--surface)',
+                    ...(prefs.layout === 'bottom' ? { flex: 1 } : {}),
+                    ...(prefs.layout === 'off' ? { flex: 1 } : {}),
+                    ...(draftInPlaceOfList ? { display: 'none' } : {}),
+                  }}
+                >
+                  {openArchive ? (
+                    <ArchiveBanner
+                      archive={openArchive}
+                      onClose={() => closeArchive(openArchive.id)}
+                      onExport={() => setDialog({ kind: 'hold' })}
+                      onStopIndexing={() => shell.mail.stopIndexing({ id: openArchive.id }).catch(() => {})}
+                      onResumeIndexing={() => shell.mail.resumeIndexing({ id: openArchive.id }).catch(() => {})}
+                    />
+                  ) : null}
+                  {/* With the reading pane off, the Read Aloud bar sits above the list. */}
+                  {prefs.layout === 'off' ? readingBar : null}
+                  <div className="ml-tools">
+                    <Search value={query} onChange={setQuery} placeholder={scope === 'all' ? t('mail.search-all-mail') : unified ? t('mail.search-every-account') : t('mail.search-folder', { folder: current?.name || t('mail.mail') })} />
+                    <div className="ml-filters">
+                      {FILTERS.filter((f) => f.id !== 'people').map((f) => (
+                        <button key={f.id} type="button" className={`ml-filter${prefs.filter === f.id ? ' on' : ''}`} onClick={() => (prefs.filter === f.id ? setFresh((n) => n + 1) : setPref({ filter: f.id }))}>
+                          {f.icon ? <Icon name={f.icon} size={12} /> : null}
+                          <span>{f.label}</span>
+                        </button>
+                      ))}
                     </div>
-                    {allMail && found ? (
-                      <span className={`ml-scope-found${found.exact ? '' : ' about'}`} data-total={found.total} data-query={found.query} data-sources={new Set(found.rows.map((r) => r.accountId)).size}>
-                        {tn(found.total, 'common.count-found')}
-                        {found.rows.length ? ` · ${tn(new Set(found.rows.map((r) => r.accountId)).size, 'mail.count-mailbox-archive')}` : ''}
-                      </span>
-                    ) : null}
-                    {allMail && found?.indexing?.length ? (
-                      <span className="ml-scope-indexing">
-                        {found.indexing
-                          .map((a) =>
-                            a.state === 'paused'
-                              ? t('mail.name-count-indexed-indexing', { name: a.name, count: indexedCount(a) })
-                              : t('mail.name-count-indexed', { name: a.name, count: indexedCount(a) })
-                          )
-                          .join(' ')}
-                      </span>
-                    ) : null}
                   </div>
-                ) : null}
 
-                {checked.size ? (
-                  <div className="ml-bulk">
-                    <input
-                      type="checkbox"
-                      className="ml-check"
-                      checked
-                      onChange={() => setChecked(new Set())}
-                      title={t('common.clear-the-selection')}
-                    />
-                    <strong>{checked.size}</strong>
-                    <span>{t('mail.selected')}</span>
-                    <Spacer />
-                    <Button icon="archive" title={t('mail.archive')} onClick={() => act('archive')} />
-                    <Button icon="trash" title={t('common.delete')} onClick={() => act('delete')} />
-                    <Button icon="spam" title={t('mail.junk')} onClick={() => act('junk')} />
-                    <Button icon="check" title={t('mail.mark-read')} onClick={() => act('read')} />
-                    <Button icon="eye" title={t('mail.mark-unread')} onClick={() => act('unread')} />
-                    <Button icon="star" title={t('common.star')} onClick={() => act('flag')} />
-                    {!unified ? <Button icon="folder" title={t('mail.move-to')} onClick={moveMenu} /> : null}
-                  </div>
-                ) : (
-                  <div className="ml-listbar">
-                    <input
-                      type="checkbox"
-                      className="ml-check"
-                      checked={false}
-                      onChange={() => setChecked(new Set(threads.flatMap((t) => allRowsIn(t)).map(keyOf)))}
-                      title={t('mail.select-everything')}
-                      aria-label={t('mail.select-everything')}
-                    />
-                    <span>
-                      {prefs.threaded ? tn(threads.length, 'mail.count-conversation') : tn(threads.length, 'mail.count-message')}
-                    </span>
-                    <Spacer />
-                    <Button icon="refresh" title={t('mail.get-mail')} onClick={sync} />
-                  </div>
-                )}
-
-                {busy ? (
-                  <div style={{ padding: 24, display: 'grid', placeItems: 'center' }}>
-                    <Spinner />
-                  </div>
-                ) : threads.length ? (
-                  <div
-                    className={`ml-list${prefs.density === 'compact' ? ' compact' : ''}`}
-                    role="grid"
-                    aria-label={t('mail.messages')}
-                    aria-multiselectable="true"
-                    // Below the messages: Paste into the folder open.
-                    onContextMenu={(e) => { if (e.target.closest?.('.ml-row')) return; e.preventDefault(); menu.open(e, clipItems().slice(2)); }}
-                    // .eml files dropped on the list come into the folder open (Mail 2.25).
-                    onDragOver={(e) => {
-                      if (dragged.current?.length || !carriesFiles(e)) return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      e.dataTransfer.dropEffect = 'copy';
-                    }}
-                    onDrop={(e) => {
-                      if (dragged.current?.length || !carriesFiles(e)) return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      const files = [...e.dataTransfer.files];
-                      importFiles(files, folder).then((took) => !took && files[0] && pathOf(files[0]) && importFrom(pathOf(files[0])));
-                    }}
-                  >
-                    {threads.map((thread, ti) => (
-                      <Row
-                        key={thread.threadKey || keyOf(thread)}
-                        first={ti === 0 && !selected}
-                        thread={thread}
-                        unified={unified}
-                        where={allMail}
-                        threaded={prefs.threaded}
-                        selected={Boolean(selected) && allRowsIn(thread).some((r) => keyOf(r) === keyOf(selected))}
-                        checked={allRowsIn(thread).every((r) => checked.has(keyOf(r)))}
-                        expanded={expanded.has(thread.threadKey)}
-                        onOpen={(row) => setSelected({ accountId: row.accountId, folder: row.folder, id: row.id })}
-                        onPopOut={popOut}
-                        onCheck={(e) => toggleCheck(thread, e)}
-                        onStar={star}
-                        // Delete at the row's end: this message, or its conversation where the list shows them so, whatever else is selected.
-                        onDelete={rowDeleteTargets(thread, { alone, readOnly: isArchiveId }) ? (only) => act('delete', null, rowDeleteTargets(thread, { threaded: prefs.threaded, alone, readOnly: isArchiveId, rowsIn: allRowsIn, only })) : undefined}
-                        onDragStart={canChangeFolders ? (e) => startDrag(thread, e) : undefined}
-                        onDragEnd={() => { dragged.current = null; setDropOn(null); }}
-                        onExpand={() =>
-                          setExpanded((s) => {
-                            const next = new Set(s);
-                            if (next.has(thread.threadKey)) next.delete(thread.threadKey);
-                            else next.add(thread.threadKey);
-                            return next;
-                          })
-                        }
-                        onMenu={(e) => rowMenu(thread, e)}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <Empty icon="inbox" title={query ? t('common.nothing-matches') : prefs.filter !== 'all' ? t('mail.nothing-under-filter') : t('mail.folder-empty')}>
-                    {query ? t('mail.try-different-search') : null}
-                    {query && scope !== 'all' ? (
-                      <div style={{ marginTop: 10 }}>
-                        <Button icon="grid" label={t('mail.search-all')} onClick={() => setScope('all')} />
+                  {query.trim() ? (
+                    <div className="ml-scope">
+                      <div className="ml-scope-seg" role="group" aria-label={t('mail.search-in')}>
+                        <button type="button" className={scope === 'folder' ? 'on' : ''} onClick={() => setScope('folder')}>
+                          {unified ? t('mail.these-accounts') : t('mail.this-folder')}
+                        </button>
+                        <button type="button" className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}>
+                          {t('mail.all-mail')}
+                        </button>
                       </div>
-                    ) : null}
-                  </Empty>
-                )}
-              </Panel>
+                      {allMail && found ? (
+                        <span className={`ml-scope-found${found.exact ? '' : ' about'}`} data-total={found.total} data-query={found.query} data-sources={new Set(found.rows.map((r) => r.accountId)).size}>
+                          {tn(found.total, 'common.count-found')}
+                          {found.rows.length ? ` · ${tn(new Set(found.rows.map((r) => r.accountId)).size, 'mail.count-mailbox-archive')}` : ''}
+                        </span>
+                      ) : null}
+                      {allMail && found?.indexing?.length ? (
+                        <span className="ml-scope-indexing">
+                          {found.indexing
+                            .map((a) =>
+                              a.state === 'paused'
+                                ? t('mail.name-count-indexed-indexing', { name: a.name, count: indexedCount(a) })
+                                : t('mail.name-count-indexed', { name: a.name, count: indexedCount(a) })
+                            )
+                            .join(' ')}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
 
-              {prefs.layout !== 'off' || draftInPlaceOfList ? (
-                <Content>
+                  {checked.size ? (
+                    <div className="ml-bulk">
+                      <input
+                        type="checkbox"
+                        className="ml-check"
+                        checked
+                        onChange={() => setChecked(new Set())}
+                        title={t('common.clear-the-selection')}
+                      />
+                      <strong>{checked.size}</strong>
+                      <span>{t('mail.selected')}</span>
+                      <Spacer />
+                      <Button icon="archive" title={t('mail.archive')} onClick={() => act('archive')} />
+                      <Button icon="trash" title={t('common.delete')} onClick={() => act('delete')} />
+                      <Button icon="spam" title={t('mail.junk')} onClick={() => act('junk')} />
+                      <Button icon="check" title={t('mail.mark-read')} onClick={() => act('read')} />
+                      <Button icon="eye" title={t('mail.mark-unread')} onClick={() => act('unread')} />
+                      <Button icon="star" title={t('common.star')} onClick={() => act('flag')} />
+                      {!unified ? <Button icon="folder" title={t('mail.move-to')} onClick={moveMenu} /> : null}
+                    </div>
+                  ) : (
+                    <div className="ml-listbar">
+                      <input
+                        type="checkbox"
+                        className="ml-check"
+                        checked={false}
+                        onChange={() => setChecked(new Set(threads.flatMap((t) => allRowsIn(t)).map(keyOf)))}
+                        title={t('mail.select-everything')}
+                        aria-label={t('mail.select-everything')}
+                      />
+                      <span>
+                        {prefs.threaded ? tn(threads.length, 'mail.count-conversation') : tn(threads.length, 'mail.count-message')}
+                      </span>
+                      <Spacer />
+                      <Button icon="refresh" title={t('mail.get-mail')} onClick={sync} />
+                    </div>
+                  )}
+
+                  {busy ? (
+                    <div style={{ padding: 24, display: 'grid', placeItems: 'center' }}>
+                      <Spinner />
+                    </div>
+                  ) : threads.length ? (
+                    <div
+                      className={`ml-list${prefs.density === 'compact' ? ' compact' : ''}`}
+                      role="grid"
+                      aria-label={t('mail.messages')}
+                      aria-multiselectable="true"
+                      // Below the messages: Paste into the folder open.
+                      onContextMenu={(e) => { if (e.target.closest?.('.ml-row')) return; e.preventDefault(); menu.open(e, clipItems().slice(2)); }}
+                      // .eml files dropped on the list come into the folder open (Mail 2.25).
+                      onDragOver={(e) => {
+                        if (dragged.current?.length || !carriesFiles(e)) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.dataTransfer.dropEffect = 'copy';
+                      }}
+                      onDrop={(e) => {
+                        if (dragged.current?.length || !carriesFiles(e)) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const files = [...e.dataTransfer.files];
+                        importFiles(files, folder).then((took) => !took && files[0] && pathOf(files[0]) && importFrom(pathOf(files[0])));
+                      }}
+                    >
+                      {threads.map((thread, ti) => (
+                        <Row
+                          key={thread.threadKey || keyOf(thread)}
+                          first={ti === 0 && !selected}
+                          thread={thread}
+                          unified={unified}
+                          where={allMail}
+                          threaded={prefs.threaded}
+                          selected={Boolean(selected) && allRowsIn(thread).some((r) => keyOf(r) === keyOf(selected))}
+                          checked={allRowsIn(thread).every((r) => checked.has(keyOf(r)))}
+                          expanded={expanded.has(thread.threadKey)}
+                          onOpen={(row) => setSelected({ accountId: row.accountId, folder: row.folder, id: row.id })}
+                          onPopOut={popOut}
+                          onCheck={(e) => toggleCheck(thread, e)}
+                          onStar={star}
+                          // Delete at the row's end: this message, or its conversation where the list shows them so, whatever else is selected.
+                          onDelete={rowDeleteTargets(thread, { alone, readOnly: isArchiveId }) ? (only) => act('delete', null, rowDeleteTargets(thread, { threaded: prefs.threaded, alone, readOnly: isArchiveId, rowsIn: allRowsIn, only })) : undefined}
+                          onDragStart={canChangeFolders ? (e) => startDrag(thread, e) : undefined}
+                          onDragEnd={() => { dragged.current = null; setDropOn(null); }}
+                          onExpand={() =>
+                            setExpanded((s) => {
+                              const next = new Set(s);
+                              if (next.has(thread.threadKey)) next.delete(thread.threadKey);
+                              else next.add(thread.threadKey);
+                              return next;
+                            })
+                          }
+                          onMenu={(e) => rowMenu(thread, e)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <Empty icon="inbox" title={query ? t('common.nothing-matches') : prefs.filter !== 'all' ? t('mail.nothing-under-filter') : t('mail.folder-empty')}>
+                      {query ? t('mail.try-different-search') : null}
+                      {query && scope !== 'all' ? (
+                        <div style={{ marginTop: 10 }}>
+                          <Button icon="grid" label={t('mail.search-all')} onClick={() => setScope('all')} />
+                        </div>
+                      ) : null}
+                    </Empty>
+                  )}
+                </Panel>
+              ) : null}
+
+              {view !== 'mail' || prefs.layout !== 'off' || draftInPlaceOfList ? (
+                <Content style={view === 'mail' ? undefined : { display: 'none' }}>
                   {readingBar}
                   {paneBody(
                     <Empty icon="mail" title={t('mail.no-message-selected')}>
@@ -3183,7 +3200,7 @@ function MailWindow({ app, shell, opened = null }) {
                 </Content>
               ) : null}
             </>
-          )}
+          ) : null}
         </>
       )}
 

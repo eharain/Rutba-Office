@@ -253,8 +253,13 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
 
   const total = (draft.attachments || []).reduce((n, a) => n + (a.size || 0), 0);
   const title = draft.subject ? t('mail.compose.message-subject', { subject: draft.subject }) : t('mail.new-message');
-  // What is typed is put in the draft first: the editor is drawn again in the other place.
-  const switchView = (next) => { onChange(collect()); onPlace?.(next); };
+  // What is typed is put in the draft first, and that it was changed: the editor is drawn again in the
+  // other place, and would otherwise take what it then holds for what was opened (B158).
+  const asItStands = () => {
+    const now = collect();
+    return { ...now, unsaved: Boolean(draft.unsaved) || typedIn.current || sameness(now) !== opened.current };
+  };
+  const switchView = (next) => { onChange(asItStands()); onPlace?.(next); };
   const buttons = (
     <>
       <Button label={t('common.discard')} onClick={onClose} />
@@ -455,7 +460,7 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
       </div>
   );
 
-  const popOut = onPopOut ? <Button icon="window" label={t('mail.compose.pop-out')} className="ml-compose-popout" title={t('mail.compose.write-window-own')} onClick={() => onPopOut(collect())} /> : null;
+  const popOut = onPopOut ? <Button icon="window" label={t('mail.compose.pop-out')} className="ml-compose-popout" title={t('mail.compose.write-window-own')} onClick={() => onPopOut(asItStands())} /> : null;
 
   // Close: what was changed is kept in Drafts (Discard is the one that lets it go), and the place is left empty.
   const shut = onShut ? <Button icon="close" title={t('common.close')} className="ml-compose-close" onClick={onShut} /> : null;

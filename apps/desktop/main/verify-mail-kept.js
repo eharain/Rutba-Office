@@ -10,6 +10,10 @@
 // form or clicking another message leaves it there, and a form being written
 // when Undo is pressed is kept too.
 //
+// What is typed with formatting is still there after Attachments, People, the
+// whole window, or the reading pane switched off and back, and still counts as
+// a change: closing the form keeps it.
+//
 // An account and certificates are made for the check and taken away at the
 // end. Run alone with RUTBA_VERIFY_ONLY=mail-kept.
 
@@ -235,6 +239,135 @@ export async function verifyMailKept(h) {
       inDrafts(four.first, 'taken back') && inDrafts(four.second, 'Still being written'), JSON.stringify(four));
     await press('.ml-compose-close');
     await wait(400);
+
+    /* Another view and back: what was typed is still there, and still a change. */
+
+    // The folder pane's own line for a view, which the ribbon also has a button for.
+    const press1 = (label) => js(`((list) => list.find((b) => ${labelKeyed(label, { start: true })}(b)) || list.find((b) => b.textContent.trim() === ${JSON.stringify(label)}))([...document.querySelectorAll('button.rw-item')])?.click(), 1`);
+    const inView = async (view) => {
+      await press1(view);
+      const there = `[...document.querySelectorAll('button.rw-item[aria-current]')].some((b) => b.textContent.trim() === ${JSON.stringify(view)})`;
+      if (!(await seen(there, `the ${view} view`))) throw new Error(`the ${view} view did not open: ` + await js(`JSON.stringify([...document.querySelectorAll('button.rw-item')].map((b) => [b.textContent.trim(), b.getAttribute('aria-current')]))`));
+      await wait(600);
+    };
+    const ribbon = (name) => js(`((list) => list.find((n) => n.textContent.trim() === ${JSON.stringify(name)}))([...document.querySelectorAll('.rw-tab')])?.click(), 1`);
+    const pane = async (name) => {
+      await ribbon('View');
+      await wait(300);
+      await js(`((list) => list.find((b) => b.offsetParent && b.textContent.trim() === ${JSON.stringify(name)}))([...document.querySelectorAll('button')])?.click(), 1`);
+      await wait(600);
+      await ribbon('Home');
+      await wait(300);
+    };
+    const bold = (words) => js(`(() => { const el = document.querySelector('.ml-compose .ml-rich'); if (!el) return 0; el.focus(); document.execCommand('bold'); document.execCommand('insertText', false, ${JSON.stringify(words)}); document.execCommand('bold'); return 1; })()`);
+    const editor = () => js(`(() => { const el = document.querySelector('.ml-compose .ml-rich'); return { shown: Boolean(el?.offsetParent), html: el?.innerHTML || '' }; })()`);
+    const BOLD = /<(b|strong)>Heavy words|font-weight: ?(bold|[6-9]00)[^>]*>Heavy words/i;
+    const stillThere = (e) => e.shown && BOLD.test(e.html);
+    const keptBold = async (subject) => {
+      const h = await held(subject);
+      const rows = await draftsOf(subject);
+      const html = rows.length ? (await mail('message', rows[0]))?.html || '' : '';
+      return { ...h, bold: BOLD.test(html) };
+    };
+    const inDraftsBold = (h) => h.drafts === 1 && h.waiting === 0 && h.bold;
+    const away1 = async (view) => {
+      await inView(view);
+      await openFolder('Drafts');
+      await seen(`Boolean(document.querySelector('.ml-tools')?.offsetParent)`, 'the mail view again');
+      await wait(600);
+    };
+
+    await reload();
+    await openFolder('Drafts');
+    await wait(400);
+    for (const view of ['Attachments', 'People']) {
+      const subject = `Kept over ${view} ${stamp}`;
+      await write(subject, 'Plain words. ');
+      await bold('Heavy words');
+      await wait(300);
+      await away1(view);
+      const back = await editor();
+      await press('.ml-compose-close');
+      await wait(900);
+      const h = await keptBold(subject);
+      check(`mail kept: formatted words are there after ${view} and back, and closing the form keeps them in Drafts`,
+        stillThere(back) && inDraftsBold(h), JSON.stringify({ back, held: h }));
+    }
+
+    const draftView = `Kept over draft ${stamp}`;
+    await save({ to: 'amina@northwind.example', subject: draftView, text: 'A draft, to be added to. ' });
+    await reload();
+    await toDraft(draftView);
+    await subjectIs(draftView);
+    await bold('Heavy words');
+    await wait(300);
+    // A folder clicked puts a draft away, so back by the ribbon's own button, which leaves it open.
+    await inView('Attachments');
+    const byRibbon = () => js(`((list) => list.find((b) => ${labelKeyed('Attachments', { start: true })}(b) && b.offsetParent) || list.find((b) => b.offsetParent && b.textContent.trim() === 'Attachments'))([...document.querySelectorAll('button:not(.rw-item)')])?.click() ?? Boolean(document.querySelector('.ml-tools')?.offsetParent)`);
+    for (const tab of await js(`[...document.querySelectorAll('.rw-tab')].map((n) => n.textContent.trim())`)) {
+      await ribbon(tab);
+      await wait(250);
+      if (await js(`[...document.querySelectorAll('button:not(.rw-item)')].some((b) => b.offsetParent && b.textContent.trim() === 'Attachments')`)) break;
+    }
+    await byRibbon();
+    await seen(`Boolean(document.querySelector('.ml-tools')?.offsetParent)`, 'the mail view again');
+    await wait(600);
+    const draftBack = await editor();
+    await ribbon('Home');
+    await wait(250);
+    await press('.ml-compose-close');
+    await wait(900);
+    const five = await keptBold(draftView);
+    check('mail kept: a draft added to is as it was after Attachments and back, and closing it keeps the change',
+      stillThere(draftBack) && inDraftsBold(five), JSON.stringify({ back: draftBack, held: five }));
+
+    const hidden = `Kept out of sight ${stamp}`;
+    await write(hidden, 'Plain words. ');
+    await bold('Heavy words');
+    await wait(300);
+    await inView('Attachments');
+    const next = `Kept the next ${stamp}`;
+    await write(next, 'Started while another was out of sight.');
+    await wait(600);
+    const nextShown = await editor();
+    const six = await keptBold(hidden);
+    check('mail kept: a new message started from another view keeps the one out of sight in Drafts, and is shown',
+      inDraftsBold(six) && nextShown.shown && nextShown.html.includes('out of sight'), JSON.stringify({ shown: nextShown, held: six }));
+    await press('.ml-compose-close');
+    await wait(400);
+    await openFolder('Drafts');
+    await wait(400);
+
+    const whole = `Kept whole window ${stamp}`;
+    await write(whole, 'Plain words. ');
+    await bold('Heavy words');
+    await wait(300);
+    await press('.ml-compose-full');
+    await seen(`Boolean(document.querySelector('.ml-compose-small'))`, 'the whole window');
+    await wait(400);
+    await press('.ml-compose-small');
+    await seen(`Boolean(document.querySelector('.ml-compose-full'))`, 'the reading pane again');
+    await wait(400);
+    const wholeBack = await editor();
+    await press('.ml-compose-close');
+    await wait(900);
+    const seven = await keptBold(whole);
+    check('mail kept: after the whole window and back the words are there, and closing the form keeps them in Drafts',
+      stillThere(wholeBack) && inDraftsBold(seven), JSON.stringify({ back: wholeBack, held: seven }));
+
+    const layout = `Kept pane off ${stamp}`;
+    await write(layout, 'Plain words. ');
+    await bold('Heavy words');
+    await wait(300);
+    await pane('Off');
+    const offPane = await editor();
+    await pane('Right');
+    const rightPane = await editor();
+    await press('.ml-compose-close');
+    await wait(900);
+    const eight = await keptBold(layout);
+    check('mail kept: with the reading pane switched off and on again the words are there, and closing the form keeps them in Drafts',
+      stillThere(offPane) && stillThere(rightPane) && inDraftsBold(eight), JSON.stringify({ off: offPane, right: rightPane, held: eight }));
 
     const complaints = (await errorsIn(win)).filter(Boolean);
     check('mail kept: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');

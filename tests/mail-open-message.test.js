@@ -217,7 +217,8 @@ test('a form opened while Read Aloud reads stops the reading, and every form ope
   assert.match(bodyOf('setCompose'), /if \(readingStopsFor\(\{ reading: readingNow\.current, opening: Boolean\(next\) \}\)\) stopReadingRef\.current\?\.\(\);/);
   assert.match(src, /stopReadingRef\.current = stopReading;\n\s*readingNow\.current = Boolean\(reading\);/);
   // Nothing opens a form beside setCompose: updateCompose only changes the form already there.
-  assert.deepEqual(src.match(/updateCompose\(/g), ['updateCompose(', 'updateCompose(']);
+  assert.deepEqual(src.match(/updateCompose\(/g), ['updateCompose(', 'updateCompose(', 'updateCompose(']);
+  assert.match(bodyOf('setPref'), /if \(writing\) updateCompose\(\{ \.\.\.writing\.draft, unsaved: writing\.changed \}\);/, 'the reading pane moved: the words and the change stay with the form');
   assert.match(src, /onAccount=\{\(id\) => updateCompose\(\(d\) => \(\{ \.\.\.d, accountId: id \}\)\)\}/);
 });
 
@@ -225,7 +226,7 @@ test('a form opened while Read Aloud reads stops the reading, and every form ope
 test('a new form over one Read Aloud keeps out of sight keeps that one in Drafts first', () => {
   const open = bodyOf('openForm');
   assert.match(open, /const hidden = formHidden\.current \? composeOpen\.current\?\.\(\) : null;/);
-  assert.match(open, /if \(!\(await keepFormOnce\(composeKey\.current, hidden\)\)\) \{\n\s*stopReadingRef\.current\?\.\(\);\n\s*return false;\n\s*\}/, 'not kept: the reading stops and that form shows');
+  assert.match(open, /if \(!\(await keepFormOnce\(composeKey\.current, hidden\)\)\) \{\n\s*stopReadingRef\.current\?\.\(\);\n\s*setView\('mail'\);\n\s*return false;\n\s*\}/, 'not kept: the reading stops and that form shows');
   assert.ok(open.indexOf('keepFormOnce') < open.indexOf('setCompose(next)'), 'kept before the new form replaces it');
   assert.match(src, /\n  keepWritingNow\.current = keepWriting;\n/);
 });
@@ -247,7 +248,14 @@ test('a form left while Read Aloud keeps it out of sight is shown again first', 
   const leave = bodyOf('leaveForm');
   assert.match(leave, /if \(readingStopsFor\(\{ reading: readingNow\.current, leaving: true, hidden: formHidden\.current \}\)\) stopReadingRef\.current\?\.\(\);\n\s*const asked = /);
   assert.ok(leave.indexOf('readingStopsFor') < leave.indexOf('keepFormOnce'), 'before it is saved, closed or asked about');
-  assert.match(src, /const hiddenForReading = Boolean\(reading\) && hasDocked;\n\s*formHidden\.current = hiddenForReading;/);
+  assert.match(src, /const hiddenForReading = Boolean\(reading\) && hasDocked;\n\s*formHidden\.current = hiddenForReading \|\| \(hasDocked && view !== 'mail'\);/);
+});
+
+// Attachments and People used to take the form down with the reading pane, and what was typed with it (B158).
+test('the pane holding a docked form is kept, out of sight, while Attachments or People is shown', () => {
+  assert.match(src, /\{view === 'mail' \|\| hasDocked \? \(/);
+  assert.match(src, /<Content style=\{view === 'mail' \? undefined : \{ display: 'none' \}\}>/);
+  assert.match(src, /if \(alone \|\| \(sameList && composeOpen\.current\?\.\(\)\?\.draft\.replaces\)\) return;\n\s*setSelected\(null\);/, 'a draft keeps its place while only the view changes');
 });
 
 test('the reading over, the docked form takes the keys again, rich editor or plain, where the keys were not elsewhere', () => {
