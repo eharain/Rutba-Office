@@ -60,21 +60,16 @@ export const TABLE = {
   win: {
     create: page,
     close: page,
-    isMaximized: page,
     setTitle: page,
     setDocumentEdited: page,
     setDirty: page,
     fullscreen: page,
-    displays: page,
-    zoom: page,
     state: page,
-    list: page,
-    focus: page,
   },
   // Files the person picked on their own computer, read by the page. No path reaches the server.
   fs: { read: page, readHead: page, readText: page, stat: page, exists: page },
   dialog: { open: page, save: page, message: page, error: page },
-  shell: { openExternal: page, beep: page },
+  shell: { openExternal: page },
   store: {
     get: server({ key: 'text', fallback: 'any' }),
     set: server({ key: 'text', value: 'any' }),

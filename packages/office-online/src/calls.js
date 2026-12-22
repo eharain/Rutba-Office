@@ -350,7 +350,7 @@ export const calls = {
       if (!source?.pdf) {
         // A sheet's pages are broken by the browser that prints them, so its PDF is made there too.
         const { name } = readToken(token, ['new', 'f']);
-        return { print: desk.holdPrint({ type: 'text/html', body: source.html, name: name.replace(/\.pdf$/i, '') }) };
+        return { print: desk.holdPrint({ type: 'text/html', body: source.html, name: name.replace(/\.pdf$/i, '') }), as: 'page' };
       }
       return making(at, token, async () => {
         const cut = await desk.engine.cut(source.pdf, wanted);
@@ -364,9 +364,9 @@ export const calls = {
       await desk.ask('prepareMath', { id }, win, LONG);
       const source = await desk.ask('printSource', { id, options: layout }, win, LONG);
       const name = String(source.name || 'Document').replace(/\.[^.]+$/, '');
-      if (source.html) return { print: desk.holdPrint({ type: 'text/html', body: source.html, name }) };
+      if (source.html) return { print: desk.holdPrint({ type: 'text/html', body: source.html, name }), as: 'page' };
       const cut = await desk.engine.cut(source.pdf, pages ?? chosen ?? null);
-      return { print: desk.holdPrint({ type: 'application/pdf', body: Buffer.from(cut.pdf), name }) };
+      return { print: desk.holdPrint({ type: 'application/pdf', body: Buffer.from(cut.pdf), name }), as: 'pdf' };
     },
   },
 };

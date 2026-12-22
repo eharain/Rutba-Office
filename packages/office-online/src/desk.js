@@ -14,6 +14,7 @@ import { DESKTOP_ONLY, NOT_THERE, OnlineError, isKnown, refuse } from './errors.
 import { randomId } from './names.js';
 import { APPS, rowFor } from './policy.js';
 import { Scratch } from './scratch.js';
+import { Turns } from './turns.js';
 import { pack } from './wire.js';
 
 const STOPPED = new Set(['engine-stopped', 'timed-out', 'too-large']);
@@ -189,7 +190,7 @@ export class Desk {
       else refuse('too-many', 'You have too many windows open. Close one and try again.');
     }
     const now = Date.now();
-    const win = { id: randomId(), n: ++this.numbers, app, stream: null, queue: [], goneAt: now, askedAt: now, barred: null };
+    const win = { id: randomId(), n: ++this.numbers, app, stream: null, queue: [], goneAt: now, askedAt: now, barred: null, turns: new Turns() };
     this.windows.set(win.id, win);
     return win;
   }

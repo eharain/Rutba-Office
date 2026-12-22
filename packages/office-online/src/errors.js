@@ -22,6 +22,7 @@ export const STATUS = {
   'bad-request': 400,
   'timed-out': 504,
   'engine-stopped': 503,
+  early: 425,
   failed: 422,
 };
 

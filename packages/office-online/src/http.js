@@ -15,6 +15,7 @@ import { DESKTOP_ONLY, NOT_THERE, OnlineError, STATUS, isKnown, refuse } from '.
 import { cleanName, fileToken, readToken, versionToken } from './names.js';
 import { HELD_CSP, PAGE_CSP, WORKER_CSP, editPage, messagePage, printCsp, printPage, sourcePage, startPage } from './pages.js';
 import { APPS, appForName, contractFor, rowFor } from './policy.js';
+import { turnOf } from './turns.js';
 import { PARCEL, unpack } from './wire.js';
 
 const zipped = promisify(gzip);
@@ -180,7 +181,8 @@ export function httpFor(office) {
     return send(res, 200, headers, body);
   };
 
-  const events = (req, res, desk) => {
+  /** `?once=1` is for a page that asks now and then: what is waiting for it, and no more. */
+  const events = (req, res, desk, query) => {
     const win = windowIn(desk, req);
     res.writeHead(200, { 'content-type': LINES, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-accel-buffering': 'no' });
     const line = (m) => {
@@ -197,6 +199,7 @@ export function httpFor(office) {
     });
     line({ event: 'online:ready' });
     desk.listen(win, stream);
+    if (query.get('once') === '1') res.end();
   };
 
   const row = (file) => ({ path: fileToken(file.id, file.name), app: appForName(file.name), name: file.name, size: file.size, modified: file.modified, readOnly: Boolean(file.readOnly) });
@@ -266,13 +269,29 @@ export function httpFor(office) {
 
   const call = async (req, res, desk, group, name) => {
     const win = windowIn(desk, req);
-    // Asked before the body is read: a call that is not offered costs nothing.
-    const offered = rowFor(group, name);
-    if (!offered || offered.by === 'page') refuse('desktop-only', DESKTOP_ONLY);
-    if (win.barred && ['new', 'open', 'recover', 'adopt'].includes(name)) refuse('forbidden', win.barred);
-    if (String(req.headers['content-type']) !== PARCEL) refuse('bad-request', 'The request could not be read.');
-    const payload = unpack(await reading(desk, req, limits.call));
-    send(res, 200, { 'content-type': PARCEL }, await desk.call(win, group, name, payload));
+    const { turn, heard } = turnOf(req);
+    win.turns.heard(heard);
+    // The page asks again when it never got the answer. It is given the first one: nothing is done twice.
+    const done = win.turns.answerTo(turn);
+    if (done) {
+      req.resume();
+      return send(res, 200, { 'content-type': PARCEL }, await done);
+    }
+    let run;
+    try {
+      // Asked before the body is read: a call that is not offered costs nothing.
+      const offered = rowFor(group, name);
+      if (!offered || offered.by === 'page') refuse('desktop-only', DESKTOP_ONLY);
+      if (win.barred && ['new', 'open', 'recover', 'adopt'].includes(name)) refuse('forbidden', win.barred);
+      if (String(req.headers['content-type']) !== PARCEL) refuse('bad-request', 'The request could not be read.');
+      const payload = unpack(await reading(desk, req, limits.call));
+      run = () => desk.call(win, group, name, payload);
+    } catch (err) {
+      // Half a request takes no turn: the page sends the whole of it again.
+      if (req.destroyed && !req.complete) throw err;
+      run = () => Promise.reject(err);
+    }
+    return send(res, 200, { 'content-type': PARCEL }, await win.turns.take(turn, run));
   };
 
   const answer = async (req, res, at, query) => {

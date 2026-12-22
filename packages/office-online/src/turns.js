@@ -1,0 +1,73 @@
+// The order a window's calls are done in.
+//
+// On the desktop a window's calls arrive as they were made. Over a network two
+// requests can overtake each other, and an answer can be lost after the work
+// was done; letters typed fast would land out of order, or twice. So a page
+// numbers its calls: each starts after the one before it has started, and one
+// asked again gets the answer it had. A call without a number is done as it
+// comes.
+
+import { refuse } from './errors.js';
+
+const WAIT_MS = 10000;
+const KEPT_MOST = 128;
+
+/** The number a request carries, and the last one whose answer the page has: `X-Office-Turn: 12 heard 9`. */
+export function turnOf(req) {
+  const said = req.headers['x-office-turn'];
+  if (said === undefined) return { turn: null, heard: 0 };
+  const m = /^(\d{1,12}) heard (\d{1,12})$/.exec(String(said));
+  if (!m || Number(m[1]) < 1) refuse('bad-request', 'The request could not be read.');
+  return { turn: Number(m[1]), heard: Number(m[2]) };
+}
+
+export class Turns {
+  constructor({ waitMs = WAIT_MS } = {}) {
+    this.waitMs = waitMs;
+    this.next = 1;
+    this.done = new Map(); // turn -> the promise of its answer
+    this.early = new Map(); // turn -> what to run when it comes up
+  }
+
+  /** The page has every answer up to this one: they need not be kept. */
+  heard(turn) {
+    for (const n of this.done.keys()) if (n <= turn) this.done.delete(n);
+  }
+
+  answerTo(turn) {
+    if (turn === null || turn >= this.next) return null;
+    return this.done.get(turn) || refuse('conflict', 'That was done, and its answer is no longer kept. Open the file again.');
+  }
+
+  /** `run` in its turn, and its answer. */
+  async take(turn, run) {
+    if (turn === null) return run();
+    if (turn > this.next) {
+      if (this.early.size >= KEPT_MOST) refuse('early', 'Something asked before this has not arrived.');
+      await new Promise((resolve, reject) => {
+        const late = setTimeout(() => {
+          this.early.delete(turn);
+          try { refuse('early', 'Something asked before this has not arrived.'); } catch (err) { reject(err); }
+        }, this.waitMs);
+        this.early.get(turn)?.();
+        this.early.set(turn, () => {
+          clearTimeout(late);
+          resolve();
+        });
+      });
+    }
+    // Asked twice at once: the first to get here did it.
+    const already = this.answerTo(turn);
+    if (already) return already;
+    // The run begins before the next in line is let go, so the order holds.
+    const answer = Promise.resolve().then(run);
+    answer.catch(() => {});
+    this.done.set(turn, answer);
+    if (this.done.size > KEPT_MOST) this.done.delete(this.done.keys().next().value);
+    this.next = turn + 1;
+    const after = this.early.get(this.next);
+    this.early.delete(this.next);
+    after?.();
+    return answer;
+  }
+}
