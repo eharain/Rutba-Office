@@ -13,7 +13,9 @@
 // safe, and its sender: that message always opens with it off, and so do
 // later ones from the sender that the mail server's own checks show came
 // from them (main/mail-safe.js). Turning it on again forgets the message.
-// Pictures from the web are not fetched for a safe sender.
+// A message that opens with Safety off fetches its pictures from the web, but
+// not a hidden one (pictures.js). One in Junk fetches none until "show" is
+// pressed.
 
 import React, { useState } from 'react';
 import { Dialog, Button, Icon, Spinner, formatBytes, basename, t } from '@rutba/office-ui';
