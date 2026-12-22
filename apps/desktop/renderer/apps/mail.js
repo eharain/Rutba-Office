@@ -3564,7 +3564,7 @@ const Row = React.memo(function Row({ thread, unified, where, threaded, selected
             {thread.pinned ? <Icon name="flag" size={12} /> : null}
             {thread.subject || t('mail.no-subject')}
           </div>
-          <div className="ml-preview">
+          <div className="ml-preview" dir="auto">
             {thread.hasAttachments ? <Icon name="attach" size={12} /> : null}
             {thread.preview}
           </div>
@@ -3624,7 +3624,7 @@ const Row = React.memo(function Row({ thread, unified, where, threaded, selected
                   <div className="ml-row-top">
                     <span className="ml-from">{displayName(m.from)}</span>
                   </div>
-                  <div className="ml-preview">{m.preview}</div>
+                  <div className="ml-preview" dir="auto">{m.preview}</div>
                 </div>
                 <div className="ml-row-side" role="gridcell">
                   <span className="ml-when">{formatWhen(m.date)}</span>
