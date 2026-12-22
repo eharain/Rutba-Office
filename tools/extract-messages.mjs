@@ -34,7 +34,7 @@ import { keyOf, hashOf } from '../packages/office-shell/src/electron/language-pa
 import { isKey, nameIn, scopeOf, spaceOf } from './label-keys.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const SOURCES = ['packages/office-ui/src', 'apps/desktop/renderer', 'packages/office-shell/src/electron'];
+export const SOURCES = ['packages/office-ui/src', 'apps/desktop/renderer', 'packages/office-shell/src/electron', 'packages/office-online/browser'];
 export const LABELS = 'packages/office-ui/src/catalogues/labels.json';
 export const KEYS_MODULE = 'packages/office-ui/src/catalogues/keys.js';
 export const LOCKER_KEYS_MODULE = 'apps/desktop/renderer/apps/locker-keys.js';

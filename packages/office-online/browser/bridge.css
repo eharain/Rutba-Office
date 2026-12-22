@@ -1,0 +1,43 @@
+/* What the online version draws itself: its dialogs, the lines across the top
+   of a window, and the page of files. The colours are the program's own. */
+.on-dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 48px); box-sizing: border-box; padding: 20px; border: 1px solid var(--line); border-radius: var(--r-4, 12px); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-3); font: 13px/1.45 var(--font); }
+.on-dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+.on-dialog.open { width: min(640px, calc(100vw - 32px)); }
+.on-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.on-dialog h2 { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.on-dialog p { margin: 0; }
+.on-detail { white-space: pre-wrap; color: var(--ink-2); }
+.on-said { color: var(--bad); }
+.on-said:empty { display: none; }
+.on-dim { color: var(--ink-2); font-size: 12px; }
+.on-gap { flex: 1; }
+.on-foot { display: flex; gap: 8px; align-items: center; }
+.on-field { display: grid; gap: 4px; }
+.on-input { box-sizing: border-box; min-width: 0; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-2, 6px); background: var(--surface); color: var(--ink); font: inherit; }
+.on-button { display: inline-flex; align-items: center; justify-content: center; padding: 6px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-2, 6px); background: var(--surface-2); color: var(--ink); font: inherit; text-decoration: none; cursor: pointer; }
+.on-button:hover { background: var(--hover); }
+.on-button.primary { border-color: var(--accent); background: var(--accent); color: var(--ink-on-accent); }
+.on-button.primary:hover { background: var(--accent-hover); }
+.on-button:disabled { opacity: 0.5; cursor: default; }
+.on-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: none; cursor: pointer; }
+.on-link:hover { text-decoration: underline; }
+:is(.on-button, .on-link, .on-input, .on-row, .on-x):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.on-list { min-height: 120px; max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-2, 6px); }
+.on-row { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--line-soft); background: none; color: var(--ink); font: inherit; text-align: start; }
+.on-row:hover { background: var(--hover); }
+.on-row[aria-selected='true'] { background: var(--selected); }
+.on-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); text-decoration: none; }
+a.on-name:hover { text-decoration: underline; }
+.on-none { padding: 24px 12px; color: var(--ink-2); text-align: center; }
+.on-mark { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; background: var(--ink-3); color: #fff; font-size: 11px; font-weight: 700; }
+.on-mark.word { background: #2b5fd9; }
+.on-mark.sheets { background: #1b7f4b; }
+.on-bars { position: fixed; z-index: 4000; top: 44px; left: 50%; transform: translateX(-50%); display: grid; gap: 6px; width: min(720px, calc(100vw - 24px)); pointer-events: none; }
+.on-bar { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; border: 1px solid var(--line-strong); border-inline-start: 4px solid var(--accent); border-radius: var(--r-2, 6px); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); font: 13px/1.4 var(--font); }
+.on-bar > span { flex: 1; min-width: 180px; overflow-wrap: anywhere; }
+.on-bar:is(.lease, .stopped, .gone, .barred) { border-inline-start-color: var(--bad); }
+.on-bar:is(.line, .sign-in, .kept) { border-inline-start-color: var(--warn); }
+.on-x { border: 0; background: none; color: var(--ink-2); font-size: 18px; line-height: 1; cursor: pointer; }
+/* Laid out at paper's width though nobody sees it, or a sheet would print as narrow as the frame. */
+.on-print { position: fixed; left: -10000px; top: 0; width: 1000px; height: 1000px; border: 0; }
+.on-stop { max-width: 480px; margin: 15vh auto; padding: 0 20px; color: var(--ink); font: 14px/1.5 var(--font); }

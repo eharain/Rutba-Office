@@ -1,0 +1,22 @@
+@import '@rutba/office-ui/theme.css';
+@import './bridge.css';
+/* The program's windows never scroll as a page; this one does. */
+html, body, #root { height: auto; min-height: 100%; overflow: visible; }
+body { margin: 0; background: var(--window); color: var(--ink); font: 14px/1.45 var(--font); user-select: text; }
+.on-start { max-width: 980px; margin: 0 auto; padding: 24px 20px 40px; }
+.on-start header, .on-start footer, .on-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.on-start h1 { margin: 0; font-size: 22px; }
+.on-start h2 { margin: 0; font-size: 15px; }
+.on-start section { margin-top: 26px; }
+.on-start .on-files { margin-top: 10px; border: 1px solid var(--line); border-radius: var(--r-3, 8px); background: var(--surface); overflow: hidden; }
+.on-start .on-files .on-row:last-child { border-bottom: 0; }
+.on-start .on-files + .on-foot { margin-top: 10px; }
+.on-dev { margin: 14px 0 0; padding: 6px 10px; border-radius: var(--r-2, 6px); background: var(--sunken); color: var(--ink-2); font-size: 12px; }
+.on-apps { display: flex; flex-wrap: wrap; gap: 12px; }
+.on-app { display: flex; align-items: center; gap: 12px; min-width: 240px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-3, 8px); background: var(--surface); }
+.on-app strong { flex: 1; }
+.on-start footer { margin-top: 30px; color: var(--ink-2); font-size: 12px; }
+@media (max-width: 620px) {
+  .on-row { flex-wrap: wrap; }
+  .on-row .on-name { flex-basis: calc(100% - 40px); }
+}

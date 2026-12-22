@@ -19,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const SOURCES = ['packages/office-ui/src', 'apps/desktop/renderer'];
+export const SOURCES = ['packages/office-ui/src', 'apps/desktop/renderer', 'packages/office-online/browser'];
 
 /** Files whose strings are not shown words: a worker's code, glyph tables, the catalogues themselves. */
 export const NOT_WORDS = new Set([

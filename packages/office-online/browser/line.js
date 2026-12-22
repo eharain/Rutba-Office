@@ -1,0 +1,180 @@
+// The page's line to the server: calls that arrive in order and are done
+// once, and the events the server sends back.
+//
+// A call is not given up because the network went: it is asked again under the
+// same number until it is answered, and the server gives the answer it had if
+// the work was already done (src/turns.js). Only a window the server no longer
+// knows ends the waiting.
+
+import { PARCEL, pack, unpack } from '../src/wire.js';
+
+const PAUSES = [300, 1000, 2000, 5000];
+/** Without a word this long, a ping's three times over, the line is taken for dead. */
+const SILENCE_MS = 45000;
+/** How often a page nobody is looking at asks what is new: well inside the time the server keeps a window. */
+const HIDDEN_MS = 20000;
+
+export class LineError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'OfficeError';
+    this.code = code;
+  }
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** What a refused request says, or a plain line when something between here and the server answered instead. */
+async function refusal(res) {
+  const said = await res.json().catch(() => null);
+  if (said?.error?.message) return new LineError(said.error.code, said.error.message);
+  return new LineError([502, 503, 504].includes(res.status) ? 'away' : 'failed', 'The server did not answer as it should.');
+}
+
+/** A plain request, asked once. `window` is the id of the window that asks, when there is one. */
+export async function ask(at, { body = null, json = null, raw = null, headers = {}, window: id = null, ...rest } = {}) {
+  const posted = body !== null || json !== null || raw !== null;
+  const res = await fetch(at, {
+    method: posted ? 'POST' : 'GET',
+    body: json !== null ? JSON.stringify(json) : raw ?? body,
+    headers: { 'X-Office-Request': '1', ...(id ? { 'X-Office-Window': id } : {}), ...(json !== null ? { 'Content-Type': 'application/json' } : {}), ...headers },
+    cache: 'no-store',
+    credentials: 'same-origin',
+    ...rest,
+  }).catch((err) => { throw err?.name === 'AbortError' ? err : new LineError('away', 'The server cannot be reached.'); });
+  if (!res.ok) throw await refusal(res);
+  return res;
+}
+
+export const askJson = async (at, how) => (await ask(at, how)).json();
+
+/** A file sent up. Answers `{ path, name }`. */
+export const sendFile = (file, { window: id = null, lent = false } = {}) => askJson(`api/upload${lent ? '?lent=1' : ''}`, { raw: file, window: id, headers: { 'X-Office-Name': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream' } });
+
+export class Line {
+  /** `said(event, data)` hears the server; `state('lost' | 'back' | 'gone', error)` hears about the line itself. */
+  constructor({ id, limits, said, state }) {
+    Object.assign(this, { id, limits, said, state });
+    this.turn = 0;
+    this.heard = 0;
+    this.answered = new Set();
+    this.lost = false;
+    this.gone = null;
+    this.reader = null;
+  }
+
+  #down() {
+    if (this.lost || this.gone) return;
+    this.lost = true;
+    this.state('lost');
+  }
+
+  #up() {
+    if (!this.lost) return;
+    this.lost = false;
+    this.state('back');
+  }
+
+  #over(err) {
+    if (this.gone) return;
+    this.gone = err;
+    this.state('gone', err);
+  }
+
+  #answer(turn) {
+    this.answered.add(turn);
+    while (this.answered.delete(this.heard + 1)) this.heard += 1;
+  }
+
+  async call(group, name, payload) {
+    const parcel = pack(payload ?? {});
+    // Said before it takes a number, so nothing waits for a call that was never sent.
+    if (parcel.length > this.limits.call) throw new LineError('too-large', `That is more than the ${Math.round(this.limits.call / 1048576)} MB that can be sent at once.`);
+    if (this.gone) throw this.gone;
+    const turn = ++this.turn;
+    for (let tries = 0; ; tries += 1) {
+      try {
+        const res = await ask(`api/call/${group}/${name}`, { body: parcel, window: this.id, headers: { 'Content-Type': PARCEL, 'X-Office-Turn': `${turn} heard ${this.heard}` } });
+        const bytes = await res.arrayBuffer().catch(() => { throw new LineError('away', 'The server cannot be reached.'); });
+        this.#up();
+        this.#answer(turn);
+        return unpack(new Uint8Array(bytes));
+      } catch (err) {
+        if (this.gone) throw this.gone;
+        if (err.code === 'window-gone') this.#over(err);
+        else if (err.code === 'away') this.#down();
+        if (err.code !== 'away' && err.code !== 'early') {
+          this.#answer(turn);
+          throw err;
+        }
+        await wait(PAUSES[Math.min(tries, PAUSES.length - 1)]);
+      }
+    }
+  }
+
+  /** Listens until the window is gone. A page out of sight asks now and then, for a browser holds few lines open at once. */
+  async listen() {
+    let tries = 0;
+    document.addEventListener('visibilitychange', () => this.reader?.abort());
+    while (!this.gone) {
+      const hidden = document.visibilityState === 'hidden';
+      try {
+        await this.#read(hidden, () => { tries = 0; });
+        if (hidden) await this.#pause(HIDDEN_MS);
+      } catch (err) {
+        if (err.code === 'window-gone') this.#over(err);
+        else if (err.name !== 'AbortError') {
+          if (err.code === 'sign-in') this.state('sign-in', err);
+          this.#down();
+          await wait(PAUSES[Math.min(tries, PAUSES.length - 1)]);
+          tries += 1;
+        }
+      }
+    }
+  }
+
+  #pause(ms) {
+    return new Promise((resolve) => {
+      const stop = new AbortController();
+      this.reader = stop;
+      const late = setTimeout(resolve, ms);
+      stop.signal.addEventListener('abort', () => { clearTimeout(late); resolve(); });
+    });
+  }
+
+  async #read(once, begun) {
+    const stop = new AbortController();
+    this.reader = stop;
+    let dead = null;
+    let quiet = false;
+    const alive = () => {
+      clearTimeout(dead);
+      dead = setTimeout(() => { quiet = true; stop.abort(); }, SILENCE_MS);
+    };
+    alive();
+    try {
+      const res = await ask(`api/events${once ? '?once=1' : ''}`, { window: this.id, signal: stop.signal });
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let rest = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        alive();
+        rest += value;
+        const lines = rest.split('\n');
+        rest = lines.pop();
+        for (const line of lines) {
+          if (!line) continue;
+          const { event, data } = JSON.parse(line);
+          if (event === 'online:ready') { begun(); this.#up(); } else if (event !== 'online:ping') this.said(event, data ?? {});
+        }
+      }
+      if (!once) throw new LineError('away', 'The server cannot be reached.');
+    } catch (err) {
+      if (err instanceof LineError || (err.name === 'AbortError' && !quiet)) throw err;
+      throw new LineError('away', 'The server cannot be reached.');
+    } finally {
+      clearTimeout(dead);
+    }
+  }
+}
