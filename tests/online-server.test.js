@@ -552,7 +552,7 @@ describe('the online server', { concurrency: 4 }, () => {
   test('the drive: folders, names, the trash, versions and room', async () => {
     const at = await start('drive', { total: 200_000 });
     const begin = (await ask(at, 'GET', '/api/start')).value;
-    assert.deepEqual(begin.drive, { find: true, shared: true, makeFolder: true, rename: true, move: true, trash: true, quota: true });
+    assert.deepEqual(begin.drive, { find: true, shared: true, makeFolder: true, rename: true, move: true, trash: true, quota: true, sharing: true });
     const top = begin.top.id;
     const folder = (await post(at, '/api/folder', { folder: top, name: 'Letters' })).value;
     assert.equal(folder.kind, 'folder');
@@ -679,7 +679,7 @@ describe('the online server', { concurrency: 4 }, () => {
   test('a storage without the rest has less on the page, and half a trash is refused', async () => {
     const only = ({ storage: { root, list: inside, named, stat, open, create, save, versions } }) => ({ storage: { root, list: inside, named, stat, open, create, save, versions } });
     const at = await start('plain', { over: only });
-    assert.deepEqual(Object.values((await ask(at, 'GET', '/api/start')).value.drive), Array(7).fill(false));
+    assert.deepEqual(Object.values((await ask(at, 'GET', '/api/start')).value.drive), Array(8).fill(false));
     for (const to of ['/api/space', '/api/files?in=trash', '/api/files?in=shared', '/api/files?q=x']) assert.equal((await ask(at, 'GET', to)).status, 404, to);
     assert.equal((await post(at, '/api/trash', { id: 'x' })).status, 404);
     await assert.rejects(createOnlineOffice({ ...at.settings, storage: { ...at.settings.storage, trash: async () => {} } }), /trash without the rest/);

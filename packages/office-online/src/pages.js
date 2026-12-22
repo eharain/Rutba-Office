@@ -51,10 +51,11 @@ ${body}
 </html>
 `;
 
-export const startPage = () => page({
+/** The page of files. `from` is where the program's files are, for a page that is not beside them. */
+export const startPage = (from = '') => page({
   title: 'Rutba Office',
-  head: '<link rel="stylesheet" href="online/start.css">',
-  body: '<div id="root"></div>\n<script type="module" src="online/start.js"></script>',
+  head: `<link rel="stylesheet" href="${from}online/start.css">`,
+  body: `<div id="root"></div>\n<script type="module" src="${from}online/start.js"></script>`,
 });
 
 /** One script: the bridge makes the window's shell, and then brings in the program. */

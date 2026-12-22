@@ -58,7 +58,7 @@ function open(made) {
   const back = () => (new URLSearchParams(window.location.search).has('file') ? [reload, files] : [files]);
 
   const heard = {
-    'online:lease-lost': ({ name }) => bar('lease', t('common.name-may-now', { name }), [], { closes: false }),
+    'online:lease-lost': ({ name, may }) => bar('lease', may === false ? t('common.may-no-longer', { name }) : t('common.name-may-now', { name }), [], { closes: false }),
     'online:engine-stopped': () => bar('stopped', t('common.document-closed-server'), back(), { closes: false }),
     'online:barred': ({ message }) => bar('barred', message, [files], { closes: false }),
     'online:allowed': () => unbar('barred'),

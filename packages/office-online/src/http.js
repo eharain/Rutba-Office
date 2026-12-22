@@ -15,6 +15,7 @@ import { DESKTOP_ONLY, NOT_THERE, OnlineError, STATUS, isKnown, refuse } from '.
 import { cleanName, extOf, fileToken, isId, readToken, versionToken } from './names.js';
 import { HELD_CSP, PAGE_CSP, WORKER_CSP, editPage, messagePage, printCsp, printPage, sourcePage, startPage } from './pages.js';
 import { APPS, appForName, contractFor, rowFor } from './policy.js';
+import { limiter } from './rate.js';
 import { turnOf } from './turns.js';
 import { PARCEL, unpack } from './wire.js';
 
@@ -35,6 +36,8 @@ const TYPES = {
 };
 /** What a file may hold that a page shows. Anything else is only ever a download. */
 const SHOWN = /^(image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml|x-icon|tiff)|font\/(ttf|otf|woff|woff2))$/;
+const JOIN = /^\/join\/([A-Za-z0-9_-]{1,100})$/;
+const DAY = 24 * 60 * 60 * 1000;
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 export const isLoopbackName = (host) => ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(String(host).toLowerCase());
 
@@ -66,6 +69,8 @@ export function programFiles(folders) {
 export function httpFor(office) {
   const { mount, limits } = office;
   const developing = office.identity.development === true;
+  /** Invitation links that were not good, by who tried them. */
+  const wrongLinks = limiter({ most: 20, ms: 10 * 60 * 1000 });
 
   const send = (res, status, headers, body = null) => {
     if (res.headersSent || res.destroyed) return res.destroy();
@@ -85,7 +90,7 @@ export function httpFor(office) {
   const sayError = (req, res, err, asPage) => {
     let known = err;
     if (!isKnown(err)) {
-      office.log(`${req.method} ${String(req.url).split('?')[0]}: ${err?.stack || err}`);
+      office.log(`${req.method} ${String(req.url).split('?')[0].replace(/(\/join\/).*/, '$1...')}: ${err?.stack || err}`);
       known = new OnlineError('failed', 'That did not work. Try again.');
     }
     const status = STATUS[known.code] || 500;
@@ -235,6 +240,26 @@ export function httpFor(office) {
     }
     return drive().root({ person });
   };
+  /** The same for sharing, which a page has whole or not at all. */
+  const sharing = () => (office.shares ? drive() : refuse('not-found', 'There is nothing here.'));
+  /** An invitation, by its secret. Somebody who keeps trying ones that are no good is stopped for a while. */
+  const invited = async (person, secret, call) => {
+    if (wrongLinks.full(person.id)) refuse('too-many', 'There were too many tries. Wait a few minutes and try again.');
+    try {
+      return await sharing()[call]({ person, secret: String(secret || '').slice(0, 100) });
+    } catch (err) {
+      if (err.code === 'not-found') wrongLinks.take(person.id);
+      throw err;
+    }
+  };
+  const sharingOf = async (person, id) => {
+    const { people, links } = await sharing().sharing({ person, id });
+    return {
+      people: people.map((p) => ({ id: p.id, name: p.name, may: p.may, at: p.at, from: p.from ? { id: p.from.id, name: p.from.name } : null })),
+      links: links.map((l) => ({ id: l.id, may: l.may, made: l.made, until: l.until })),
+    };
+  };
+  const mayIn = (v) => (v === 'view' || v === 'edit' ? v : refuse('bad-request', 'The request could not be read.'));
   const idIn = (v) => (isId(v) ? v : refuse('not-found', NOT_THERE));
   const nameIn = (v, fallback) => (typeof v === 'string' && v.trim() ? cleanName(v, fallback) : refuse('bad-request', 'Give it a name first.'));
 
@@ -252,7 +277,9 @@ export function httpFor(office) {
       const kept = await calls.doc.recoverable({ desk });
       const top = await drive().root({ person: desk.person });
       const offers = Object.fromEntries(['find', 'shared', 'makeFolder', 'rename', 'move', 'trash', 'quota'].map((name) => [name, Boolean(drive()[name])]));
-      json(res, { person: { name: desk.person.name }, apps, top: row(top), drive: offers, recovery: kept.map((k) => ({ ...k, app: Object.keys(APPS).find((a) => APPS[a].kind === k.kind) })), version: office.version, development: developing, limits: { file: limits.file } });
+      offers.sharing = office.shares;
+      const signOut = await office.part('identity').signOut?.({ req });
+      json(res, { person: { name: desk.person.name }, signOut: signOut ? String(signOut) : null, apps, top: row(top), drive: offers, recovery: kept.map((k) => ({ ...k, app: Object.keys(APPS).find((a) => APPS[a].kind === k.kind) })), version: office.version, development: developing, limits: { file: limits.file } });
     },
     '/api/files': async (req, res, desk, query) => {
       const { person } = desk;
@@ -282,6 +309,7 @@ export function httpFor(office) {
       const { used, total } = await has('quota')({ person: desk.person });
       json(res, { used, total: total ?? null });
     },
+    '/api/sharing': async (req, res, desk, query) => json(res, await sharingOf(desk.person, idIn(query.get('id')))),
     '/api/versions': async (req, res, desk, query) => {
       const { id, name } = readToken(query.get('file'), ['f']);
       const versions = await office.part('storage').versions({ person: desk.person, id });
@@ -361,6 +389,41 @@ export function httpFor(office) {
       await has('purge')({ person: desk.person, id: idIn(id) });
       json(res, {});
     },
+    '/api/share': async (req, res, desk) => {
+      const { person } = desk;
+      const { id, with: other, may } = await jsonOf(req);
+      // Only somebody who has accepted: an id that was guessed or kept from before says nothing and gives nothing.
+      if (!(await sharing().sharing({ person, id: idIn(id) })).people.some((p) => p.id === other && !p.from)) refuse('not-found', 'That person no longer has this.');
+      await sharing().share({ person, id, with: other, may: mayIn(may) });
+      json(res, await sharingOf(person, id));
+    },
+    '/api/unshare': async (req, res, desk) => {
+      const { id, with: other } = await jsonOf(req);
+      await sharing().unshare({ person: desk.person, id: idIn(id), with: String(other) });
+      json(res, await sharingOf(desk.person, id));
+    },
+    '/api/leave': async (req, res, desk) => {
+      const { id } = await jsonOf(req);
+      await sharing().leave({ person: desk.person, id: idIn(id) });
+      json(res, {});
+    },
+    '/api/invite': async (req, res, desk) => {
+      const { person } = desk;
+      const { id, may, days } = await jsonOf(req);
+      if (!Number.isInteger(days) || days < 1 || days > 90) refuse('bad-request', 'An invitation is good for 1 to 90 days.');
+      const link = await sharing().invite({ person, id: idIn(id), may: mayIn(may), until: Date.now() + days * DAY });
+      json(res, { link: `${ours(req)}${mount}/join/${link.secret}`, id: link.id, ...await sharingOf(person, id) });
+    },
+    '/api/withdraw': async (req, res, desk) => {
+      const { id, link } = await jsonOf(req);
+      await sharing().withdraw({ person: desk.person, id: idIn(id), link: String(link) });
+      json(res, await sharingOf(desk.person, id));
+    },
+    '/api/invitation': async (req, res, desk) => {
+      const { name, kind, may, until, owner, id = null } = await invited(desk.person, (await jsonOf(req)).secret, 'invitation');
+      json(res, { name, kind, may, until, owner, id });
+    },
+    '/api/accept': async (req, res, desk) => json(res, row(await invited(desk.person, (await jsonOf(req)).secret, 'accept'))),
     '/api/version': async (req, res, desk) => {
       const { file } = await jsonOf(req);
       json(res, row(await makeNewest(desk, file)));
@@ -410,14 +473,15 @@ export function httpFor(office) {
     const { method } = req;
     if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') refuse('bad-request', 'The server does not take this kind of request.');
     if (method !== 'POST') {
-      if (at === '/' || at === '/edit') {
+      const joins = office.shares && JOIN.test(at);
+      if (at === '/' || at === '/edit' || joins) {
         const person = await personOf(req, res);
         if (!person) {
           const to = await office.part('identity').signIn?.({ req });
           if (to) return send(res, 303, { location: String(to) });
           refuse('sign-in', 'Sign in to use Rutba Office here.');
         }
-        return html(res, at === '/' ? startPage() : editPage());
+        return html(res, at === '/edit' ? editPage() : startPage(joins ? `${mount}/` : ''));
       }
       if (at === '/source') return html(res, sourcePage(office));
       if (office.files.has(at.slice(1))) {

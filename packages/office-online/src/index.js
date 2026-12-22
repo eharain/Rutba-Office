@@ -30,7 +30,8 @@ const PARTS = {
 };
 /** What a part may have. A page offers only what is there. */
 const TRASH = ['trash', 'trashed', 'restore', 'purge'];
-const MORE = { identity: ['signIn'], storage: ['find', 'shared', 'makeFolder', 'rename', 'move', 'quota', ...TRASH] };
+const SHARING = ['sharing', 'share', 'unshare', 'leave', 'invite', 'withdraw', 'invitation', 'accept'];
+const MORE = { identity: ['signIn', 'signOut'], storage: ['find', 'shared', 'makeFolder', 'rename', 'move', 'quota', ...TRASH, ...SHARING] };
 /** What a host may throw for a person to read. Anything else is the host's own business, and is logged. */
 const SAID = new Set(['not-found', 'forbidden', 'conflict', 'exists', 'lease-lost', 'too-large', 'full', 'unavailable']);
 const WORDS = {
@@ -52,6 +53,8 @@ export async function createOnlineOffice({
   }
   const thrown = TRASH.filter((call) => typeof storage[call] === 'function');
   if (thrown.length && thrown.length < TRASH.length) throw new Error(`The storage part has ${thrown.join(' and ')} without the rest of the trash: ${TRASH.join(', ')}.`);
+  // A host may share in a way of its own, so some of these without the others is no fault: there is just no sharing screen.
+  const shares = SHARING.every((call) => typeof storage[call] === 'function');
   if (!identity.development && !origin) throw new Error('origin must be given: it is the only site requests may come from.');
   if (!/^https?:\/\//.test(source)) throw new Error('source must be a web address.');
   fs.mkdirSync(data, { recursive: true, mode: 0o700 });
@@ -87,6 +90,7 @@ export async function createOnlineOffice({
     version: JSON.parse(fs.readFileSync(path.join(ROOT, 'apps/desktop/package.json'), 'utf8')).version,
     files: programFiles([{ folder: program, at: '' }, { folder: browser, at: 'online/' }]),
     closing: false,
+    shares,
     settings: wrapped.settings,
     part: (name) => wrapped[name],
     mayStart() {
@@ -132,10 +136,13 @@ export async function createOnlineOffice({
     limits,
     /** Everybody at work here now: for tests, and never for a page. */
     desks: () => [...desks.values()],
-    /** A server of its own. Without the host's identity part it only ever listens to this computer. */
-    async listen({ port = 8790, host = '127.0.0.1' } = {}) {
+    /**
+     * A server of its own. Without the host's identity part it only ever listens to this computer. `before(req, res)`
+     * is asked first, and answers true for an address it has seen to itself: the sign-in's.
+     */
+    async listen({ port = 8790, host = '127.0.0.1', before = null } = {}) {
       if (identity.development && !isLoopbackName(host)) throw new Error('This server has no sign-in, so it listens on 127.0.0.1 only. To listen elsewhere, give it an identity part (docs/ONLINE.md).');
-      const server = http.createServer({ requestTimeout: 5 * 60 * 1000, headersTimeout: 20 * 1000, maxHeaderSize: 16 * 1024 }, handle);
+      const server = http.createServer({ requestTimeout: 5 * 60 * 1000, headersTimeout: 20 * 1000, maxHeaderSize: 16 * 1024 }, before ? async (req, res) => { if (!(await before(req, res))) await handle(req, res); } : handle);
       server.maxConnections = 2000;
       await new Promise((resolve, reject) => {
         server.once('error', reject);

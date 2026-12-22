@@ -7,6 +7,11 @@ import { folderDialog, messageDialog, nameDialog, newFolder } from './dialogs.js
 import { bar, dialog, h, mark, menu, size, when } from './dom.js';
 import { about, driveList, searchBox } from './drive.js';
 import { askJson, sendFile } from './line.js';
+import { invitation, leaving, sharing } from './sharing.js';
+
+// An invitation is taken out of the address at once, so that it is in nobody's view, and kept with the page until it is answered.
+const joined = /\/join\/([\w-]+)$/.exec(window.location.pathname);
+if (joined) window.history.replaceState({ join: joined[1] }, '', '../');
 
 const root = document.getElementById('root');
 const dark = window.matchMedia('(prefers-color-scheme: dark)');
@@ -34,7 +39,7 @@ const versions = async (f, changed) => {
     body: (done) => [
       h('div', { class: 'on-list' }, said.versions.map((v) => h('div', { class: 'on-row' },
         v.current ? h('span', { class: 'on-name' }, when(v.at)) : h('a', { class: 'on-name', href: edit(f.app, { file: v.path }), target: '_blank' }, when(v.at)),
-        h('span', { class: 'on-dim' }, v.current ? t('common.now') : v.by?.name || v.by || ''),
+        h('span', { class: 'on-dim' }, v.current ? t('common.now') : v.by || ''),
         h('span', { class: 'on-dim' }, size(v.size)),
         v.current || f.may === 'view' ? null : h('button', { type: 'button', class: 'on-link', onClick: () => post('version', { file: v.path }).then(() => { done(null); changed(); }, (err) => { refused.textContent = err.message; }) }, t('common.make-newest')),
         h('a', { class: 'on-link', href: download(v.path), download: '' }, t('common.download'))))),
@@ -52,14 +57,20 @@ function page(start) {
 
   /** What can be done with a file or folder, as far as this drive and this person's rights to it go. */
   const actions = (f) => {
-    if (f.may === 'view' || f.id === top.id) return [];
+    if (f.id === top.id) return [];
+    const mine = drive.sharing && f.may === 'own' && [t('common.share-2'), () => sharing(f).then(again)];
+    // What is in a shared folder is left with the folder. The list of what is shared has the things themselves.
+    const leave = drive.sharing && f.may !== 'own' && view.place.in === 'shared' && [t('common.leave'), () => leaving(f).then((done) => done && again(), failed)];
+    if (f.may === 'view') return [leave].filter(Boolean);
     return [
+      mine,
       drive.rename && [t('common.rename-2'), () => {
         const ending = f.kind === 'folder' ? '' : /\.[^.]+$/.exec(f.name)?.[0] || '';
         return nameDialog({ title: t('common.rename'), value: f.name.slice(0, f.name.length - ending.length), action: t('common.rename'), run: (name) => post('rename', { id: f.id, name: name + ending }) }).then((done) => done && again());
       }],
       drive.move && !f.shared && [t('common.move-2'), () => folderDialog({ title: t('common.move-name', { name: f.name }), not: f.id, run: (to) => post('move', { id: f.id, folder: to.id }) }).then((done) => done && again())],
       drive.trash && !f.shared && [t('pictures.move-to-trash'), () => act('trash', { id: f.id })],
+      leave,
     ].filter(Boolean);
   };
 
@@ -91,7 +102,7 @@ function page(start) {
       return h('div', { class: 'on-row', 'data-id': f.id, 'data-path': f.path }, mark(f.kind === 'folder' ? 'folder' : f.app),
         at && !trashed ? h('a', { class: 'on-name', href: at, target: f.kind === 'folder' ? undefined : '_blank' }, f.name) : h('span', { class: 'on-name' }, f.name),
         h('span', { class: 'on-dim' }, f.may === 'view' ? t('common.read-only-2') : ''),
-        f.shared && f.owner?.name ? h('span', { class: 'on-dim' }, f.owner.name) : null,
+        f.shared ? h('span', { class: 'on-dim' }, f.may !== 'own' && f.owner ? f.owner : t('common.shared')) : null,
         h('span', { class: 'on-dim' }, when(f.at || f.modified)), h('span', { class: 'on-dim' }, f.kind === 'folder' ? t('common.folder') : size(f.size)),
         trashed ? [
           h('button', { type: 'button', class: 'on-link', onClick: () => act('restore', { id: f.id }) }, t('ui.restore')),
@@ -149,8 +160,13 @@ function page(start) {
     return row;
   })));
 
+  const signOut = async () => {
+    try { window.location.assign((await askJson(start.signOut, { json: {} })).go); } catch (err) { failed(err); }
+  };
+
   root.replaceChildren(h('main', { class: 'on-start' },
-    h('header', {}, h('h1', {}, 'Rutba Office'), h('span', { class: 'on-gap' }), h('span', { class: 'on-dim' }, start.person.name || '')),
+    h('header', {}, h('h1', {}, 'Rutba Office'), h('span', { class: 'on-gap' }), h('span', { class: 'on-dim on-person' }, start.person.name || ''),
+      start.signOut ? h('button', { type: 'button', class: 'on-link', onClick: signOut }, t('common.sign-out')) : null),
     start.development ? h('p', { class: 'on-dev' }, t('common.development-server-no')) : null,
     h('section', { class: 'on-apps' }, start.apps.map((a) => h('div', { class: `on-app ${a.id}` }, mark(a.id), h('strong', {}, a.name),
       a.may ? h('a', { class: 'on-button primary', 'data-app': a.id, href: edit(a.id), target: '_blank' }, t('common.new')) : h('span', { class: 'on-dim' }, a.message || t('common.not-available'))))),
@@ -159,6 +175,13 @@ function page(start) {
     h('footer', {}, h('span', {}, t('common.rutba-office-version', { version: start.version })), h('a', { class: 'on-link', href: 'source' }, t('common.source-code-licence')))));
   view.go(placeNow());
   space();
+  const { join } = window.history.state || {};
+  if (join && drive.sharing) {
+    invitation(join).then((got) => {
+      window.history.replaceState(null, '', window.location.href);
+      if (got) window.location.hash = got.kind === 'folder' ? hashOf({ folder: got.id }) : hashOf({ in: 'shared' });
+    });
+  }
   // Another tab may have saved, or closed with work not saved.
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !document.querySelector('.on-dialog, .on-menu')) again(); });
 }

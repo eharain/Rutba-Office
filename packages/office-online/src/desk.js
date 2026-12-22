@@ -338,10 +338,20 @@ export class Desk {
     if (!lease.lost) this.office.part('leases').release({ person: this.person, id: entry.id, lease: lease.lease }).catch(() => {});
   }
 
-  loseLease(entry) {
+  /** `may` is false when it is known that the person may no longer change the file, and not only that somebody else could. */
+  loseLease(entry, may = null) {
     if (!entry.lease || entry.lease.lost) return;
     entry.lease.lost = true;
-    for (const doc of this.docs.values()) if (doc.entry === entry && doc.win) this.tell(doc.win, 'online:lease-lost', { id: doc.id, name: entry.name });
+    for (const doc of this.docs.values()) if (doc.entry === entry && doc.win) this.tell(doc.win, 'online:lease-lost', { id: doc.id, name: entry.name, may });
+  }
+
+  /** Whether the person may still change a file they no longer hold: null when that cannot be told now. */
+  async mayStill(entry) {
+    try {
+      return (await this.office.part('storage').stat({ person: this.person, id: entry.id })).may !== 'view';
+    } catch (err) {
+      return err.code === 'not-found' || err.code === 'forbidden' ? false : null;
+    }
   }
 
   async #renew(entry, now) {
@@ -350,7 +360,7 @@ export class Desk {
     try {
       const got = await this.office.part('leases').renew({ person: this.person, id: entry.id, lease: lease.lease });
       if (entry.lease !== lease) return;
-      if (!got) this.loseLease(entry);
+      if (!got) this.loseLease(entry, await this.mayStill(entry));
       else Object.assign(lease, { until: got.until, renewAt: Date.now() + (got.until - Date.now()) / 3 });
     } catch {
       /* no answer is not a no: asked again until the lease runs out */
@@ -403,6 +413,7 @@ export class Desk {
         this.scratch.write();
       } catch (err) {
         if (err?.code === 'lease-lost') this.loseLease(entry);
+        if (err?.code === 'forbidden' || err?.code === 'not-found') this.loseLease(entry, false);
         throw err;
       }
       return file;

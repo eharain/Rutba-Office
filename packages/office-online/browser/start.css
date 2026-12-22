@@ -31,3 +31,13 @@ body { margin: 0; background: var(--window); color: var(--ink); font: 14px/1.45 
   .on-row { flex-wrap: wrap; }
   .on-row .on-name { flex-basis: calc(100% - 40px); }
 }
+.on-person { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.on-sign { max-width: 460px; padding-top: 12vh; }
+.on-sign p { margin: 12px 0; }
+.on-go { display: inline-block; padding: 8px 16px; border: 1px solid var(--line); border-radius: var(--r-2, 6px); background: var(--surface); color: var(--ink); text-decoration: none; }
+.on-go.primary { border-color: var(--accent); background: var(--accent); color: var(--accent-ink, #fff); }
+.on-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.on-invite { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.on-invite select, .on-who select, .on-link-made input { padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-2, 6px); background: var(--surface); color: var(--ink); font: inherit; }
+.on-link-made { display: flex; gap: 8px; margin-top: 10px; }
+.on-link-made input { flex: 1; min-width: 0; }
