@@ -1385,14 +1385,28 @@ function MailWindow({ app, shell, opened = null }) {
     [accountId, accounts, shell, toast, refreshList, dropRows]
   );
 
+  // Undo takes a message into Drafts and opens it from there, so it is in a
+  // folder whatever is then done with the form (B157). A form being written
+  // at that moment is kept first.
   const unsend = useCallback(
     async (id) => {
-      const item = await shell.mail.unsend({ id });
+      let item;
+      try {
+        item = await shell.mail.unsend({ id, toDrafts: true });
+      } catch (err) {
+        // It could not be saved: into the form all the same, marked as not saved.
+        toast(err.message, { tone: 'bad', ms: 7000 });
+        item = await shell.mail.unsend({ id });
+      }
       setOutbox(await shell.mail.outbox());
-      if (item?.sending) toast(t('mail.message-being-sent'), { tone: 'bad', ms: 7000 });
-      else if (item) openForm({ ...item.draft, accountId: item.accountId });
+      if (item?.sending) return toast(t('mail.message-being-sent'), { tone: 'bad', ms: 7000 });
+      if (!item) return undefined;
+      refreshList();
+      if ((await leaveFormRef.current?.()) === false) return undefined;
+      const replaces = item.saved ? { accountId: item.accountId, folder: item.saved.folder, id: item.saved.id } : null;
+      return openForm({ ...item.draft, accountId: item.accountId, replaces, unsaved: !replaces });
     },
-    [shell, toast]
+    [shell, toast, refreshList, openForm]
   );
 
   /** Send now: take it off the schedule and hand it to SMTP immediately. */

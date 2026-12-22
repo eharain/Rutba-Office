@@ -6,6 +6,10 @@
 // buttons are on in the reading pane and in a window of the draft's own, and
 // one switched off is still off when the draft is opened again.
 //
+// A message taken back with Undo is in Drafts from that moment: closing the
+// form or clicking another message leaves it there, and a form being written
+// when Undo is pressed is kept too.
+//
 // An account and certificates are made for the check and taken away at the
 // end. Run alone with RUTBA_VERIFY_ONLY=mail-kept.
 
@@ -125,6 +129,113 @@ export async function verifyMailKept(h) {
     check('mail kept: in a window of its own the draft has the same buttons on',
       inOwn?.sign?.on === true && inOwn?.encrypt?.on === false && inOwn?.said === '', JSON.stringify(inOwn));
 
+    /* Undo: the message taken back is in Drafts. */
+
+    await js(`window.rutbaOffice.store.set({ key: 'mail.undoSeconds', value: 600 }).then(() => 1)`);
+    const box = (name) => `(${name === 'Subject'} && document.querySelector('.ml-compose input.ml-draft-subject')) || [...document.querySelectorAll('.ml-compose .rw-field')].find((f) => f.querySelector('label')?.textContent === ${JSON.stringify(name)})?.querySelector('input')`;
+    const put = (name, value) => js(`(() => { const n = ${box(name)}; if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, ${JSON.stringify(value)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    const type = (words) => js(`(() => { const el = document.querySelector('.ml-compose .ml-rich'); if (!el) return 0; el.focus(); document.execCommand('insertText', false, ${JSON.stringify(words)}); return 1; })()`);
+    const subjectIs = (subject) => seen(`(${box('Subject')})?.value === ${JSON.stringify(subject)}`, `the form for "${subject}"`);
+    const write = async (subject, words) => {
+      await js(`((list) => list.find((b) => ${labelKeyed('New message', { tip: true, start: true })}(b) && b.offsetParent) || list.find((b) => b.offsetParent && (b.title || '').startsWith('New message')) || document.querySelector('.ml-side button'))([...document.querySelectorAll('button')])?.click(), 1`);
+      if (!(await seen(`Boolean(document.querySelector('.ml-compose .ml-rich')) && (${box('Subject')})?.value === ''`, 'an empty form'))) throw new Error('no empty form to write in');
+      await wait(300);
+      await put('To', 'amina@northwind.example');
+      await put('Subject', subject);
+      await type(words);
+      await wait(300);
+    };
+    // Every account's drafts whose subject says so: a new message goes from the account that sends.
+    const draftsOf = async (words) => {
+      const found = [];
+      for (const a of await mail('accounts')) {
+        const { rows } = await mail('messages', { accountId: a.id, folder: 'Drafts', query: '', limit: 200 });
+        for (const r of rows.filter((m) => (m.subject || '').includes(words))) found.push({ accountId: a.id, folder: 'Drafts', id: r.id });
+      }
+      return found;
+    };
+    // What is held under a subject: the drafts, with their words, and what waits to go.
+    const held = async (subject) => {
+      const rows = await draftsOf(subject);
+      const texts = [];
+      for (const where of rows) texts.push((await mail('message', where))?.text || '');
+      return { drafts: rows.length, waiting: (await mail('outbox')).filter((i) => i.draft?.subject === subject).length, texts };
+    };
+    const sendThenUndo = async (subject) => {
+      await sendButton();
+      if (!(await seen(`Boolean(document.querySelector('.ml-outbox button')) && !document.querySelector('.ml-compose')`, `"${subject}" waiting to go`))) throw new Error('nothing waits to go: ' + subject);
+      await press('.ml-outbox button');
+      await subjectIs(subject);
+      await wait(600);
+    };
+    const inDrafts = (h, words) => h.drafts === 1 && h.waiting === 0 && h.texts[0].includes(words);
+
+    await chooseAccount();
+    await wait(300);
+    await openFolder('Drafts');
+    await wait(400);
+
+    const closed = `Kept undone closed ${stamp}`;
+    await write(closed, 'Written once, then taken back.');
+    await sendThenUndo(closed);
+    await press('.ml-compose-close');
+    await wait(900);
+    const one = await held(closed);
+    check('mail kept: a new message taken back with Undo and closed is in Drafts', inDrafts(one, 'taken back'), JSON.stringify(one));
+
+    const away = `Kept undone away ${stamp}`;
+    await write(away, 'Taken back, then left for another message.');
+    await sendThenUndo(away);
+    await openFolder('Drafts');
+    await wait(400);
+    await openRow(sealed);
+    await subjectIs(sealed);
+    await wait(900);
+    const two = await held(away);
+    check('mail kept: one taken back and left for another message is in Drafts', inDrafts(two, 'another message'), JSON.stringify(two));
+    await press('.ml-compose-close');
+    await wait(400);
+
+    const fromDraft = `Kept undone draft ${stamp}`;
+    await save({ to: 'amina@northwind.example', subject: fromDraft, text: 'A draft, sent and taken back.' });
+    await reload();
+    await toDraft(fromDraft);
+    await subjectIs(fromDraft);
+    await sendThenUndo(fromDraft);
+    await type('Changed after Undo. ');
+    await wait(300);
+    await press('.ml-compose-close');
+    await wait(900);
+    const three = await held(fromDraft);
+    check('mail kept: a draft taken back is in Drafts once, with what was changed afterwards',
+      inDrafts(three, 'Changed after Undo.'), JSON.stringify(three));
+
+    const untouched = `Kept undone untouched ${stamp}`;
+    await save({ to: 'amina@northwind.example', subject: untouched, text: 'A draft, sent, taken back and left alone.' });
+    await reload();
+    await toDraft(untouched);
+    await subjectIs(untouched);
+    await sendThenUndo(untouched);
+    await press('.ml-compose-close');
+    await wait(900);
+    const alone3 = await held(untouched);
+    check('mail kept: a draft taken back and closed as it was is still in Drafts, once', inDrafts(alone3, 'left alone'), JSON.stringify(alone3));
+
+    const first = `Kept undone first ${stamp}`;
+    const second = `Kept being written ${stamp}`;
+    await write(first, 'Sent, to be taken back while another is written.');
+    await sendButton();
+    await seen(`Boolean(document.querySelector('.ml-outbox button')) && !document.querySelector('.ml-compose')`, 'the first waiting');
+    await write(second, 'Still being written when Undo is pressed.');
+    await press('.ml-outbox button');
+    await subjectIs(first);
+    await wait(900);
+    const four = { first: await held(first), second: await held(second) };
+    check('mail kept: Undo pressed while another message is being written keeps both',
+      inDrafts(four.first, 'taken back') && inDrafts(four.second, 'Still being written'), JSON.stringify(four));
+    await press('.ml-compose-close');
+    await wait(400);
+
     const complaints = (await errorsIn(win)).filter(Boolean);
     check('mail kept: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');
   } catch (err) {
@@ -133,6 +244,17 @@ export async function verifyMailKept(h) {
     try {
       if (js) {
         await js(`window.rutbaOffice.store.set({ key: 'mail.undoSeconds', value: ${JSON.stringify(undo ?? 8)} }).then(() => 1)`).catch(() => {});
+        // What the check left waiting or in another account's Drafts goes with it.
+        await js(`(async () => {
+          const mail = window.rutbaOffice.mail;
+          for (const i of (await mail.outbox()).filter((o) => (o.draft?.subject || '').includes('${stamp}'))) await mail.unsend({ id: i.id });
+          for (const a of await mail.accounts()) {
+            const { rows } = await mail.messages({ accountId: a.id, folder: 'Drafts', query: '', limit: 200 });
+            const ids = rows.filter((m) => (m.subject || '').includes('${stamp}')).map((m) => m.id);
+            if (ids.length) await mail.delete({ accountId: a.id, folder: 'Drafts', ids });
+          }
+          return 1;
+        })()`).catch(() => {});
         if (thumbprint) await js(`window.rutbaOffice.mail.removeIdentity({ thumbprint: ${JSON.stringify(thumbprint)} })`).catch(() => {});
         if (accountId) await js(`window.rutbaOffice.mail.removeAccount({ id: ${JSON.stringify(accountId)}, keepMail: false })`).catch(() => {});
       }

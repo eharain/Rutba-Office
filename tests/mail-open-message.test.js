@@ -233,7 +233,7 @@ test('a new form over one Read Aloud keeps out of sight keeps that one in Drafts
 test('Reply, Reply all, Forward, New message, a message taken back and a mailto link each open through openForm', () => {
   assert.match(bodyOf('reply'), /\n      openForm\(\{\n        to: to\.join\(', '\),/, 'reply and reply all');
   assert.match(bodyOf('forward'), /\n    openForm\(\{\n      to: '',\n      subject: \/\^fwd:\/i/, 'forward');
-  assert.match(bodyOf('unsend'), /else if \(item\) openForm\(\{ \.\.\.item\.draft, accountId: item\.accountId \}\);/, 'unsend');
+  assert.match(bodyOf('unsend'), /openForm\(\{ \.\.\.item\.draft, accountId: item\.accountId, replaces, unsaved: !replaces \}\);/, 'unsend');
   assert.match(bodyOf('writeToLink'), /openForm\(\{ to: f\.to, cc: f\.cc, bcc: f\.bcc, subject: f\.subject, text: f\.text \}\);/, 'mailto');
   assert.match(src, /key: 'Mod\+N',\n\s*run: \(\) => \{\n\s*const fromId = newMailFrom;\n\s*openForm\(\{/, 'New message');
   for (const name of ['reply', 'forward', 'unsend', 'writeToLink']) assert.ok(!/setCompose\(\{/.test(bodyOf(name)), `${name} does not go round openForm`);

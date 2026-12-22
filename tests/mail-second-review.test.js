@@ -229,3 +229,33 @@ test('mail written out carries the mark of a file from the internet', { skip: pr
   assert.match(one, /\.eml$/);
   assert.match(fs.readFileSync(path.join(folder, `${one}:Zone.Identifier`), 'utf8'), /ZoneId=3/);
 });
+
+test('taken back into Drafts: it says where the draft is, and the message does not go while it is being saved', async () => {
+  const f = fixture();
+  const item = f.service.queue({ accountId: f.account.id, draft: { to: 'a@b.com', subject: 'Undone', text: 'The words' }, holdSeconds: 8 });
+  const save = f.service.saveDraft;
+  let go;
+  const gate = new Promise((r) => { go = r; });
+  f.service.saveDraft = async (given) => { await gate; return save(given); };
+  const back = f.service.unsend({ id: item.id, toDrafts: true });
+  // The hold runs out while the draft is still being written.
+  f.clock.at += 60_000;
+  await f.service.pumpOutbox();
+  assert.equal(f.sent.length, 0, 'not sent while it is being taken back');
+  go();
+  const { saved } = await back;
+  assert.equal(f.service.message({ accountId: f.account.id, folder: saved.folder, id: saved.id }).subject, 'Undone');
+  assert.equal(f.service.outbox().length, 0);
+  assert.equal(f.sent.length, 0);
+});
+
+test('taken back into Drafts: if saving fails once the hold has run out, there is still time to take it back another way', async () => {
+  const f = fixture();
+  const item = f.service.queue({ accountId: f.account.id, draft: { to: 'a@b.com', subject: 'Undone', text: 'The words' }, holdSeconds: 8 });
+  f.service.saveDraft = async () => { f.clock.at += 60_000; throw new Error('disk full'); };
+  await assert.rejects(f.service.unsend({ id: item.id, toDrafts: true }), /disk full/);
+  await f.service.pumpOutbox();
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.service.outbox()[0].held, undefined, 'it waits as it did');
+  assert.equal(f.service.unsend({ id: item.id }).draft.text, 'The words');
+});

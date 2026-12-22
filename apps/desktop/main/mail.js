@@ -2291,7 +2291,20 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
         return { ...item, draft };
       };
       if (!toDrafts) return release();
-      return service.saveDraft({ accountId: item.accountId, draft }).then(release);
+      // Held while it is saved, so that it cannot go in the meantime. If it
+      // cannot be saved it waits as before, and for a few seconds at least.
+      const mark = (change) => stores.settings.set('mail.outbox', stores.settings.get('mail.outbox', []).map((o) => (o.id === id ? { ...o, ...change } : o)));
+      mark({ held: true });
+      return Promise.resolve()
+        .then(() => service.saveDraft({ accountId: item.accountId, draft }))
+        .then(
+          (saved) => ({ ...release(), saved }),
+          (err) => {
+            mark({ held: item.held, at: new Date(Math.max(Date.parse(item.at), now() + 5000)).toISOString() });
+            pumpOutbox().catch(() => {});
+            throw err;
+          }
+        );
     },
 
     /**
