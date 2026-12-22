@@ -668,6 +668,21 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
     if (change) mailSync.kick(accountId);
   }
 
+  // Where a saved draft went when it was saved again, this run: a form still
+  // holding the place it had replaces the draft as it is now, never adds a
+  // second one.
+  const draftsMoved = new Map();
+  const placeKey = (p) => JSON.stringify([p.accountId, p.folder, p.id]);
+  const draftNow = (place) => {
+    let at = place;
+    const seen = new Set();
+    while (!store.get(at.accountId, at.folder, at.id) && draftsMoved.has(placeKey(at)) && !seen.has(placeKey(at))) {
+      seen.add(placeKey(at));
+      at = draftsMoved.get(placeKey(at));
+    }
+    return at;
+  };
+
   /** The rules' changes, made as the window's are: at the server too. */
   const ruleActs = (accountId) => ({
     flags: (folder, ids, patch) => markMessages(accountId, folder, ids, patch),
@@ -2102,6 +2117,8 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       const trash = toTrash ? folderFor(accountId, 'trash') : null;
       if (trash && trash !== folder) return { deleted: service.move({ accountId, folder, ids, to: trash }).moved, trash };
       expungeMessages(accountId, folder, ids || []);
+      // A draft sent or deleted from a window of its own leaves the list in the other one.
+      if (/(^|[/.])drafts$/i.test(String(folder || '')) || folderFor(accountId, 'drafts') === folder) broadcast?.('mail:new', { accountId, folder, count: 0 });
       return { deleted: (ids || []).length };
     },
 
@@ -2253,7 +2270,7 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       // The form's Bcc as it was typed, beside the message.
       if (draft.bcc) message.draftBcc = String(draft.bcc);
       const id = messageKey(message);
-      const from = replaces?.id ? { accountId: replaces.accountId || accountId, folder: replaces.folder, id: replaces.id } : null;
+      const from = replaces?.id ? draftNow({ accountId: replaces.accountId || accountId, folder: replaces.folder, id: replaces.id }) : null;
       const other = from && !(from.id === id && from.folder === folder && from.accountId === accountId) ? from : null;
       // The server's part goes on the line before the store is touched, with the draft it takes the place of.
       let change = null;
@@ -2272,6 +2289,9 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
         else expungeMessages(other.accountId, other.folder, [other.id]);
       }
       if (change) mailSync.kick(accountId);
+      if (other) draftsMoved.set(placeKey(other), { accountId, folder, id });
+      // Saved from a window of its own, the list in the other window says so too.
+      broadcast?.('mail:new', { accountId, folder, count: 0 });
       return { id, folder };
     },
 

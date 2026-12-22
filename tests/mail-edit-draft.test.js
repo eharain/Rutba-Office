@@ -49,7 +49,7 @@ const phoneReply = [
   '--b1--', '',
 ].join('\r\n');
 
-async function setUp() {
+async function setUp({ broadcast = () => {} } = {}) {
   const server = await imapServer({});
   server.deliver('INBOX', ['From: Amina Yusuf <amina@work.example>', 'To: Sam <sam@checks.example>', 'Subject: Plan for Friday', `Date: ${new Date(Date.UTC(2026, 9, 1, 9, 0)).toUTCString()}`, 'Message-ID: <plan@work.example>', '', 'Shall we meet?', ''].join('\r\n'));
   server.deliver('Drafts', phoneReply, { flags: ['\\Draft', '\\Seen'] });
@@ -57,7 +57,7 @@ async function setUp() {
   const service = createMailService({
     stores: fakeStores(),
     holdBlob: () => ({ url: '' }),
-    broadcast: () => {},
+    broadcast,
     userData,
     smtp: { async send() { return { messageId: '<ignored@smtp>' }; } },
   });
@@ -150,6 +150,42 @@ test('a draft open in Compose is not changed, and can be once its window lets it
     s.service.composing({ draft: { accountId: s.accountId, folder: 'Drafts', id: now.id } }, other);
     s.service.composing({ draft: null }, other);
     await s.edit(now.id, { subject: 'Changed again' });
+  } finally {
+    await s.close();
+  }
+});
+
+test('two forms still holding one draft made elsewhere: the second save replaces the first, never a second copy', async () => {
+  const s = await setUp();
+  try {
+    const [old] = s.rows('Drafts');
+    // The reading pane and a window of its own, both opened on the draft as it was.
+    const replaces = { accountId: s.accountId, folder: 'Drafts', id: old.id };
+    await s.service.saveDraft({ accountId: s.accountId, draft: { to: 'amina@work.example', subject: 'From the pane', text: 'One.' }, replaces });
+    const last = await s.service.saveDraft({ accountId: s.accountId, draft: { to: 'amina@work.example', subject: 'From the window', text: 'Two.' }, replaces });
+    assert.deepEqual(s.rows('Drafts').map((m) => [m.id, m.subject]), [[last.id, 'From the window']]);
+    await s.service.flushChanges({ accountId: s.accountId });
+    assert.equal(s.at('Drafts').length, 1, s.at('Drafts').map((m) => m.messageId).join(','));
+  } finally {
+    await s.close();
+  }
+});
+
+test('a draft saved or deleted is told to the windows, so the list in another one follows', async () => {
+  const heard = [];
+  const s = await setUp({ broadcast: (name, data) => { if (name === 'mail:new') heard.push(data.folder); } });
+  try {
+    heard.length = 0;
+    const { id, folder } = await s.service.saveDraft({ accountId: s.accountId, draft: { to: 'amina@work.example', subject: 'Notes', text: 'Words.' } });
+    assert.deepEqual(heard, ['Drafts']);
+    heard.length = 0;
+    s.service.delete({ accountId: s.accountId, folder, ids: [id] });
+    assert.deepEqual(heard, ['Drafts']);
+    // Any other folder is left to the window that asked.
+    heard.length = 0;
+    const [inbox] = s.rows('INBOX');
+    s.service.delete({ accountId: s.accountId, folder: 'INBOX', ids: [inbox.id] });
+    assert.deepEqual(heard, []);
   } finally {
     await s.close();
   }
