@@ -263,3 +263,12 @@ test('a message the server called junk is let in on a Safe Sender\'s or a contac
   const clean = { from: [{ address: 'boss@work.example' }], subject: 'Lunch', text: 'x', headers: [] };
   assert.equal(junkVerdict(clean, s).why, 'safe', 'not flagged: a Safe Sender is safe as ever');
 });
+
+test('a message marked safe is never junk, unless its sender is blocked', () => {
+  const marked = { isSafeMessage: () => true };
+  const flagged = { from: [{ address: 'x@example.com' }], subject: 'hi', text: 'x', headers: [{ key: 'x-spam-flag', value: 'YES' }] };
+  const s = junkSettings({ ...defaultJunk(), level: 'safeOnly' });
+  assert.equal(junkVerdict(flagged, s).why, 'server');
+  assert.deepEqual(junkVerdict(flagged, s, marked), { junk: false, why: 'safeMessage', score: null });
+  assert.equal(junkVerdict(flagged, { ...s, blocked: ['x@example.com'] }, marked).why, 'blocked');
+});

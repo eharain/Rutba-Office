@@ -202,7 +202,7 @@ export const METHODS = {
     'attachment',   // ({ accountId, folder, id, index }) -> { url, name, type, size }
     'search',       // ({ accountId, query, limit }) -> [header]
     'unified',      // ({ role, query }) -> one list across every account
-    'insight',      // ({ accountId, folder, id }) -> { trackers, unsubscribe, auth, bulk }
+    'insight',      // ({ accountId, folder, id }) -> { trackers, unsubscribe, auth, bulk, safety: { off, why, held, sender, entry } }  safety: whether it opens with Safety off (the message or its sender marked safe), and why a safe sender's does not
     'unsubscribe',  // ({ accountId, folder, id }) -> { done, status?, reason? }  the one RFC 8058 one-click POST
     'files',        // ({ accountId, query }) -> every attachment in the mailbox
     'people',       // ({ accountId }) -> the addresses seen, ranked
@@ -225,7 +225,10 @@ export const METHODS = {
     'setJunk',      // ({ accountId?, patch }) -> the same, changed — the account's own from then on
     'listSender',   // ({ accountId?, address, list: 'safe'|'blocked' }) -> the same
     'listRecipient', // ({ accountId, folder, ids } | { accountId, address }) -> the same, with { added }  Never block this group or mailing list
-    'notJunk',      // ({ accountId, folder, ids }) -> { moved }  back to the Inbox, learned as good
+    'notJunk',      // ({ accountId, folder, ids, mark?, sender? }) -> { moved, added, held }  back to the Inbox, learned as good, the message and its sender safe
+    'markSafe',     // ({ accountId, folder, ids, sender?, unblock? }) -> { added, held }  the messages marked safe, and each sender the mail server vouched for put on Safe Senders
+    'unmarkSafe',   // ({ accountId, folder, ids }) -> { entry }  forgotten; the Safe Senders entry that still covers their sender, or null
+    'unlistSender', // ({ accountId?, entry }) -> as junk  taken off Safe Senders
     'learnJunk',    // ({ accountId }) -> the same, with what was learned now
     'archives',     // () -> [{ id, path, name, kind, label, bytes, folders, messages, missing, index: { state, done, total } }] archives opened in place
     'openArchive',  // ({ path }) -> that archive: a .pst, .ost, .olm or mbox read where it lies, never written to; its id begins archive:

@@ -251,7 +251,7 @@ export function createArchiveDesk({ stores, store, broadcast, holdBlob, insightF
 
     insight: async ({ accountId, folder, id }) => {
       const message = await ask(accountId, 'message', { folder, id });
-      return message ? insightFor(message) : null;
+      return message ? insightFor(message, accountId) : null;
     },
 
     attachment: async ({ accountId, folder, id, index: at }) => {

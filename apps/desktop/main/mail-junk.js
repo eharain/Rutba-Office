@@ -278,14 +278,16 @@ export function serverSaysJunk(message) {
  *
  * @param {object} message as the store keeps it
  * @param {object} settings `junkSettings(...)`
- * @param {{ isContact?: (address: string) => boolean }} [o]
+ * @param {{ isContact?: (address: string) => boolean, isSafeMessage?: (message: object) => boolean }} [o]
  * @returns {{ junk: boolean, why: string|null, score: number|null }}
- *   `why` is 'blocked', 'safe', 'safeRecipient', 'contact', 'blockedTld',
+ *   `why` is 'blocked', 'safeMessage' (marked safe, mail-safe.js), 'safe', 'safeRecipient', 'contact', 'blockedTld',
  *   'blockedEncoding', 'server', 'notSafe' or 'filter'.
  */
-export function junkVerdict(message, settings, { isContact = null } = {}) {
+export function junkVerdict(message, settings, { isContact = null, isSafeMessage = null } = {}) {
   const { address } = senderOf(message);
   if (onList(settings.blocked, address)) return { junk: true, why: 'blocked', score: null };
+  // Marked safe by the person, that message itself.
+  if (isSafeMessage?.(message)) return { junk: false, why: 'safeMessage', score: null };
   // A From or a To anyone can write: a message the delivering server called
   // junk is let in on a Safe Sender's, a Safe Recipient's or a contact's
   // name only when the server also found it really came from there.
