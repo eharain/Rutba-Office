@@ -12,6 +12,12 @@
 // off. With Safety off: Copy Link puts the address on the clipboard, Copy
 // Picture the picture, Save Picture As writes it, and the source can be
 // copied. The next message opens with Safety on again.
+//
+// Turned off is kept: the message opens with it off from then on. Its sender
+// is trusted only where the delivering server's checks vouch for them; a
+// safe sender's message they do not vouch for opens with Safety on, and says
+// why. Turning it on again forgets the message and offers to stop trusting
+// the sender.
 // Run alone with RUTBA_VERIFY_ONLY=mail-safety.
 
 import fs from 'node:fs';
@@ -43,6 +49,7 @@ export async function verifyMailSafety(h, { dir }) {
   const dialogsAsked = () => globalThis.__rutbaCheckDialogsAsked || 0;
   let win = null;
   let kept = null;
+  let forget = null;
   try {
     win = await open('mail');
     const js = (code) => win.webContents.executeJavaScript(code);
@@ -181,12 +188,75 @@ export async function verifyMailSafety(h, { dir }) {
     const next = await js(`document.querySelector('.ml-safety')?.classList.contains('on')`);
     check('mail safety: the next message opens with Safety on again', next === true, String(next));
 
+    const onNow = () => js(`document.querySelector('.ml-safety')?.classList.contains('on')`);
+    // Why the line is there, by its own mark: the words are the language pack's.
+    const noteNow = () => js(`document.querySelector('.ml-safety-note')?.dataset.why || ''`);
+    const press = async () => { await js(`document.querySelector('.ml-safety')?.click(), 1`); await wait(800); };
+    const lists = () => mail('junk', { accountId });
+    const own = (await lists()).own;
+    const setSafe = (safe) => mail('setJunk', own ? { accountId, patch: { safe } } : { patch: { safe } });
+    forget = () => setSafe([]);
+    // A message delivered with what the server that took it in recorded of its sender.
+    const checked = (n, subject, results) => mail('deliverTest', { accountId, folder: 'Inbox', raw: `Authentication-Results: mx.example.com; ${results}\r\n${raw(n, subject)}` });
+    const PASSED = 'spf=pass smtp.mailfrom=sam@work.example; dkim=pass header.d=work.example';
+
+    await read('Safety: the report');
+    const keptOff = (await onNow()) === false;
+    const afterOff = (await lists()).safe;
+    check('mail safety: a message turned off opens with it off again, and a sender no server vouched for is not added to Safe Senders',
+      keptOff && !afterOff.includes('sam@work.example'), JSON.stringify({ keptOff, safe: afterOff }));
+
+    const askedOn = dialogsAsked();
+    await press();
+    await read('Safety: the next one');
+    await read('Safety: the report');
+    const forgotten = (await onNow()) === true;
+    check('mail safety: turned on again, the message is forgotten and opens with Safety on; nothing is asked of a sender not on the list',
+      forgotten && dialogsAsked() === askedOn, JSON.stringify({ forgotten, asked: dialogsAsked() - askedOn }));
+
+    await setSafe(['sam@work.example']);
+    await read('Safety: the next one');
+    const held = { on: await onNow(), note: await noteNow() };
+    await checked(2, 'Safety: vouched', PASSED);
+    await read('Safety: vouched');
+    const trusted = { on: await onNow(), note: await noteNow() };
+    await checked(3, 'Safety: forged', 'spf=fail smtp.mailfrom=sam@work.example; dmarc=fail header.from=work.example');
+    await read('Safety: forged');
+    const forged = { on: await onNow(), note: await noteNow() };
+    check('mail safety: a safe sender the server vouches for opens with Safety off; one it recorded no check for, or one that failed, opens with it on and a line says why',
+      trusted.on === false && trusted.note === '' && held.on === true && held.note === 'none' && forged.on === true && forged.note === 'failed',
+      JSON.stringify({ trusted, held, forged }));
+
+    // Turned on for the vouched one: Stop trusting, answered as a person would.
+    await read('Safety: vouched');
+    globalThis.__rutbaCheckDialogAnswers.push({ kind: 'message', answer: { response: 0 } });
+    const askedStop = dialogsAsked();
+    await press();
+    const stopped = !(await lists()).safe.includes('sam@work.example');
+    const askedOnce = dialogsAsked() === askedStop + 1;
+    await read('Safety: forged');
+    await read('Safety: vouched');
+    const onAgain = (await onNow()) === true;
+    check('mail safety: turning Safety on for a safe sender\'s message offers to stop trusting them, and Stop trusting takes them off the list',
+      askedOnce && stopped && onAgain, JSON.stringify({ askedOnce, stopped, onAgain }));
+
+    // Turned off on a vouched message: the sender is safe, and a later message opens with it off.
+    await press();
+    const added = (await lists()).safe.includes('sam@work.example');
+    await checked(4, 'Safety: the later one', PASSED);
+    await read('Safety: the later one');
+    const laterOff = (await onNow()) === false;
+    check('mail safety: Safety turned off on a vouched message adds its sender to Safe Senders, and their later message opens with it off',
+      added && laterOff, JSON.stringify({ added, laterOff }));
+
     const complaints = (await errorsIn(win)).filter((m) => !/Safety is on/.test(m));
     check('mail safety: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');
   } catch (err) {
     check('mail safety: the check ran to the end', false, err?.message || String(err));
   } finally {
     try { win?.webContents.debugger.detach(); } catch { /* not attached */ }
+    // The account is a fixture the other mail checks share: no safe sender left on it.
+    await forget?.().catch(() => {});
     if (kept != null) await clipboard().writeText(kept).catch(() => {});
     if (Array.isArray(globalThis.__rutbaCheckDialogAnswers)) globalThis.__rutbaCheckDialogAnswers.length = 0;
   }

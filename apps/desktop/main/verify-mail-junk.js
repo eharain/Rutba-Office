@@ -7,7 +7,8 @@
 // mail left in the Inbox — and Not junk puts a message back and teaches
 // the filter it was good. The options are the account's own, as Outlook
 // keeps them; Never block this group or mailing list keeps a list's mail
-// out of Junk. Run alone with RUTBA_VERIFY_ONLY=junk.
+// out of Junk. Not junk also calls the message safe, and its sender where
+// the delivering server's checks vouch for them. Run alone with RUTBA_VERIFY_ONLY=junk.
 import fs from 'node:fs';
 import path from 'node:path';
 import { labelKeyed } from './verify-keys.js';
@@ -139,6 +140,18 @@ export async function verifyMailJunk(h) {
       /junk filter judged it junk/.test(note) && back === true && final.learned.good > saved.learned.good,
       `${note.trim()}; back ${back}; good ${saved.learned.good} → ${final.learned.good}`);
 
+    /** A message opened from a folder: how its Safety switch stands, and the line under its header. */
+    const safetyOf = async (folder, subject) => {
+      await until(async () => (await openFolder(folder)) === 'opened', `${folder} in the sidebar`, 5000);
+      await until(async () => (await openRow(subject)) === 'opened', `"${subject}" in ${folder}`, 6000);
+      await until(() => js(`(document.querySelector('.ml-head h2')?.textContent || '').includes(${JSON.stringify(subject)})`), 'it in the reading pane', 5000);
+      await wait(600);
+      return js(`(() => ({ on: document.querySelector('.ml-safety')?.classList.contains('on'), note: document.querySelector('.ml-safety-note')?.dataset.why || '' }))()`);
+    };
+    const markedOpens = await safetyOf(inbox, NEW_JUNK[1]);
+    check('mail: Not junk keeps the message safe, opening with Safety off; a sender no server vouched for is not added to Safe Senders',
+      markedOpens.on === false && !final.safe.includes(NEW_JUNK[0]), JSON.stringify({ markedOpens, safe: final.safe }));
+
     // Never block this group or mailing list: with Safe Lists Only, a
     // list's post goes to Junk; pressed on it, the list is a Safe Recipient,
     // the post goes back, and the next one stays in the Inbox.
@@ -161,6 +174,32 @@ export async function verifyMailJunk(h) {
     check('mail: Junk → Never block this group or mailing list keeps the list\'s mail out of Junk',
       listFiled && kept === 'clicked' && listBack && JSON.stringify(afterList.safeRecipients) === '["dev@lists.example.org"]' && nextStays,
       `filed ${listFiled}; ${kept}; back ${listBack}; safe recipients ${JSON.stringify(afterList.safeRecipients)}; the next stays ${nextStays}`);
+
+    // Not junk on mail whose sender the server vouched for: the sender is safe
+    // from then on (the account still reads Safe Lists Only). A message in the
+    // same name that failed the checks is kept in the Inbox by the list, with
+    // Safety on.
+    const FRIEND = 'friend@pals.example';
+    const fromFriend = (subject, n, result) => [
+      `Authentication-Results: mx.example.com; spf=${result} smtp.mailfrom=${FRIEND}; dmarc=${result} header.from=pals.example`,
+      raw([FRIEND, subject, 'You are a winner, send your bank details to claim the cash prize transfer.'], n),
+    ].join('\r\n');
+    const send = (subject, n, result = 'pass') => mail('deliverTest', { accountId, folder: 'Inbox', raw: fromFriend(subject, n, result) });
+    await send('Photos from the weekend', 300);
+    const friendFiled = (await subjectsIn('Junk')).includes('Photos from the weekend');
+    await safetyOf('Junk', 'Photos from the weekend');
+    await until(() => js(`Boolean(document.querySelector('.ml-junk-note button'))`), 'Not junk on it', 5000);
+    await js(`((list) => list.find((b) => ${labelKeyed("Not junk")}(b)) || list.find((b) => b.textContent.trim() === 'Not junk'))([...document.querySelectorAll('.ml-junk-note button')])?.click(), 'not junk'`);
+    const friendBack = await until(async () => (await subjectsIn(inbox)).includes('Photos from the weekend'), 'it back in the Inbox', 5000).then(() => true, () => false);
+    const trusted = (await mail('junk', { accountId })).safe.includes(FRIEND);
+    await send('More photos', 301);
+    const laterStays = (await subjectsIn(inbox)).includes('More photos');
+    const laterOpens = laterStays ? await safetyOf(inbox, 'More photos') : null;
+    await send('Photos, again', 302, 'fail');
+    const forgedOpens = (await subjectsIn(inbox)).includes('Photos, again') ? await safetyOf(inbox, 'Photos, again') : null;
+    check('mail: Not junk on a vouched sender adds them to Safe Senders, their later mail stays in the Inbox with Safety off, and a forged one keeps Safety on',
+      friendFiled && friendBack && trusted && laterOpens?.on === false && forgedOpens?.on === true && forgedOpens.note === 'failed',
+      JSON.stringify({ friendFiled, friendBack, trusted, laterStays, laterOpens, forgedOpens }));
 
     // The options show it among the Safe Recipients, with the International lists beside.
     await junkMenu('Junk email options…');

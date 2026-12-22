@@ -40,6 +40,7 @@ export default function Reader({
   safety = true,
   onSafety = null,
   safetyNote = null,
+  safetyWhy = null,
   onSource = null,
   onPrint = null,
   onBlocked = null,
@@ -118,7 +119,7 @@ export default function Reader({
           </div>
         ) : null}
         {safetyNote ? (
-          <div className="ml-safety-note">
+          <div className="ml-safety-note" data-why={safetyWhy || undefined}>
             <Icon name="shield" size={15} />
             <span>{safetyNote}</span>
           </div>

@@ -2426,6 +2426,7 @@ function MailWindow({ app, shell, opened = null }) {
       safety={safety}
       onSafety={setSafety}
       safetyNote={safetyNote}
+      safetyWhy={heldSender?.why}
       onBlocked={safetyFirst}
       onClose={alone ? null : () => setSelected(null)}
       onSource={async () => {
