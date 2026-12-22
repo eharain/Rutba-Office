@@ -37,7 +37,8 @@ export function trustedProxies(list = []) {
     if (!kind || (bits !== undefined && !(/^\d+$/.test(bits) && Number(bits) <= width))) throw new Error(`Not the address of a proxy: ${said}`);
     block.addSubnet(address, bits === undefined ? width : Number(bits), kind === 4 ? 'ipv4' : 'ipv6');
   }
-  return (address) => {
+  return (from) => {
+    const address = plain(from);
     const kind = net.isIP(address);
     return kind !== 0 && block.check(address, kind === 4 ? 'ipv4' : 'ipv6');
   };

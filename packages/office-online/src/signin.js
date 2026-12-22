@@ -13,6 +13,11 @@ import { PAGE_CSP, goneCsp, signInPage } from './pages.js';
 import { hashOf, openPeople, seal, unseal } from './people.js';
 import { addressOf, limiter, trustedProxies } from './rate.js';
 
+// For a program that reads a configuration, or looks at the list while the server runs.
+export { isLoopback, providerAddress } from './oidc.js';
+export { openPeople } from './people.js';
+export { trustedProxies };
+
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const TRY_MS = 10 * MINUTE;

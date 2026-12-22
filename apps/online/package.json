@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@rutba/office-online": "*",
+    "@rutba/office-shell": "*",
     "@rutba/office-ui": "*"
   },
   "devDependencies": {
