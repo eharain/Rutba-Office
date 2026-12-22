@@ -97,7 +97,7 @@ export async function startProvider({ people, client = 'office-check', secret = 
       res.setHeader('set-cookie', 'test-provider=; Path=/; Max-Age=0');
       return html(`<p id="out">Signed out</p><a id="back" href="${back.replace(/[^\w:/.?=&-]/g, '')}">Back</a>`);
     }
-    res.writeHead(404);
+    res.writeHead(url.pathname === '/favicon.ico' ? 204 : 404);
     return res.end();
   });
   await new Promise((resolve) => { server.listen(port, '127.0.0.1', resolve); });

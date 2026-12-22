@@ -3,6 +3,7 @@
 // it always runs headless, with a profile of its own that goes with it.
 
 import { spawn } from 'node:child_process';
+import { removeTreeAsync } from '@rutba/office-shell/electron/remove-tree';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +19,8 @@ export function findBrowser() {
   return [own, ...places].find((p) => p && fs.existsSync(p)) || null;
 }
 
+/** How long a page is given for one thing: a computer that is busy with other work takes ten times what a quiet one does. */
+const LONGEST = 45_000;
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const KEYS = { ArrowDown: ['ArrowDown', 40], ArrowRight: ['ArrowRight', 39], Enter: ['Enter', 13, '\r'], Escape: ['Escape', 27], Backspace: ['Backspace', 8], Delete: ['Delete', 46], End: ['End', 35], Home: ['Home', 36], Tab: ['Tab', 9] };
 
@@ -90,7 +93,7 @@ export async function hiddenBrowser(exe) {
         await page.until("document.readyState === 'complete'");
       },
       /** The value of the code once it is true of the page. */
-      async until(code, ms = 15_000) {
+      async until(code, ms = LONGEST) {
         const end = Date.now() + ms;
         let why = '';
         while (Date.now() < end) {
@@ -158,20 +161,26 @@ export async function hiddenBrowser(exe) {
 
   return {
     /** A new tab. `before` is code that runs in every page of it, ahead of the page's own. */
-    async page(url, { before = null } = {}) {
-      const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    async page(url, { before = null, browserContextId } = {}) {
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
       const page = await attach(targetId);
       if (before) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: before });
       if (url) await page.open(url);
       return page;
     },
+    /** Somebody else at a browser of their own: tabs that share cookies with each other and with nobody else here. */
+    async person() {
+      const { browserContextId } = await send('Target.createBrowserContext');
+      return { page: (url, more) => this.page(url, { ...more, browserContextId }) };
+    },
     async close() {
       send('Browser.close').catch(() => {});
-      await Promise.race([gone, pause(5000)]);
+      await Promise.race([gone, pause(15_000)]);
       if (child.exitCode === null) child.kill();
       await gone;
       socket.close();
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      // Its helpers end a moment after it, with files of the profile still open.
+      await removeTreeAsync(profile, { retries: 20, delayMs: 100 });
     },
   };
 }

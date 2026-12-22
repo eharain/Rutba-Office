@@ -8,46 +8,26 @@
 
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readZip } from '@rutba/ooxml';
 import { findBrowser, hiddenBrowser } from './chrome.js';
+import { clearUp, startProgram } from './program.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const command = path.resolve(here, '..', 'index.js');
 const corpus = path.resolve(here, '..', '..', '..', 'tests', 'corpus-public');
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'rutba-online-verify-')));
 const picture = path.join(base, 'red dot.png');
-const running = new Set();
 let browser;
 let main;
 
 /** The command, as `npm run online` starts it. */
 async function serve(name, files, { port = 0 } = {}) {
-  const folder = path.join(base, name, 'files');
-  const child = spawn(process.execPath, [command, '--files', folder, '--data', path.join(base, name, 'data'), '--port', String(port)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  running.add(child);
-  let said = '';
-  child.stderr.on('data', (b) => { said += b; });
-  const at = await new Promise((resolve, reject) => {
-    child.stdout.on('data', (b) => {
-      said += b;
-      const m = /is at (http:\/\/127\.0\.0\.1:\d+)/.exec(said);
-      if (m) resolve(m[1]);
-    });
-    child.once('exit', () => reject(new Error(`the server stopped: ${said}`)));
-  });
-  const stop = async () => {
-    const gone = new Promise((r) => { child.once('exit', r); });
-    child.kill();
-    await gone;
-    running.delete(child);
-  };
-  await fill(at, files);
-  return { at, stop, port: Number(new URL(at).port), said: () => said };
+  const program = await startProgram('--files', path.join(base, name, 'files'), '--data', path.join(base, name, 'data'), '--port', String(port));
+  await fill(program.at, files);
+  return program;
 }
 /** Files from the corpus, sent up as a person's own are. */
 async function fill(at, files) {
@@ -104,9 +84,7 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
   });
   after(async () => {
     await browser?.close();
-    for (const child of running) child.kill();
-    await new Promise((r) => { setTimeout(r, 300); });
-    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await clearUp(base);
   });
 
   test('a letter is opened, changed, saved and opened again, and nothing else in it changes', async () => {
@@ -444,7 +422,7 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     const kept = () => fs.readdirSync(path.join(base, 'restart', 'data'), { recursive: true, withFileTypes: true }).some((e) => e.isFile() && /recover/i.test(e.parentPath));
     for (let i = 0; i < 900 && !kept(); i += 1) await new Promise((r) => { setTimeout(r, 50); });
     assert.ok(kept(), 'no copy was kept');
-    await own.stop();
+    await own.kill();
     await page.until(`${BARS}.includes('No connection to the server')`);
     own = await serve('restart', {}, { port: own.port });
     await page.until(`${BARS}.includes('The server closed this window.')`);

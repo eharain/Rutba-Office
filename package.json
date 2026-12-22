@@ -31,7 +31,7 @@
     "smoke":"npm run smoke --workspace=@rutba/office-desktop",
     "icon": "npm run icon --workspace=@rutba/office-desktop",
     "icons": "npm run icons --workspace=@rutba/office-desktop",
-    "verify:online": "npm run build:renderer --workspace=@rutba/office-desktop && npm run build --workspace=@rutba/office-online-server && node --test apps/online/verify/browser.test.js",
+    "verify:online": "npm run build:renderer --workspace=@rutba/office-desktop && npm run build --workspace=@rutba/office-online-server && node apps/online/verify/run.js",
     "verify:edit": "npm run verify:edit --workspace=@rutba/office-desktop",
     "verify:apps": "npm run verify:apps --workspace=@rutba/office-desktop",
     "verify:corpus": "node tools/corpus.js",
