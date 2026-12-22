@@ -2267,6 +2267,9 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       const item = { id, accountId, draft: keepQueued(accountId, id, draft), at: when, queuedAt: new Date(now()).toISOString() };
       const outbox = stores.settings.get('mail.outbox', []);
       stores.settings.set('mail.outbox', [...outbox, item]);
+      // Every window is told: a message's own window closes once its message waits,
+      // and the main one is where it can still be taken back (B161).
+      broadcast?.('mail:outbox', {});
       pumpOutbox().catch(() => {});
       return item;
     },
@@ -2288,6 +2291,7 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       const release = () => {
         stores.settings.set('mail.outbox', stores.settings.get('mail.outbox', []).filter((o) => o.id !== id));
         forgetKept(item.draft);
+        broadcast?.('mail:outbox', {});
         return { ...item, draft };
       };
       if (!toDrafts) return release();

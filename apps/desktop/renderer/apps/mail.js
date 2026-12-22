@@ -599,6 +599,8 @@ function MailWindow({ app, shell, opened = null }) {
       refreshList();
       setFolderTick((n) => n + 1);
     });
+    // Sent or taken back in another window of Mail: what waits is shown here too.
+    const offOutbox = shell.on('mail:outbox', () => shell.mail.outbox().then(setOutbox).catch(() => {}));
     const offSent = shell.on('mail:sent', ({ to, refused, notKept }) => {
       if (refused?.length) toast(t('mail.sent-server-refused', { who: refused.join(', ') }), { tone: 'bad', ms: 9000 });
       else if (notKept) toast(t('mail.sent-copy-could'), { tone: 'bad', ms: 9000 });
@@ -627,6 +629,7 @@ function MailWindow({ app, shell, opened = null }) {
     return () => {
       offProgress?.();
       offNew?.();
+      offOutbox?.();
       offSent?.();
       offFailed?.();
       offProblem?.();

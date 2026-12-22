@@ -705,6 +705,7 @@ export const EVENTS = [
   'contacts:changed', // { count }           the address book was written
   'calendar:changed', // {}                  a calendar or an event was written
   'dav:changed',      // {}                  an account synced, was added or was removed
+  'mail:outbox',      // {}                  a message was put to wait to go, or taken back
   'mail:sent',        // { id, to, refused }
   'mail:sendFailed',  // { id, message, attempts, gaveUp }         // { accountId, folder, count }
   'mail:syncProblem', // { accountId, kind, folder, to, count }   a change the mail server refused, put back as the server has it
@@ -799,6 +800,7 @@ export const EVENT_PACK = {
   'mail:exportProgress': 'mail',
   'mail:accountsProgress': 'mail',
   'mail:new': 'mail',
+  'mail:outbox': 'mail',
   'mail:sent': 'mail',
   'mail:sendFailed': 'mail',
   'mail:syncProblem': 'mail',

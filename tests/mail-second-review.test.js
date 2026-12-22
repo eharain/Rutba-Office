@@ -143,6 +143,16 @@ test('Undo while the message is going to the server is refused, and the message 
   assert.equal(f.service.outbox().length, 0);
 });
 
+// A message's own window closes after Send; the main one is where Undo is (B161).
+test('every window is told when a message is put to wait and when it is taken back', () => {
+  const f = fixture();
+  const toldOutbox = () => f.told.filter((t) => t.name === 'mail:outbox').length;
+  const item = f.service.queue({ accountId: f.account.id, draft: { to: 'a@b.com', subject: 'Held', text: 'The words' }, at: later(f) });
+  assert.equal(toldOutbox(), 1);
+  f.service.unsend({ id: item.id });
+  assert.equal(toldOutbox(), 2);
+});
+
 test('a message left marked as sending by a stopped program can be taken back', () => {
   const f = fixture();
   const item = f.service.queue({ accountId: f.account.id, draft: { to: 'a@b.com', subject: 'Left', text: 'The words' }, at: later(f) });
