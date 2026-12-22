@@ -72,7 +72,8 @@ export async function pasteMessages(ctx, { accountId, folder, ids = [], to = nul
     if (!message) continue;
     const kept = carriedRecord(store, accountId, folder, id, message);
     const newId = store.put(target.accountId, target.folder, kept, { force: true, flush: true });
-    if (serverOf && newId) {
+    // An encrypted draft stays on this computer whichever account it is pasted into.
+    if (serverOf && newId && !message.hereOnly) {
       const bytes = await sourceBytes(accountId, folder, id, message);
       const file = store.writeOutgoing(target.accountId, `paste-${newId}-${Date.now()}.eml`, Buffer.from(bytes));
       record(target.accountId, { kind: 'append', folder: target.folder, file, id: newId, messageId: message.messageId || null, flags: imapFlagsOf(message), date: message.date || null });

@@ -173,6 +173,25 @@ export async function verifyMailSync(h) {
     const oneRow = await until(() => js(`[...document.querySelectorAll('.ml-row .ml-subject')].filter((n) => n.textContent.includes(${JSON.stringify(String(stamp))}) && n.textContent.includes('draft')).length === 1`), 'one draft in the list', 8000).then(() => true).catch(() => false);
     check('mail sync: a draft written and saved here is in the server\'s Drafts, and saved again the server has one copy, the new one', reached && oneCopy && oneRow, JSON.stringify({ writing, typed, saved, reached, inList, openedAgain, typedAgain, savedAgain, oneCopy, oneRow, atServer: draftsAt() }));
 
+    // A draft with Encrypt on: kept on this computer only, and saving it from the form says so.
+    const sealedWords = `Sync: a sealed draft ${stamp}`;
+    await js(`window.rutbaOffice.mail.saveDraft(${JSON.stringify({ accountId, draft: { to: 'amina@work.example', subject: sealedWords, text: 'For Amina only.', smime: { encrypt: true } } })})`);
+    await js(`document.querySelector('.ml-drop[data-folder="INBOX"] button')?.click(), 1`);
+    await wait(300);
+    await js(`document.querySelector('.ml-drop[data-folder="Drafts"] button')?.click(), 1`);
+    await until(() => js(`Boolean(${rowOf(sealedWords)})`), 'the sealed draft in the list', 8000).catch(() => {});
+    await js(`(${rowOf(sealedWords)})?.click(), 1`);
+    const sealedOpen = await until(() => js(`document.querySelector('.ml-compose input.ml-draft-subject')?.value === ${JSON.stringify(sealedWords)}`), 'it in Compose', 8000).then(() => true).catch(() => false);
+    await wait(300);
+    // The toasts as they come: one is gone again in a few seconds.
+    await js(`(() => { window.__said = []; new MutationObserver(() => { for (const n of document.querySelectorAll('.rw-toast')) window.__said.push(n.textContent); }).observe(document.body, { childList: true, subtree: true }); return 1; })()`);
+    const sealedSaved = await saveDraft();
+    // Its own words, or the label's name where the English copy does not carry them yet.
+    const said = await until(() => js(`window.__said.some((x) => /on this computer only|saved drafts computer/.test(x))`), 'where it is kept, said', 6000).then(() => true).catch(() => false);
+    await wait(1500);
+    const atSealed = draftsAt().filter((d) => d.subject === sealedWords).length;
+    check('mail sync: a draft with Encrypt on never reaches the server, and saving it says it is kept on this computer only', sealedOpen && said && atSealed === 0, JSON.stringify({ sealedOpen, sealedSaved, said, atServer: atSealed }));
+
     const complaints = [...(await errorsIn(win))];
 
     // Archive on a Gmail account: the message goes to All Mail, and no Archive label is made there.

@@ -259,7 +259,8 @@ export function createMailSync({ store, account: liveAccount, connect, describe,
       }
       if (refused) {
         await putBack(client, accountId, change, ctx).catch((err) => { if (lost(client, err)) throw err; });
-        broadcast?.('mail:syncProblem', { accountId, kind: change.kind, folder: change.folder, to: change.to || null, count: (change.items || []).length, reason: typeof refused === 'string' ? refused : null });
+        // An encrypted draft the server would not take its plain copy of says that, not that the draft was refused.
+        broadcast?.('mail:syncProblem', { accountId, kind: change.keptHere ? 'plainDraft' : change.kind, folder: change.folder, to: change.to || null, count: (change.items || []).length, reason: typeof refused === 'string' ? refused : null });
       }
       store.settleChange(accountId, change.n);
     }
@@ -397,9 +398,27 @@ export function createMailSync({ store, account: liveAccount, connect, describe,
           const there = have.has(change.folder) ? null : serverDrafts(have);
           if (there) here = store.get(accountId, there.path, change.id);
         }
-        const savedAgain = !change.was && store.changes(accountId).items.some((c) => c.n > change.n && c.kind === 'draft' && c.id === change.id);
+        // Encrypted, so kept on this computer only: nothing goes up, and what the server holds of it comes down.
+        if (change.keptHere) {
+          const have = await listed(client, ctx);
+          const folder = have.has(change.folder) || serverDrafts(have) ? await draftsFolder(client, accountId, change, ctx) : null;
+          if (folder) {
+            const lock = await client.getMailboxLock(folder);
+            try {
+              const found = await client.search({ header: { 'message-id': `<${change.messageId}>` } }, { uid: true });
+              if (Array.isArray(found) && found.length && (await client.messageDelete(uidSet(found), { uid: true })) === false) return no('The server did not delete the draft.');
+            } finally {
+              lock.release();
+            }
+          }
+          // A plain save that was on its way up as this one was made may have given the copy here a number.
+          store.setUids(accountId, folder || change.folder, { [change.id]: null });
+        }
+        const later = store.changes(accountId).items.filter((c) => c.n > change.n && c.kind === 'draft' && c.id === change.id);
+        // Saved again since (the later change carries the newer words), or encrypted since, so that nothing goes up.
+        const overtaken = later.some((c) => c.keptHere) || (!change.was && later.length > 0);
         let raw = null;
-        if (here && !savedAgain) {
+        if (here && !change.keptHere && !overtaken) {
           try {
             raw = store.readOutgoing(change.file);
           } catch {
@@ -435,7 +454,7 @@ export function createMailSync({ store, account: liveAccount, connect, describe,
             }
           }
         }
-        fs.rmSync(change.file, { force: true });
+        if (change.file) fs.rmSync(change.file, { force: true });
         return null;
       }
       case 'create': {
@@ -584,7 +603,7 @@ export function createMailSync({ store, account: liveAccount, connect, describe,
       }
       case 'draft': {
         // The draft stays here, where it is the only copy of what was typed. The one it was opened from is still at the server, and shows again.
-        fs.rmSync(change.file, { force: true });
+        if (change.file) fs.rmSync(change.file, { force: true });
         if (!change.was?.items?.length) return;
         const lock = await client.getMailboxLock(change.was.folder).catch(() => null);
         if (!lock) return;
@@ -710,7 +729,8 @@ export function createMailSync({ store, account: liveAccount, connect, describe,
         // One saved here has no UID until the server gives it this one, and is left as it is.
         if (row && row.uid != null && row.uid !== h.uid && h.flags?.has?.('\\Draft')) again.push(h.uid);
         // Moved here from this computer: it is here already, and now has its UID.
-        else if (row) known[key] = h.uid;
+        // An encrypted draft kept here is never tied to a plain copy the server still holds.
+        else if (row) { if (!row.hereOnly) known[key] = h.uid; }
         else need.push(h.uid);
       }
       if (Object.keys(known).length) store.setUids(accountId, folder, known);
@@ -772,7 +792,7 @@ export function createMailSync({ store, account: liveAccount, connect, describe,
     for (const h of listedHeads) {
       top = Math.max(top, h.uid);
       const key = keyOf(h.messageId);
-      if (key && local.has(key) && !matched.has(key)) {
+      if (key && local.has(key) && !matched.has(key) && !local.get(key).hereOnly) {
         uids[key] = h.uid;
         matched.add(key);
         marks.push({ uid: h.uid, flags: h.flags });

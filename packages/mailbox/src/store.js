@@ -133,6 +133,8 @@ function headerOf(message, id, folder) {
     listId: message.listId || null,
     size: message.size || 0,
     source: message.source || 'imap',
+    // A draft kept on this computer only, which no server copy is matched with.
+    ...(message.hereOnly ? { hereOnly: true } : {}),
   };
 }
 

@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createMailService } from '../apps/desktop/main/mail.js';
+import { syncProblemWords } from '../apps/desktop/renderer/apps/mail/parts.js';
 import { imapServer } from '../packages/mailbox/test/imap-server.js';
 
 function fakeStores(settings = new Map(), secrets = new Map()) {
@@ -525,33 +526,189 @@ test('a move that names its folder still goes where it is told', async () => {
 test('a draft keeps whether it is to be signed and encrypted: here, after a restart and on another computer', async () => {
   const s = await setUp();
   try {
-    const id = await s.save(s.draft('For your eyes.', { smime: { sign: true, encrypt: true } }));
+    // Signed only, it is readable by anyone who has it, and goes to the server as any draft does.
+    const id = await s.save(s.draft('For your eyes.', { smime: { sign: true, encrypt: false } }));
     const read = (svc, accountId = s.accountId) => {
       const [row] = svc.messages({ accountId, folder: 'Drafts', limit: 10 }).rows;
       return svc.message({ accountId, folder: 'Drafts', id: row.id });
     };
-    assert.deepEqual(read(s.service).smimeChoice, { sign: true, encrypt: true });
-    assert.match(s.at('Drafts')[0].raw, /^X-Rutba-Security: sign, encrypt\r?$/m, 'it goes with the draft to the server');
+    assert.deepEqual(read(s.service).smimeChoice, { sign: true, encrypt: false });
+    assert.match(s.at('Drafts')[0].raw, /^X-Rutba-Security: sign\r?$/m, 'it goes with the draft to the server');
     // Closed and opened again.
     await s.service.flushChanges({ accountId: s.accountId });
-    assert.deepEqual(read(s.make()).smimeChoice, { sign: true, encrypt: true });
+    assert.deepEqual(read(s.make()).smimeChoice, { sign: true, encrypt: false });
     // A second computer with the same account: its own store, the same server.
     const elsewhere = s.make(fs.mkdtempSync(path.join(os.tmpdir(), 'rutba-maildrafts-c-')), fakeStores());
     const { id: other } = elsewhere.addAccount({ account: s.server.account(), password: 'check' });
     await elsewhere.sync({ accountId: other, folder: 'Drafts' });
-    assert.deepEqual(read(elsewhere, other).smimeChoice, { sign: true, encrypt: true });
-    // Changed by an assistant's tool, it is still to be signed and encrypted.
+    assert.deepEqual(read(elsewhere, other).smimeChoice, { sign: true, encrypt: false });
+    // Changed by an assistant's tool, it is still to be signed.
     await s.service.editDraft({ accountId: s.accountId, folder: 'Drafts', id, patch: { subject: 'Still for your eyes' } });
     await s.service.flushChanges({ accountId: s.accountId });
-    assert.deepEqual(read(s.service).smimeChoice, { sign: true, encrypt: true });
-    // One switched off and saved again: only the other is kept.
-    const again = await s.save(s.draft('For your eyes.', { id: s.idOf('Drafts', id), smime: { sign: false, encrypt: true } }), { accountId: s.accountId, folder: 'Drafts', id });
-    assert.deepEqual(s.service.message({ accountId: s.accountId, folder: 'Drafts', id: again }).smimeChoice, { sign: false, encrypt: true });
+    assert.deepEqual(read(s.service).smimeChoice, { sign: true, encrypt: false });
     // Neither on: the draft says nothing of it.
-    const plain = await s.save(s.draft('For your eyes.', { id: s.idOf('Drafts', again), smime: { sign: false, encrypt: false } }), { accountId: s.accountId, folder: 'Drafts', id: again });
+    const plain = await s.save(s.draft('For your eyes.', { id: s.idOf('Drafts', id), smime: { sign: false, encrypt: false } }), { accountId: s.accountId, folder: 'Drafts', id });
     assert.equal(s.service.message({ accountId: s.accountId, folder: 'Drafts', id: plain }).smimeChoice, undefined);
     assert.doesNotMatch(s.at('Drafts')[0].raw, /X-Rutba-Security/i);
   } finally {
+    await s.close();
+  }
+});
+
+// An encrypted draft stays on this computer (B165). No certificate is on this
+// computer in any of these: nothing of such a draft may go up with or without
+// one. What the server was given is read off the server itself: each APPEND it
+// heard, and every folder it holds.
+
+const SECRET = /quartzberry|Harbour lease|hidden@work|lease\.txt/i;
+const appends = (s) => s.server.heard.filter((l) => / APPEND /.test(l)).length;
+const atServer = (s) => s.server.folders().flatMap((f) => s.at(f).map((m) => m.raw)).join('\n');
+const secretDraft = (s, extra = {}) => s.draft('The quartzberry clause stands.', {
+  subject: 'Harbour lease',
+  bcc: 'hidden@work.example',
+  attachments: [{ filename: 'lease.txt', contentType: 'text/plain', content: Buffer.from('quartzberry rent'), size: 16 }],
+  smime: { sign: true, encrypt: true },
+  ...extra,
+});
+const opened = (s, id, svc = s.service) => svc.message({ accountId: s.accountId, folder: 'Drafts', id });
+const whole = (m) => {
+  assert.match(m.text, /The quartzberry clause stands\./);
+  assert.equal(m.draftBcc, 'hidden@work.example');
+  assert.deepEqual(m.attachments.map((a) => a.filename), ['lease.txt']);
+  assert.deepEqual(m.smimeChoice, { sign: true, encrypt: true });
+};
+
+test('an encrypted draft never reaches the server: it is kept here, with its words, attachments, Bcc and both buttons', async () => {
+  const s = await setUp();
+  try {
+    const saved = await s.service.saveDraft({ accountId: s.accountId, draft: secretDraft(s) });
+    assert.equal(saved.hereOnly, true, 'the window is told it is kept on this computer only');
+    await s.service.flushChanges({ accountId: s.accountId });
+    assert.equal(appends(s), 0, 'nothing was given to the server');
+    assert.doesNotMatch(atServer(s), SECRET);
+    whole(opened(s, saved.id));
+    // A fetch, the carry of older drafts, a restart and a second save leave it so.
+    await s.service.sync({ accountId: s.accountId });
+    s.stores.settings.delete('mail.draftsCarried');
+    await s.service.carryOldDrafts({ accountId: s.accountId });
+    await s.service.flushChanges({ accountId: s.accountId });
+    const later = s.make();
+    await later.sync({ accountId: s.accountId });
+    await s.save(secretDraft(s, { id: s.idOf('Drafts', saved.id) }), { accountId: s.accountId, folder: 'Drafts', id: saved.id }, later);
+    // As the assistant's tool changes it, too.
+    await later.editDraft({ accountId: s.accountId, folder: 'Drafts', id: saved.id, patch: { subject: 'Harbour lease, again' } });
+    await later.flushChanges({ accountId: s.accountId });
+    assert.equal(appends(s), 0, 'nothing was given to the server');
+    assert.doesNotMatch(atServer(s), SECRET);
+    assert.equal(s.rows('Drafts', later).length, 1, 'one draft here');
+    whole(opened(s, saved.id, later));
+    assert.equal(later.syncState({ accountId: s.accountId }).waiting, 0);
+    assert.deepEqual(s.heard.filter((h) => h.event === 'mail:syncProblem'), []);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a draft saved plain and then switched to Encrypt has its plain copy taken off the server', async () => {
+  const s = await setUp();
+  try {
+    const id = await s.save(secretDraft(s, { smime: { sign: false, encrypt: false } }));
+    assert.equal(s.at('Drafts').length, 1);
+    assert.equal(appends(s), 1);
+    const again = await s.save(secretDraft(s, { id: s.idOf('Drafts', id) }), { accountId: s.accountId, folder: 'Drafts', id });
+    assert.equal(again, id, 'the same draft');
+    assert.equal(s.at('Drafts').length, 0, 'the plain copy is gone');
+    assert.equal(appends(s), 1, 'and nothing new went up');
+    await s.service.sync({ accountId: s.accountId });
+    assert.equal(s.rows('Drafts').length, 1);
+    whole(opened(s, id));
+    // Switched off again, it goes to the server as any draft does.
+    await s.save(secretDraft(s, { id: s.idOf('Drafts', id), smime: { sign: false, encrypt: false } }), { accountId: s.accountId, folder: 'Drafts', id });
+    assert.equal(s.at('Drafts').length, 1);
+    await s.service.sync({ accountId: s.accountId });
+    assert.equal(s.rows('Drafts').length, 1);
+    assert.equal(s.rows('Drafts')[0].uid, s.at('Drafts')[0].uid);
+  } finally {
+    await s.close();
+  }
+});
+
+test('with the server away, a plain save followed by Encrypt sends nothing plain when it is back', async () => {
+  const s = await setUp();
+  try {
+    await s.server.stop();
+    const { id } = await s.service.saveDraft({ accountId: s.accountId, draft: secretDraft(s, { smime: { sign: false, encrypt: false } }) });
+    await s.service.saveDraft({ accountId: s.accountId, draft: secretDraft(s, { id: s.idOf('Drafts', id) }), replaces: { accountId: s.accountId, folder: 'Drafts', id } });
+    await s.service.flushChanges({ accountId: s.accountId });
+    await s.server.start();
+    await s.service.sync({ accountId: s.accountId });
+    assert.equal(appends(s), 0, 'nothing was given to the server');
+    assert.doesNotMatch(atServer(s), SECRET);
+    assert.equal(s.rows('Drafts').length, 1);
+    whole(opened(s, id));
+    assert.equal(s.service.syncState({ accountId: s.accountId }).waiting, 0);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a draft from another mail program, saved with Encrypt on, is taken off the server', async () => {
+  const s = await setUp();
+  try {
+    s.server.deliver('Drafts', ['From: Sam <sam@checks.example>', 'To: amina@work.example', 'Subject: Harbour lease', 'Message-ID: <phone-1@phone.example>', '', 'The quartzberry clause, begun on the phone.', ''].join('\r\n'), { flags: ['\\Draft', '\\Seen'] });
+    await s.service.sync({ accountId: s.accountId, folder: 'Drafts' });
+    const [row] = s.rows('Drafts');
+    const saved = await s.save(secretDraft(s), { accountId: s.accountId, folder: 'Drafts', id: row.id });
+    assert.equal(s.at('Drafts').length, 0, 'the plain copy is gone');
+    assert.equal(appends(s), 0);
+    await s.service.sync({ accountId: s.accountId });
+    assert.equal(s.rows('Drafts').length, 1);
+    whole(opened(s, saved));
+  } finally {
+    await s.close();
+  }
+});
+
+test('a server that will not remove the plain copy says so, and the encrypted draft here is not tied to it', async () => {
+  const s = await setUp();
+  try {
+    const id = await s.save(secretDraft(s, { smime: { sign: false, encrypt: false } }));
+    s.server.refuse(/EXPUNGE|STORE/);
+    await s.save(secretDraft(s, { id: s.idOf('Drafts', id) }), { accountId: s.accountId, folder: 'Drafts', id });
+    const said = s.heard.filter((h) => h.event === 'mail:syncProblem').map((h) => h.payload);
+    assert.deepEqual(said.map((p) => p.kind), ['plainDraft']);
+    assert.match(syncProblemWords(said[0]), /unencrypted copy/);
+    s.server.allow();
+    await s.service.sync({ accountId: s.accountId });
+    whole(opened(s, id));
+    // Deleted at the server by the person, as they were told to: the draft here stays.
+    s.server.expunge('Drafts', s.at('Drafts')[0].uid);
+    await s.service.sync({ accountId: s.accountId });
+    assert.equal(s.rows('Drafts').length, 1, 'still here');
+    whole(opened(s, id));
+  } finally {
+    await s.close();
+  }
+});
+
+test('an encrypted draft pasted into another account is not given to that account\'s server either', async () => {
+  const s = await setUp();
+  const second = await imapServer({ users: { 'kofi@checks.example': 'check' } });
+  try {
+    const { id: other } = s.service.addAccount({ account: second.account(), password: 'check' });
+    await s.service.sync({ accountId: other });
+    const { id } = await s.service.saveDraft({ accountId: s.accountId, draft: secretDraft(s) });
+    await s.service.paste({ accountId: s.accountId, folder: 'Drafts', ids: [id], to: { accountId: other, folder: 'Drafts' }, cut: true });
+    await s.service.flushChanges({ accountId: other });
+    await s.service.flushChanges({ accountId: s.accountId });
+    assert.equal(second.heard.filter((l) => / APPEND /.test(l)).length, 0, 'nothing was given to the second server');
+    assert.equal(appends(s), 0);
+    const [row] = s.service.messages({ accountId: other, folder: 'Drafts', limit: 10 }).rows;
+    whole(s.service.message({ accountId: other, folder: 'Drafts', id: row.id }));
+    await s.service.sync({ accountId: other });
+    assert.equal(s.service.messages({ accountId: other, folder: 'Drafts', limit: 10 }).rows.length, 1, 'still here after a fetch');
+  } finally {
+    await second.stop();
     await s.close();
   }
 });

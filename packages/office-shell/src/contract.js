@@ -192,7 +192,7 @@ export const METHODS = {
     'defaultAccount',    // () -> { id, address, name } | null   the account new mail goes from: the one chosen in Accounts, else the first that can send
     'setDefaultAccount', // ({ id }) -> { id, address, name }   "Send new mail from"; an imported mailbox is refused
     'sendFrom',     // ({ account?, to, cc, bcc, subject, text, html, attachments: [{ filename, content, contentType }], headers }) -> { messageId, refused, accountId, from }   sent now from the default account (or the one named) and kept in Sent; a 'text/calendar; method=REQUEST' attachment goes as the invitation
-    'saveDraft',    // ({ accountId, draft, replaces }) -> { id, folder }   kept here and in the Drafts folder of the account's server, where one copy stays however often it is saved
+    'saveDraft',    // ({ accountId, draft, replaces }) -> { id, folder }   kept here and in the Drafts folder of the account's server, where one copy stays however often it is saved. One to be encrypted is kept here only: any copy of it at the server is removed, and the answer says hereOnly
     'composing',    // ({ draft: { accountId, folder, id, draftId } | null }) -> { open }   the draft this window has open in Compose, which the tools for assistants leave alone
     'archiveLabelOffer',  // ({ accountId }) -> { accountId, address, label, allMail, count } | null   on Gmail, the "Archive" label 2.27 made and how many messages are under it, to offer once to move them to All Mail
     'archiveLabelAnswer', // ({ accountId, answer: 'move' | 'later' | 'never', deleteLabel }) -> { answer, count?, deleteLabel? }   the person's answer: move what was counted (and delete the label if then empty and agreed), ask at the next start, or never ask again

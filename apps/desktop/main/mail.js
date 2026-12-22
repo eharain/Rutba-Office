@@ -1102,7 +1102,7 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
     const now = [];
     for (const f of (store.folders(accountId) || []).filter((x) => classifyFolder(x).role === 'drafts')) {
       for (const r of store.list(accountId, f.path, { limit: 1e7 }).rows) {
-        if (r.uid != null || !/^draft-[^@]+$/.test(String(r.messageId || ''))) continue;
+        if (r.uid != null || r.hereOnly || !/^draft-[^@]+$/.test(String(r.messageId || ''))) continue;
         // Waiting on the line: not sent twice, and not done until the server has it.
         left.push(r);
         if (onLine.has(`${f.path}\u0000${r.id}`)) continue;
@@ -2399,6 +2399,9 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       // One draft, one id: saved again, it replaces itself, here and at the server.
       const messageId = `draft-${draftId}`;
       const security = securityLine(draft.smime);
+      // To be encrypted, it is kept on this computer only: at the server its
+      // words, attachments and Bcc would be readable.
+      const hereOnly = Boolean(draft.smime?.encrypt);
       let message;
       let raw;
       try {
@@ -2418,17 +2421,20 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       message.unread = false;
       // The form's Bcc as it was typed, beside the message.
       if (draft.bcc) message.draftBcc = String(draft.bcc);
+      // Said on the copy kept here, so that nothing takes it to the server or ties it to one there.
+      if (hereOnly) message.hereOnly = true;
       const id = messageKey(message);
       const from = replaces?.id ? draftNow({ accountId: replaces.accountId || accountId, folder: replaces.folder, id: replaces.id }) : null;
       const other = from && !(from.id === id && from.folder === folder && from.accountId === accountId) ? from : null;
       // The server's part goes on the line before the store is touched, with the draft it takes the place of.
       let change = null;
       if (atServer) {
-        const file = store.writeOutgoing(accountId, `draft-${id}-${crypto.randomUUID()}.eml`, raw);
+        // An encrypted one sends no words up: the change takes down what the server holds of this draft.
+        const file = hereOnly ? null : store.writeOutgoing(accountId, `draft-${id}-${crypto.randomUUID()}.eml`, raw);
         const was = other && other.accountId === accountId
           ? { folder: other.folder, uidValidity: store.syncState(accountId, other.folder)?.uidValidity || null, items: mailSync.itemsOf(accountId, other.folder, [other.id]) }
           : null;
-        change = mailSync.record(accountId, { kind: 'draft', folder, file, id, messageId, was });
+        change = mailSync.record(accountId, { kind: 'draft', ...(hereOnly ? { keptHere: true } : {}), folder, file, id, messageId, was });
       }
       store.put(accountId, folder, message, { force: true });
       if (folder === 'Drafts') store.upsertFolder(accountId, { path: 'Drafts', name: 'Drafts', role: 'drafts' });
@@ -2441,7 +2447,7 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       if (other) draftsMoved.set(placeKey(other), { accountId, folder, id });
       // Saved from a window of its own, the list in the other window says so too.
       broadcast?.('mail:new', { accountId, folder, count: 0 });
-      return { id, folder };
+      return { id, folder, ...(hereOnly && atServer ? { hereOnly: true } : {}) };
     },
 
     /**

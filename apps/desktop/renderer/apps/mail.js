@@ -73,6 +73,9 @@ const keyOf = (row) => `${row.accountId}|${row.folder}|${row.id}`;
 /** What takes a message out of the folder shown: it leaves the list at once. */
 const LEAVES = ['delete', 'archive', 'junk', 'move', 'notJunk', 'block'];
 
+/** What a saved draft is told as: an encrypted one stays on this computer, and says so. */
+const savedWords = (saved) => (saved?.hereOnly ? t('mail.saved-drafts-computer') : t('mail.saved-to-drafts'));
+
 function MailWindow({ app, shell, opened = null }) {
   const toast = useToast();
   const menu = useMenu();
@@ -1423,6 +1426,8 @@ function MailWindow({ app, shell, opened = null }) {
       setOutbox(await shell.mail.outbox());
       if (item?.sending) return toast(t('mail.message-being-sent'), { tone: 'bad', ms: 7000 });
       if (!item) return undefined;
+      // Where it was put is said only when that is not the Drafts folder of the server.
+      if (item.saved?.hereOnly) toast(savedWords(item.saved), { tone: 'good' });
       refreshList();
       if ((await leaveFormRef.current?.()) === false) return undefined;
       const replaces = item.saved ? { accountId: item.accountId, folder: item.saved.folder, id: item.saved.id } : null;
@@ -1461,7 +1466,7 @@ function MailWindow({ app, shell, opened = null }) {
         toast(t('mail.message-being-sent'), { tone: 'bad', ms: 7000 });
         return;
       }
-      toast(t('mail.moved-to-drafts'), { tone: 'good' });
+      toast(back?.saved?.hereOnly ? savedWords(back.saved) : t('mail.moved-to-drafts'), { tone: 'good' });
       refreshList();
     },
     [shell, toast, refreshList]
@@ -1513,8 +1518,8 @@ function MailWindow({ app, shell, opened = null }) {
   const keepWriting = useCallback(async (writing) => {
     if (!writing?.changed && !(writing && !writing.draft.replaces && writing.draft.attachments?.length)) return true;
     try {
-      await shell.mail.saveDraft({ accountId: writing.draft.accountId || accountId, draft: writing.draft, replaces: writing.draft.replaces || null });
-      toast(t('mail.saved-to-drafts'), { tone: 'good' });
+      const saved = await shell.mail.saveDraft({ accountId: writing.draft.accountId || accountId, draft: writing.draft, replaces: writing.draft.replaces || null });
+      toast(savedWords(saved), { tone: 'good' });
       refreshList();
       return true;
     } catch (err) {
@@ -2390,8 +2395,8 @@ function MailWindow({ app, shell, opened = null }) {
       onFullView={asMessage && !composeAlone && !alone ? draftToWindow : null}
       onChanged={() => setChangedForm(composeKey.current)}
       onSaveDraft={async (draft) => {
-        await shell.mail.saveDraft({ accountId: draft.accountId || accountId, draft, replaces: draft.replaces || null });
-        toast(t('mail.saved-to-drafts'), { tone: 'good' });
+        const saved = await shell.mail.saveDraft({ accountId: draft.accountId || accountId, draft, replaces: draft.replaces || null });
+        toast(savedWords(saved), { tone: 'good' });
         setCompose(null);
         // Saving a draft replaces it, so the place does not go back to the one it was.
         if (draft.replaces && !alone) setSelected(null);
