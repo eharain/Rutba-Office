@@ -12,6 +12,7 @@ import { Button, Icon, Input, formatWhen, useMenu, t } from '@rutba/office-ui';
 import { APPS } from '@rutba/office-formats/registry';
 import { appFor, kindFromExtension } from '@rutba/office-formats/sniff';
 import { pickOpen, openInApp } from './shell.js';
+import { folderOf } from './place.js';
 import { TemplateGallery } from './template-gallery.js';
 
 /** How many starter templates sit beside Blank before More templates. */
@@ -19,7 +20,6 @@ const STARTERS = 7;
 
 /** Whether a recent entry is this app's: kept with its app, or, for an older entry kept without one, its file's kind. */
 const isFor = (r, app) => (r.app ? r.app === app : appFor(kindFromExtension(r.path)) === app);
-const folderOf = (p) => String(p).replace(/[\\/][^\\/]*$/, '');
 
 /**
  * Whether this window opened as its app (the launcher's card, the taskbar

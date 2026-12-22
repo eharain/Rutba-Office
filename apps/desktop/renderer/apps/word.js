@@ -16,6 +16,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from 'react-dom';
 import { Button, Icon, Spacer, Chip, Empty, Spinner, ZoomSlider, Panel, useToast, useMenu, useCommands, useWheelZoom, menuItems, formatWhen, t, tn } from '@rutba/office-ui';
 import { StartPage, START_PAGE_CSS, wantsStart } from '../start-page.js';
+import { shownPath } from '../place.js';
 import { AppFrame, useAppMenu, pickOpen, pickSave, pickSaveTemplate, pickSaveOtherForm, otherFormLabel, confirmDiscard, useFileDrop, openInApp , useDirtyGuard, arrangeWindows } from '../shell.js';
 import { TemplateHelp } from '../template-help.js';
 import { SITE, APPS } from '@rutba/office-formats/registry';
@@ -2627,7 +2628,7 @@ export default function Word({ app, shell, boot }) {
       }
       status={
         <>
-          <span>{doc?.path || t('common.not-saved-yet')}</span>
+          <span>{shownPath(doc?.path) || t('common.not-saved-yet')}</span>
           <TemplateHelp shell={shell} />
           <Spacer />
           {paged ? <Chip>{t('word.page-page-total', { page: pages.at, total: pages.count })}</Chip> : null}

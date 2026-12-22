@@ -260,6 +260,8 @@ export function TitleBar({ app, title, subtitle, dirty, platform, shell, right, 
   const [maximized, setMaximized] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const isMac = platform === 'darwin';
+  // In a browser tab the window's controls are the browser's, as the traffic lights are the system's.
+  const ownControls = !isMac && platform !== 'web';
 
   useEffect(() => {
     let alive = true;
@@ -329,11 +331,11 @@ export function TitleBar({ app, title, subtitle, dirty, platform, shell, right, 
       <div className="interactive" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
         {right}
         {/*
-          On macOS the traffic lights are the system's, so the full-screen
-          button lives here beside them rather than in a set of controls this
+          On macOS the traffic lights are the system's, and in a browser tab
+          the controls are the browser's, so the full-screen button lives here beside them rather than in a set of controls this
           application does not draw.
         */}
-        {isMac ? (
+        {!ownControls ? (
           <button
             type="button"
             className="rw-btn ghost"
@@ -346,7 +348,7 @@ export function TitleBar({ app, title, subtitle, dirty, platform, shell, right, 
         ) : null}
       </div>
 
-      {isMac ? null : (
+      {!ownControls ? null : (
         <div className="rw-wincontrols">
           <button
             type="button"

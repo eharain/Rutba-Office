@@ -68,6 +68,9 @@ const offered = (() => {
 /** The pack a namespace belongs to, named as a person reads it. */
 const packName = (id) => PACKS.find((p) => p.id === id)?.name || id;
 
+/** What the online version says of a call it does not have; its server says the same (office-online/src/errors.js). */
+const ONLY_ON_DESKTOP = 'This works in the Rutba Office desktop program. It is not part of the online version.';
+
 /**
  * A call into a pack that is not installed: its methods are not on the
  * bridge, so the call is answered here, in plain words, and never reaches
@@ -75,13 +78,15 @@ const packName = (id) => PACKS.find((p) => p.id === id)?.name || id;
  */
 function absent(ns, name) {
   const id = NAMESPACE_PACK[ns] || NAMESPACE_ADDON[ns] || ns;
-  const words = NAMESPACE_ADDON[ns]
+  // In a browser tab there is nothing to install: the call is one the online version does not have.
+  const online = offered?.place === 'online';
+  const words = online ? ONLY_ON_DESKTOP : NAMESPACE_ADDON[ns]
     ? 'The speech engine is not added on this computer. Add it on the Voices and languages page.'
     : `${packName(id)} is not installed on this computer. Add it with Add or remove apps.`;
   const out = new Error(inLanguage(words) || words);
   out.original = words;
   out.name = 'OfficeError';
-  out.code = 'absent';
+  out.code = online ? 'desktop-only' : 'absent';
   out.pack = id;
   out.operation = `${ns}.${name}`;
   return out;

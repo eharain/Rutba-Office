@@ -12,6 +12,7 @@ import { APPS, APP_GROUPS, openFilters, saveFilters, NEW_DOCUMENTS } from '@rutb
 import { appFor, kindFromExtension } from '@rutba/office-formats/sniff';
 import { pathOf, installedPacks } from '@rutba/office-shell/client';
 import { WhatsNew } from './whatsnew.js';
+import { shownPath } from './place.js';
 import { filtersInLanguage, brandName } from './registry-words.js';
 import { TemplateGallery } from './template-gallery.js';
 import { AiBadge, AiConfirm, AI_TOOLS_CSS } from './ai-tools.js';
@@ -187,7 +188,7 @@ export function useAppMenu({ shell, appKey, onNew, onOpen, newItems = [], save, 
       // The recent files and this app's windows as they are now, not as they were when the window opened.
       const [recent, windows] = await Promise.all([shell.app.recent().catch(() => []), shell.win.list?.().catch(() => []) ?? []]);
       const appOf = (r) => r.app || appFor(kindFromExtension(r.path)) || 'home';
-      const fileRow = (r) => ({ label: r.name, icon: 'file', title: r.path, run: () => shell.win.create({ app: appOf(r), file: r.path }) });
+      const fileRow = (r) => ({ label: r.name, icon: 'file', title: shownPath(r.path), run: () => shell.win.create({ app: appOf(r), file: r.path }) });
       const groups = [];
 
       // New and open.

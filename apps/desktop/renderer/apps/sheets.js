@@ -15,6 +15,7 @@ import { InspectDialog } from '../inspect.js';
 import { Button, Icon, Spacer, Chip, Empty, Spinner, Dialog, ZoomSlider, Panel, useToast, useMenu, useCommands, useWheelZoom, useTheme, menuItems, Input, t, tn, msg } from '@rutba/office-ui';
 import { cellInk, edgeInk } from '@rutba/office-ui/contrast';
 import { StartPage, START_PAGE_CSS, wantsStart } from '../start-page.js';
+import { shownPath } from '../place.js';
 import { AppFrame, useAppMenu, pickOpen, pickSave, pickSaveTemplate, pickSaveOtherForm, otherFormLabel, useFileDrop, openInApp , useDirtyGuard, arrangeWindows, openWindowMenu } from '../shell.js';
 import { TemplateHelp } from '../template-help.js';
 import { PrintDialog, defaultPrintOptions, paperToStartOn } from '../print.js';
@@ -3751,7 +3752,7 @@ export default function Sheets({ app, shell, boot }) {
       }
       status={
         <>
-          <span>{doc?.path || t('common.not-saved-yet')}</span>
+          <span>{shownPath(doc?.path) || t('common.not-saved-yet')}</span>
           <TemplateHelp shell={shell} />
           <Spacer />
           {status ? (
