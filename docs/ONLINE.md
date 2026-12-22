@@ -19,14 +19,15 @@ sign-in.
 npm run online
 ```
 
-The command builds the windows and serves them at `http://127.0.0.1:8790`. Files
-are kept in `~/Rutba Office Online`, and the server's own data in
-`~/.rutba-office-online`. There is no sign-in, so it answers this computer only.
+The command builds the windows and serves them at `http://127.0.0.1:8790`. The
+drive is kept in `~/Rutba Office Online` and the server's own data in
+`~/.rutba-office-online`. The drive is empty at first: add files from the computer
+on the start page. There is no sign-in, so it answers this computer only.
 See [Listening elsewhere](#listening-elsewhere).
 
 | Option | What it sets |
 | --- | --- |
-| `--files <folder>` | Where the files are |
+| `--files <folder>` | Where [the drive](#the-drive-that-comes-with-it) is kept |
 | `--data <folder>` | Scratch, recovery copies and settings. One running server to a folder |
 | `--port <number>` | The port, 8790 if left out |
 | `--host <address>`, `--origin <address>`, `--parts <file>` | See [Listening elsewhere](#listening-elsewhere) |
@@ -39,8 +40,8 @@ files in it and compares what was saved.
 
 | Where | What |
 | --- | --- |
-| `packages/office-online` | The server as a library: HTTP, windows, the list of calls offered, limits, the development storage, and the browser's side |
-| `apps/online` | The program: the library with the suite's engine, its built windows and the development storage |
+| `packages/office-online` | The server as a library: HTTP, windows, the list of calls offered, limits, a drive on a local disk, and the browser's side |
+| `apps/online` | The program: the library with the suite's engine, its built windows and the drive on a local disk |
 | `apps/desktop/main/doc-worker.js` | The document engine's own thread on the desktop. Online it is a process |
 | `packages/office-shell/src/contract.js` | Every call a window can make. Both places answer the same list |
 
@@ -99,7 +100,7 @@ the person's windows are told, and everyone else carries on.
 | Token | Means |
 | --- | --- |
 | `/f/<id>/<name>` | A stored file. Only `<id>` counts. The name is there so that a title bar can show it |
-| `/new/<name>` | A file to be made in storage by this save |
+| `/new/<folder>/<name>` | A file to be made by this save, in the folder with that id. With no folder, `/new/<name>`, it goes in the person's own top folder |
 | `/v/<id>/<version>/<name>` | An earlier version of a stored file. It opens as a copy that cannot be saved over the file |
 | `/r/<id>/<name>` | A recovery copy of this person's |
 | `/t/<id>/<name>` | A file made by the server for this window: an export, or a part taken out of a document |
@@ -164,14 +165,21 @@ All addresses are below the place the host mounts the program.
 | `GET /` | The start page |
 | `GET /edit?app=word&file=<token>` | A window. For an app that is not offered the page says so |
 | `GET /app.js`, `/chunks/...`, `/online/...` and the rest | The built program. The same for everybody |
-| `GET /api/start` | What the start page needs: the person's name, the apps, the largest file |
+| `GET /api/start` | What the start page needs: the person's name, the apps, the largest file, the top folder, and which of the storage's optional calls there are |
 | `POST /api/window` | A new window |
 | `POST /api/window/leave`, `/api/window/close` | The page has gone; the window is closed |
 | `POST /api/call/<group>/<name>` | One call of the contract |
 | `GET /api/events` | The window's events, one JSON object a line. With `?once=1`, those waiting |
-| `GET /api/files?q=&after=` | The person's files, for the start page |
+| `GET /api/files?folder=&after=` | What is in a folder, a page at a time. With no folder, the top one |
+| `GET /api/files?in=recent` | Files opened lately. Also `in=shared` and `in=trash` |
+| `GET /api/files?q=&after=` | Files and folders found by name |
+| `GET /api/named?folder=&name=` | What has this name in this folder, before a save there |
+| `GET /api/space` | How much of the person's storage is used |
 | `GET /api/versions?file=<token>` | A file's versions |
-| `POST /api/upload` | A file from this computer, its name in `X-Office-Name`. With `?lent=1` it is for one call and not kept |
+| `POST /api/folder`, `/api/rename`, `/api/move` | A new folder; a new name; another folder |
+| `POST /api/trash`, `/api/restore`, `/api/purge` | Into the trash, out of it, gone for good |
+| `POST /api/version` | An earlier version is made the newest one |
+| `POST /api/upload?folder=` | A file from this computer, its name in `X-Office-Name`. With `?lent=1` it is for one call and not kept |
 | `POST /api/discard` | A recovery copy is thrown away |
 | `GET /api/download?file=<token>` | A stored file, a version or an export, always as an attachment |
 | `GET /blob/<id>` | A picture or a font in an open document |
@@ -271,6 +279,7 @@ logged, and the person is told that the storage did not answer.
 | `not-found` | No such file, or not this person's. Say the same for both | 404 |
 | `forbidden` | They can see it and may not do this | 403 |
 | `conflict` | The file is not at the version this save started from | 409 |
+| `exists` | The folder has something with this name already | 409 |
 | `lease-lost` | Somebody else has the file now | 409 |
 | `too-large` | Larger than the storage takes | 413 |
 | `full` | No room left for this person | 507 |
@@ -279,17 +288,54 @@ logged, and the person is told that the storage did not answer.
 ### `identity`
 
 ```
-who({ req })      -> { id, name } | null
-signIn({ req })   -> an address to send them to, or null      optional
+who({ req, res })   -> { issuer, subject, name, until } | null
+signIn({ req })     -> an address to send them to, or null      optional
 ```
 
-Called on **every** request, so make it quick and keep nothing here that must be
-fresh. `id` is a string that never changes and is never reused for somebody else;
-it is hashed before it is used in a folder name. `name` is what others see when
-this person has a file open. Nobody signed in is `null`: a page is sent to
-`signIn`, and a call is answered 401.
+A person is an `issuer` and a `subject`: who vouches for them, and what that
+issuer calls them. Both are strings, up to 500 characters. Together they must
+never change and never be given to somebody else. **Never use an e-mail address
+or a login name for either**: people change them, and an address given up may be
+given to another person. `name` is what others see when this person has a file
+open, and is used for nothing else.
 
-If the sign-in is a cookie, give it `HttpOnly`, `Secure` and `SameSite=Lax`.
+The server makes one `id` of the two, a SHA-256 of both as 64 hexadecimal digits.
+The other parts are given `person = { id, issuer, subject, name }` and may key
+what they keep by `id`, or look the person up by `issuer` and `subject`.
+
+`who` is called on **every** request, so make it quick and keep nothing here that
+must be fresh.
+
+**A session starts** at the address `signIn` answers. A page asked for by nobody
+is sent there; put the address asked for in it, so that the person comes back to
+it. A call by nobody is answered 401.
+
+**It is renewed** by the part itself. `who` is given `res` too and may set a
+header on it, such as a cookie with a later end. `until`, milliseconds since
+1970, is optional and says when the session ends unless it is renewed.
+
+**It ends** when `who` answers null, or at `until`, or when the host calls `await
+office.end({ issuer, subject })`, which it should on a sign-out. Then:
+
+- calls are answered 401 and the window's event stream is ended;
+- the window says that the person is signed out and offers the sign-in in a new
+  tab. What is typed until then is kept in the page and sent afterwards;
+- a person who is back within the grace time (`limits.graceMs`, two minutes)
+  carries on where they were;
+- after that each changed document is written as a recovery copy, its lease is
+  given back and the window is forgotten. The start page offers the copy at the
+  next sign-in. Nothing is saved over a stored file on the person's behalf;
+- `office.end` does not wait: it does the last step at once.
+
+Another person signed in, in the same browser, gets none of it: a window belongs
+to the person it was made for.
+
+This is meant to fit OpenID Connect, the authorisation code flow with PKCE. The
+issuer's address and the client come from configuration, `issuer` is the `iss` of
+the checked ID token and `subject` its `sub`. The part keeps the tokens on the
+server and gives the browser only a session cookie, with `HttpOnly`, `Secure`,
+`SameSite=Lax` and a random value. The sign-in's own addresses are the host's:
+answer them before `office.handle`. There is no such part in this repository yet.
 
 ### `access`
 
@@ -304,36 +350,107 @@ open window can still save what it has, and can open nothing else.
 
 ### `storage`
 
-```
-list({ person, query, cursor, limit })             -> { files: [file], next }
-stat({ person, id })                               -> file
-open({ person, id, version })                      -> { file, bytes }
-create({ person, name, bytes })                    -> file
-save({ person, id, bytes, base, lease })           -> file
-versions({ person, id })                           -> [{ version, at, by, size }]
+A person's files as a drive: folders, files, and earlier versions of files.
 
-file = { id, name, size, modified, version, readOnly }
+```
+root({ person })                                  -> node
+list({ person, folder, cursor, limit })           -> { nodes: [node], next, path: [{ id, name }] }
+named({ person, folder, name })                   -> node | null
+stat({ person, id })                              -> node
+open({ person, id, version })                     -> { file: node, bytes }
+create({ person, folder, name, bytes })           -> node
+save({ person, id, bytes, base, lease })          -> node
+versions({ person, id })                          -> [{ version, at, by, size }]
+
+node = { id, kind, name, folder, size, modified, version, may, owner, shared }
 ```
 
-- `bytes` is a `Uint8Array`, the whole file. Nothing is sent in pieces.
-- `id` is 1 to 200 characters of `A-Z a-z 0-9 _ -`. If your ids are anything else,
-  map them. `id` comes from the browser, so **check that the person may have it on
-  every call**. That check is yours alone; the server has no other.
-- `modified` is milliseconds since 1970. `version` is a string that changes with
-  every save.
-- `stat` is called for each row of the recent list as well, up to 40 at a time, so
-  make it quick.
-- `list` is newest first. `limit` is at most 200. `next` is a cursor or null.
+| In a node | Is |
+| --- | --- |
+| `id` | 1 to 200 characters of `A-Z a-z 0-9 _ -`. If your ids are anything else, map them |
+| `kind` | `folder` or `file` |
+| `folder` | The id of the folder it is in, or null when that is not this person's to see |
+| `size`, `version` | Of a file. `version` is a string that changes with every save |
+| `modified` | Milliseconds since 1970 |
+| `may` | What this person may do with it: `view`, `edit` or `own` |
+| `owner` | The name of the person it belongs to, when that is somebody else |
+| `shared` | True when others can see it |
+
+- `id` comes from the browser, so **check that the person may have it on every
+  call**. That check is yours alone; the server has no other. Say `not-found` for
+  what is not there and for what is not theirs, in the same words.
+- `root` is the top folder. Make it when the person has none.
+- `list` gives the folders first and then the files, each by name. `limit` is at
+  most 200. `next` is a cursor or null. `path` is the way down from the top folder
+  to this one, both of them in it; for something shared it starts at what was
+  shared.
+- `named` is asked before a save under a name. Compare names without regard to
+  capitals.
+- `stat` is called for each row of the recent list, up to 40 at a time, so make it
+  quick.
 - `open` with a `version` answers that version. Without one, the newest.
-- `create` makes a new file even when the name is taken; change the name and
-  answer the one you gave. The name may not hold `/`, `\` or control characters
-  and is at most 200 characters.
+- `bytes` is a `Uint8Array`, the whole file, up to `limits.file` (100 MB). If your
+  storage wants it in pieces, cut it up in your part.
+- `create` makes a new file even when the name is taken: change the name and
+  answer the one you gave. A name holds no `/`, `\` or control characters and is at
+  most 200 characters. Refuse with `full` when there is no room and with
+  `forbidden` when the person may only view the folder.
 - `save` must be all or nothing, and must refuse with `conflict` when `base` is
   not the newest version and with `lease-lost` when `lease` is no longer the file's
   lease. Compare and write in one step. The server checks first, but only the
   storage can be sure. Keep the version that was replaced.
+- A file in the trash is `not-found` to all of these. A window that has it open
+  keeps the work, and Save As makes a new file of it.
 - When `save` has answered, the person is told that the file is saved. Answer
   after it is safe.
+
+The rest is optional. What a storage does not have is not on the screen.
+
+```
+find({ person, query, cursor, limit })            -> { nodes, next }
+shared({ person, cursor, limit })                 -> { nodes, next }
+makeFolder({ person, folder, name })              -> node
+rename({ person, id, name })                      -> node
+move({ person, id, folder })                      -> node
+trash({ person, id })                             -> nothing
+trashed({ person, cursor, limit })                -> { nodes, next }
+restore({ person, id })                           -> node
+purge({ person, id })                             -> nothing
+quota({ person })                                 -> { used, total }
+```
+
+- `find` looks for `query` in the names of all the person can see, newest first.
+- `shared` is what others have shared with this person, each at the place it was
+  shared and not what is inside.
+- `makeFolder`, `rename` and `move` refuse with `exists` when the name is taken. A
+  folder cannot be moved into itself.
+- `trash` takes a folder with all that is in it. `trash`, `trashed`, `restore` and
+  `purge` come together or not at all. `trashed` lists what was put there and not
+  what is inside. `restore` puts it back where it was, or in the top folder when
+  that has gone, and under a free name. `purge` is for good, versions and all.
+- `quota` is in bytes. `total` is null where there is no limit.
+
+The server does the rest itself. The recent list is kept in the person's settings
+and each row is asked for with `stat`. An earlier version is made the newest by
+taking the lease, opening the version and saving it, so there is a version more
+and none less. A recovery copy is the server's own and never a version. A file
+that a window of this person has open is not put in the trash.
+
+#### The drive that comes with it
+
+`driveStorage({ folder, leases, each, total })` in `src/drive.js` is a drive on a
+local disk, and what `npm run online` uses. It has every call above. What there
+is, who owns it and who may see it are in a database in that folder, `drive.db`
+(Node's own SQLite); the bytes are beside it, each under the hash of what it
+holds, so no name that a person types is ever a name on the disk. It keeps the 50
+newest versions of a file. `total` is how much each owner may keep, in bytes.
+
+`share({ person, id, with, may })` lets another person see a file or folder of
+one's own, or change it, and `unshare({ person, id, with })` ends that; `with` is
+a person's `id`. They are calls for a host to make: no page asks for them yet.
+
+One server process has a drive at a time. To keep it safe, copy the folder while
+the server is stopped.
 
 ### `leases`
 
