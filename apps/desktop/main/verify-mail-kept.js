@@ -13,6 +13,9 @@
 // Send in a window of its own, for a new message and for a draft, offers Undo
 // in the main window.
 //
+// A change of formatting alone, in a reply, is a change: closing the form keeps
+// the reply in Drafts. A reply or a new message left untouched is not kept.
+//
 // What is typed with formatting is still there after Attachments, People, the
 // whole window, or the reading pane switched off and back, and still counts as
 // a change: closing the form keeps it.
@@ -285,6 +288,51 @@ export async function verifyMailKept(h) {
     const six0 = await sendFromOwn(ownDraft, '.ml-compose-full');
     check('mail kept: so does Send in the window of a draft, and Undo leaves that draft in Drafts once',
       six0.closed && six0.offered && inDrafts(six0.held, 'draft sent from'), JSON.stringify(six0));
+
+    /* A change of formatting alone. */
+
+    // A message in Sent of the account that sends, to reply to.
+    const sender = (await mail('accounts'))[0];
+    const answered = `Kept answered ${stamp}`;
+    await mail('queue', { accountId: sender.id, draft: { to: 'amina@northwind.example', subject: answered, text: 'Words already sent.' }, holdSeconds: 0 });
+    await until(async () => (await mail('messages', { accountId: sender.id, folder: 'Sent', query: '', limit: 200 })).rows.some((r) => r.subject === answered), 'the message in Sent', 15000);
+    await win.webContents.reload();
+    await until(() => js(`document.querySelectorAll('.ml-accounts button').length > 0`), 'the account again', 8000);
+    const reply = async () => {
+      await js(`((b) => b?.click())([...document.querySelectorAll('.ml-accounts button')].find((n) => n.textContent.trim().startsWith(${JSON.stringify(sender.name || sender.email)}))), 1`);
+      await until(async () => (await openFolder('Sent')) && (await wait(400), await openRow(answered)), 'the message to reply to', 10000);
+      await until(() => js(`Boolean(document.querySelector('.ml-reader [title="Reply"], .ml-reader [data-tip="Reply"], [aria-label="Reply"]'))`), 'the Reply button', 8000);
+      await press('.ml-reader [title="Reply"], .ml-reader [data-tip="Reply"], [aria-label="Reply"]');
+      await until(() => js(`Boolean(document.querySelector('.ml-compose .ml-rich')?.textContent.includes('Words already sent.'))`), 'the reply form', 8000);
+      await wait(600);
+    };
+    const boldQuoted = () => js(`(() => { const el = document.querySelector('.ml-compose .ml-rich'); const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n = walk.nextNode(); while (n && !n.textContent.includes('Words already sent.')) n = walk.nextNode(); if (!n) return 0; el.focus(); const range = document.createRange(); range.selectNodeContents(n); getSelection().removeAllRanges(); getSelection().addRange(range); document.execCommand('bold'); return 1; })()`);
+
+    await reply();
+    await press('.ml-compose-close');
+    await wait(900);
+    const untouchedReply = await held(answered);
+    check('mail kept: a reply closed as it opened is not kept in Drafts', untouchedReply.drafts === 0, JSON.stringify(untouchedReply));
+    await reply();
+    await boldQuoted();
+    await wait(300);
+    await press('.ml-compose-close');
+    await wait(900);
+    const quoteBold = /<(b|strong)[^>]*>Words already sent|font-weight: ?(bold|[6-9]00)[^>]*>Words already sent/i;
+    const boldRows = await draftsOf(answered);
+    const madeBold = { ...(await held(answered)), bold: quoteBold.test(boldRows.length ? (await mail('message', boldRows[0]))?.html || '' : '') };
+    check('mail kept: a reply with only its formatting changed is kept in Drafts when it is closed',
+      madeBold.drafts === 1 && madeBold.bold, JSON.stringify(madeBold));
+
+    await chooseAccount();
+    const before7 = (await draftsOf('')).length;
+    await js(`((list) => list.find((b) => ${labelKeyed('New message', { tip: true, start: true })}(b) && b.offsetParent) || list.find((b) => b.offsetParent && (b.title || '').startsWith('New message')) || document.querySelector('.ml-side button'))([...document.querySelectorAll('button')])?.click(), 1`);
+    await seen(`Boolean(document.querySelector('.ml-compose .ml-rich'))`, 'an empty form');
+    await wait(600);
+    await press('.ml-compose-close');
+    await wait(900);
+    const after7 = (await draftsOf('')).length;
+    check('mail kept: a new message closed as it opened is not kept either', after7 === before7, JSON.stringify({ before: before7, after: after7 }));
 
     /* Another view and back: what was typed is still there, and still a change. */
 

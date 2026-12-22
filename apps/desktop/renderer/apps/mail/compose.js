@@ -100,6 +100,9 @@ function AddressInput({ value, onChange, shell, placeholder, autoFocus }) {
 /** What a message says, to tell whether it has changed since it was opened. */
 const sameness = (d) => JSON.stringify([d.to || '', d.cc || '', d.bcc || '', d.subject || '', d.text || '', (d.attachments || []).length, d.accountId || '', Boolean(d.smime?.sign), Boolean(d.smime?.encrypt)]);
 
+/** How it is formatted, without the break a browser leaves behind in an emptied line. */
+const formatting = (html) => String(html || '').replace(/<br\s*\/?>$/i, '');
+
 /**
  * Where the message is written (`place`): 'docked' in the reading pane, in
  * place of the message read there, as Outlook writes a reply; 'full', the
@@ -163,10 +166,13 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
   // keystroke destroys the caret, and a compose box that loses your place after
   // every letter is worse than no formatting at all. It is seeded once, and read
   // when the message is sent.
+  const seeded = useRef(null);
   useEffect(() => {
     const el = bodyRef.current;
     if (!el || !rich) return;
     if (el.innerHTML.trim() === '') el.innerHTML = draft.html || (draft.text ? textToHtml(draft.text) : '');
+    // The formatting as the editor first had it, as the browser writes it.
+    if (seeded.current === null) seeded.current = el.innerHTML;
     // Put the caret at the top, above any quoted reply, which is where the
     // person is about to type.
     const range = document.createRange();
@@ -194,20 +200,23 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
   // What was opened, once the editor is seeded (the effect above runs first), and
   // the window's way to ask for the message as it stands and whether it changed.
   const opened = useRef(null);
-  // A draft typed in: formatting counts, though the words read the same.
+  // A draft typed in is a change, though it may read the same again.
   const typedIn = useRef(false);
   useEffect(() => {
     opened.current = sameness(collect());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Changed since it was opened: what it says, or only how it is formatted.
+  const changed = useCallback((now) => Boolean(draft.unsaved) || typedIn.current || sameness(now) !== opened.current
+    || (now.html !== null && formatting(now.html) !== formatting(seeded.current)), [draft.unsaved]);
   useEffect(() => {
     if (!handle) return undefined;
     handle.current = () => {
       const now = collect();
-      return { draft: now, changed: Boolean(draft.unsaved) || typedIn.current || sameness(now) !== opened.current };
+      return { draft: now, changed: changed(now) };
     };
     return () => { handle.current = null; };
-  }, [handle, collect, draft.unsaved]);
+  }, [handle, collect, changed]);
   const typed = () => {
     if (!asMessage) return;
     typedIn.current = true;
@@ -257,7 +266,7 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
   // other place, and would otherwise take what it then holds for what was opened (B158).
   const asItStands = () => {
     const now = collect();
-    return { ...now, unsaved: Boolean(draft.unsaved) || typedIn.current || sameness(now) !== opened.current };
+    return { ...now, unsaved: changed(now) };
   };
   const switchView = (next) => { onChange(asItStands()); onPlace?.(next); };
   const buttons = (
