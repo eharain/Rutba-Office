@@ -146,7 +146,8 @@ export async function verifyMailSync(h) {
 
     // A draft written here and saved: in the server's Drafts, marked a draft there. Opened from Drafts and
     // saved again with other words, the server has one copy, the new one.
-    const setSubject = (s) => js(`(() => { const n = [...document.querySelectorAll('.ml-compose .rw-field')].find((f) => f.querySelector('label')?.textContent === 'Subject')?.querySelector('input'); if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, ${JSON.stringify(s)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    // A new message's subject is a field of the form; a saved draft opened again has it as its heading.
+    const setSubject = (s) => js(`(() => { const n = document.querySelector('.ml-compose input.ml-draft-subject') || [...document.querySelectorAll('.ml-compose .rw-field')].find((f) => f.querySelector('label')?.textContent === 'Subject')?.querySelector('input'); if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, ${JSON.stringify(s)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     const saveDraft = () => js(`(() => { const b = ((list) => list.find((n) => ${labelKeyed('Save draft')}(n)) || list.find((n) => n.textContent.trim() === 'Save draft'))([...document.querySelectorAll('.ml-compose .rw-btn, .ml-compose button')]); if (!b) return false; b.click(); return true; })()`);
     const draftsAt = () => server.messages('Drafts').map((m) => ({ subject: m.subject, draft: (m.flags || []).includes('\\Draft') }));
     const firstWords = `Sync: a draft ${stamp}`;
