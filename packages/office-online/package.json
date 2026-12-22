@@ -14,6 +14,7 @@
   "exports": {
     ".": "./src/index.js",
     "./parts": "./src/parts.js",
+    "./drive": "./src/drive.js",
     "./policy": "./src/policy.js",
     "./wire": "./src/wire.js",
     "./errors": "./src/errors.js"
