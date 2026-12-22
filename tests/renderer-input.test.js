@@ -118,6 +118,7 @@ test('a cell left with Enter is left at once, and an answer sent before that doe
   assert.match(commit, /closeEditor\(\);\s*return dispatch\(/, 'the editor goes before the engine answers');
   assert.match(sheets.text, /const closeEditor = [\s\S]{0,200}putDraft\(null\);\s*startingRef\.current = false;\s*setModel\(\(m\) => \(m\?\.editing \? \{ \.\.\.m, editing: null \} : m\)\);/);
   assert.match(sheets.text, /turn === editTurn\.current\) setModel\(next\.model\);\s*else setModel\(\(m\) => \(\{ \.\.\.next\.model, editing: m\?\.editing \?\? null \}\)\)/, 'an older answer leaves the editor as it is');
+  assert.match(sheets.text, /const turn = editTurn\.current;\s*const next = await shell\.doc\.viewport\([\s\S]{0,250}setModel\(\(m\) => \(turn === editTurn\.current \? next : \{ \.\.\.next, editing: m\?\.editing \?\? null \}\)\)/, 'and so does an older picture of the cells in view');
   assert.match(sheets.text, /startingRef\.current && draftRef\.current != null && !e\.ctrlKey[\s\S]{0,400}await commitDraft\(ends\)/, 'Enter ends an entry whose editor is not drawn yet');
 });
 

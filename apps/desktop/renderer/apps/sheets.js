@@ -680,6 +680,7 @@ export default function Sheets({ app, shell, boot }) {
     try {
       do {
         frameAgain.current = false;
+        const turn = editTurn.current;
         const next = await shell.doc.viewport({
           id: doc.id,
           width: el.clientWidth,
@@ -687,7 +688,7 @@ export default function Sheets({ app, shell, boot }) {
           x: el.scrollLeft,
           y: el.scrollTop,
         });
-        setModel(next);
+        setModel((m) => (turn === editTurn.current ? next : { ...next, editing: m?.editing ?? null }));
       } while (frameAgain.current && gridRef.current);
     } catch {
       // A frame that fails is a frame not drawn; the next scroll asks again.
