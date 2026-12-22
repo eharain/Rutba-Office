@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { refuse, NOT_THERE } from './errors.js';
 import { cleanName, diskName, isId, randomId } from './names.js';
-import { personKey } from './scratch.js';
+import { moveOver, personKey, putFile } from './scratch.js';
 
 /** One person, always there. `development` is what keeps the server on 127.0.0.1. */
 export function developmentIdentity({ id = 'me', name = null } = {}) {
@@ -80,9 +80,7 @@ export function folderStorage({ folder, leases = null, each = false }) {
   };
 
   const write = (shelf) => {
-    const at = path.join(shelf.own, 'index.json');
-    fs.writeFileSync(`${at}.new`, JSON.stringify(Object.fromEntries(shelf.names), null, 1));
-    fs.renameSync(`${at}.new`, at);
+    putFile(path.join(shelf.own, 'index.json'), JSON.stringify(Object.fromEntries(shelf.names), null, 1));
   };
 
   const mark = (st) => `${st.mtimeNs}-${st.size}`;
@@ -180,7 +178,7 @@ export function folderStorage({ folder, leases = null, each = false }) {
       const older = versionsOf(shelf, id);
       fs.mkdirSync(older, { recursive: true });
       fs.copyFileSync(at, path.join(older, file.version));
-      fs.renameSync(next, at);
+      moveOver(next, at);
       const all = fs.readdirSync(older).sort((a, b) => (BigInt(b.split('-')[0]) > BigInt(a.split('-')[0]) ? 1 : -1));
       for (const name of all.slice(KEEPS)) fs.rmSync(path.join(older, name), { force: true });
       return find(shelf, id);
@@ -206,8 +204,7 @@ export function folderSettings({ data }) {
     },
     async set({ person, settings }) {
       fs.mkdirSync(path.dirname(at(person)), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(`${at(person)}.new`, JSON.stringify(settings), { mode: 0o600 });
-      fs.renameSync(`${at(person)}.new`, at(person));
+      putFile(at(person), JSON.stringify(settings));
     },
   };
 }

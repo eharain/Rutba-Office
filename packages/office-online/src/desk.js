@@ -39,6 +39,7 @@ export class Desk {
     this.limits = office.limits;
     this.scratch = new Scratch({ data: office.data, person: person.id });
     this.windows = new Map();
+    this.opening = new Map(); // a stored file's id -> what markOpening made, while a window is opening it
     this.docs = new Map(); // the engine's id -> { id, win, kind, entry, kept }
     this.orphans = new Set(); // made by one window for another to take up
     this.blobs = new Map();
@@ -190,7 +191,7 @@ export class Desk {
       else refuse('too-many', 'You have too many windows open. Close one and try again.');
     }
     const now = Date.now();
-    const win = { id: randomId(), n: ++this.numbers, app, stream: null, queue: [], goneAt: now, asksUntil: 0, askedAt: now, barred: null, turns: new Turns() };
+    const win = { id: randomId(), n: ++this.numbers, app, stream: null, queue: [], goneAt: now, asksUntil: 0, askedAt: now, barred: null, ending: null, turns: new Turns() };
     this.windows.set(win.id, win);
     return win;
   }
@@ -202,6 +203,16 @@ export class Desk {
   /** Whether the window's page is still open: listening, or out of sight and asking now and then. */
   isThere(win) {
     return Boolean(win.stream) || win.asksUntil > Date.now();
+  }
+
+  /** Whether the window's page has gone, or goes within the moment a tab just closed takes to be missed. */
+  async isGoing(win, { within = 1500 } = {}) {
+    const end = Date.now() + within;
+    while (this.isThere(win) && !win.ending) {
+      if (Date.now() >= end) return false;
+      await new Promise((r) => { setTimeout(r, 50); });
+    }
+    return true;
   }
 
   /** The page is listening. What was said while it was away is said now. */
@@ -237,8 +248,14 @@ export class Desk {
     return this.#endWindow(win, 'closeWindow');
   }
 
-  async #endWindow(win, how) {
-    if (!this.windows.delete(win.id)) return;
+  /** Asked twice, the second waits for the first: a file is free only when its window is done with. */
+  #endWindow(win, how) {
+    win.ending ||= this.#windUp(win, how);
+    return win.ending;
+  }
+
+  async #windUp(win, how) {
+    this.windows.delete(win.id);
     win.stream?.end();
     const mine = [...this.docs.values()].filter((d) => d.win === win);
     if (mine.length && this.engine && !this.engine.ended) {
@@ -318,6 +335,34 @@ export class Desk {
   /** The window of this person's that has a stored file open, if any. */
   openIn(id) {
     return [...this.docs.values()].find((d) => d.entry?.kind === 'f' && d.entry.id === id) || null;
+  }
+
+  /** A file on its way into a window. It has its lease already and no document yet; `done` says that it is in, or was let go. */
+  markOpening(id, win) {
+    const mark = { win };
+    mark.over = new Promise((resolve) => {
+      mark.done = () => {
+        if (this.opening.get(id) === mark) this.opening.delete(id);
+        resolve();
+      };
+    });
+    this.opening.set(id, mark);
+    return mark;
+  }
+
+  /**
+   * What stands in the way of `win` having a stored file: the document or the opening of another window of
+   * this person's, or null. A window whose page has gone, a reload above all, gives the file up at once, and
+   * one just closed is heard to go a moment later, so it is given that moment.
+   */
+  async heldBy(id, win) {
+    for (;;) {
+      const other = this.openIn(id) || this.opening.get(id);
+      if (!other) return null;
+      if (other.win === win || !(await this.isGoing(other.win))) return other;
+      await this.leave(other.win);
+      await other.over;
+    }
   }
 
   /** The engine saves a file: the storage part has it before the document counts as saved. Answers the path it is under. */

@@ -14,6 +14,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cleanName, diskName, fileToken, keptToken, newToken, randomId, tempToken, versionToken } from './names.js';
 
+/**
+ * Puts a finished file in another's place: the old one or the new one is there, never half of either.
+ * Windows refuses while anything at all is reading the old one, a virus scanner above all, and lets go
+ * a moment later, so it is asked again for up to a fifth of a second.
+ */
+export function moveOver(next, at) {
+  for (let left = 20; ; left -= 1) {
+    try {
+      fs.renameSync(next, at);
+      return;
+    } catch (err) {
+      if (!left || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+}
+
+/** Writes a small file of the server's own whole. */
+export function putFile(at, data) {
+  fs.writeFileSync(`${at}.new`, data, { mode: 0o600 });
+  moveOver(`${at}.new`, at);
+}
+
 export const personKey = (id) => createHash('sha256').update(`rutba-office-online\n${id}`).digest('hex').slice(0, 32);
 
 const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -69,9 +92,7 @@ export class Scratch {
   write() {
     const out = {};
     for (const [dir, e] of this.entries) if (e.kind !== 'new') out[dir] = { kind: e.kind, id: e.id, name: e.name, version: e.version, base: e.base, readOnly: e.readOnly };
-    const next = `${this.table}.new`;
-    fs.writeFileSync(next, JSON.stringify(out), { mode: 0o600 });
-    fs.renameSync(next, this.table);
+    putFile(this.table, JSON.stringify(out));
   }
 
   /** A folder for one file. `kind` is f (stored), v (an earlier version), new, or t (made here). */

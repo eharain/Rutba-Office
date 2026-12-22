@@ -200,15 +200,20 @@ export const calls = {
       await mayMake(desk, kind || app);
       if (app) await desk.mayUse(app);
       let entry;
+      let opening = null;
       if (said.kind === 't') entry = tempEntry(desk, said.id);
       else {
         if (said.kind === 'f') {
-          const other = desk.openIn(said.id);
-          // A window whose page has gone, a reload above all, gives the file up at once.
-          if (other && other.win !== win && !desk.isThere(other.win)) await desk.leave(other.win);
-          else if (other) refuse('held', other.win === win ? 'This file is open in this window already.' : 'You have this file open in another tab. Go on there, or close it first.');
+          const other = await desk.heldBy(said.id, win);
+          if (other) refuse('held', other.win === win ? 'This file is open in this window already.' : 'You have this file open in another tab. Go on there, or close it first.');
         }
-        entry = await fetchFile(desk, said, { lease: true });
+        if (said.kind === 'f') opening = desk.markOpening(said.id, win);
+        try {
+          entry = await fetchFile(desk, said, { lease: true });
+        } catch (err) {
+          opening?.done();
+          throw err;
+        }
       }
       try {
         // The name in a token is only what the page was shown; the stored name decides.
@@ -219,7 +224,11 @@ export const calls = {
         return await opened(at, answer, { entry: answer?.id ? entry : null });
       } finally {
         entry.busy = false;
-        if (![...desk.docs.values()].some((d) => d.entry === entry)) at.after.push(() => desk.sweep());
+        if (![...desk.docs.values()].some((d) => d.entry === entry)) {
+          desk.releaseLease(entry);
+          at.after.push(() => desk.sweep());
+        }
+        opening?.done();
       }
     },
 
@@ -231,19 +240,28 @@ export const calls = {
     recover: async (at, { file, password }) => {
       const { desk, win } = at;
       desk.room();
-      const kept = desk.keptFrom(file, readToken(file, ['r']));
-      await mayMake(desk, kept.kind);
+      const token = readToken(file, ['r']);
+      await mayMake(desk, desk.keptFrom(file, token).kind);
+      // The page that offered the copy has the file open, and is the one this window takes the place of.
+      const from = desk.scratch.entryAt(desk.keptFrom(file, token).path);
+      if (from?.kind === 'f') await desk.heldBy(from.id, win);
+      const kept = desk.keptFrom(file, token);
       const entry = desk.scratch.entryAt(kept.path);
-      if (entry) desk.scratch.ready(entry);
-      const answer = await desk.ask('recoverAsync', { file: kept.file, ...(password == null ? {} : { password }) }, win, LONG);
-      if (!answer?.id) return answer;
-      if (entry?.kind === 'f') {
-        // The file may be with somebody else by now. The recovered work is shown all the same, and Save says so.
-        const other = desk.openIn(entry.id);
-        if (!other) await desk.takeLease(entry).catch(() => {});
+      if (entry) {
+        desk.scratch.ready(entry);
+        entry.busy = true;
       }
-      const said = await opened(at, answer, { entry, kept: kept.file });
-      return { ...said, recoveredFrom: file };
+      try {
+        const answer = await desk.ask('recoverAsync', { file: kept.file, ...(password == null ? {} : { password }) }, win, LONG);
+        if (!answer?.id) return answer;
+        // The file may be with somebody else by now. The recovered work is shown all the same, and Save says so.
+        if (entry?.kind === 'f' && !desk.openIn(entry.id)) await desk.takeLease(entry).catch(() => {});
+        const said = await opened(at, answer, { entry, kept: kept.file });
+        return { ...said, recoveredFrom: file };
+      } finally {
+        if (entry) entry.busy = false;
+        at.after.push(() => desk.sweep());
+      }
     },
 
     discardRecovery: async ({ desk }, { file }) => {

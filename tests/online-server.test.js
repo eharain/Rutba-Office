@@ -56,7 +56,7 @@ function ask({ port }, method, at, { headers = {}, body = null, person = 'ann', 
 
 async function windowFor(at, app = 'word', person = 'ann') {
   const made = await ask(at, 'POST', '/api/window', { person, body: JSON.stringify({ app }) });
-  assert.equal(made.status, 200, made.bytes.toString());
+  assert.equal(made.status, 200, made.bytes.toString() + at.said.join('\n'));
   const { id } = made.value;
   const heard = [];
   const live = http.get({ port: at.port, host: '127.0.0.1', path: '/office/api/events', headers: { 'x-test-person': person, 'x-office-window': id } }, (res) => {
@@ -329,7 +329,7 @@ function wideEntry(name) {
 }
 
 test('a page out of sight keeps its file, and one that has gone gives it up', async () => {
-  const at = await start('unseen', { limits: { asksMs: 1500, file: 3 * MB } });
+  const at = await start('unseen', { limits: { asksMs: 3500, file: 3 * MB } });
   assert.equal((await ask(at, 'GET', '/api/start')).value.limits.file, 3 * MB);
   const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
   const win = await windowFor(at);
@@ -347,6 +347,53 @@ test('a page out of sight keeps its file, and one that has gone gives it up', as
   await until(async () => (await other.call('doc.open', { path: file.path, kind: 'doc' })).status === 200);
   assert.equal((await now()).status, 410);
   other.live.destroy();
+});
+
+test('a file is opened again at once after its tab was closed, and the work kept from that tab as well', async () => {
+  const at = await start('closed', { limits: { autosaveMs: 200 } });
+  const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
+  const first = await windowFor(at);
+  const doc = await first.ok('doc.open', { path: file.path, kind: 'doc' });
+  await first.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Kept words. ' }] });
+  const copies = async () => fs.readdirSync(at.data, { recursive: true, withFileTypes: true }).some((e) => e.isFile() && /recover/i.test(e.parentPath));
+  await until(copies);
+  // The server hears that the tab has gone a little after the next one asks.
+  const second = await windowFor(at);
+  setTimeout(() => first.live.destroy(), 300);
+  await second.ok('doc.open', { path: file.path, kind: 'doc' });
+  // And the page that offered the copy is still closing when the copy is asked for.
+  const [kept] = (await ask(at, 'GET', '/api/start')).value.recovery;
+  const third = await windowFor(at);
+  setTimeout(() => second.live.destroy(), 300);
+  const back = await third.ok('doc.recover', { file: kept.file });
+  assert.match(JSON.stringify(back.model), /Kept words/);
+  // It has the file to itself, so Save writes it.
+  const saved = await third.ok('doc.save', { id: back.id, path: back.path });
+  assert.equal(saved.path, back.path);
+  third.live.destroy();
+});
+
+test('a file still opening in a tab that has gone is let go before another tab has it, and keeps its lease there', async () => {
+  const at = await start('opening');
+  const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
+  const first = await windowFor(at);
+  // The storage part is slow with the first of them, and its page goes meanwhile.
+  const { open } = at.parts.storage;
+  let letGo;
+  const slow = new Promise((r) => { letGo = r; });
+  let n = 0;
+  at.parts.storage.open = async (q) => { n += 1; if (n === 1) await slow; return open.call(at.parts.storage, q); };
+  const lost = first.call('doc.open', { path: file.path, kind: 'doc' });
+  await until(() => n === 1);
+  first.live.destroy();
+  const second = await windowFor(at);
+  const opened = second.ok('doc.open', { path: file.path, kind: 'doc' });
+  setTimeout(letGo, 400);
+  assert.equal((await lost).value.error.code, 'window-gone');
+  const doc = await opened;
+  await second.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Second. ' }] });
+  await second.ok('doc.save', { id: doc.id, path: doc.path });
+  second.live.destroy();
 });
 
 test('a kept copy is thrown away when its person says so, and nobody else can', async () => {
