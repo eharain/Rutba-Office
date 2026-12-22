@@ -48,7 +48,9 @@ export function memoryLeases({ ms = 2 * 60 * 1000, now = Date.now } = {}) {
       if (held.get(id)?.lease === lease) held.delete(id);
     },
     holds: (id, lease) => alive(id)?.lease === lease,
-    /** Taken away, as a host's administrator might: for tests. */
+    /** What is held now, and by whom, so that a drive can take it from somebody who may no longer change it. */
+    held: () => [...held.keys()].filter(alive).map((id) => ({ id, person: held.get(id).person })),
+    /** Taken away: the next renewal says so, and the next save is refused. */
     takeAway: (id, person = null) => {
       held.delete(id);
       if (person) held.set(id, { lease: randomId(), person, until: now() + ms });

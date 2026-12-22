@@ -24,6 +24,8 @@ export function openStore({ file, steps, alone = false, what = 'data' }) {
     db,
     one: (text, ...args) => sql(text).get(...args) || null,
     all: (text, ...args) => sql(text).all(...args),
+    /** One row at a time, for a page that may stop early. */
+    each: (text, ...args) => sql(text).iterate(...args),
     run: (text, ...args) => sql(text).run(...args),
     /** All of it or none of it. Nothing in here waits, so nothing comes between a look and a write. */
     together(work) {

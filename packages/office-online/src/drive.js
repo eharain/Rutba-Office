@@ -6,19 +6,25 @@
 // person types is ever a name on the disk, and a file copied or restored
 // takes no more room. docs/ONLINE.md has the calls.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { open as openFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import { OnlineError, refuse, NOT_THERE } from './errors.js';
 import { NAME_MOST, cleanName, isId, randomId } from './names.js';
 import { moveOver } from './scratch.js';
+import { openStore } from './store.js';
 
 const KEEPS = 50;
 const DEEP = 60;
-const TABLES = `
+/** Read a piece at a time, so that a large file does not hold everybody else up. */
+const READ = 4 * 1024 * 1024;
+const DAY = 24 * 60 * 60 * 1000;
+const LINK_DAYS = 90;
+const LINKS_MOST = 50;
+/** The steps of drive.db, each from one number to the next. One that has gone out is never changed: another is added. */
+const STEPS = [`
   CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT NOT NULL, root TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS nodes (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, folder TEXT, kind INTEGER NOT NULL, name TEXT NOT NULL, key TEXT NOT NULL,
@@ -34,7 +40,11 @@ const TABLES = `
   CREATE INDEX IF NOT EXISTS of_hash ON versions (hash);
   CREATE TABLE IF NOT EXISTS shares (node TEXT NOT NULL, person TEXT NOT NULL, may TEXT NOT NULL, PRIMARY KEY (node, person));
   CREATE INDEX IF NOT EXISTS with_person ON shares (person);
-`;
+`, `
+  ALTER TABLE shares ADD COLUMN at INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE links (hash TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, node TEXT NOT NULL, may TEXT NOT NULL, made INTEGER NOT NULL, until INTEGER NOT NULL);
+  CREATE INDEX links_to ON links (node);
+`];
 const FOLDER = 0;
 const FILE = 1;
 const RANK = { view: 1, edit: 2, own: 3 };
@@ -57,46 +67,26 @@ function numbered(name, n, kind) {
  * `folder` is this drive's alone, and one server's at a time. `total` is how many bytes each person may keep, all
  * versions and the trash counted, or null for no limit. `leases` are asked whether a save still holds its file.
  */
-export function driveStorage({ folder, leases = null, total = null, keeps = KEEPS, now = Date.now }) {
+export function driveStorage({ folder, leases = null, total = null, keeps = KEEPS, now = Date.now, log = () => {} }) {
   const kept = path.join(folder, 'bytes');
   const making = path.join(folder, 'making');
   fs.mkdirSync(kept, { recursive: true, mode: 0o700 });
 
-  const db = new DatabaseSync(path.join(folder, 'drive.db'));
-  try {
-    db.exec('PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
-    db.exec(TABLES);
-  } catch (err) {
-    db.close();
-    throw /locked|busy/i.test(err.message) ? new Error(`Another server is using the drive in ${folder}.`) : err;
-  }
+  const store = openStore({ file: path.join(folder, 'drive.db'), steps: STEPS, alone: true, what: 'drive' });
+  const { one, all, run, together } = store;
   // What was half written when the server last stopped was never anybody's file. Only now, with the drive
   // known to be this server's: before, it could be what another one is writing.
   removeTree(making, { retries: 3 });
   fs.mkdirSync(making, { recursive: true, mode: 0o700 });
-  const asked = new Map();
-  const sql = (text) => asked.get(text) || asked.set(text, db.prepare(text)).get(text);
-  const one = (text, ...args) => sql(text).get(...args) || null;
-  const all = (text, ...args) => sql(text).all(...args);
-  const run = (text, ...args) => sql(text).run(...args);
-  /** All of it or none of it. Nothing in here waits, so nothing comes between a look and a write. */
-  const together = (work) => {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const out = work();
-      db.exec('COMMIT');
-      return out;
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
-  };
 
   // ---- the bytes ------------------------------------------------------------
 
   const placeOf = (hash) => path.join(kept, hash.slice(0, 2), hash);
   /** Bytes written and not yet in the database, with how many are waiting: a purge leaves them be. */
   const waiting = new Map();
+  /** A copy under way, and what may go when it is done. */
+  let copying = false;
+  const later = new Set();
 
   /** The bytes safe on the disk, then `work(hash)`: they are nobody's until it has said whose. */
   async function withBytes(bytes, work) {
@@ -104,7 +94,8 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
     waiting.set(hash, (waiting.get(hash) || 0) + 1);
     try {
       const at = placeOf(hash);
-      if (!fs.existsSync(at)) {
+      // What is there already is used again when it is whole. Damaged, it is written anew.
+      if (!(await whole(at, hash, bytes.byteLength))) {
         const next = path.join(making, randomId());
         const file = await openFile(next, 'wx', 0o600);
         try {
@@ -128,9 +119,13 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
     }
   }
 
-  /** Bytes no version names any more go. One that cannot go now is only room lost. */
+  /** Bytes no version names any more go. One that cannot go now is only room lost. While a copy is made they all stay. */
   function clear(hashes) {
     for (const hash of new Set(hashes)) {
+      if (copying) {
+        later.add(hash);
+        continue;
+      }
       if (waiting.has(hash) || one('SELECT 1 FROM versions WHERE hash = ? LIMIT 1', hash)) continue;
       try { fs.rmSync(placeOf(hash), { force: true }); } catch { /* another time */ }
     }
@@ -261,7 +256,7 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
     list({ person, folder: id, cursor = null, limit = 100 }) {
       const found = theirs(person, id, FOLDER);
       const [kind, key] = from(cursor, ['number', 'string']) || [-1, ''];
-      const rows = sql('SELECT * FROM nodes WHERE folder = ? AND trashed IS NULL AND (kind, key) > (?, ?) ORDER BY kind, key').iterate(id, kind, key);
+      const rows = store.each('SELECT * FROM nodes WHERE folder = ? AND trashed IS NULL AND (kind, key) > (?, ?) ORDER BY kind, key', id, kind, key);
       return { ...page(person, rows, limit, (row) => [row.kind, row.key]), path: [...found.way, found.row].map((r) => ({ id: r.id, name: r.name })) };
     },
 
@@ -279,8 +274,12 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
       const v = version === null || version === undefined ? last : /^\d{1,15}$/.test(version) && one('SELECT * FROM versions WHERE node = ? AND number = ?', id, Number(version));
       if (!v) gone();
       const file = { ...nodeOf(person, found.row, found), version: String(v.number), size: v.size };
-      const bytes = await fs.promises.readFile(placeOf(v.hash));
-      return { file: v.number === last.number ? file : { ...file, may: 'view' }, bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) };
+      const bytes = await contents(placeOf(v.hash), v.hash, v.size);
+      if (!bytes) {
+        log(`the drive: the bytes ${v.hash} of version ${v.number} are missing or damaged`);
+        refuse('unavailable', 'This file was damaged on the server, so it was not opened. An earlier version of it may still be good.');
+      }
+      return { file: v.number === last.number ? file : { ...file, may: 'view' }, bytes };
     },
 
     async create({ person, folder: id, name, bytes }) {
@@ -328,14 +327,14 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
     find({ person, query, cursor = null, limit = 100 }) {
       const like = `%${keyOf(String(query ?? '')).replace(/[\\%_]/g, '\\$&')}%`;
       const [modified, id] = from(cursor, ['number', 'string']) || [Number.MAX_SAFE_INTEGER, ''];
-      const rows = sql(`SELECT * FROM nodes WHERE trashed IS NULL AND folder IS NOT NULL AND key LIKE ? ESCAPE '\\' AND (modified < ? OR (modified = ? AND id > ?))
-        AND (owner = ? OR owner IN (SELECT n.owner FROM shares s JOIN nodes n ON n.id = s.node WHERE s.person = ?)) ORDER BY modified DESC, id`).iterate(like, modified, modified, id, person.id, person.id);
+      const rows = store.each(`SELECT * FROM nodes WHERE trashed IS NULL AND folder IS NOT NULL AND key LIKE ? ESCAPE '\\' AND (modified < ? OR (modified = ? AND id > ?))
+        AND (owner = ? OR owner IN (SELECT n.owner FROM shares s JOIN nodes n ON n.id = s.node WHERE s.person = ?)) ORDER BY modified DESC, id`, like, modified, modified, id, person.id, person.id);
       return page(person, rows, limit, (row) => [row.modified, row.id]);
     },
 
     shared({ person, cursor = null, limit = 100 }) {
       const [kind, key, id] = from(cursor, ['number', 'string', 'string']) || [-1, '', ''];
-      const rows = sql('SELECT n.* FROM shares s JOIN nodes n ON n.id = s.node WHERE s.person = ? AND n.trashed IS NULL AND (n.kind, n.key, n.id) > (?, ?, ?) ORDER BY n.kind, n.key, n.id').iterate(person.id, kind, key, id);
+      const rows = store.each('SELECT n.* FROM shares s JOIN nodes n ON n.id = s.node WHERE s.person = ? AND n.trashed IS NULL AND (n.kind, n.key, n.id) > (?, ?, ?) ORDER BY n.kind, n.key, n.id', person.id, kind, key, id);
       return page(person, rows, limit, (row) => [row.kind, row.key, row.id]);
     },
 
@@ -356,7 +355,7 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
       return id;
     })),
 
-    move: ({ person, id, folder: to }) => look(person, together(() => {
+    move: ({ person, id, folder: to }) => letGo(look(person, together(() => {
       const found = mayChange(theirs(person, id));
       const row = notTheTop(found.row);
       const goal = mayChange(theirs(person, to, FOLDER));
@@ -369,11 +368,12 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
       if (nameIn(to, row.name)) isTaken(row.name);
       run('UPDATE nodes SET folder = ? WHERE id = ?', to, id);
       return id;
-    })),
+    }))),
 
     trash({ person, id }) {
       const row = notTheTop(mustOwn(theirs(person, id)).row);
       run('UPDATE nodes SET trashed = ? WHERE id = ?', now(), row.id);
+      letGo();
     },
 
     trashed({ person, cursor = null, limit = 100 }) {
@@ -400,7 +400,7 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
         // What was put in the trash before the folder it was in is still there, on its own.
         for (const each of below(id)) {
           out.push(...all('SELECT hash FROM versions WHERE node = ?', each).map((v) => v.hash));
-          for (const table of ['versions', 'shares']) run(`DELETE FROM ${table} WHERE node = ?`, each);
+          for (const table of ['versions', 'shares', 'links']) run(`DELETE FROM ${table} WHERE node = ?`, each);
           run('DELETE FROM nodes WHERE id = ?', each);
         }
         return out;
@@ -410,27 +410,240 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
 
     quota: ({ person }) => ({ used: used(person.id), total }),
 
+    // ---- sharing --------------------------------------------------------------
+
+    sharing({ person, id }) {
+      const { row, way } = mustOwn(theirs(person, id));
+      const people = [row, ...way.toReversed()].flatMap((at) => all('SELECT s.person, s.may, s.at, p.name FROM shares s LEFT JOIN people p ON p.id = s.person WHERE s.node = ? ORDER BY s.at, s.person', at.id)
+        .map((s) => ({ id: s.person, name: s.name || '', may: s.may, at: s.at, from: at === row ? null : { id: at.id, name: at.name } })));
+      return { people, links: all('SELECT id, may, made, until FROM links WHERE node = ? AND until > ? ORDER BY made, id', id, now()).map((l) => ({ ...l })) };
+    },
+
     share({ person, id, with: other, may }) {
       const row = notTheTop(mustOwn(theirs(person, id)).row);
-      if (may !== 'view' && may !== 'edit') refuse('forbidden', 'A share is to view or to edit.');
+      viewOrEdit(may);
       if (typeof other !== 'string' || !other || other === person.id) refuse('forbidden', 'A share is with somebody else.');
-      run('INSERT INTO shares (node, person, may) VALUES (?, ?, ?) ON CONFLICT (node, person) DO UPDATE SET may = excluded.may', row.id, other, may);
+      give(row.id, other, may);
+      letGo();
     },
 
     unshare({ person, id, with: other }) {
       mustOwn(theirs(person, id));
       run('DELETE FROM shares WHERE node = ? AND person = ?', id, String(other));
+      letGo();
+    },
+
+    leave({ person, id }) {
+      theirs(person, id);
+      if (!run('DELETE FROM shares WHERE node = ? AND person = ?', id, person.id).changes) refuse('forbidden', 'This comes with a folder that is shared with you. Leave the folder.');
+      letGo();
+    },
+
+    invite: ({ person, id, may, until }) => together(() => {
+      const row = notTheTop(mustOwn(theirs(person, id)).row);
+      viewOrEdit(may);
+      const made = now();
+      if (!Number.isSafeInteger(until) || until <= made || until > made + LINK_DAYS * DAY) refuse('forbidden', `An invitation is good for ${LINK_DAYS} days at most.`);
+      run('DELETE FROM links WHERE until <= ?', made);
+      if (one('SELECT count(*) AS n FROM links WHERE node = ?', row.id).n >= LINKS_MOST) refuse('forbidden', 'There are too many open invitations to this. Withdraw some first.');
+      const secret = randomBytes(32).toString('base64url');
+      const link = { id: randomId(), may, made, until };
+      run('INSERT INTO links (hash, id, node, may, made, until) VALUES (?, ?, ?, ?, ?, ?)', hashOf(secret), link.id, row.id, may, made, until);
+      return { ...link, secret };
+    }),
+
+    withdraw({ person, id, link }) {
+      mustOwn(theirs(person, id));
+      run('DELETE FROM links WHERE id = ? AND node = ?', String(link), id);
+    },
+
+    invitation({ person, secret }) {
+      const { link, row, has } = linkOf(person, secret);
+      return {
+        name: row.name, kind: row.kind === FILE ? 'file' : 'folder', may: link.may, until: link.until,
+        owner: one('SELECT name FROM people WHERE id = ?', row.owner)?.name || '', id: has ? row.id : null,
+      };
+    },
+
+    accept: ({ person, secret }) => {
+      rootOf(person);
+      return look(person, together(() => {
+        const { link, row, has } = linkOf(person, secret);
+        // Somebody who has as much already leaves the link as it was, for whoever it was meant for.
+        if (has) return row.id;
+        run('DELETE FROM links WHERE hash = ?', link.hash);
+        give(row.id, person.id, link.may);
+        return row.id;
+      }));
     },
   };
+
+  const hashOf = (secret) => createHash('sha256').update(secret).digest('hex');
+  const viewOrEdit = (may) => (may === 'view' || may === 'edit' ? may : refuse('forbidden', 'A share is to view or to edit.'));
+  const give = (id, person, may) => run('INSERT INTO shares (node, person, may, at) VALUES (?, ?, ?, ?) ON CONFLICT (node, person) DO UPDATE SET may = excluded.may', id, person, may, now());
+
+  /** What a link leads to, and whether this person has as much already. One answer for every link that does not work. */
+  function linkOf(person, secret) {
+    const link = typeof secret === 'string' && secret.length < 200 ? one('SELECT * FROM links WHERE hash = ? AND until > ?', hashOf(secret), now()) : null;
+    const row = link && rowOf(link.node);
+    if (!row || !reach({ id: row.owner }, row)) refuse('not-found', 'This invitation does not work. It may have been used, withdrawn or have come to its end. Ask for a new one.');
+    return { link, row, has: (reach(person, row)?.rank || 0) >= RANK[link.may] };
+  }
+
+  /** Nobody goes on holding a file they may no longer change. */
+  function letGo(passed) {
+    for (const { id, person } of leases?.held?.() || []) {
+      const row = rowOf(id);
+      if (!row || !((reach(person, row)?.rank || 0) >= RANK.edit)) leases.takeAway(id);
+    }
+    return passed;
+  }
 
   function inTrash(person, id) {
     const row = rowOf(id);
     return row && row.owner === person.id && row.trashed !== null ? row : gone();
   }
 
+  // ---- for whoever runs the server --------------------------------------------
+
+  /**
+   * A whole copy of the drive as it is at this moment, in the new folder `to`, while people work in it. Files that the
+   * copy in the folder `before` has are linked to where the disk can do that. The copy is a drive like this one.
+   */
+  async function copy({ to, before = null }) {
+    if (typeof to !== 'string' || !path.isAbsolute(to)) throw new Error('A copy goes in a folder given by its full path.');
+    const inside = path.relative(path.resolve(folder), path.resolve(to));
+    if (!inside || (!inside.startsWith('..') && !path.isAbsolute(inside))) throw new Error('A copy cannot be kept in the drive itself.');
+    if (fs.existsSync(to)) throw new Error(`There is something at ${to} already.`);
+    if (copying) throw new Error('A copy is being made already.');
+    copying = true;
+    const next = path.join(path.dirname(to), `.making-${path.basename(to)}`);
+    try {
+      removeTree(next, { retries: 3 });
+      fs.mkdirSync(path.join(next, 'bytes'), { recursive: true, mode: 0o700 });
+      // Both in one breath: what the list names is what the copied database names.
+      store.snapshot(path.join(next, 'drive.db'));
+      const files = all('SELECT DISTINCT hash, size FROM versions ORDER BY hash');
+      const said = { files: files.length, bytes: 0, linked: 0, damaged: [] };
+      for (const { hash, size } of files) {
+        const goal = path.join(next, 'bytes', hash.slice(0, 2), hash);
+        fs.mkdirSync(path.dirname(goal), { recursive: true, mode: 0o700 });
+        const had = before && path.join(before, 'bytes', hash.slice(0, 2), hash);
+        said.bytes += size;
+        if (had && await whole(had, hash, size)) {
+          try {
+            await fs.promises.link(had, goal);
+            said.linked += 1;
+            continue;
+          } catch { /* another disk, or one without links: written again */ }
+        }
+        const bytes = await contents(placeOf(hash), hash, size);
+        if (!bytes) {
+          said.damaged.push(hash);
+          continue;
+        }
+        const file = await openFile(goal, 'wx', 0o600);
+        try {
+          await file.writeFile(bytes);
+          await file.sync();
+        } finally {
+          await file.close();
+        }
+      }
+      moveOver(next, to);
+      return said;
+    } catch (err) {
+      try { removeTree(next, { retries: 3 }); } catch { /* the next copy of this name clears it */ }
+      throw err;
+    } finally {
+      copying = false;
+      clear([...later]);
+      later.clear();
+    }
+  }
+
+  /** What is wrong with the drive: `[{ what, id, text }]`, and nothing when it is whole. Nothing is changed. */
+  async function check() {
+    const out = [];
+    const say = (what, id, text) => out.push({ what, id, text });
+    for (const text of store.damage()) say('database', null, text);
+    if (out.length) return out;
+
+    const nodes = new Map(all('SELECT id, owner, folder, kind, trashed FROM nodes').map((n) => [n.id, n]));
+    const roots = new Set();
+    for (const { id, root } of all('SELECT id, root FROM people')) {
+      roots.add(root);
+      if (!nodes.has(root)) say('no-top', id, `The top folder of the person ${id} is missing.`);
+    }
+    const kept = new Set(all('SELECT DISTINCT node FROM versions').map((v) => v.node));
+    for (const [id, n] of nodes) {
+      if (n.kind === FILE && !kept.has(id)) say('no-version', id, `The file ${id} has no version.`);
+      if (n.folder === null) {
+        if (!roots.has(id)) say('nowhere', id, `The folder ${id} is in no folder and is nobody's top one.`);
+        continue;
+      }
+      const above = nodes.get(n.folder);
+      // What is in the trash may outlive the folder it was in.
+      if (!above) {
+        if (n.trashed === null) say('nowhere', id, `${id} is in a folder that is missing.`);
+      } else if (above.kind !== FOLDER || above.owner !== n.owner) say('nowhere', id, `${id} is in something that cannot hold it.`);
+      let at = n;
+      for (let steps = 0; at; steps += 1) {
+        if (steps > nodes.size) {
+          say('circle', id, `${id} is in a folder that is inside itself.`);
+          break;
+        }
+        at = at.folder ? nodes.get(at.folder) : null;
+      }
+    }
+    for (const v of all('SELECT number, node FROM versions')) if (!nodes.has(v.node)) say('nowhere', v.node, `Version ${v.number} is of a file that is missing.`);
+
+    const named = new Set();
+    for (const { hash, size } of all('SELECT DISTINCT hash, size FROM versions')) {
+      named.add(hash);
+      if (await whole(placeOf(hash), hash, size)) continue;
+      const of = all('SELECT DISTINCT node FROM versions WHERE hash = ?', hash).map((v) => v.node);
+      // It may have been deleted while this was looking.
+      if (of.length) say(fs.existsSync(placeOf(hash)) ? 'damaged' : 'missing', hash, `The bytes ${hash} are ${fs.existsSync(placeOf(hash)) ? 'damaged' : 'missing'}. They belong to: ${of.slice(0, 20).join(', ')}`);
+    }
+    for (const part of fs.readdirSync(path.join(folder, 'bytes'))) {
+      for (const hash of fs.readdirSync(path.join(folder, 'bytes', part))) {
+        if (named.has(hash) || waiting.has(hash) || later.has(hash) || one('SELECT 1 FROM versions WHERE hash = ? LIMIT 1', hash)) continue;
+        say('left-over', hash, `Nothing refers to the bytes ${part}/${hash}. They only take room.`);
+      }
+    }
+    return out;
+  }
+
   return {
     ...Object.fromEntries(Object.entries(calls).map(([name, call]) => [name, async (args) => call(args)])),
+    copy,
+    check,
     /** Gives the folder up. The server calls no part after `office.close()`. */
-    close: () => { if (db.isOpen) db.close(); },
+    close: () => store.close(),
   };
 }
+
+/** A file's bytes when they are what their hash says, and null when they are not or the file is missing. */
+async function contents(file, hash, size) {
+  let from = null;
+  try {
+    from = await openFile(file, 'r');
+    if ((await from.stat()).size !== size) return null;
+    const bytes = new Uint8Array(size);
+    const sum = createHash('sha256');
+    for (let at = 0; at < size;) {
+      const { bytesRead } = await from.read(bytes, at, Math.min(READ, size - at), at);
+      if (!bytesRead) return null;
+      sum.update(bytes.subarray(at, at + bytesRead));
+      at += bytesRead;
+    }
+    return sum.digest('hex') === hash ? bytes : null;
+  } catch (err) {
+    if (['ENOENT', 'EIO', 'EISDIR', 'ENOTDIR'].includes(err.code)) return null;
+    throw err;
+  } finally {
+    await from?.close();
+  }
+}
+const whole = async (file, hash, size) => Boolean(await contents(file, hash, size));
