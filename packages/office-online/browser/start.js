@@ -1,9 +1,11 @@
-// The first page: the apps offered, the person's files, and any work that was
-// not saved.
+// The first page: the apps offered, the person's drive, and any work that was
+// not saved. Where in the drive it is goes in the address after the #, so the
+// browser's Back and Forward work and a folder can be kept as a bookmark.
 
 import { t } from '@rutba/office-ui/messages';
-import { messageDialog } from './dialogs.js';
-import { bar, dialog, h, mark, size, when } from './dom.js';
+import { folderDialog, messageDialog, nameDialog, newFolder } from './dialogs.js';
+import { bar, dialog, h, mark, menu, size, when } from './dom.js';
+import { about, driveList, searchBox } from './drive.js';
 import { askJson, sendFile } from './line.js';
 
 const root = document.getElementById('root');
@@ -14,9 +16,18 @@ paint();
 const edit = (app, more = {}) => `edit?${new URLSearchParams({ app, ...more })}`;
 const download = (path) => `api/download?file=${encodeURIComponent(path)}`;
 const failed = (err) => bar('note', err.message);
+const post = (at, json) => askJson(`api/${at}`, { json });
+const hashOf = (place) => `#${new URLSearchParams(place)}`;
+const placeNow = () => {
+  const said = new URLSearchParams(window.location.hash.slice(1));
+  const [key] = ['folder', 'in'].filter((k) => said.get(k));
+  return key ? { [key]: said.get(key) } : {};
+};
 
-const versions = async (f) => {
+/** The versions kept of a file. `changed` hears that an older one was made the newest. */
+const versions = async (f, changed) => {
   const said = await askJson(`api/versions?file=${encodeURIComponent(f.path)}`);
+  const refused = h('p', { class: 'on-said', role: 'alert' });
   await dialog({
     title: t('common.versions-of-name', { name: f.name }),
     className: 'open',
@@ -25,45 +36,104 @@ const versions = async (f) => {
         v.current ? h('span', { class: 'on-name' }, when(v.at)) : h('a', { class: 'on-name', href: edit(f.app, { file: v.path }), target: '_blank' }, when(v.at)),
         h('span', { class: 'on-dim' }, v.current ? t('common.now') : v.by?.name || v.by || ''),
         h('span', { class: 'on-dim' }, size(v.size)),
+        v.current || f.may === 'view' ? null : h('button', { type: 'button', class: 'on-link', onClick: () => post('version', { file: v.path }).then(() => { done(null); changed(); }, (err) => { refused.textContent = err.message; }) }, t('common.make-newest')),
         h('a', { class: 'on-link', href: download(v.path), download: '' }, t('common.download'))))),
+      refused,
       h('div', { class: 'on-foot' }, h('span', { class: 'on-gap' }), h('button', { type: 'button', class: 'on-button primary', onClick: () => done(null) }, t('common.close'))),
     ],
   });
 };
 
 function page(start) {
-  const list = h('div', { class: 'on-files' });
-  const more = h('div', { class: 'on-foot' });
-  let asked = 0;
-  const show = async (query, after = null) => {
-    const mine = ++asked;
-    try {
-      const said = await askJson(`api/files?q=${encodeURIComponent(query)}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
-      if (mine !== asked) return;
-      if (!after) list.replaceChildren();
-      const may = new Set(start.apps.filter((a) => a.may).map((a) => a.id));
-      list.append(...said.files.map((f) => h('div', { class: 'on-row', 'data-path': f.path }, mark(f.app),
-        may.has(f.app) ? h('a', { class: 'on-name', href: edit(f.app, { file: f.path }), target: '_blank' }, f.name) : h('span', { class: 'on-name' }, f.name),
-        h('span', { class: 'on-dim' }, f.readOnly ? t('common.read-only-2') : ''),
-        h('span', { class: 'on-dim' }, when(f.modified)), h('span', { class: 'on-dim' }, size(f.size)),
-        h('button', { type: 'button', class: 'on-link', onClick: () => versions(f).catch(failed) }, t('common.versions')),
-        h('a', { class: 'on-link', href: download(f.path), download: '' }, t('common.download')))));
-      if (!list.children.length) list.append(h('p', { class: 'on-none' }, query ? t('common.no-files-match') : t('common.no-files-yet')));
-      more.replaceChildren(...(said.next ? [h('button', { type: 'button', class: 'on-button', onClick: () => show(query, said.next) }, t('common.more-files'))] : []));
-    } catch (err) {
-      if (mine === asked) list.replaceChildren(h('p', { class: 'on-none' }, err.message));
-    }
+  const { drive, top } = start;
+  const may = new Set(start.apps.filter((a) => a.may).map((a) => a.id));
+  const again = () => { view.go(view.place); space(); };
+  const act = (at, json) => post(at, json).then(again, failed);
+
+  /** What can be done with a file or folder, as far as this drive and this person's rights to it go. */
+  const actions = (f) => {
+    if (f.may === 'view' || f.id === top.id) return [];
+    return [
+      drive.rename && [t('common.rename-2'), () => {
+        const ending = f.kind === 'folder' ? '' : /\.[^.]+$/.exec(f.name)?.[0] || '';
+        return nameDialog({ title: t('common.rename'), value: f.name.slice(0, f.name.length - ending.length), action: t('common.rename'), run: (name) => post('rename', { id: f.id, name: name + ending }) }).then((done) => done && again());
+      }],
+      drive.move && !f.shared && [t('common.move-2'), () => folderDialog({ title: t('common.move-name', { name: f.name }), not: f.id, run: (to) => post('move', { id: f.id, folder: to.id }) }).then((done) => done && again())],
+      drive.trash && !f.shared && [t('pictures.move-to-trash'), () => act('trash', { id: f.id })],
+    ].filter(Boolean);
   };
-  let late = null;
-  const find = h('input', { type: 'search', class: 'on-input', placeholder: t('common.search-my-files'), 'aria-label': t('common.search-my-files'), onInput: () => { clearTimeout(late); late = setTimeout(() => show(find.value.trim()), 200); } });
+
+  const forGood = async (f) => {
+    const { response } = await messageDialog({ message: t('common.delete-name-good', { name: f.name }), detail: t('common.cannot-brought-back'), buttons: [t('common.delete-for-good'), t('common.cancel')], defaultId: 1, cancelId: 1 });
+    if (response === 0) await act('purge', { id: f.id });
+  };
+
+  const view = driveList({
+    className: 'on-files',
+    to: (place) => { window.location.hash = hashOf(place); },
+    none: (place) => (place.q ? t('common.no-files-match') : place.in === 'trash' ? t('common.trash-empty') : t('common.no-files-yet')),
+    shown: () => {
+      const { place, folder } = view;
+      if (!place.q) find.clear();
+      for (const el of tabs.children) {
+        if (el.dataset.in === (place.in || (place.q ? '' : 'mine'))) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+      }
+      const here = Boolean(folder && folder.may !== 'view');
+      make.hidden = !drive.makeFolder || !here;
+      upload.hidden = !here;
+      // A new document made while a folder is shown is meant for it.
+      for (const el of document.querySelectorAll('.on-app a')) el.href = edit(el.dataset.app, here && folder.id !== top.id ? { folder: folder.id } : {});
+    },
+    rowOf: (f) => {
+      const trashed = view.place.in === 'trash';
+      const at = f.kind === 'folder' ? hashOf({ folder: f.id }) : may.has(f.app) ? edit(f.app, { file: f.path }) : null;
+      const more = trashed ? [] : actions(f);
+      return h('div', { class: 'on-row', 'data-id': f.id, 'data-path': f.path }, mark(f.kind === 'folder' ? 'folder' : f.app),
+        at && !trashed ? h('a', { class: 'on-name', href: at, target: f.kind === 'folder' ? undefined : '_blank' }, f.name) : h('span', { class: 'on-name' }, f.name),
+        h('span', { class: 'on-dim' }, f.may === 'view' ? t('common.read-only-2') : ''),
+        f.shared && f.owner?.name ? h('span', { class: 'on-dim' }, f.owner.name) : null,
+        h('span', { class: 'on-dim' }, when(f.at || f.modified)), h('span', { class: 'on-dim' }, f.kind === 'folder' ? t('common.folder') : size(f.size)),
+        trashed ? [
+          h('button', { type: 'button', class: 'on-link', onClick: () => act('restore', { id: f.id }) }, t('ui.restore')),
+          h('button', { type: 'button', class: 'on-link', onClick: () => forGood(f) }, t('common.delete-for-good')),
+        ] : f.kind === 'folder' ? null : [
+          h('button', { type: 'button', class: 'on-link', onClick: () => versions(f, again).catch(failed) }, t('common.versions')),
+          h('a', { class: 'on-link', href: download(f.path), download: '' }, t('common.download')),
+        ],
+        more.length ? menu(t('broadcast.live-dialog.more-for-name', { name: f.name }), more) : null);
+    },
+  });
+
+  const find = searchBox(view);
+  find.hidden = !drive.find;
+  const tab = (key, label, place) => h('a', { class: 'on-tab', 'data-in': key, href: hashOf(place) }, label);
+  const tabs = h('nav', { class: 'on-tabs', 'aria-label': t('common.my-files') },
+    tab('mine', t('common.my-files'), {}), tab('recent', t('common.recent'), { in: 'recent' }),
+    drive.shared ? tab('shared', t('common.shared-with-me'), { in: 'shared' }) : null,
+    drive.trash ? tab('trash', t('common.trash'), { in: 'trash' }) : null);
+  // The place already in the address: a search is left, and the list read again.
+  tabs.addEventListener('click', (e) => { if (e.target.hash !== undefined && e.target.href === window.location.href) view.go(placeNow()); });
+  window.addEventListener('hashchange', () => view.go(placeNow()));
+
+  const used = h('span', { class: 'on-dim' });
+  const space = async () => {
+    if (!drive.quota) return;
+    try {
+      const said = await askJson('api/space');
+      used.textContent = said.total ? t('common.used-total-used', { used: size(said.used), total: size(said.total) }) : t('common.used-used', { used: size(said.used) });
+    } catch { used.textContent = ''; }
+  };
 
   const add = async (files) => {
+    const folder = view.folder && view.folder.may !== 'view' ? view.folder.id : null;
     for (const f of files) {
-      try { await sendFile(f, { most: start.limits.file }); } catch (err) { bar('note', `${f.name}: ${err.message}`); }
+      try { await sendFile(f, { folder, most: start.limits.file }); } catch (err) { bar('note', `${f.name}: ${err.message}`); }
     }
-    show(find.value.trim());
+    again();
   };
   const pick = h('input', { type: 'file', multiple: true, hidden: true, onChange: () => add([...pick.files]).then(() => { pick.value = ''; }) });
+  const upload = h('button', { type: 'button', class: 'on-button', onClick: () => pick.click() }, t('common.add-computer'));
+  const make = h('button', { type: 'button', class: 'on-button', onClick: () => newFolder(view.folder.id).then((made) => made && again()) }, t('mail.new-folder-2'));
   document.addEventListener('dragover', (e) => e.preventDefault());
   document.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer?.files.length) add([...e.dataTransfer.files]); });
 
@@ -83,17 +153,18 @@ function page(start) {
     h('header', {}, h('h1', {}, 'Rutba Office'), h('span', { class: 'on-gap' }), h('span', { class: 'on-dim' }, start.person.name || '')),
     start.development ? h('p', { class: 'on-dev' }, t('common.development-server-no')) : null,
     h('section', { class: 'on-apps' }, start.apps.map((a) => h('div', { class: `on-app ${a.id}` }, mark(a.id), h('strong', {}, a.name),
-      a.may ? h('a', { class: 'on-button primary', href: edit(a.id), target: '_blank' }, t('common.new')) : h('span', { class: 'on-dim' }, a.message || t('common.not-available'))))),
+      a.may ? h('a', { class: 'on-button primary', 'data-app': a.id, href: edit(a.id), target: '_blank' }, t('common.new')) : h('span', { class: 'on-dim' }, a.message || t('common.not-available'))))),
     kept,
-    h('section', {}, h('div', { class: 'on-head' }, h('h2', {}, t('common.my-files')), h('span', { class: 'on-gap' }), find, h('button', { type: 'button', class: 'on-button', onClick: () => pick.click() }, t('common.add-computer')), pick), list, more),
+    h('section', {}, h('div', { class: 'on-head' }, tabs, h('span', { class: 'on-gap' }), find, make, upload, pick), view.trail, view.list, used),
     h('footer', {}, h('span', {}, t('common.rutba-office-version', { version: start.version })), h('a', { class: 'on-link', href: 'source' }, t('common.source-code-licence')))));
-  show('');
+  view.go(placeNow());
+  space();
   // Another tab may have saved, or closed with work not saved.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') show(find.value.trim()); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !document.querySelector('.on-dialog, .on-menu')) again(); });
 }
 
 try {
-  page(await askJson('api/start'));
+  page(await about());
 } catch (err) {
   root.replaceChildren(h('main', { class: 'on-stop' }, h('h1', {}, 'Rutba Office'), h('p', {}, err.message)));
 }

@@ -171,6 +171,7 @@ All addresses are below the place the host mounts the program.
 | `POST /api/call/<group>/<name>` | One call of the contract |
 | `GET /api/events` | The window's events, one JSON object a line. With `?once=1`, those waiting |
 | `GET /api/files?folder=&after=` | What is in a folder, a page at a time. With no folder, the top one |
+| `GET /api/files?beside=<token>` | What is in the folder a file is in, where Save As starts |
 | `GET /api/files?in=recent` | Files opened lately. Also `in=shared` and `in=trash` |
 | `GET /api/files?q=&after=` | Files and folders found by name |
 | `GET /api/named?folder=&name=` | What has this name in this folder, before a save there |
@@ -468,7 +469,7 @@ release({ person, id, lease })   -> nothing
 - `lease` is a string of your making. `until` is milliseconds since 1970. Two
   minutes or more is comfortable: the server renews at a third of the time left.
 - `take` for somebody who already holds it, from another window, answers `heldBy`
-  with their own id. The server closes a window of theirs that has lost its page,
+  with their own `person.id`. The server closes a window of theirs that has lost its page,
   and otherwise says that the document is open in another tab. A tab closed a
   moment ago is given up to a second and a half to be missed.
 - If several servers share one storage, the leases must be shared too. They are

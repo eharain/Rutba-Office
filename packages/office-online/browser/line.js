@@ -24,7 +24,12 @@ export class LineError extends Error {
   }
 }
 
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits before asking again, and no longer than it takes the computer to be on a network once more. */
+const wait = (ms) => new Promise((resolve) => {
+  const go = () => { clearTimeout(timer); window.removeEventListener('online', go); resolve(); };
+  const timer = setTimeout(go, ms);
+  window.addEventListener('online', go);
+});
 
 /** What a refused request says, or a plain line when something between here and the server answered instead. */
 async function refusal(res) {
@@ -51,13 +56,13 @@ export async function ask(at, { body = null, json = null, raw = null, headers = 
 export const askJson = async (at, how) => (await ask(at, how)).json();
 
 /** A file sent up. Answers `{ path, name }`. One too large is refused here, before any of it is sent. */
-export const sendFile = async (file, { window: id = null, lent = false, most = Infinity } = {}) => {
+export const sendFile = async (file, { window: id = null, lent = false, folder = null, most = Infinity } = {}) => {
   if (file.size > most) throw new LineError('too-large', `That is more than the ${Math.round(most / 1048576) || 1} MB the server takes at once.`);
-  return askJson(`api/upload${lent ? '?lent=1' : ''}`, { raw: file, window: id, headers: { 'X-Office-Name': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream' } });
+  return askJson(`api/upload${lent ? '?lent=1' : folder ? `?folder=${encodeURIComponent(folder)}` : ''}`, { raw: file, window: id, headers: { 'X-Office-Name': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream' } });
 };
 
 export class Line {
-  /** `said(event, data)` hears the server; `state('lost' | 'back' | 'gone', error)` hears about the line itself. */
+  /** `said(event, data)` hears the server; `state('lost' | 'sign-in' | 'back' | 'gone', error)` hears about the line itself. */
   constructor({ id, limits, said, state }) {
     Object.assign(this, { id, limits, said, state });
     this.turn = 0;
@@ -71,10 +76,12 @@ export class Line {
     this.asking = false;
   }
 
-  #down() {
-    if (this.lost || this.gone) return;
-    this.lost = true;
-    this.state('lost');
+  /** Nothing gets through: the server cannot be reached, or the person has to sign in again. What is waiting to be sent waits. */
+  #down(err) {
+    const why = err.code === 'sign-in' ? 'sign-in' : 'lost';
+    if (this.lost === why || this.gone) return;
+    this.lost = why;
+    this.state(why, err);
   }
 
   #up() {
@@ -110,8 +117,9 @@ export class Line {
       } catch (err) {
         if (this.gone) throw this.gone;
         if (err.code === 'window-gone') this.#over(err);
-        else if (err.code === 'away') this.#down();
-        if (err.code !== 'away' && err.code !== 'early') {
+        const waits = err.code === 'away' || err.code === 'sign-in';
+        if (waits) this.#down(err);
+        if (!waits && err.code !== 'early') {
           this.#answer(turn);
           throw err;
         }
@@ -141,8 +149,7 @@ export class Line {
       } catch (err) {
         if (err.code === 'window-gone') this.#over(err);
         else if (err.name !== 'AbortError') {
-          if (err.code === 'sign-in') this.state('sign-in', err);
-          this.#down();
+          this.#down(err);
           await wait(PAUSES[Math.min(tries, PAUSES.length - 1)]);
           tries += 1;
         }

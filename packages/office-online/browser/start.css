@@ -16,6 +16,17 @@ body { margin: 0; background: var(--window); color: var(--ink); font: 14px/1.45 
 .on-app { display: flex; align-items: center; gap: 12px; min-width: 240px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-3, 8px); background: var(--surface); }
 .on-app strong { flex: 1; }
 .on-start footer { margin-top: 30px; color: var(--ink-2); font-size: 12px; }
+[hidden] { display: none !important; }
+.on-start .on-trail { margin-top: 12px; }
+.on-start .on-files + .on-dim { display: block; margin-top: 10px; }
+.on-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.on-tab { padding: 6px 10px; border-radius: var(--r-2, 6px); color: var(--ink-2); text-decoration: none; }
+.on-tab:hover { background: var(--hover); }
+.on-tab[aria-current] { background: var(--selected); color: var(--ink); font-weight: 600; }
+.on-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.on-menu { position: fixed; inset: auto; margin: 0; padding: 4px; min-width: 170px; border: 1px solid var(--line); border-radius: var(--r-2, 6px); background: var(--surface); box-shadow: var(--shadow-2); }
+.on-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.on-menu button:is(:hover, :focus) { background: var(--hover); outline: 0; }
 @media (max-width: 620px) {
   .on-row { flex-wrap: wrap; }
   .on-row .on-name { flex-basis: calc(100% - 40px); }

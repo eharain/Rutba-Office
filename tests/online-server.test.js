@@ -568,6 +568,14 @@ describe('the online server', { concurrency: 4 }, () => {
     assert.deepEqual([names(inside), inside.path.map((p) => p.name).at(-1), inside.path.length], [['Reply.docx'], 'Letters', 2]);
     const file = inside.nodes[0];
     assert.equal(file.path, at1.path);
+    // Save As starts in the folder the file is in, and at the top for a token that is of nothing here.
+    const beside = async (token) => (await list(at, `?beside=${encodeURIComponent(token)}`)).folder.id;
+    assert.deepEqual([await beside(file.path), await beside(`/new/${folder.id}/Next.docx`), await beside('/new/Next.docx')], [folder.id, folder.id, top]);
+    for (const token of [`/f/${'A'.repeat(file.id.length)}/x.docx`, 'Reply.docx', 'C:/x.docx']) assert.equal(await beside(token), top, token);
+    // A folder is not a file, whatever it is called.
+    const posing = `/f/${folder.id}/Letters.docx`;
+    assert.equal((await ask(at, 'GET', `/api/download?file=${encodeURIComponent(posing)}`)).status, 404);
+    for (const [call, payload] of [['doc.open', { path: posing, kind: 'doc' }], ['doc.save', { id: doc.id, path: posing }]]) assert.equal((await win.call(call, payload)).status, 404, call);
     const named = (name) => ask(at, 'GET', `/api/named?folder=${folder.id}&name=${encodeURIComponent(name)}`);
     assert.equal((await named('REPLY.docx')).value.node.id, file.id);
     assert.equal((await named('Other.docx')).value.node, null);
@@ -638,6 +646,8 @@ describe('the online server', { concurrency: 4 }, () => {
       }
     };
     await tried();
+    assert.equal((await list(at, `?beside=${encodeURIComponent(file.path)}`, 'ben')).folder.id, theirs);
+    assert.equal((await list(at, `?beside=${encodeURIComponent(`/new/${folder.id}/x.docx`)}`, 'ben')).folder.id, theirs);
     const ben = await windowFor(at, 'word', 'ben');
     const doc = await ben.ok('doc.new', { kind: 'word' });
     assert.equal((await ben.call('doc.save', { id: doc.id, path: `/new/${folder.id}/Dropped.docx` })).status, 404);

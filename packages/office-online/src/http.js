@@ -223,6 +223,18 @@ export function httpFor(office) {
   const drive = () => office.part('storage');
   /** A call the storage may be without. What it lacks is not on the page, and is not there when asked for. */
   const has = (name) => drive()[name] || refuse('not-found', 'There is nothing here.');
+  /** The folder a file is in, for a save beside it: the top one when it is nowhere, or where the person may not put a file. */
+  const besideFolder = async (person, token) => {
+    try {
+      const read = readToken(token, ['f', 'v', 'new']);
+      const folder = read.kind === 'new' ? read.folder : (await drive().stat({ person, id: read.id })).folder;
+      const there = folder && await drive().stat({ person, id: folder });
+      if (there && there.may !== 'view') return there;
+    } catch (err) {
+      if (!['not-found', 'forbidden', 'bad-request'].includes(err.code)) throw err;
+    }
+    return drive().root({ person });
+  };
   const idIn = (v) => (isId(v) ? v : refuse('not-found', NOT_THERE));
   const nameIn = (v, fallback) => (typeof v === 'string' && v.trim() ? cleanName(v, fallback) : refuse('bad-request', 'Give it a name first.'));
 
@@ -253,7 +265,8 @@ export function httpFor(office) {
       if (within === 'trash') return json(res, rows(await has('trashed')(page)));
       if (within) refuse('not-found', 'There is nothing here.');
       const given = query.get('folder');
-      const folder = await (given ? drive().stat({ person, id: idIn(given) }) : drive().root({ person }));
+      const beside = query.get('beside');
+      const folder = await (given ? drive().stat({ person, id: idIn(given) }) : beside ? besideFolder(person, beside) : drive().root({ person }));
       if (folder.kind !== 'folder') refuse('not-found', NOT_THERE);
       const said = await drive().list({ ...page, folder: folder.id });
       return json(res, { ...rows(said), folder: row(folder), path: said.path.map(({ id, name }) => ({ id, name })) });

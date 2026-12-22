@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { removeTree } from '@rutba/office-shell/electron/remove-tree';
-import { DESKTOP_ONLY, refuse } from './errors.js';
+import { DESKTOP_ONLY, NOT_THERE, refuse } from './errors.js';
 import { extOf, fileToken, randomId, readToken } from './names.js';
 import { APPS, appForKind, appForName } from './policy.js';
 
@@ -22,10 +22,16 @@ async function still(desk, win, id) {
   refuse('window-gone', 'This window was closed.');
 }
 
+/** What the storage says of a file. A folder of that id is no file, whatever its name ends in. */
+async function fileOf(desk, id) {
+  const file = await desk.office.part('storage').stat({ person: desk.person, id });
+  return file.kind === 'folder' ? refuse('not-found', NOT_THERE) : file;
+}
+
 /** A stored file, or an earlier version of one, in the person's scratch folder. The entry is `busy` until the caller lets go. */
 export async function fetchFile(desk, { id, version = null }, { lease = false } = {}) {
   const storage = desk.office.part('storage');
-  const file = await storage.stat({ person: desk.person, id });
+  const file = await fileOf(desk, id);
   if (file.size > desk.limits.file) tooLarge(desk.limits);
   const readOnly = Boolean(version || file.may === 'view');
   const entry = desk.scratch.add({ kind: version ? 'v' : 'f', id, name: file.name, version: version || file.version, readOnly });
@@ -81,7 +87,7 @@ async function target(desk, token, own = null) {
   }
   if (own?.kind === 'f' && own.id === said.id) return own;
   if (desk.openIn(said.id)) refuse('held', 'That file is open. Close it first, or choose another name.');
-  const file = await desk.office.part('storage').stat({ person: desk.person, id: said.id });
+  const file = await fileOf(desk, said.id);
   if (file.may === 'view') refuse('read-only', 'That file can only be read. Choose another name.');
   const entry = desk.scratch.add({ kind: 'f', id: file.id, name: file.name, version: file.version });
   entry.busy = true;
@@ -153,7 +159,7 @@ export async function makeNewest(desk, token) {
   const { id, version } = readToken(token, ['v']);
   const storage = desk.office.part('storage');
   if (await desk.heldBy(id, null)) refuse('held', 'You have this file open. Close it first.');
-  const file = await storage.stat({ person: desk.person, id });
+  const file = await fileOf(desk, id);
   if (file.may === 'view') refuse('forbidden', 'You may look at this file and not change it.');
   const entry = { id };
   await desk.takeLease(entry);
@@ -203,7 +209,7 @@ export const calls = {
       // The desktop's windows note whatever they open. Only a stored file can be opened again.
       if (typeof token !== 'string' || !token.startsWith('/f/')) return true;
       const said = readToken(token, ['f']);
-      const file = await desk.office.part('storage').stat({ person: desk.person, id: said.id });
+      const file = await fileOf(desk, said.id);
       await desk.addRecent(file, Object.hasOwn(APPS, app || '') ? app : appForName(file.name));
       return true;
     },

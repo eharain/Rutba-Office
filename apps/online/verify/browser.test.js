@@ -28,8 +28,6 @@ let main;
 /** The command, as `npm run online` starts it. */
 async function serve(name, files, { port = 0 } = {}) {
   const folder = path.join(base, name, 'files');
-  fs.mkdirSync(folder, { recursive: true });
-  for (const [to, from] of Object.entries(files)) fs.copyFileSync(path.join(corpus, from), path.join(folder, to));
   const child = spawn(process.execPath, [command, '--files', folder, '--data', path.join(base, name, 'data'), '--port', String(port)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   running.add(child);
   let said = '';
@@ -48,12 +46,28 @@ async function serve(name, files, { port = 0 } = {}) {
     await gone;
     running.delete(child);
   };
-  return { at, folder, stop, port: Number(new URL(at).port), said: () => said };
+  await fill(at, files);
+  return { at, stop, port: Number(new URL(at).port), said: () => said };
+}
+/** Files from the corpus, sent up as a person's own are. */
+async function fill(at, files) {
+  for (const [to, from] of Object.entries(files)) {
+    const res = await fetch(`${at}/api/upload`, { method: 'POST', body: fs.readFileSync(path.join(corpus, from)), headers: { 'x-office-request': '1', 'x-office-name': to, 'content-type': 'application/octet-stream' } });
+    assert.equal(res.status, 200, await res.clone().text());
+  }
 }
 
 const listed = async (server, name) => {
   const said = await (await fetch(`${server.at}/api/files?q=${encodeURIComponent(name)}`, { headers: { 'x-office-request': '1' } })).json();
-  return said.files.find((f) => f.name === name);
+  return said.nodes.find((f) => f.name === name);
+};
+/** A file as it is in the drive now. */
+const bytesOf = async (server, name) => {
+  const f = await listed(server, name);
+  assert.ok(f, `${name} is not listed`);
+  const res = await fetch(`${server.at}/api/download?file=${encodeURIComponent(f.path)}`, { headers: { 'x-office-request': '1' } });
+  assert.equal(res.status, 200);
+  return Buffer.from(await res.arrayBuffer());
 };
 const READY = "document.documentElement.dataset.ready === '1'";
 async function openFile(server, name, words, more) {
@@ -67,11 +81,12 @@ async function openFile(server, name, words, more) {
 const paragraph = (words) => `([...document.querySelectorAll('[data-block]')].filter((e) => e.textContent.trim().startsWith(${JSON.stringify(words)})).pop())`;
 const cell = (ref) => `(document.querySelector('.sh-cell[data-ref="${ref}"]'))`;
 const BARS = "(document.querySelector('.on-bars')?.innerText || '')";
-const partsOf = (file) => new Map(readZip(fs.readFileSync(file)).entries.map((e) => [e.name, e.data.toString('utf8')]));
-const saved = async (file, was, page) => {
+const partsOf = async (server, name) => new Map(readZip(await bytesOf(server, name)).entries.map((e) => [e.name, e.data.toString('utf8')]));
+const savedAt = async (server, name) => (await listed(server, name)).modified;
+const saved = async (server, name, was, page) => {
   const end = Date.now() + 15000;
-  while (fs.statSync(file).mtimeMs === was) {
-    if (Date.now() > end) assert.fail(`${path.basename(file)} was not saved: ${await page.eval("[document.title, document.activeElement.outerHTML.slice(0, 200), document.querySelector('dialog')?.innerText, document.querySelector('.on-bars')?.innerText].join(' | ')")} ${page.errors.join(' | ')}`);
+  while (await savedAt(server, name) === was) {
+    if (Date.now() > end) assert.fail(`${name} was not saved: ${await page.eval("[document.title, document.activeElement.outerHTML.slice(0, 200), document.querySelector('dialog')?.innerText, document.querySelector('.on-bars')?.innerText].join(' | ')")} ${page.errors.join(' | ')}`);
     await new Promise((r) => { setTimeout(r, 50); });
   }
 };
@@ -95,17 +110,16 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
   });
 
   test('a letter is opened, changed, saved and opened again, and nothing else in it changes', async () => {
-    const file = path.join(main.folder, 'letter.docx');
-    const then = partsOf(file);
-    const was = fs.statSync(file).mtimeMs;
+    const then = await partsOf(main, 'letter.docx');
+    const was = await savedAt(main, 'letter.docx');
     const page = await openFile(main, 'letter.docx', 'Bo Lindqvist');
     await page.click(paragraph('Bo Lindqvist'));
     await page.key('End');
     await page.type(', Director');
     await page.until("document.body.innerText.includes('Bo Lindqvist, Director')");
     await page.key('s', { ctrl: true });
-    await saved(file, was, page);
-    const now = partsOf(file);
+    await saved(main, 'letter.docx', was, page);
+    const now = await partsOf(main, 'letter.docx');
     assert.deepEqual([...now.keys()].sort(), [...then.keys()].sort());
     const changed = [...now].filter(([name, text]) => text !== then.get(name)).map(([name]) => name);
     assert.ok(changed.includes('word/document.xml'));
@@ -120,9 +134,8 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
   });
 
   test('a workbook is opened, changed, worked out, saved and opened again', async () => {
-    const file = path.join(main.folder, 'budget.xlsx');
-    const then = partsOf(file);
-    const was = fs.statSync(file).mtimeMs;
+    const then = await partsOf(main, 'budget.xlsx');
+    const was = await savedAt(main, 'budget.xlsx');
     const page = await openFile(main, 'budget.xlsx', 'Salaries');
     const total = await page.eval(`${cell('B5')}.textContent`);
     await page.click(cell('B2'));
@@ -138,8 +151,8 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     const sum = await page.eval(`${cell('B5')}.textContent`);
     assert.match(sum.replace(/,/g, ''), /10310\.25/);
     await page.key('s', { ctrl: true });
-    await saved(file, was, page);
-    const now = partsOf(file);
+    await saved(main, 'budget.xlsx', was, page);
+    const now = await partsOf(main, 'budget.xlsx');
     assert.deepEqual([...now.keys()].sort(), [...then.keys()].sort());
     assert.match(now.get('xl/worksheets/sheet1.xml'), /<c r="B2"[^>]*><v>1500<\/v>/);
     assert.match(now.get('xl/worksheets/sheet1.xml'), /<c r="B3"[^>]*><v>8500<\/v>/);
@@ -181,7 +194,7 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
       await page.key('Enter');
       await page.until(`document.title.startsWith('${name}.docx') && decodeURIComponent(location.search).includes('/${name}.docx')`);
     }
-    assert.match(partsOf(path.join(main.folder, 'Fresher.docx')).get('word/document.xml'), /A new page/);
+    assert.match((await partsOf(main, 'Fresher.docx')).get('word/document.xml'), /A new page/);
     const start = await browser.page(`${main.at}/`);
     await start.until("[...document.querySelectorAll('.on-files .on-name')].filter((e) => e.textContent.startsWith('Fresh')).length === 2");
     assert.ok(await start.eval("Boolean(document.querySelector('a[href=\"source\"]'))"));
@@ -194,7 +207,7 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     await page.type('!');
     await page.until("document.body.innerText.includes('!')");
     await page.key('s', { ctrl: true });
-    await start.until("fetch('api/files?q=Fresher', { headers: { 'X-Office-Request': '1' } }).then((r) => r.json()).then((f) => fetch('api/versions?file=' + encodeURIComponent(f.files[0].path), { headers: { 'X-Office-Request': '1' } })).then((r) => r.json()).then((v) => v.versions.length === 2)");
+    await start.until("fetch('api/files?q=Fresher', { headers: { 'X-Office-Request': '1' } }).then((r) => r.json()).then((f) => fetch('api/versions?file=' + encodeURIComponent(f.nodes[0].path), { headers: { 'X-Office-Request': '1' } })).then((r) => r.json()).then((v) => v.versions.length === 2)");
     await start.click("([...document.querySelectorAll('.on-row')].find((r) => r.textContent.includes('Fresher')).querySelector('button'))");
     await start.until("document.querySelectorAll('dialog .on-row').length === 2");
     quiet(page);
@@ -221,7 +234,7 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     await page.type('Sums');
     await page.key('Enter');
     await page.until("document.title.startsWith('Sums.xlsx')");
-    assert.match([...partsOf(path.join(main.folder, 'Sums.xlsx'))].find(([n]) => /worksheets\/sheet1\.xml$/.test(n))[1], /<f>A1\+2<\/f><v>42<\/v>/);
+    assert.match([...await partsOf(main, 'Sums.xlsx')].find(([n]) => /worksheets\/sheet1\.xml$/.test(n))[1], /<f>A1\+2<\/f><v>42<\/v>/);
     const recent = await browser.page(`${main.at}/edit?app=sheets&start=1`);
     await recent.until("document.body.innerText.includes('Sums')");
     quiet(page);
@@ -245,7 +258,7 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     await page.until("Boolean(document.querySelector('dialog input'))");
     await page.key('Enter');
     await page.until(`${BARS}.includes('pictures.pdf is in My files.') && Boolean(document.querySelector('.on-bars a[download]'))`);
-    assert.equal(fs.readFileSync(path.join(main.folder, 'pictures.pdf')).subarray(0, 5).toString(), '%PDF-');
+    assert.equal((await bytesOf(main, 'pictures.pdf')).subarray(0, 5).toString(), '%PDF-');
     quiet(page);
     await page.close();
   });
@@ -330,6 +343,96 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     await own.stop();
   });
 
+  test('the drive on the page of files: folders, a new name, a move, the trash and back', async () => {
+    const own = await serve('drive', { 'plan.docx': 'docx/letter.docx', 'spare.docx': 'docx/letter.docx' });
+    const start = await browser.page(`${own.at}/`);
+    const row = (name) => `([...document.querySelectorAll('.on-files .on-row')].find((r) => r.querySelector('.on-name').textContent === ${JSON.stringify(name)}))`;
+    const names = (...all) => start.until(`JSON.stringify([...document.querySelectorAll('section:last-of-type .on-files .on-name')].map((e) => e.textContent)) === ${JSON.stringify(JSON.stringify(all))}`);
+    const choose = async (name, what) => {
+      await start.click(`${row(name)}.querySelector('[aria-haspopup]')`);
+      await start.until("Boolean(document.querySelector('.on-menu'))");
+      await start.click(`([...document.querySelectorAll('.on-menu button')].find((b) => b.textContent === ${JSON.stringify(what)}))`);
+    };
+    const asked = async (typed) => {
+      await start.until("Boolean(document.querySelector('dialog input'))");
+      await start.eval("document.querySelector('dialog input').select()");
+      await start.type(typed);
+      await start.key('Enter');
+    };
+    await names('plan.docx', 'spare.docx');
+    await start.until("/\\d KB used/.test(document.body.innerText)");
+    await start.press('New folder…');
+    await asked('Letters');
+    await names('Letters', 'plan.docx', 'spare.docx');
+    // A name already taken is said in the dialog, which stays.
+    await choose('plan.docx', 'Rename…');
+    await asked('spare');
+    await start.until("Boolean(document.querySelector('dialog .on-said')?.textContent)");
+    await asked('Our plan');
+    await names('Letters', 'Our plan.docx', 'spare.docx');
+    await choose('Our plan.docx', 'Move…');
+    await start.until("Boolean(document.querySelector('dialog [data-folder]'))");
+    await start.click('dialog [data-folder]');
+    await start.until("document.querySelector('dialog [aria-current]')?.textContent === 'Letters'");
+    await start.press('Move here');
+    await names('Letters', 'spare.docx');
+    await start.click(`${row('Letters')}.querySelector('a')`);
+    await names('Our plan.docx');
+    assert.match(await start.eval("document.querySelector('.on-app a').getAttribute('href')"), /folder=/);
+    // A document made from here is saved here.
+    const page = await browser.page(new URL(await start.eval("document.querySelector('.on-app.word a').href")).href);
+    await page.until(READY);
+    await page.click('[contenteditable=true]');
+    await page.type('Kept in its folder');
+    await page.key('s', { ctrl: true });
+    await page.until("document.querySelector('dialog [aria-current]')?.textContent === 'Letters'");
+    await page.eval("document.querySelector('dialog input').select()");
+    await page.type('Beside it');
+    await page.key('Enter');
+    await page.until("document.title.startsWith('Beside it.docx')");
+    // Enter pressed before the folder is there waits for it, and is not lost.
+    await page.late('*api/files*', 600);
+    await page.key('s', { ctrl: true, shift: true });
+    await page.until("Boolean(document.querySelector('dialog input'))");
+    await page.key('Enter');
+    await page.until("document.querySelector('dialog .on-said')?.textContent.includes('Beside it.docx')");
+    assert.equal(await page.eval("document.querySelector('dialog [aria-current]').textContent"), 'Letters');
+    await page.key('Escape');
+    await page.until("!document.querySelector('dialog')");
+    // Save As starts where the file is, and asks before it takes a name that is there.
+    await page.key('s', { ctrl: true, shift: true });
+    await page.until("document.querySelector('dialog [aria-current]')?.textContent === 'Letters'");
+    await page.eval("document.querySelector('dialog input').select()");
+    await page.type('Our plan');
+    await page.key('Enter');
+    await page.until("document.querySelector('dialog .on-said')?.textContent.includes('Our plan.docx')");
+    await page.key('Escape');
+    await page.close();
+    await start.eval('history.back()');
+    await names('Letters', 'spare.docx');
+    await choose('Letters', 'Move to trash');
+    await names('spare.docx');
+    await start.press('Trash');
+    await names('Letters');
+    await start.press('Restore');
+    await start.until("document.body.innerText.includes('The trash is empty.')");
+    await start.press('My files');
+    await names('Letters', 'spare.docx');
+    await choose('spare.docx', 'Move to trash');
+    await names('Letters');
+    await start.press('Trash');
+    await names('spare.docx');
+    await start.press('Delete for good');
+    await start.until("Boolean(document.querySelector('dialog'))");
+    await start.click('dialog .on-foot button');
+    await start.until("document.body.innerText.includes('The trash is empty.')");
+    assert.equal(await listed(own, 'spare.docx'), undefined);
+    assert.ok(await listed(own, 'Beside it.docx'));
+    quiet(start, /409/);
+    await start.close();
+    await own.stop();
+  });
+
   test('work outlives a server that is stopped without warning', async () => {
     let own = await serve('restart', { 'kept.docx': 'docx/letter.docx' });
     const page = await openFile(own, 'kept.docx', 'Bo Lindqvist');
@@ -350,12 +453,11 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     assert.equal(await page.eval("document.body.innerText.includes('not yet saved.')"), false);
     await page.press('Open the copy');
     await page.until("document.body.innerText.includes('Bo Lindqvist, not yet saved')");
-    const file = path.join(own.folder, 'kept.docx');
-    const was = fs.statSync(file).mtimeMs;
+    const was = await savedAt(own, 'kept.docx');
     await page.until(READY);
     await page.key('s', { ctrl: true });
-    await saved(file, was, page);
-    assert.match(partsOf(file).get('word/document.xml'), /not yet saved/);
+    await saved(own, 'kept.docx', was, page);
+    assert.match((await partsOf(own, 'kept.docx')).get('word/document.xml'), /not yet saved/);
     await page.close();
     await own.stop();
   });

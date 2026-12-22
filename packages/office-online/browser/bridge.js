@@ -69,13 +69,12 @@ function open(made) {
     said: (event, data) => (heard[event] ? heard[event](data) : office.emit(event, data)),
     state: (how, err) => {
       if (office.over) return;
+      // One of them at a time, and neither once the server answers. Signing in is done in another tab: this one holds the work.
+      unbar('line');
+      unbar('sign-in');
       if (how === 'lost') bar('line', t('common.no-connection-server'), [], { closes: false });
-      if (how === 'back') unbar('line');
       if (how === 'sign-in') bar('sign-in', err.message, [{ label: t('common.sign-in'), href: './' }], { closes: false });
-      if (how === 'gone') {
-        unbar('line');
-        bar('gone', t('common.server-closed-window'), back(), { closes: false });
-      }
+      if (how === 'gone') bar('gone', t('common.server-closed-window'), back(), { closes: false });
     },
   });
 

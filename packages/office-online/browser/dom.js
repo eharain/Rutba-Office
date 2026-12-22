@@ -52,6 +52,30 @@ export function dialog({ title, cancelled = null, body, className = '' }) {
   });
 }
 
+/** A button that opens a short list of things to do: `[label, run]` each. The arrow keys go through it, Escape closes it. */
+export function menu(label, items) {
+  const open = (e) => {
+    const list = h('div', { class: 'on-menu', role: 'menu', popover: 'auto', 'aria-label': label },
+      items.map(([name, run]) => h('button', { type: 'button', role: 'menuitem', onClick: () => { list.hidePopover(); run(); } }, name)));
+    list.addEventListener('toggle', (ev) => { if (ev.newState === 'closed') list.remove(); });
+    list.addEventListener('keydown', (ev) => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
+      if (!step) return;
+      ev.preventDefault();
+      const all = [...list.children];
+      all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
+    });
+    document.body.append(list);
+    list.showPopover();
+    const at = e.currentTarget.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    list.style.left = `${Math.max(8, Math.min(at.right - box.width, window.innerWidth - box.width - 8))}px`;
+    list.style.top = `${at.bottom + box.height > window.innerHeight ? Math.max(8, at.top - box.height) : at.bottom}px`;
+    list.firstElementChild.focus();
+  };
+  return h('button', { type: 'button', class: 'on-x', 'aria-label': label, 'aria-haspopup': 'menu', title: label, onClick: open }, '\u22ef');
+}
+
 /** The lines across the top of the window: one of each kind at a time. */
 export function bar(kind, message, actions = [], { closes = true } = {}) {
   let shelf = document.querySelector('.on-bars');

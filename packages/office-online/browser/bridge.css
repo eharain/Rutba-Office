@@ -32,6 +32,11 @@ a.on-name:hover { text-decoration: underline; }
 .on-mark { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; background: var(--ink-3); color: #fff; font-size: 11px; font-weight: 700; }
 .on-mark.word { background: #2b5fd9; }
 .on-mark.sheets { background: #1b7f4b; }
+.on-mark.folder { height: 15px; margin-block: 3px 2px; border-radius: 2px 4px 4px; background: #c98a1b; }
+.on-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 20px; }
+.on-trail:empty { display: none; }
+.on-foot .on-input { flex: 0 1 220px; }
+.on-more { margin: 10px 12px; }
 .on-bars { position: fixed; z-index: 4000; top: 44px; left: 50%; transform: translateX(-50%); display: grid; gap: 6px; width: min(720px, calc(100vw - 24px)); pointer-events: none; }
 .on-bar { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; border: 1px solid var(--line-strong); border-inline-start: 4px solid var(--accent); border-radius: var(--r-2, 6px); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); font: 13px/1.4 var(--font); }
 .on-bar > span { flex: 1; min-width: 180px; overflow-wrap: anywhere; }
