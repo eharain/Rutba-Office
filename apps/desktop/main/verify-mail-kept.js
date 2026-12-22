@@ -248,9 +248,11 @@ export async function verifyMailKept(h) {
 
     /* Send in a window of its own: Undo is offered here, in the main window. */
 
-    const sendFromOwn = async (subject, opener) => {
+    const onlyWaiting = (r) => r.waiting?.drafts === 0 && r.waiting?.waiting === 1;
+    const sendFromOwn = async (subject, opener, typed = '') => {
       const before = new Set(BrowserWindow.getAllWindows().map((w) => w.id));
-      await press(opener);
+      if (typeof opener === 'function') await opener();
+      else await press(opener);
       const find = () => BrowserWindow.getAllWindows().find((w) => !before.has(w.id) && !w.isDestroyed() && /compose=/.test(w.webContents.getURL())) || null;
       await until(find, 'the window of its own', 8000);
       const w = find();
@@ -258,10 +260,19 @@ export async function verifyMailKept(h) {
       // The form is handed over through the store and drawn after the window is.
       await until(() => ojs(`(${box('Subject')})?.value === ${JSON.stringify(subject)}`), 'the message in its window', 8000);
       await wait(400);
+      if (typed) {
+        await ojs(`(() => { const el = document.querySelector('.ml-compose .ml-rich'); el.focus(); document.execCommand('insertText', false, ${JSON.stringify(typed)}); return 1; })()`);
+        await wait(400);
+      }
       await sendButton(ojs);
       const closed = await until(() => w.isDestroyed() || null, 'the window to close', 6000).then(() => true, () => false);
+      // Left open, what it shows.
+      const showing = w.isDestroyed() ? '' : await ojs(`document.body.innerText.slice(0, 300)`).catch(() => '');
       if (!w.isDestroyed()) w.destroy();
       const offered = await seen(`Boolean(document.querySelector('.ml-outbox button'))`, 'Undo in the main window', 5000);
+      // While it waits to go, it is not in Drafts as well: the window that closed had removed it.
+      await wait(600);
+      const waiting = offered ? await held(subject) : null;
       if (offered) {
         await press('.ml-outbox button');
         await subjectIs(subject);
@@ -272,13 +283,13 @@ export async function verifyMailKept(h) {
       for (const i of (await mail('outbox')).filter((o) => o.draft?.subject === subject)) await mail('unsend', { id: i.id });
       await press('.ml-compose-close');
       await wait(600);
-      return { closed, offered, held: held1 };
+      return { closed, offered, waiting: waiting && { drafts: waiting.drafts, waiting: waiting.waiting }, held: held1, ...(showing ? { showing } : {}) };
     };
     const popped = `Kept sent from its window ${stamp}`;
     await write(popped, 'Sent from a window of its own.');
     const poppedSent = await sendFromOwn(popped, '.ml-compose-popout');
     check('mail kept: Send in a window of its own offers Undo in the main window, and Undo puts the message in Drafts',
-      poppedSent.closed && poppedSent.offered && inDrafts(poppedSent.held, 'window of its own'), JSON.stringify(poppedSent));
+      poppedSent.closed && poppedSent.offered && onlyWaiting(poppedSent) && inDrafts(poppedSent.held, 'window of its own'), JSON.stringify(poppedSent));
 
     const ownDraft = `Kept draft sent from its window ${stamp}`;
     await save({ to: 'amina@northwind.example', subject: ownDraft, text: 'A draft sent from a window of its own.' });
@@ -287,7 +298,27 @@ export async function verifyMailKept(h) {
     await subjectIs(ownDraft);
     const six0 = await sendFromOwn(ownDraft, '.ml-compose-full');
     check('mail kept: so does Send in the window of a draft, and Undo leaves that draft in Drafts once',
-      six0.closed && six0.offered && inDrafts(six0.held, 'draft sent from'), JSON.stringify(six0));
+      six0.closed && six0.offered && onlyWaiting(six0) && inDrafts(six0.held, 'draft sent from'), JSON.stringify(six0));
+
+    // The other way in, a double-click in the list, and words typed in that window before Send.
+    const doubled = `Kept draft double-clicked ${stamp}`;
+    await save({ to: 'amina@northwind.example', subject: doubled, text: 'A draft opened by a double-click.' });
+    await reload();
+    await openFolder('Drafts');
+    await seen(`[...document.querySelectorAll('.ml-row .ml-subject')].some((n) => n.textContent.includes(${JSON.stringify(doubled)}))`, 'the draft in the list');
+    const doubleClick = () => js(`((r) => r?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))([...document.querySelectorAll('.ml-row')].find((row) => row.querySelector('.ml-subject')?.textContent.includes(${JSON.stringify(doubled)}))), 1`);
+    const byDouble = await sendFromOwn(doubled, doubleClick, 'Typed in its own window. ');
+    check('mail kept: a draft double-clicked, changed and sent closes its window, and Undo keeps the change in Drafts once',
+      byDouble.closed && byDouble.offered && onlyWaiting(byDouble) && inDrafts(byDouble.held, 'Typed in its own window.'), JSON.stringify(byDouble));
+
+    const fullTyped = `Kept draft full and typed ${stamp}`;
+    await save({ to: 'amina@northwind.example', subject: fullTyped, text: 'A draft taken to a window of its own.' });
+    await reload();
+    await toDraft(fullTyped);
+    await subjectIs(fullTyped);
+    const byFull = await sendFromOwn(fullTyped, '.ml-compose-full', 'Added in that window. ');
+    check('mail kept: so does one changed in the window Full view gave it',
+      byFull.closed && byFull.offered && onlyWaiting(byFull) && inDrafts(byFull.held, 'Added in that window.'), JSON.stringify(byFull));
 
     /* A change of formatting alone. */
 
