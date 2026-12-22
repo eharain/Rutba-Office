@@ -236,8 +236,8 @@ test('Reply, Reply all, Forward, New message, a message taken back and a mailto 
   for (const name of ['reply', 'forward', 'unsend', 'writeToLink']) assert.ok(!/setCompose\(\{/.test(bodyOf(name)), `${name} does not go round openForm`);
   // A draft opened keeps the form itself (keepWriting) before setCompose; the two opened as the window starts have no reading yet.
   const draft = bodyOf('editDraft');
-  assert.ok(draft.indexOf('keepFormOnce(composeKey.current, writing)') >= 0 && draft.indexOf('keepFormOnce(composeKey.current, writing)') < draft.indexOf('setCompose({'));
-  assert.equal((src.match(/setCompose\(\{/g) || []).length, 2, 'editDraft and the window opened by another app with a message to write');
+  assert.ok(draft.indexOf('keepFormOnce(composeKey.current, writing)') >= 0 && draft.indexOf('keepFormOnce(composeKey.current, writing)') < draft.indexOf('setCompose(form)'));
+  assert.equal((src.match(/setCompose\(\{/g) || []).length, 1, 'the window opened by another app with a message to write');
 });
 
 test('a form left while Read Aloud keeps it out of sight is shown again first', () => {

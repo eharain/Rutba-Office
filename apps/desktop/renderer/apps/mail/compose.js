@@ -13,12 +13,14 @@
 // editor next door, and a reply does not need one.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Field, Input, Icon, Select, Separator, formatBytes, t } from '@rutba/office-ui';
+import { Button, Field, Input, Icon, Select, Separator, formatBytes, formatWhen, t } from '@rutba/office-ui';
 import { textToHtml, htmlToText, LinkRow, selectionIn } from './richtext.js';
 import { swapSignature, signatureBlockHtml, signatureTextToHtml, SIGNATURE_ATTR } from '@rutba/mailbox/signature';
 import { pathOf } from '@rutba/office-shell/client';
 import { scheduleChoices, parseCustomSchedule } from '@rutba/mailbox/schedule';
 import { SecurityRow } from './smime.js';
+import { avatarFor } from './parts.js';
+import { opensAsMessage } from './compose-place.js';
 
 const exec = (command, value) => {
   try {
@@ -108,9 +110,13 @@ const sameness = (d) => JSON.stringify([d.to || '', d.cc || '', d.bcc || '', d.s
  * separate window as the read email window does"). `onPlace(next)` moves it
  * between docked and full, and the window remembers the choice;
  * `onPopOut(draft)` hands it, as written, to a window of its own.
+ *
+ * A draft opened to be finished (compose-place.js) is laid out as the message
+ * it is, with the reader's header, editable: `onFullView()` moves it to a
+ * window of its own, and `onChanged()` says something in it has changed.
  */
-export default function Compose({ draft, accounts, accountId, onAccount, onChange, onClose, onSend, onSaveDraft, shell, toast, identities = [], onCertificates, place = 'docked', onPlace = null, onPopOut = null, handle = null, onShut = null }) {
-  const full = place !== 'docked';
+export default function Compose({ draft, accounts, accountId, onAccount, onChange, onClose, onSend, onSaveDraft, shell, toast, identities = [], onCertificates, place = 'docked', onPlace = null, onPopOut = null, handle = null, onShut = null, onFullView = null, onChanged = null }) {
+  const asMessage = opensAsMessage(draft);
   const bodyRef = useRef(null);
   const [rich, setRich] = useState(draft.rich !== false);
   const [showCc, setShowCc] = useState(Boolean(draft.cc || draft.bcc));
@@ -188,6 +194,8 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
   // What was opened, once the editor is seeded (the effect above runs first), and
   // the window's way to ask for the message as it stands and whether it changed.
   const opened = useRef(null);
+  // A draft typed in: formatting counts, though the words read the same.
+  const typedIn = useRef(false);
   useEffect(() => {
     opened.current = sameness(collect());
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -196,10 +204,22 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
     if (!handle) return undefined;
     handle.current = () => {
       const now = collect();
-      return { draft: now, changed: sameness(now) !== opened.current };
+      return { draft: now, changed: Boolean(draft.unsaved) || typedIn.current || sameness(now) !== opened.current };
     };
     return () => { handle.current = null; };
-  }, [handle, collect]);
+  }, [handle, collect, draft.unsaved]);
+  const typed = () => {
+    if (!asMessage) return;
+    typedIn.current = true;
+    onChanged?.();
+  };
+  // A change that is not typing: a recipient picked from the list, a file attached or taken off.
+  const fields = sameness({ ...draft, text: '', accountId });
+  const fieldsAtOpen = useRef(fields);
+  useEffect(() => {
+    if (asMessage && fields !== fieldsAtOpen.current) onChanged?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fields]);
 
   // Plain text and back keep what was typed: the editor's words go into the
   // plain body, and the plain body seeds the editor again.
@@ -243,8 +263,8 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
       <Button primary icon="send" label={t('common.send')} disabled={!draft.to} onClick={() => onSend(collect(), null)} />
     </>
   );
-  const form = (
-      <div className="ml-form">
+  const sender = (
+    <>
         {accounts.length > 1 ? (
           <Field label={t('common.from')}>
             <Select value={accountId || ''} onChange={(e) => onAccount(e.target.value)}>
@@ -260,7 +280,10 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
             <Input value={account ? `${account.name || ''} <${account.email}>` : ''} disabled />
           </Field>
         )}
-
+    </>
+  );
+  const recipients = (
+    <>
         <Field label={t('common.to')}>
           <div className="ml-to-row">
             <span className="grow">
@@ -288,11 +311,10 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
             </Field>
           </>
         ) : null}
-
-        <Field label={t('common.subject')}>
-          <Input value={draft.subject || ''} onChange={(e) => onChange({ ...draft, subject: e.target.value })} />
-        </Field>
-
+    </>
+  );
+  const rest = (
+    <>
         <Field label={t('mail.security')}>
           <SecurityRow
             value={draft.smime || {}}
@@ -417,6 +439,19 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
             </p>
           </div>
         ) : null}
+    </>
+  );
+  const form = (
+      <div className="ml-form">
+        {sender}
+
+        {recipients}
+
+        <Field label={t('common.subject')}>
+          <Input value={draft.subject || ''} onChange={(e) => onChange({ ...draft, subject: e.target.value })} />
+        </Field>
+
+        {rest}
       </div>
   );
 
@@ -424,6 +459,50 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
 
   // Close: what was changed is kept in Drafts (Discard is the one that lets it go), and the place is left empty.
   const shut = onShut ? <Button icon="close" title={t('common.close')} className="ml-compose-close" onClick={onShut} /> : null;
+
+  if (asMessage) {
+    // The reader's header: the subject its heading, who it is from and for under it, the date it was saved.
+    const from = { name: account?.name, address: account?.email };
+    const avatar = avatarFor(from);
+    return (
+      <div className={`ml-compose ml-compose-draft ${place === 'docked' ? 'ml-compose-docked' : `ml-compose-page${place === 'window' ? ' alone' : ''}`}`} role="region" aria-label={title} onInput={typed}>
+        <header className="ml-head">
+          <h2>
+            <input
+              className="ml-draft-subject"
+              aria-label={t('common.subject')}
+              placeholder={t('common.subject')}
+              value={draft.subject || ''}
+              onChange={(e) => onChange({ ...draft, subject: e.target.value })}
+            />
+          </h2>
+          <div className="ml-meta">
+            <span className="ml-avatar" style={{ background: avatar.colour }}>{avatar.initial}</span>
+            <div className="ml-meta-text">
+              {accounts.length > 1 ? (
+                sender
+              ) : (
+                <div className="ml-draft-from">
+                  <strong>{from.name || from.address}</strong>
+                  {from.name && from.address ? <span className="ml-addr"> &lt;{from.address}&gt;</span> : null}
+                </div>
+              )}
+              {recipients}
+            </div>
+            {draft.savedAt ? <span className="ml-date">{formatWhen(draft.savedAt, { long: true })}</span> : null}
+            <span className="ml-draft-actions">
+              {onFullView ? <Button icon="maximize" label={t('mail.compose.full-view')} className="ml-compose-full" title={t('mail.compose.write-window-own')} onClick={() => onFullView()} /> : null}
+              {buttons}
+              {shut}
+            </span>
+          </div>
+        </header>
+        <div className="ml-compose-page-body">
+          <div className="ml-form">{rest}</div>
+        </div>
+      </div>
+    );
+  }
 
   if (place === 'docked') {
     return (

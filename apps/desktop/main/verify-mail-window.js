@@ -1,6 +1,7 @@
 // Mail: a double-click on a message in the list opens it in a window of its
 // own (owner, 2026-10-19: "the double click on mail in mail list should open
-// a new window instead in the right pane").
+// a new window instead in the right pane"). A draft's window is the same one,
+// editable (owner, 2026-12-22).
 //
 // A message arrives and is double-clicked in the list, with a real mouse. A
 // second Mail window opens on that message alone: its subject in the title,
@@ -93,6 +94,47 @@ export async function verifyMailWindow(h) {
     }
     const still = alone ? await ajs(`document.querySelector('.ml-head h2')?.textContent || ''`) : '';
     check('mail: in a message\'s own window the arrow keys stay on that message', still.includes(subject), still);
+
+    // A draft double-clicked (owner, 2026-12-22): a window of its own to finish it in, not one to read it in,
+    // and the first window keeps its list with no form over it. Changed there and closed unsaved, nothing is
+    // lost: the draft stays as it was saved.
+    const draftSubject = `Window: a draft to finish ${stamp}`;
+    await mail('saveDraft', { accountId, draft: { to: 'amina@work.example', subject: draftSubject, text: 'Half written.', html: '<p>Half written.</p>' } });
+    await win.webContents.reload();
+    await until(() => js(`document.querySelectorAll('.ml-accounts button').length > 0`), 'the account for the draft', 8000);
+    const draftRow = () => js(`(() => { const r = [...document.querySelectorAll('.ml-row')].find((row) => row.querySelector('.ml-subject')?.textContent.includes(${JSON.stringify(draftSubject)})); if (!r) return null; r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()`);
+    const openDrafts = () => js(`(() => { const f = ((list) => list.find((n) => ${labelKeyed('Drafts', { start: true })}(n)) || list.find((n) => n.textContent.trim().startsWith('Drafts')))([...document.querySelectorAll('[title="Drafts"]')]); f?.click(); return 1; })()`);
+    await until(async () => (await draftRow()) || (await openDrafts(), await wait(400), null), 'the draft in the list', 12000).catch(() => null);
+    const draftAt = await draftRow();
+    const beforeDraft = BrowserWindow.getAllWindows();
+    if (draftAt) {
+      const wc = win.webContents;
+      wc.sendInputEvent({ type: 'mouseMove', x: draftAt.x, y: draftAt.y });
+      for (const clickCount of [1, 2]) {
+        wc.sendInputEvent({ type: 'mouseDown', x: draftAt.x, y: draftAt.y, button: 'left', clickCount });
+        wc.sendInputEvent({ type: 'mouseUp', x: draftAt.x, y: draftAt.y, button: 'left', clickCount });
+      }
+    }
+    const draftOpened = () => BrowserWindow.getAllWindows().find((w) => !beforeDraft.includes(w) && !w.isDestroyed()) || null;
+    await until(draftOpened, 'a window for the draft', 10000).catch(() => null);
+    const draftWin = draftOpened();
+    let inDraftWin = null;
+    if (draftWin) {
+      const djs = (code) => draftWin.webContents.executeJavaScript(code);
+      await new Promise((resolve) => (draftWin.webContents.isLoading() ? draftWin.webContents.once('did-finish-load', resolve) : resolve()));
+      await until(() => djs(`(document.querySelector('.ml-compose.alone .ml-rich')?.textContent || '').includes('Half written')`), 'the draft in its window', 10000).catch(() => {});
+      await wait(400);
+      inDraftWin = await djs(`({ subject: document.querySelector('.ml-compose .ml-head h2 input')?.value || '', body: document.querySelector('.ml-compose .ml-rich')?.textContent || '', reader: Boolean(document.querySelector('.ml-reader')), list: Boolean(document.querySelector('.ml-list')) })`);
+    }
+    // The click before the double-click opened it in the pane: it has to be gone from there.
+    await wait(1000);
+    const firstAfter = await js(`({ form: Boolean(document.querySelector('.ml-compose')), list: document.querySelectorAll('.ml-list .ml-row').length })`);
+    const windows = BrowserWindow.getAllWindows().filter((w) => !beforeDraft.includes(w) && !w.isDestroyed()).length;
+    check('mail: a double-click on a draft opens it in one window of its own, editable, with no form left over the first window (owner, 2026-12-22)',
+      Boolean(draftAt) && inDraftWin?.subject === draftSubject && /Half written/.test(inDraftWin?.body || '') && !inDraftWin.reader && !inDraftWin.list && windows === 1 && !firstAfter.form && firstAfter.list > 0,
+      `${draftAt ? 'clicked' : 'no row'}; ${JSON.stringify(inDraftWin)}; new windows ${windows}; first window ${JSON.stringify(firstAfter)}`);
+    if (draftWin && !draftWin.isDestroyed()) draftWin.destroy();
+    await openInbox();
 
     // Deleted from its own window: the message goes to Deleted, and the window closes.
     if (alone) {

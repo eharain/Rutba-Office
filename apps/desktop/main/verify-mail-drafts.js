@@ -2,16 +2,21 @@
 // email is not editable at all it opens it in read view only").
 //
 // A draft is saved with To, Cc, Bcc, a subject, formatted words and an
-// attachment. Opened from Drafts, it is in Compose with all of them, not in
-// the reading pane. Its subject is changed and it is saved: Drafts still has
-// one draft, with the new subject and the attachment, not two. Opened again
-// and sent, it leaves Drafts. Compose docks in the reading pane, goes full
-// and docks again, and pops out to a window of its own (owner, 2026-10-21).
-// Run alone with RUTBA_VERIFY_ONLY=mail-drafts.
+// attachment. Opened from Drafts, it opens where a message does, in the
+// reading pane, with the header of a message being read, editable (owner,
+// 2026-12-22: "the draft should open same way as the other emails open just
+// the difference should be editable view or read-only view"). Full view is a
+// window of its own, as reading a message is, never over the main window, and
+// nothing about it is remembered. Words typed, the attachment and the link to
+// the saved draft go with it, and saving there leaves one draft. With the
+// reading pane off the draft takes the list's place. Opened again and sent,
+// it leaves Drafts. A new message still pops out to a window of its own
+// (owner, 2026-10-21). Run alone with RUTBA_VERIFY_ONLY=mail-drafts.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow } from 'electron';
+import { CHANNEL_PREFIX } from '@rutba/office-shell/contract';
 import { labelKeyed } from './verify-keys.js';
 
 /**
@@ -24,9 +29,9 @@ const LAYOUT = `(() => {
   const root = document.querySelector('.ml-compose');
   if (!root) return null;
   const box = (n) => (n ? n.getBoundingClientRect() : null);
-  const control = (name) => [...root.querySelectorAll('.rw-field')].find((f) => f.querySelector('label')?.textContent === name)?.querySelector('input, select');
+  const control = (name) => (name === 'Subject' && root.querySelector('input.ml-draft-subject')) || [...root.querySelectorAll('.rw-field')].find((f) => f.querySelector('label')?.textContent === name)?.querySelector('input, select');
   const wide = (n) => Math.round(box(n)?.width || 0);
-  const head = root.querySelector('.ml-compose-page-head');
+  const head = root.querySelector('.ml-compose-page-head, .ml-head');
   const body = root.querySelector('.ml-compose-page-body');
   const editor = root.querySelector('.ml-rich, .ml-compose-body');
   const form = root.querySelector('.ml-form');
@@ -55,6 +60,17 @@ function laidOut(m, { column = false } = {}) {
   if (!m) return false;
   const along = (w) => w === 0 || Math.abs(w - m.subject) <= 2;
   return m.to >= m.subject - 120 && along(m.cc) && along(m.bcc) && m.headOut.length === 0 && m.overflowX <= 0 && m.overflowY <= 1 && m.gap <= 30 && m.editor >= 160 && (!column || Math.abs(m.title) <= 2);
+}
+
+/**
+ * A draft laid out as a message being read: the subject as its heading, To, Cc
+ * and Bcc one width under it, every button in sight, nothing off the side, and
+ * the editor filling the height down to the foot.
+ */
+function laidAsMessage(m) {
+  if (!m) return false;
+  const along = (w) => w === 0 || Math.abs(w - m.cc) <= 2;
+  return m.subject >= 160 && m.to >= 150 && along(m.bcc) && (m.cc === 0 || Math.abs(m.to - m.cc) <= 120) && m.headOut.length === 0 && m.overflowX <= 0 && m.overflowY <= 1 && m.gap <= 30 && m.editor >= 160;
 }
 
 /** A picture of the window for whoever is working on the layout, when RUTBA_VERIFY_SHOTS names a folder. */
@@ -88,94 +104,185 @@ export async function verifyMailDrafts(h) {
     const drafts = () => js(`window.rutbaOffice.mail.messages({ accountId: ${JSON.stringify(accountId)}, folder: 'Drafts', query: '', limit: 200 }).then((r) => (r.rows || r).filter((m) => (m.subject || '').includes(${JSON.stringify(String(stamp))})).map((m) => ({ id: m.id, subject: m.subject })))`);
     const openDrafts = () => js(`(() => { const f = ((list) => list.find((n) => ${labelKeyed("Drafts", { start: true })}(n)) || list.find((n) => n.textContent.trim().startsWith('Drafts')))([...document.querySelectorAll('[title="Drafts"]')]); f?.click(); return Boolean(f); })()`);
     const openRow = (words) => js(`(() => { const r = [...document.querySelectorAll('.ml-row')].find((row) => row.querySelector('.ml-subject')?.textContent.includes(${JSON.stringify(String(stamp))}) && row.querySelector('.ml-subject')?.textContent.includes(${JSON.stringify(words)})); if (!r) return false; r.click(); return true; })()`);
-    const field = (name) => `[...document.querySelectorAll('.ml-compose .rw-field')].find((f) => f.querySelector('label')?.textContent === ${JSON.stringify(name)})?.querySelector('input')?.value ?? null`;
+    // A draft's subject is the heading of its header; a new message's is a field.
+    const box = (name) => `(${name === 'Subject'} && document.querySelector('.ml-compose input.ml-draft-subject')) || [...document.querySelectorAll('.ml-compose .rw-field')].find((f) => f.querySelector('label')?.textContent === ${JSON.stringify(name)})?.querySelector('input')`;
+    const field = (name) => `(${box(name)})?.value ?? null`;
+    const put = (name, value) => `(() => { const n = ${box(name)}; if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, ${JSON.stringify(value)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`;
+    // Drafts, then the draft: pressed again until the folders of a window just loaded are there.
+    const toDraft = (words) => until(async () => (await openDrafts()) && (await wait(400), await openRow(words)), `the draft "${words}" in Drafts`, 10000).catch(() => {});
+    const press = (label, run = js) => run(`((list) => list.find((b) => ${labelKeyed(label)}(b) && !b.disabled) || list.find((b) => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled))([...document.querySelectorAll('.ml-compose .rw-btn, .ml-compose button')])?.click(), 1`);
+    // The window of its own a draft or a new message goes to.
+    const windowsNow = () => new Set(BrowserWindow.getAllWindows().map((w) => w.id));
+    const composeWindow = async (before) => {
+      const find = () => BrowserWindow.getAllWindows().find((w) => !before.has(w.id) && !w.isDestroyed() && /compose=/.test(w.webContents.getURL())) || null;
+      await until(find, 'the window of its own', 8000).catch(() => {});
+      return find();
+    };
+    const gone = (w) => until(() => w.isDestroyed() || null, 'the window to close', 6000).then(() => true, () => false);
+    const kept = () => js(`window.rutbaOffice.store.get({ key: 'mail.composePlace', fallback: null })`);
+    const keep = (key, value) => js(`window.rutbaOffice.store.set({ key: ${JSON.stringify(key)}, value: ${JSON.stringify(value)} })`);
+    const reload = async (what) => {
+      await win.webContents.reload();
+      await until(() => js(`document.querySelectorAll('.ml-accounts button').length > 0`), what, 8000);
+    };
 
-    await until(async () => (await openDrafts()) && (await wait(400), await openRow('Draft:')), 'the draft in Drafts', 10000).catch(() => {});
+    await toDraft('Draft:');
     const composing = await until(() => js(`Boolean(document.querySelector('.ml-compose-docked .ml-form'))`), 'Compose docked in the reading pane', 8000).then(() => true).catch(() => false);
     const shown = await js(`({ to: ${field('To')}, cc: ${field('Cc')}, bcc: ${field('Bcc')}, subject: ${field('Subject')}, files: [...document.querySelectorAll('.ml-compose .ml-attachment')].map((n) => n.textContent), noDialog: !document.querySelector('.rw-dialog .ml-form'), list: Boolean(document.querySelector('.ml-list')) })`);
     check('mail drafts: a draft opened from Drafts is in Compose, docked in the reading pane beside the list (owner, 2026-10-21), with its To, Cc, Bcc, subject and attachment',
       composing && shown.noDialog && shown.list && /amina@work\.example/.test(shown.to || '') && /tomas@/.test(shown.cc || '') && /files@/.test(shown.bcc || '') && shown.subject === subject && shown.files.some((x) => x.includes('figures.txt')),
       JSON.stringify({ composing, shown }));
+    // The same header as a message being read, editable: the subject its heading, who it is for under it, the date beside.
+    const header = await js(`(() => { const h = document.querySelector('.ml-compose .ml-head'); return { header: Boolean(h), subject: h?.querySelector('h2 input')?.value ?? null, avatar: Boolean(h?.querySelector('.ml-avatar')), to: h?.querySelector('.ml-meta-text input')?.value ?? null, date: h?.querySelector('.ml-date')?.textContent || '', bar: Boolean(document.querySelector('.ml-compose .ml-compose-page-head')) }; })()`);
+    check('mail drafts: a draft has the header of a message being read, editable: the subject its heading, the recipients under it, the date beside (owner, 2026-12-22)',
+      header.header && header.subject === subject && header.avatar && /amina@/.test(header.to || '') && Boolean(header.date) && !header.bar,
+      JSON.stringify(header));
     const laidDocked = await js(LAYOUT);
-    await shot(win, 'compose-docked');
+    await shot(win, 'draft-docked');
     // A narrow window: the reading pane is narrow too, and nothing may go out of sight sideways.
     const [w0, h0] = win.getSize();
     win.setSize(1000, 760);
     await wait(500);
     const laidNarrow = await js(LAYOUT);
-    await shot(win, 'compose-docked-narrow');
+    await shot(win, 'draft-docked-narrow');
     win.setSize(w0, h0);
     await wait(300);
 
-    // Full view (owner, 2026-10-20: "it should have conversion to full view as normal email"):
-    // the message fills the window with what was written, Smaller docks it again, and the choice is kept.
-    await js(`document.querySelector('.ml-compose-full')?.click(), 1`);
-    const fullShown = await until(() => js(`Boolean(document.querySelector('.ml-compose-page .ml-form')) && !document.querySelector('.ml-compose-docked')`), 'the full view', 4000).then(() => true).catch(() => false);
-    const inFull = await js(`({ subject: ${field('Subject')}, cc: ${field('Cc')}, body: document.querySelector('.ml-compose-page .ml-rich')?.textContent || '', files: document.querySelectorAll('.ml-compose-page .ml-attachment').length, wide: Math.round(document.querySelector('.ml-compose-page')?.getBoundingClientRect().width || 0), window: window.innerWidth })`);
-    const keptFull = await js(`window.rutbaOffice.store.get({ key: 'mail.composePlace', fallback: null })`);
-    const laidFull = await js(LAYOUT);
-    await shot(win, 'compose-full');
-    await js(`document.querySelector('.ml-compose-small')?.click(), 1`);
-    const docked = await until(() => js(`Boolean(document.querySelector('.ml-compose-docked .ml-form')) && !document.querySelector('.ml-compose-page')`), 'docked again', 4000).then(() => true).catch(() => false);
-    const body = await js(`document.querySelector('.ml-compose-docked .ml-rich')?.textContent || ''`);
-    const keptDocked = await js(`window.rutbaOffice.store.get({ key: 'mail.composePlace', fallback: null })`);
-    check('mail drafts: Full view puts the message in the whole window with everything written in it, Smaller docks it in the reading pane again, and the choice is kept for the next message',
-      fullShown && inFull.subject === subject && /tomas@/.test(inFull.cc || '') && /board pack/.test(inFull.body) && inFull.files === 1 && inFull.wide >= inFull.window - 2 && keptFull === 'full' && docked && /board pack/.test(body) && keptDocked === 'docked',
-      JSON.stringify({ fullShown, inFull, keptFull, docked, body: body.slice(0, 40), keptDocked }));
-
-    // A new subject, saved: one draft, the new subject, the attachment kept.
-    await js(`(() => { const n = [...document.querySelectorAll('.ml-compose .rw-field')].find((f) => f.querySelector('label')?.textContent === 'Subject')?.querySelector('input'); if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, ${JSON.stringify(`Draft, edited: the quarter's numbers ${stamp}`)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    // Full view is a window of its own, as reading a message is: what was typed goes with it, the main
+    // window is not covered, and nothing about it is remembered.
+    const typed = `Typed before Full view ${stamp}. `;
+    await js(`(() => { const el = document.querySelector('.ml-compose .ml-rich'); el.focus(); document.execCommand('insertText', false, ${JSON.stringify(typed)}); return 1; })()`);
     await wait(200);
-    await js(`((list) => list.find((b) => ${labelKeyed("Save draft")}(b)) || list.find((b) => b.textContent.trim() === 'Save draft'))([...document.querySelectorAll('.ml-compose .rw-btn, .ml-compose button')])?.click(), 1`);
-    await until(() => js(`!document.querySelector('.ml-compose .ml-form')`), 'Compose closed', 6000).catch(() => {});
+    const placeBefore = await kept();
+    let before = windowsNow();
+    await js(`document.querySelector('.ml-compose-full')?.click(), 1`);
+    let draftWin = await composeWindow(before);
+    const djs = (code) => draftWin.webContents.executeJavaScript(code);
+    let inWindow = null;
+    let laidAlone = null;
+    if (draftWin) {
+      await until(() => djs(`(document.querySelector('.ml-compose.alone .ml-rich')?.textContent || '').includes('board pack')`), 'the draft in its window', 8000).catch(() => {});
+      await wait(400);
+      inWindow = await djs(`({ header: Boolean(document.querySelector('.ml-compose .ml-head h2 input')), subject: ${field('Subject')}, cc: ${field('Cc')}, body: document.querySelector('.ml-compose .ml-rich')?.textContent || '', files: document.querySelectorAll('.ml-compose .ml-attachment').length, list: Boolean(document.querySelector('.ml-list')), fullButton: Boolean(document.querySelector('.ml-compose-full')), popOut: Boolean(document.querySelector('.ml-compose-popout')), title: document.title })`);
+      inWindow.windowTitle = draftWin.getTitle();
+      laidAlone = await djs(LAYOUT);
+      await shot(draftWin, 'draft-window');
+    }
+    const mainLeft = await until(() => js(`!document.querySelector('.ml-compose') && Boolean(document.querySelector('.ml-list'))`), 'the main window left uncovered', 4000).then(() => true, () => false);
+    const placeAfter = await kept();
+    check('mail drafts: Full view opens the draft in a window of its own with everything written, never over the main window, and remembers nothing (owner, 2026-12-22)',
+      Boolean(inWindow) && inWindow.header && inWindow.subject === subject && /tomas@/.test(inWindow.cc || '') && inWindow.body.includes('Typed before Full view') && /board pack/.test(inWindow.body) && inWindow.files === 1 && !inWindow.list && !inWindow.fullButton && !inWindow.popOut && (inWindow.title.includes(String(stamp)) || inWindow.windowTitle.includes(String(stamp))) && mainLeft && placeAfter === placeBefore,
+      JSON.stringify({ window: Boolean(draftWin), inWindow, mainLeft, placeBefore, placeAfter }));
+
+    // A new subject, saved in that window: one draft, the new subject, the words typed and the attachment kept,
+    // and the list of the main window says so without being asked.
+    const edited = `Draft, edited: the quarter's numbers ${stamp}`;
+    if (draftWin) {
+      await djs(put('Subject', edited));
+      await wait(200);
+      await press('Save draft', djs);
+    }
+    const windowShut = draftWin ? await gone(draftWin) : false;
     await wait(500);
     const after = await drafts();
-    const kept = after.length === 1 ? await js(`window.rutbaOffice.mail.message({ accountId: ${JSON.stringify(accountId)}, folder: 'Drafts', id: ${JSON.stringify(after[0].id)} })`) : null;
-    check('mail drafts: saved again it replaces itself: one draft, with the new subject, its Cc and its attachment',
-      after.length === 1 && /edited/.test(after[0].subject) && (kept?.cc || []).length === 1 && (kept?.attachments || []).some((a) => a.filename === 'figures.txt'),
-      JSON.stringify({ after, cc: kept?.cc, files: (kept?.attachments || []).map((a) => a.filename) }));
+    const stored1 = after.length === 1 ? await js(`window.rutbaOffice.mail.message({ accountId: ${JSON.stringify(accountId)}, folder: 'Drafts', id: ${JSON.stringify(after[0].id)} })`) : null;
+    const listed = await until(() => js(`[...document.querySelectorAll('.ml-row .ml-subject')].some((n) => n.textContent.includes('Draft, edited') && n.textContent.includes(${JSON.stringify(String(stamp))}))`), 'the list to say so', 6000).then(() => true, () => false);
+    check('mail drafts: saved in its own window it replaces itself: one draft, with the new subject, the words typed, its Cc and attachment, listed at once in the main window',
+      windowShut && after.length === 1 && /edited/.test(after[0].subject) && /Typed before Full view/.test(stored1?.text || '') && (stored1?.cc || []).length === 1 && (stored1?.attachments || []).some((a) => a.filename === 'figures.txt') && listed,
+      JSON.stringify({ windowShut, after, text: (stored1?.text || '').slice(0, 60), cc: stored1?.cc, files: (stored1?.attachments || []).map((a) => a.filename), listed }));
+
+    // The next draft opens in the reading pane again, whatever was kept for a new message or a reply.
+    await keep('mail.composePlace', 'full');
+    await reload('the account for the next draft');
+    await toDraft('edited');
+    await until(() => js(`Boolean(document.querySelector('.ml-compose .ml-rich'))`), 'the draft again', 8000).catch(() => {});
+    await wait(300);
+    const next = await js(`({ docked: Boolean(document.querySelector('.ml-compose-docked')), page: Boolean(document.querySelector('.ml-compose-page')), list: Boolean(document.querySelector('.ml-list')) })`);
+    // A new message still goes where it was last put (unchanged).
+    await js(`document.querySelector('.ml-compose-cta button')?.click(), 1`);
+    const newFull = await until(() => js(`Boolean(document.querySelector('.ml-compose-page .ml-form')) && !document.querySelector('input.ml-draft-subject')`), 'a new message in full view', 6000).then(() => true, () => false);
+    const laidFull = await js(LAYOUT);
+    await shot(win, 'compose-full');
+    check('mail drafts: the next draft opens in the reading pane again, while a new message keeps the place last chosen for it',
+      next.docked && !next.page && next.list && newFull, JSON.stringify({ next, newFull }));
+    await press('Discard');
+    await keep('mail.composePlace', 'docked');
+
+    // The reading pane off: the draft takes the list's place, Close gives the list back, and Full view is a window still.
+    const view = await js(`window.rutbaOffice.store.get({ key: 'mail.view', fallback: null })`);
+    await keep('mail.view', { ...(view || {}), layout: 'off' });
+    await reload('the account with the reading pane off');
+    await toDraft('edited');
+    await until(() => js(`Boolean(document.querySelector('.ml-compose .ml-rich'))`), 'the draft in the place of the list', 8000).catch(() => {});
+    await wait(300);
+    const seen = `(() => { const list = document.querySelector('.ml-list'); return { docked: Boolean(document.querySelector('.ml-compose-docked')), page: Boolean(document.querySelector('.ml-compose-page')), listShown: Boolean(list && list.offsetParent), folders: Boolean(document.querySelector('.ml-compose-cta')), wide: Math.round(document.querySelector('.ml-compose')?.getBoundingClientRect().width || 0) }; })()`;
+    const off = await js(seen);
+    await shot(win, 'draft-pane-off');
+    await js(`document.querySelector('.ml-compose-close')?.click(), 1`);
+    const backToList = await until(() => js(`!document.querySelector('.ml-compose') && Boolean(document.querySelector('.ml-list')?.offsetParent)`), 'the list back', 6000).then(() => true, () => false);
+    await until(() => openRow('edited'), 'the draft once more', 8000).catch(() => {});
+    await until(() => js(`Boolean(document.querySelector('.ml-compose .ml-rich'))`), 'the draft once more in place', 8000).catch(() => {});
+    before = windowsNow();
+    await js(`document.querySelector('.ml-compose-full')?.click(), 1`);
+    draftWin = await composeWindow(before);
+    const offWindow = Boolean(draftWin);
+    const listAfter = await until(() => js(`!document.querySelector('.ml-compose') && Boolean(document.querySelector('.ml-list')?.offsetParent)`), 'the list after Full view', 6000).then(() => true, () => false);
+    if (draftWin) {
+      await until(() => djs(`Boolean(document.querySelector('.ml-compose .ml-rich'))`), 'the draft in its window again', 8000).catch(() => {});
+      await wait(300);
+      await djs(`(() => { const el = document.querySelector('.ml-compose .ml-rich'); el.focus(); document.execCommand('insertText', false, 'Kept by the close question. '); return 1; })()`);
+      await wait(300);
+    }
+    // The window holds unsaved words, and Save in the question its close asks keeps them in the same draft.
+    // (The question is the computer's own box, which no check may open: what its Save sends is sent here.)
+    const held = draftWin ? await djs(`Boolean(document.querySelector('.ml-compose.alone'))`) : false;
+    if (draftWin) draftWin.webContents.send(`${CHANNEL_PREFIX}/event/app:command`, { command: 'file.saveAndClose', args: null });
+    const savedShut = draftWin ? await gone(draftWin) : false;
+    await wait(500);
+    const afterClose = await drafts();
+    const keptWords = afterClose.length === 1 ? await js(`window.rutbaOffice.mail.message({ accountId: ${JSON.stringify(accountId)}, folder: 'Drafts', id: ${JSON.stringify(afterClose[0].id)} }).then((m) => m?.text || '')`) : '';
+    check('mail drafts: Save in the question a draft window asks on closing keeps the words in the same draft, never a second one',
+      held && savedShut && /Kept by the close question/.test(keptWords), JSON.stringify({ held, savedShut, afterClose, words: keptWords.slice(0, 60) }));
+    check('mail drafts: with the reading pane off a draft takes the place of the list, as a message does, Close gives the list back, and Full view is a window of its own',
+      off.docked && !off.page && !off.listShown && off.folders && backToList && offWindow && listAfter,
+      JSON.stringify({ off, backToList, offWindow, listAfter }));
+    await keep('mail.view', { ...(view || {}), layout: 'right' });
+    await reload('the account with the pane back');
 
     // Opened again and sent: it leaves Drafts.
-    await openDrafts();
-    await wait(400);
-    await until(() => openRow('edited'), 'the edited draft', 8000).catch(() => {});
+    await toDraft('edited');
     await until(() => js(`Boolean(document.querySelector('.ml-compose .ml-form'))`), 'Compose again', 8000).catch(() => {});
-    await js(`((list) => list.find((b) => ${labelKeyed("Send")}(b) && !b.disabled) || list.find((b) => b.textContent.trim() === 'Send' && !b.disabled))([...document.querySelectorAll('.ml-compose .rw-btn, .ml-compose button')])?.click(), 1`);
-    const gone = await until(async () => (await drafts()).length === 0, 'the draft gone', 8000).then(() => true).catch(() => false);
-    check('mail drafts: a draft sent leaves Drafts', gone, JSON.stringify(await drafts()));
+    await press('Send');
+    const sentAway = await until(async () => (await drafts()).length === 0, 'the draft gone', 8000).then(() => true).catch(() => false);
+    check('mail drafts: a draft sent leaves Drafts', sentAway, JSON.stringify(await drafts()));
 
     // Pop out (owner, 2026-10-21: "should also expand to a separate window as the read email
-    // window does"): the message as written goes to a Mail window of its own, the composer
+    // window does"): the new message as written goes to a Mail window of its own, the composer
     // here closes, and Discard there closes that window.
-    const before = new Set(BrowserWindow.getAllWindows().map((w) => w.id));
+    before = windowsNow();
     await js(`document.querySelector('.ml-compose-cta button')?.click(), 1`);
     await until(() => js(`Boolean(document.querySelector('.ml-compose .ml-form'))`), 'a new message', 6000).catch(() => {});
-    await js(`(() => { const n = [...document.querySelectorAll('.ml-compose .rw-field')].find((f) => f.querySelector('label')?.textContent === 'Subject')?.querySelector('input'); if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, ${JSON.stringify(`Popped out ${stamp}`)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    await js(put('Subject', `Popped out ${stamp}`));
     await wait(200);
     await js(`document.querySelector('.ml-compose-popout')?.click(), 1`);
-    const findPopped = () => BrowserWindow.getAllWindows().find((w) => !before.has(w.id) && !w.isDestroyed() && /compose=/.test(w.webContents.getURL())) || null;
-    await until(findPopped, 'the window of its own', 8000).catch(() => {});
-    const popped = findPopped();
+    const popped = await composeWindow(before);
     const pjs = (code) => popped.webContents.executeJavaScript(code);
     let there = null;
-    let laidAlone = null;
     if (popped) {
       await until(() => pjs(`Boolean(document.querySelector('.ml-compose-page.alone .ml-form'))`), 'Compose in its window', 8000).catch(() => {});
       await wait(300);
-      laidAlone = await pjs(LAYOUT);
-      await shot(popped, 'compose-window');
-      there = await pjs(`({ subject: [...document.querySelectorAll('.ml-compose .rw-field')].find((f) => f.querySelector('label')?.textContent === 'Subject')?.querySelector('input')?.value || '', popOut: Boolean(document.querySelector('.ml-compose-popout')) })`);
+      there = await pjs(`({ subject: ${field('Subject')}, popOut: Boolean(document.querySelector('.ml-compose-popout')) })`);
     }
     const leftHere = await until(() => js(`!document.querySelector('.ml-compose')`), 'the composer here to close', 4000).then(() => true, () => false);
-    if (popped) await pjs(`((list) => list.find((b) => ${labelKeyed("Discard")}(b)) || list.find((b) => b.textContent.trim() === 'Discard'))([...document.querySelectorAll('.ml-compose .rw-btn')])?.click(), 1`);
-    const closed = popped ? await until(() => popped.isDestroyed() || null, 'the window to close', 6000).then(() => true, () => false) : false;
-    check('mail drafts: Pop out puts the message as written in a Mail window of its own, closes it here, and Discard there closes that window',
+    if (popped) await press('Discard', pjs);
+    const closed = popped ? await gone(popped) : false;
+    check('mail drafts: Pop out puts a new message as written in a Mail window of its own, closes it here, and Discard there closes that window',
       Boolean(popped) && there?.subject === `Popped out ${stamp}` && there?.popOut === false && leftHere && closed,
       JSON.stringify({ popped: Boolean(popped), there, leftHere, closed }));
 
-    check('mail drafts: Compose is laid out docked, in full view and in a window of its own: To, Cc and Bcc as wide as Subject, every button in sight, and the editor filling the height (owner, 2026-10-27)',
-      laidOut(laidDocked) && laidOut(laidFull, { column: true }) && laidOut(laidAlone, { column: true }) && laidOut(laidNarrow ? { ...laidNarrow, overflowY: 0, gap: 0 } : null),
-      JSON.stringify({ docked: laidDocked, narrow: laidNarrow, full: laidFull, window: laidAlone }));
+    check('mail drafts: laid out docked, narrow and in a window of its own, a draft keeps its header and every button in sight and its editor fills the height, as a new message in full view does (owner, 2026-10-27)',
+      laidAsMessage(laidDocked) && laidAsMessage(laidAlone) && laidAsMessage(laidNarrow ? { ...laidNarrow, overflowY: 0, gap: 0 } : null) && laidOut(laidFull, { column: true }),
+      JSON.stringify({ docked: laidDocked, narrow: laidNarrow, window: laidAlone, full: laidFull }));
 
     // Clicking from one draft to another: each shows its own words, and neither takes the other's.
     const flip = (who, mail) => ({ to: `${who} <${mail}>`, subject: `Flip ${who} ${stamp}`, text: `Words written for ${who}.`, html: `<p>Words written for ${who}.</p>` });

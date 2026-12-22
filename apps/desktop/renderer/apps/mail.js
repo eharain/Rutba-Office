@@ -23,7 +23,7 @@ import {
   Search, Dialog, Field, Input, Select, useToast, useMenu, useCommands, useWheelZoom, menuItems,
   formatWhen, formatBytes, t, tn, tFilled, prettyKey,
 } from '@rutba/office-ui';
-import { AppFrame, useAppMenu, useFileDrop } from '../shell.js';
+import { AppFrame, useAppMenu, useDirtyGuard, useFileDrop } from '../shell.js';
 import { pathOf } from '@rutba/office-shell/client';
 import { appFor, kindFromExtension } from '@rutba/office-formats/sniff';
 import { DefaultsDialog } from '../defaults.js';
@@ -34,6 +34,7 @@ import Reader from './mail/reader.js';
 import { InviteCard } from './calendar-invite-card.js';
 import { frameMenuItems, pictureBytes, savePicture, SourceDialog, SAFETY_CSS } from './mail/safety.js';
 import Compose from './mail/compose.js';
+import { opensAsMessage, composePlaceFor, samePlace } from './mail/compose-place.js';
 import { AccountDialog, AccountsDialog, ImportDialog, ImportPreview, ImportingDialog, FilesView, PeopleView, SignatureDialog, OutOfOfficeDialog, JunkDialog } from './mail/dialogs.js';
 import { RulesDialog } from './mail/rules.js';
 import { PromptDialog } from '@rutba/office-ui/proofing';
@@ -180,6 +181,19 @@ function MailWindow({ app, shell, opened = null }) {
   }, [shell]);
   // A window of its own for one message being written: its draft handed over through the store, then forgotten there.
   const composeAlone = useMemo(() => new URLSearchParams(location.search).get('compose') || null, []);
+  // A draft open in a window of its own (this one, or a message's) holds what was typed until it is
+  // saved: closing the window asks first, as every editor does. Told before the window closes itself below.
+  const [changedForm, setChangedForm] = useState(0);
+  const unsavedDraft = Boolean((composeAlone || alone) && opensAsMessage(compose) && (compose.unsaved || changedForm === composeKey.current));
+  useDirtyGuard({
+    shell,
+    dirty: unsavedDraft,
+    name: unsavedDraft ? compose.subject : '',
+    onSave: () => {
+      const writing = composeOpen.current?.();
+      return writing ? keepWritingNow.current({ ...writing, changed: true }) : true;
+    },
+  });
   const hadCompose = useRef(false);
   useEffect(() => {
     if (!composeAlone) return;
@@ -958,9 +972,18 @@ function MailWindow({ app, shell, opened = null }) {
     [alone, targets, overRows, foldersFor, unified, role, shell, refreshList, loadAccounts, toast, threads, allRowsIn, selected, markRows, dropRows]
   );
 
-  /** A double-click in the list: the message in a window of its own. */
+  /**
+   * A double-click in the list: the message in a window of its own. A draft
+   * goes to one to be finished in, not to one to read it in (popOutDraftRef,
+   * set below, answers whether the row is one).
+   */
+  const popOutDraftRef = useRef(null);
   const popOut = useCallback(
-    (row) => shell.win.create({ app: 'mail', query: { message: JSON.stringify({ accountId: row.accountId, folder: row.folder, id: row.id }) } }).catch((err) => toast(err.message, { tone: 'bad' })),
+    (row) => {
+      const where = { accountId: row.accountId, folder: row.folder, id: row.id };
+      if (popOutDraftRef.current?.(where)) return;
+      shell.win.create({ app: 'mail', query: { message: JSON.stringify(where) } }).catch((err) => toast(err.message, { tone: 'bad' }));
+    },
     [shell, toast]
   );
 
@@ -1438,15 +1461,7 @@ function MailWindow({ app, shell, opened = null }) {
   const leaveFormRef = useRef(null);
   leaveFormRef.current = leaveForm;
 
-  const editDraft = useCallback(async (where, m) => {
-    const writing = composeOpen.current?.();
-    const from = writing?.draft.replaces;
-    // Already in the form (the message was read again): what is being typed stays.
-    if (from && from.accountId === where.accountId && from.folder === where.folder && from.id === where.id) return;
-    const asked = (editAsked.current += 1);
-    if (!(await keepFormOnce(composeKey.current, writing))) return;
-    // Another message was clicked while that was being kept.
-    if (asked !== editAsked.current) return;
+  const draftForm = useCallback(async (where, m) => {
     const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => (typeof x === 'string' ? x : x?.name ? `${x.name} <${x.address}>` : x?.address || '')).filter(Boolean).join(', ');
     const attachments = [];
     let html = m.html || null;
@@ -1466,10 +1481,11 @@ function MailWindow({ app, shell, opened = null }) {
         /* an attachment that cannot be read is left out, and the rest kept */
       }
     }
-    // Another draft was clicked while this one's attachments were being read.
-    if (asked !== editAsked.current) return;
     const id = String(m.messageId || '').startsWith('draft-') ? String(m.messageId).slice(6) : undefined;
-    setCompose({
+    return {
+      // Shown as a message is, with the date it was last saved (compose-place.js).
+      fromDraft: true,
+      savedAt: m.date || null,
       id,
       to: list(m.to),
       cc: list(m.cc),
@@ -1484,10 +1500,72 @@ function MailWindow({ app, shell, opened = null }) {
       references: m.references?.length ? m.references : undefined,
       accountId: isArchiveId(where.accountId) ? undefined : where.accountId,
       replaces: isArchiveId(where.accountId) ? null : where,
-    });
-  }, [shell, keepFormOnce, setCompose]);
+    };
+  }, [shell]);
+
+  const editDraft = useCallback(async (where, m) => {
+    const writing = composeOpen.current?.();
+    // Already in the form (the message was read again): what is being typed stays.
+    if (samePlace(writing?.draft.replaces, where)) return;
+    const asked = (editAsked.current += 1);
+    if (!(await keepFormOnce(composeKey.current, writing))) return;
+    // Another message was clicked while that was being kept.
+    if (asked !== editAsked.current) return;
+    const form = await draftForm(where, m);
+    // Another draft was clicked while this one's attachments were being read.
+    if (asked !== editAsked.current) return;
+    setCompose(form);
+  }, [draftForm, keepFormOnce, setCompose]);
   const editDraftRef = useRef(null);
   editDraftRef.current = editDraft;
+
+  /** A message being written, handed through the store to a Mail window of its own. */
+  const handOver = useCallback(async (draft) => {
+    const key = `mail.handoff.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      await shell.store.set({ key, value: draft });
+      await shell.win.create({ app: 'mail', query: { compose: key } });
+      return true;
+    } catch (err) {
+      toast(err.message, { tone: 'bad' });
+      return false;
+    }
+  }, [shell, toast]);
+
+  /**
+   * Full view of a draft: the form as it stands moved to a window of its own,
+   * never over this one, with what was typed and the saved draft it replaces.
+   * The form goes first, so a second ask finds none; it comes back if no
+   * window could be made.
+   */
+  const draftToWindow = useCallback(async () => {
+    const writing = composeOpen.current?.();
+    if (!writing) return;
+    editAsked.current += 1;
+    const draft = { ...writing.draft, unsaved: writing.changed };
+    setCompose(null);
+    setSelected(null);
+    if (!(await handOver(draft))) setCompose(draft);
+  }, [handOver, setCompose]);
+
+  /** A draft double-clicked: the form it is in, or the draft as kept, in a window of its own. */
+  const popOutDraft = async (where) => {
+    if (samePlace(composeOpen.current?.()?.draft.replaces, where)) return draftToWindow();
+    // The click that came first is not to open it here as well.
+    editAsked.current += 1;
+    setSelected(null);
+    try {
+      const m = await shell.mail.message(where);
+      if (m) await handOver(await draftForm(where, m));
+    } catch (err) {
+      toast(err.message, { tone: 'bad' });
+    }
+  };
+  popOutDraftRef.current = (where) => {
+    if (isArchiveId(where.accountId) || isOpenedId(where.accountId) || !isDraftsFolder(where.accountId, where.folder)) return false;
+    popOutDraft(where);
+    return true;
+  };
 
   const openAttachment = useCallback(
     async (index, meta, where = shownAt) => {
@@ -1706,15 +1784,8 @@ function MailWindow({ app, shell, opened = null }) {
 
   /** The message being written, as it stands, handed to a Mail window of its own. */
   const popOutCompose = useCallback(async (draft) => {
-    const key = `mail.handoff.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
-    try {
-      await shell.store.set({ key, value: draft });
-      await shell.win.create({ app: 'mail', query: { compose: key } });
-      setCompose(null);
-    } catch (err) {
-      toast(err.message, { tone: 'bad' });
-    }
-  }, [shell, toast]);
+    if (await handOver(draft)) setCompose(null);
+  }, [handOver, setCompose]);
 
   // Opened by another app with a message to write: Contacts' Send mail, or
   // the calendar's reply or invitation with its file attached.
@@ -2183,10 +2254,10 @@ function MailWindow({ app, shell, opened = null }) {
     ]);
   };
 
-  // Where the message being written goes: in a window of its own, the whole
-  // window; docked where there is a reading pane (or the message read alone in
-  // its window), else the whole window.
-  const placeNow = composeAlone ? 'window' : composePlace === 'docked' && (alone || prefs.layout !== 'off') ? 'docked' : 'full';
+  // Where the message being written goes (compose-place.js): a draft where any
+  // message opens, a new message or reply where it was last put.
+  const placeNow = composePlaceFor({ draft: compose, composeAlone, composePlace, alone, layout: prefs.layout });
+  const asMessage = opensAsMessage(compose);
   const composeView = compose ? (
     <Compose
       key={composeKey.current}
@@ -2206,8 +2277,10 @@ function MailWindow({ app, shell, opened = null }) {
       }}
       onSend={doSend}
       place={placeNow}
-      onPlace={composeAlone ? null : (next) => { setComposePlace(next); shell.store.set({ key: 'mail.composePlace', value: next }).catch(() => {}); }}
-      onPopOut={composeAlone ? null : popOutCompose}
+      onPlace={composeAlone || asMessage ? null : (next) => { setComposePlace(next); shell.store.set({ key: 'mail.composePlace', value: next }).catch(() => {}); }}
+      onPopOut={composeAlone || asMessage ? null : popOutCompose}
+      onFullView={asMessage && !composeAlone && !alone ? draftToWindow : null}
+      onChanged={() => setChangedForm(composeKey.current)}
       onSaveDraft={async (draft) => {
         await shell.mail.saveDraft({ accountId: draft.accountId || accountId, draft, replaces: draft.replaces || null });
         toast(t('mail.saved-to-drafts'), { tone: 'good' });
@@ -2229,6 +2302,8 @@ function MailWindow({ app, shell, opened = null }) {
   const hasDocked = Boolean(docked);
   const hiddenForReading = Boolean(reading) && hasDocked;
   formHidden.current = hiddenForReading;
+  // With the reading pane off, a draft takes the list's place (the list is kept, out of sight, where it was).
+  const draftInPlaceOfList = prefs.layout === 'off' && !alone && !composeAlone && hasDocked && asMessage;
   // The reading over, the docked form it kept out of sight takes the keys again, to go on writing.
   const wasHidden = useRef(false);
   useEffect(() => {
@@ -2318,8 +2393,8 @@ function MailWindow({ app, shell, opened = null }) {
     <AppFrame
       app={app}
       shell={shell}
-      // A message's own window is named after the message.
-      title={alone ? message?.subject || t('common.mail') : title}
+      // A message's own window, a draft's too, is named after the message.
+      title={alone ? message?.subject || t('common.mail') : composeAlone && asMessage ? compose.subject || t('common.mail') : title}
       menu={appMenu}
       ribbon={
         <Ribbon
@@ -2841,6 +2916,7 @@ function MailWindow({ app, shell, opened = null }) {
                   background: 'var(--surface)',
                   ...(prefs.layout === 'bottom' ? { flex: 1 } : {}),
                   ...(prefs.layout === 'off' ? { flex: 1 } : {}),
+                  ...(draftInPlaceOfList ? { display: 'none' } : {}),
                 }}
               >
                 {openArchive ? (
@@ -3004,7 +3080,7 @@ function MailWindow({ app, shell, opened = null }) {
                 )}
               </Panel>
 
-              {prefs.layout !== 'off' ? (
+              {prefs.layout !== 'off' || draftInPlaceOfList ? (
                 <Content>
                   {readingBar}
                   {paneBody(

@@ -832,6 +832,17 @@ select.rw-input { appearance: auto; }
 /* Full view and a window of its own: a column wide enough to read, the title and the buttons along its edges. */
 .ml-compose-page .ml-form { max-width: 1000px; margin: 0 auto; }
 .ml-compose-page .ml-compose-page-head { padding-inline: max(24px, calc((100% - 1000px) / 2)); }
+/* A draft laid out as the message it is (compose.js): the reader's header, editable. */
+.ml-compose-draft .ml-head h2 input { flex: 1; min-width: 0; font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; margin-inline-start: -7px; }
+.ml-compose-draft .ml-head h2 input:hover { border-color: var(--line-soft); }
+.ml-compose-draft .ml-head h2 input:focus { border-color: var(--accent); outline: none; }
+.ml-compose-draft .ml-meta { flex-wrap: wrap; align-items: flex-start; }
+.ml-compose-draft .ml-meta-text { flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px; }
+.ml-compose-draft .ml-meta-text > .rw-field { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; column-gap: 8px; row-gap: 3px; }
+.ml-compose-draft .ml-meta-text > .rw-field > :not(label) { grid-column: 2; }
+.ml-compose-draft .ml-meta-text > .rw-field > label { grid-column: 1; text-align: end; }
+.ml-draft-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-inline-start: auto; }
+.ml-compose-draft .ml-compose-page-body .ml-form { max-width: none; }
 .ml-rich blockquote { margin: 0 0 0 10px; padding-left: 10px; border-left: 3px solid var(--line); color: var(--ink-3); }
 .ml-toolbar { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; padding: 4px 0; }
 .ml-to-row { display: flex; align-items: center; gap: 8px; }
