@@ -255,9 +255,10 @@ test('it is all there after a restart, and one server has it at a time', async (
   const one = driveStorage({ folder });
   const { id: root } = await one.root({ person: amy });
   const file = await one.create({ person: amy, folder: root, name: 'a.docx', bytes: bytes('a') });
-  assert.throws(() => driveStorage({ folder }), /Another server is using/);
-  one.close();
   fs.writeFileSync(path.join(folder, 'making', 'half'), 'half a file');
+  assert.throws(() => driveStorage({ folder }), /Another server is using/);
+  assert.deepEqual(fs.readdirSync(path.join(folder, 'making')), ['half'], 'the one turned away touched nothing of the first');
+  one.close();
   const two = driveStorage({ folder });
   drives.push(two);
   assert.equal(text((await two.open({ person: amy, id: file.id })).bytes), 'a');

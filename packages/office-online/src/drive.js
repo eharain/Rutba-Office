@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import { open as openFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import { OnlineError, refuse, NOT_THERE } from './errors.js';
 import { NAME_MOST, cleanName, isId, randomId } from './names.js';
 import { moveOver } from './scratch.js';
@@ -60,9 +61,6 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
   const kept = path.join(folder, 'bytes');
   const making = path.join(folder, 'making');
   fs.mkdirSync(kept, { recursive: true, mode: 0o700 });
-  // What was half written when the server last stopped was never anybody's file.
-  fs.rmSync(making, { recursive: true, force: true });
-  fs.mkdirSync(making, { recursive: true, mode: 0o700 });
 
   const db = new DatabaseSync(path.join(folder, 'drive.db'));
   try {
@@ -72,6 +70,10 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
     db.close();
     throw /locked|busy/i.test(err.message) ? new Error(`Another server is using the drive in ${folder}.`) : err;
   }
+  // What was half written when the server last stopped was never anybody's file. Only now, with the drive
+  // known to be this server's: before, it could be what another one is writing.
+  removeTree(making, { retries: 3 });
+  fs.mkdirSync(making, { recursive: true, mode: 0o700 });
   const asked = new Map();
   const sql = (text) => asked.get(text) || asked.set(text, db.prepare(text)).get(text);
   const one = (text, ...args) => sql(text).get(...args) || null;
