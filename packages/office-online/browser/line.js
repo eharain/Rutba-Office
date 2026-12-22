@@ -66,6 +66,8 @@ export class Line {
     this.lost = false;
     this.gone = null;
     this.reader = null;
+    /** The line held open or being opened: `open` once the server has said so, `ending` when the page has asked in its place. */
+    this.held = null;
     this.asking = false;
   }
 
@@ -123,7 +125,8 @@ export class Line {
     let tries = 0;
     document.addEventListener('visibilitychange', () => {
       this.asking = false;
-      this.reader?.abort();
+      if (!this.held) this.reader?.abort();
+      else if (document.visibilityState === 'hidden') this.#letGo();
     });
     window.addEventListener('focus', () => {
       if (!this.asking) return;
@@ -147,6 +150,17 @@ export class Line {
     }
   }
 
+  /**
+   * Out of sight: the page asks while its line is still open, and the server ends the line on hearing it.
+   * Letting go first would leave a moment with no sign of the page, and another tab could take its document.
+   */
+  #letGo() {
+    const { held } = this;
+    if (!held.open || held.ending) return;
+    held.ending = true;
+    ask('api/events?once=1', { window: this.id }).then((res) => this.#hear(res)).catch(() => { held.ending = false; });
+  }
+
   #pause(ms) {
     return new Promise((resolve) => {
       const stop = new AbortController();
@@ -161,6 +175,8 @@ export class Line {
     this.reader = stop;
     let dead = null;
     let quiet = false;
+    const line = { open: false, ending: false };
+    if (!once) this.held = line;
     const alive = () => {
       clearTimeout(dead);
       dead = setTimeout(() => { quiet = true; stop.abort(); }, SILENCE_MS);
@@ -168,27 +184,43 @@ export class Line {
     alive();
     try {
       const res = await ask(`api/events${once ? '?once=1' : ''}`, { window: this.id, signal: stop.signal });
-      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-      let rest = '';
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        alive();
-        rest += value;
-        const lines = rest.split('\n');
-        rest = lines.pop();
-        for (const line of lines) {
-          if (!line) continue;
-          const { event, data } = JSON.parse(line);
-          if (event === 'online:ready') { begun(); this.#up(); } else if (event === 'online:ask') this.asking = true; else if (event !== 'online:ping') this.said(event, data ?? {});
-        }
-      }
-      if (!once && !this.asking) throw new LineError('away', 'The server cannot be reached.');
+      await this.#hear(res, {
+        alive,
+        ready: () => {
+          begun();
+          this.#up();
+          line.open = true;
+          if (!once && document.visibilityState === 'hidden') this.#letGo();
+        },
+      });
+      if (!once && !this.asking && !line.ending) throw new LineError('away', 'The server cannot be reached.');
     } catch (err) {
       if (err instanceof LineError || (err.name === 'AbortError' && !quiet)) throw err;
       throw new LineError('away', 'The server cannot be reached.');
     } finally {
       clearTimeout(dead);
+      if (this.held === line) this.held = null;
+    }
+  }
+
+  /** What the server says on one answer, until it ends. */
+  async #hear(res, { alive = () => {}, ready = () => {} } = {}) {
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let rest = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      alive();
+      rest += value;
+      const lines = rest.split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        if (!line) continue;
+        const { event, data } = JSON.parse(line);
+        if (event === 'online:ready') ready();
+        else if (event === 'online:ask') this.asking = true;
+        else if (event !== 'online:ping') this.said(event, data ?? {});
+      }
     }
   }
 }

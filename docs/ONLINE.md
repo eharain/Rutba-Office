@@ -120,7 +120,9 @@ that would still show the scratch folder is not sent.
    on every request that the window belongs to the person making it.
 3. The page holds one event stream open, `GET api/events`. A page out of sight
    lets it go and asks instead, `GET api/events?once=1`, every 20 seconds; it
-   counts as gone 75 seconds after it last asked.
+   counts as gone 75 seconds after it last asked. Its first asking goes out while
+   the stream is still open, and the server ends the stream on hearing it, so
+   there is no moment in which the page seems to have gone.
 4. When the stream drops, the window is kept for two minutes. A page that comes
    back in that time carries on where it was.
 5. After that the window's unsaved documents are written as recovery copies, its

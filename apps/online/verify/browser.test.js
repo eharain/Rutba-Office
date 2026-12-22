@@ -303,6 +303,8 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
   test('a file open in one tab is not opened in another, in front or behind', async () => {
     const first = await openFile(main, 'line.docx', 'Bo Lindqvist');
     const address = await first.eval('location.href');
+    // The first word of a page gone out of sight comes late: it is still not taken for one that was closed.
+    await first.late('*once=1*', 2500);
     for (const front of [true, false]) {
       await first.inFront(front);
       const second = await browser.page(address);

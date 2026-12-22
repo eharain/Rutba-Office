@@ -42,6 +42,8 @@ export async function hiddenBrowser(exe) {
     if (said.id) {
       const w = waiting.get(said.id);
       waiting.delete(said.id);
+      if (!w) return;
+      clearTimeout(w.late);
       if (said.error) w.reject(new Error(`${w.method}: ${said.error.message}`)); else w.resolve(said.result);
       return;
     }
@@ -49,7 +51,9 @@ export async function hiddenBrowser(exe) {
   };
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
     const id = ++last;
-    waiting.set(id, { resolve, reject, method });
+    // A tab whose process never came up answers nothing at all, and a check must not wait for it for ever.
+    const late = setTimeout(() => { waiting.delete(id); reject(new Error(`${method}: the browser gave no answer in a minute`)); }, 60_000);
+    waiting.set(id, { resolve, reject, method, late });
     socket.send(JSON.stringify({ id, method, params, sessionId }));
   });
 
@@ -59,10 +63,12 @@ export async function hiddenBrowser(exe) {
     const errors = [];
     const dialogs = [];
     let chosen = null;
+    let slow = 0;
     sessions.set(sessionId, (method, p) => {
       if (method === 'Runtime.exceptionThrown') errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text);
       if (method === 'Runtime.consoleAPICalled' && p.type === 'error') errors.push(p.args.map((a) => a.value ?? a.description).join(' '));
       if (method === 'Log.entryAdded' && p.entry.level === 'error') errors.push(`${p.entry.text} ${p.entry.url || ''}`);
+      if (method === 'Fetch.requestPaused') setTimeout(() => { go('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {}); }, slow);
       if (method === 'Page.fileChooserOpened') chosen?.(p.backendNodeId);
       if (method === 'Page.javascriptDialogOpening') { dialogs.push(p.type); go('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); }
     });
@@ -127,6 +133,8 @@ export async function hiddenBrowser(exe) {
         if (!backendNodeId) throw new Error('no file window was opened');
         await go('DOM.setFileInputFiles', { files, backendNodeId });
       },
+      /** Holds back every request whose address matches, so long. */
+      late: (urlPattern, ms) => { slow = ms; return go('Fetch.enable', { patterns: [{ urlPattern }] }); },
       /** The page as one behind another tab, or in front again. */
       inFront: (enabled) => go('Emulation.setFocusEmulationEnabled', { enabled }),
       offline: (offline) => go('Network.enable').then(() => go('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })),
@@ -134,7 +142,16 @@ export async function hiddenBrowser(exe) {
         const { data } = await go('Page.captureScreenshot', { format: 'png' });
         fs.writeFileSync(file, Buffer.from(data, 'base64'));
       },
-      close: () => send('Target.closeTarget', { targetId }),
+      /** Closes the tab, and answers when it has gone: until then its page has not said that it leaves. */
+      async close() {
+        await send('Target.closeTarget', { targetId });
+        for (let i = 0; i < 600; i += 1) {
+          const { targetInfos } = await send('Target.getTargets');
+          if (!targetInfos.some((t) => t.targetId === targetId)) return;
+          await pause(50);
+        }
+        throw new Error('the tab did not close');
+      },
     };
     return page;
   }
