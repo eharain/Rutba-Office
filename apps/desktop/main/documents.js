@@ -26,6 +26,8 @@ function safeUserName() {
     // The screens build signs comments and changes as an invented person:
     // a published picture never carries the name of whoever ran it.
     if (process.env.RUTBA_SCREENS_AUTHOR) return process.env.RUTBA_SCREENS_AUTHOR;
+    // Served to a browser, the person is not the one the server runs as.
+    if (process.env.RUTBA_OFFICE_PERSON) return process.env.RUTBA_OFFICE_PERSON;
     return os.userInfo().username || '';
   } catch {
     return '';
@@ -1037,7 +1039,10 @@ function writeThenRename(target, data, encoding) {
   }
 }
 
-export function createDocumentService({ holdBlob, releaseBlob = () => {}, recoveryDir = null, measureMath = null, proofing = null }) {
+export function createDocumentService({ holdBlob, releaseBlob = () => {}, recoveryDir = null, measureMath = null, proofing = null, keepFile = null }) {
+  // `keepFile`: where the files on this disk are only a copy, a save is not done until the place that
+  // keeps them has taken it. Given (path, bytes, session id) it answers the path the file has now, or
+  // throws, and then the document stays unsaved. Without one a save is done when it is on the disk.
   // Review → Check Accessibility and Spelling (main/proofing.js): ops for the
   // tables below, and `proof` for what reads.
   const proof = proofing || createProofing({ worker: false });
@@ -3683,10 +3688,8 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
    * its mark, so the save looked as if it had done nothing). A PDF stays an
    * export, as Excel's does.
    */
-  function savedAsOther(session, to, format) {
-    const version = session.version;
-    const { delimited, ...done } = exportTo(session, to, format);
-    if (session.kind !== 'sheet' || !SHEET_SAVES_AS.has(format)) return done;
+  function savedAsOther(session, to, format, version = session.version, { delimited, ...done } = exportTo(session, to, format)) {
+    if (session.kind !== 'sheet' || !SHEET_SAVES_AS.has(format)) return { ...done, path: to };
     session.path = to;
     if (session.version === version) session.dirty = false;
     session.converted = { from: format, writesBack: true, ...(delimited ? { delimiter: delimited.delimiter } : {}) };
@@ -3697,15 +3700,21 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
 
   async function saveAsyncNow(session, { path: target, conformance = null }) {
     if (conformance) session.conformance = conformance;
-    const to = target || session.path;
+    let to = target || session.path;
     if (!to) throw new Error('This document has never been saved, so it needs a name.');
     staysInLocker(session, to, { beside: true });
     const ext = path.extname(to).toLowerCase();
     const native = { sheet: ['.xlsx', '.xlsm', '.xltx'], doc: ['.docx', '.docm', '.dotx'], deck: ['.pptx', '.pptm', '.potx', '.ppsx'] }[session.kind];
     if (inMemory(to)) return saveToMemory(session, to, ext, native.includes(ext));
-    if (!native.includes(ext)) return writing(to, () => savedAsOther(session, to, ext.replace('.', '')));
+    if (!native.includes(ext)) {
+      if (!keepFile) return writing(to, () => savedAsOther(session, to, ext.replace('.', '')));
+      const version = session.version;
+      const done = writing(to, () => exportTo(session, to, ext.replace('.', '')));
+      return savedAsOther(session, (await keepFile(to, fs.readFileSync(to), session.id)) || to, ext.replace('.', ''), version, done);
+    }
     const version = session.version;
     const bytes = await session.fileBytesAsync(ext);
+    if (keepFile) to = (await keepFile(to, bytes, session.id)) || to;
     await writingAsync(to, () => writeWholeAsync(to, bytes));
     session.path = to;
     if (session.version === version) session.dirty = false;
@@ -3801,15 +3810,32 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     },
 
     /**
-     * Write a copy of everything unsaved. Called on a timer by the main
-     * process; answers with what it wrote, so a run can say so.
+     * Let go of what a window held without its having been asked: a window that was lost and not
+     * closed. Its unsaved documents are copied first, and the copies stay to be offered.
      */
-    autosave: () => {
+    leaveWindow: (winId) => {
+      service.autosave({ now: true, window: winId });
+      const gone = [];
+      for (const [id, s] of sessions) {
+        if (s.windowId !== winId) continue;
+        sessions.delete(id);
+        gone.push(id);
+      }
+      return gone;
+    },
+
+    /**
+     * Write a copy of everything unsaved. Called on a timer by the main
+     * process; answers with what it wrote, so a run can say so. `now` does not
+     * wait for the half minute, and `window` is one window's documents alone.
+     */
+    autosave: ({ now = false, window: only = null } = {}) => {
       if (!recoveryDir) return [];
       const written = [];
       const list = recovery.index();
       for (const session of sessions.values()) {
         if (!session.dirty || !RECOVERY_EXT[session.kind]) continue;
+        if (only !== null && session.windowId !== only) continue;
         // Only what has changed since the last copy: a workbook of eighteen
         // million cells must not be rewritten every half minute because it is
         // open.
@@ -3823,7 +3849,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
         // minutes instead of never being copied at all, and a small document
         // is copied every time it changes.
         const due = (session.autosaveAt || 0) + Math.max(30000, (session.autosaveCost || 0) * 20);
-        if (session.autosaveAt && Date.now() < due) continue;
+        if (!now && session.autosaveAt && Date.now() < due) continue;
         // A password set a moment ago has its key still spinning on the password threads. The copy waits for
         // it: written now, it would spin the 100,000 rounds itself, here, holding every window for half a second.
         if (!session.keyReady()) {

@@ -60,12 +60,26 @@ export function inflateLimit(compressedLength) {
   return Math.max(1024 * 1024 * 1024, compressedLength * 4);
 }
 
+/**
+ * A narrower limit for this whole process: `total` bytes a file may say it unpacks to, `part` bytes for
+ * one entry, and how many `parts` it may hold. Then an entry may not unpack to more than the file's own
+ * directory says either, so the sums checked when a file is read are the sums that hold. Null, as on the
+ * desktop, is no narrower limit. A server that opens other people's files sets one.
+ */
+let budget = null;
+
+export function setZipBudget(limits) {
+  budget = limits ? { total: Infinity, part: Infinity, parts: Infinity, ...limits } : null;
+}
+
+const tooBig = (name) => new Error(`${name} unpacks to more than this program can hold, so it was not opened.`);
+
 /** Raw deflate, within that limit. Past it, a sentence and not a library's error. */
 export function inflateRaw(compressed, name = 'A part of this file', limit = inflateLimit(compressed.length)) {
   try {
     return zlib.inflateRawSync(compressed, { maxOutputLength: limit });
   } catch (err) {
-    if (err?.code === 'ERR_BUFFER_TOO_LARGE') throw new Error(`${name} unpacks to more than this program can hold, so it was not opened.`);
+    if (err?.code === 'ERR_BUFFER_TOO_LARGE') throw tooBig(name);
     throw err;
   }
 }
@@ -92,7 +106,7 @@ export class ZipEntry {
   /** Decompressed bytes. Decompressing does NOT mark the entry modified. */
   get data() {
     if (this._raw === null) {
-      this._raw = this.method === 8 ? inflateRaw(this.compressed, this.name) : Buffer.from(this.compressed);
+      this._raw = this.method === 8 ? inflateRaw(this.compressed, this.name, budget ? Math.max(1, Math.min(this.uncompressedSize, budget.part)) : undefined) : Buffer.from(this.compressed);
       this._mapped();
     }
     return this._raw;
@@ -284,7 +298,9 @@ export function readZip(buf) {
     }
   }
 
+  if (budget && count > budget.parts) throw new Error('This file has more parts than this program can hold, so it was not opened.');
   const entries = [];
+  let total = 0;
   let p = cdOffset;
   for (let i = 0; i < count; i++) {
     within(buf, p, 46, `the directory's entry ${i + 1}`);
@@ -321,6 +337,12 @@ export function readZip(buf) {
         }
         e += 4 + size;
       }
+    }
+
+    if (budget) {
+      total += uncompressedSize;
+      if (uncompressedSize > budget.part) throw tooBig(name);
+      if (total > budget.total) throw tooBig('This file');
     }
 
     // The local header's name/extra lengths can differ from the central ones.

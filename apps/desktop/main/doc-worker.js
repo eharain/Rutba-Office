@@ -14,15 +14,17 @@
 // under an id minted here, and its bytes sent ahead of the answer that
 // names it, so the main process has it before any window can ask.
 
-import { workerData, receiveMessageOnPort } from 'node:worker_threads';
+import { receiveMessageOnPort } from 'node:worker_threads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createDocumentService } from './documents.js';
 import { createProofing } from './proofing.js';
 import { asBuffers } from './doc-host.js';
 import { setMemoryFiles, tellDropped } from './memory-files.js';
 import { createMemoryMirror } from './memory-mirror.js';
+import { docLink } from './doc-link.js';
+import { setZipBudget } from '@rutba/ooxml';
 
-const { port, signal: shared, generation, blobPrefix, syncPort, syncSignal: syncShared } = workerData;
+const { port, signal: shared, generation, blobPrefix, syncPort, syncSignal: syncShared } = docLink();
 const signal = new Int32Array(shared);
 const post = (message, transfer = []) => port.postMessage(message, transfer);
 
@@ -92,7 +94,8 @@ setMemoryFiles(mirror);
  * is still getting ready.
  */
 let service = null;
-function setUp({ recoveryDir = null, locale = 'en-GB', settings = {} }) {
+function setUp({ recoveryDir = null, locale = 'en-GB', settings = {}, keeps = false, unpack = null }) {
+  if (unpack) setZipBudget(unpack);
   // The settings proofing keeps, mirrored here; proofing is the only thing
   // that writes them, and each write goes to the main process's store too.
   const mirror = { ...settings };
@@ -116,6 +119,8 @@ function setUp({ recoveryDir = null, locale = 'en-GB', settings = {} }) {
     recoveryDir,
     measureMath: (list) => ask('measureMath', list),
     proofing,
+    // Online, the files here are copies: whoever started this thread keeps them, and is asked at each save.
+    keepFile: keeps ? (file, bytes, id) => ask('keep', { path: file, bytes: new Uint8Array(bytes), id }) : null,
   });
   post({ t: 'ready', names: Object.keys(service).filter((k) => typeof service[k] === 'function') });
 }

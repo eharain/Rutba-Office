@@ -16,7 +16,7 @@
  * measure it against a real corpus.
  */
 export { OoxmlPackage, OoxmlError, attrs, esc } from './package.js';
-export { readZip, writeZip, ZipEntry, crc32 } from './zip.js';
+export { readZip, writeZip, ZipEntry, crc32, setZipBudget } from './zip.js';
 export { toFileFormula, fromFileFormula } from './xlfn.js';
 export {
   Workbook, colToIndex, indexToCol, parseRef, makeRef, unesc,
