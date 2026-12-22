@@ -223,10 +223,11 @@ test('a form opened while Read Aloud reads stops the reading, and every form ope
 });
 
 // Second review: a hidden form's words were lost unseen when another form opened over it.
-test('a new form over one Read Aloud keeps out of sight keeps that one in Drafts first', () => {
+// The same for one in view: New message, Reply or a link pressed over it replaced it unsaved (B164).
+test('a new form over one already being written keeps that one in Drafts first, in view or out of sight', () => {
   const open = bodyOf('openForm');
-  assert.match(open, /const hidden = formHidden\.current \? composeOpen\.current\?\.\(\) : null;/);
-  assert.match(open, /if \(!\(await keepFormOnce\(composeKey\.current, hidden\)\)\) \{\n\s*stopReadingRef\.current\?\.\(\);\n\s*setView\('mail'\);\n\s*return false;\n\s*\}/, 'not kept: the reading stops and that form shows');
+  assert.match(open, /const writing = composeOpen\.current\?\.\(\);\n\s*const hidden = formHidden\.current;/);
+  assert.match(open, /if \(!\(await keepFormOnce\(composeKey\.current, writing\)\)\) \{\n\s*if \(hidden\) \{\n\s*stopReadingRef\.current\?\.\(\);\n\s*setView\('mail'\);\n\s*\}\n\s*return false;\n\s*\}/, 'not kept: the form stays, shown again if it was out of sight');
   assert.ok(open.indexOf('keepFormOnce') < open.indexOf('setCompose(next)'), 'kept before the new form replaces it');
   assert.match(src, /\n  keepWritingNow\.current = keepWriting;\n/);
 });
@@ -237,6 +238,7 @@ test('Reply, Reply all, Forward, New message, a message taken back and a mailto 
   assert.match(bodyOf('unsend'), /openForm\(\{ \.\.\.item\.draft, accountId: item\.accountId, replaces, unsaved: !replaces \}\);/, 'unsend');
   assert.match(bodyOf('writeToLink'), /openForm\(\{ to: f\.to, cc: f\.cc, bcc: f\.bcc, subject: f\.subject, text: f\.text \}\);/, 'mailto');
   assert.match(src, /key: 'Mod\+N',\n\s*run: \(\) => \{\n\s*const fromId = newMailFrom;\n\s*openForm\(\{/, 'New message');
+  assert.match(src, /<InviteCard [^\n]*onCompose=\{openForm\} \/>/, 'an answer to an invitation');
   for (const name of ['reply', 'forward', 'unsend', 'writeToLink']) assert.ok(!/setCompose\(\{/.test(bodyOf(name)), `${name} does not go round openForm`);
   // A draft opened keeps the form itself (keepWriting) before setCompose; the two opened as the window starts have no reading yet.
   const draft = bodyOf('editDraft');
@@ -317,9 +319,9 @@ test('every way a form is kept goes through the one guard', () => {
 });
 
 test('an open asked for before the next render keeps nothing again, and the last asked wins', () => {
-  assert.match(bodyOf('setCompose'), /formHidden\.current = false;\n\s*composeKey\.current \+= 1;/);
+  assert.match(bodyOf('setCompose'), /formHidden\.current = false;\n(\s*\/\/[^\n]*\n)?\s*composeOpen\.current = null;\n\s*composeKey\.current \+= 1;/);
   const open = bodyOf('openForm');
-  assert.ok(open.indexOf('const asked = (editAsked.current += 1);') < open.indexOf('if (hidden) {'), 'every open takes its turn, hidden form or not');
+  assert.ok(open.indexOf('const asked = (editAsked.current += 1);') < open.indexOf('if (writing) {'), 'every open takes its turn, a form open or not');
   // A form being left meanwhile (leaveForm) does not close the one opened after it.
   assert.match(bodyOf('leaveForm'), /if \(asked === editAsked\.current\) setCompose\(null\);/);
 });

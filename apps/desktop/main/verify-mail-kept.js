@@ -16,6 +16,11 @@
 // A change of formatting alone, in a reply, is a change: closing the form keeps
 // the reply in Drafts. A reply or a new message left untouched is not kept.
 //
+// New message, Reply, Reply all, Forward or a mailto link pressed while a
+// changed form is in view, in the reading pane or the whole window, keeps that
+// form in Drafts first. An untouched one is not kept, and one that cannot be
+// kept stays, with nothing opened over it.
+//
 // What is typed with formatting is still there after Attachments, People, the
 // whole window, or the reading pane switched off and back, and still counts as
 // a change: closing the form keeps it.
@@ -26,7 +31,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, ipcMain } from 'electron';
+import { sendEvent } from '@rutba/office-shell/electron/main';
+import { CHANNEL_PREFIX } from '@rutba/office-shell/contract';
 import { makeIdentities, makePkcs12 } from '../../../tests/fixtures/smime-keys.js';
 import { labelKeyed } from './verify-keys.js';
 
@@ -494,7 +501,132 @@ export async function verifyMailKept(h) {
     check('mail kept: with the reading pane switched off and on again the words are there, and closing the form keeps them in Drafts',
       stillThere(offPane) && stillThere(rightPane) && inDraftsBold(eight), JSON.stringify({ off: offPane, right: rightPane, held: eight }));
 
-    const complaints = (await errorsIn(win)).filter(Boolean);
+    /* Another form asked for while a changed one is in view. */
+
+    // The ribbon's own button, outside any form.
+    const command = (label) => js(`((list) => { const b = list.find((n) => ${labelKeyed(label, { tip: true, start: true })}(n)) || list.find((n) => n.textContent.trim() === ${JSON.stringify(label)}) || list.find((n) => (n.title || '').startsWith(${JSON.stringify(label)})); b?.click(); return Boolean(b) && !b.disabled; })([...document.querySelectorAll('button')].filter((n) => n.offsetParent && !n.closest('.ml-compose') && !n.closest('.ml-side')))`);
+    const inForm = () => js(`(() => { const el = document.querySelector('.ml-compose .ml-rich'); return { form: Boolean(el), subject: (${box('Subject')})?.value ?? null, words: el?.textContent || '' }; })()`);
+    const newSubject = (subject) => seen(`(${box('Subject')})?.value === ${JSON.stringify(subject)}`, `the form "${subject}"`, 5000);
+    const closeForm = async () => {
+      await press('.ml-compose-close');
+      await seen(`!document.querySelector('.ml-compose')`, 'the form to close');
+      await wait(600);
+    };
+    // The message to answer, open in the reading pane.
+    const atAnswered = async () => {
+      await js(`((b) => b?.click())([...document.querySelectorAll('.ml-accounts button')].find((n) => n.textContent.trim().startsWith(${JSON.stringify(sender.name || sender.email)}))), 1`);
+      await until(async () => (await openFolder('Sent')) && (await wait(400), await openRow(answered)), 'the message to answer', 10000);
+      await seen(`Boolean(document.querySelector('.ml-reader'))`, 'the message');
+      await wait(600);
+    };
+    // One changed form in view, then another asked for: the first is in Drafts, the second shows.
+    const over = async (label, ask, expected, { whole = false } = {}) => {
+      const subject = `Kept under ${label}${whole ? ' whole' : ''} ${stamp}`;
+      await write(subject, 'Written, and another form asked for. ');
+      if (whole) {
+        await press('.ml-compose-full');
+        await seen(`Boolean(document.querySelector('.ml-compose-small'))`, 'the whole window');
+        await wait(400);
+      }
+      await ask();
+      const came = await newSubject(expected);
+      await wait(900);
+      const h = await held(subject);
+      const now = await inForm();
+      check(`mail kept: ${label} pressed over a changed form${whole ? ' in the whole window' : ''} keeps it in Drafts and opens the new one`,
+        came && inDrafts(h, 'another form asked for'), JSON.stringify({ shown: now, held: h }));
+      await closeForm();
+    };
+
+    await reload();
+    await atAnswered();
+    await over('New message', () => command('New message'), '');
+    await atAnswered();
+    await over('Reply', () => command('Reply'), `Re: ${answered}`);
+    await atAnswered();
+    await over('Reply all', () => command('Reply all'), `Re: ${answered}`);
+    await atAnswered();
+    await over('Forward', () => command('Forward'), `Fwd: ${answered}`);
+    const linked = `Kept from a link ${stamp}`;
+    await atAnswered();
+    await over('a mailto link', async () => sendEvent(win, 'app:link', { mailto: `mailto:bo@work.example?subject=${encodeURIComponent(linked)}` }), linked);
+    await atAnswered();
+    await over('New message', () => command('New message'), '', { whole: true });
+    await atAnswered();
+    await over('a mailto link', async () => sendEvent(win, 'app:link', { mailto: `mailto:bo@work.example?subject=${encodeURIComponent(linked)}` }), linked, { whole: true });
+    await js(`window.rutbaOffice.store.set({ key: 'mail.composePlace', value: 'docked' }).then(() => 1)`);
+    await reload();
+
+    // A reply, changed, with New message pressed over it.
+    for (const { accountId: a, folder, id } of await draftsOf(answered)) await mail('delete', { accountId: a, folder, ids: [id] });
+    await atAnswered();
+    await command('Reply');
+    await newSubject(`Re: ${answered}`);
+    await wait(400);
+    await type('Half an answer. ');
+    await wait(300);
+    await command('New message');
+    await newSubject('');
+    await wait(900);
+    const halfAnswer = await held(answered);
+    check('mail kept: so is a reply with words added to it', inDrafts(halfAnswer, 'Half an answer.'), JSON.stringify(halfAnswer));
+    await closeForm();
+
+    // A saved draft open in the pane and added to.
+    const reopened = `Kept under a draft ${stamp}`;
+    await save({ to: 'amina@northwind.example', subject: reopened, text: 'A draft, added to. ' });
+    await reload();
+    await toDraft(reopened);
+    await subjectIs(reopened);
+    await type('Then New message was pressed. ');
+    await wait(300);
+    await command('New message');
+    await newSubject('');
+    await wait(1500);
+    const draftNow2 = { held: await held(reopened), shown: await inForm() };
+    check('mail kept: so is a saved draft added to, kept once, and the new message stays on the screen',
+      inDrafts(draftNow2.held, 'New message was pressed') && draftNow2.shown.form && draftNow2.shown.subject === '', JSON.stringify(draftNow2));
+    await closeForm();
+
+    // Untouched: nothing kept, by any of them.
+    await atAnswered();
+    const beforeUntouched = (await draftsOf('')).length;
+    for (const label of ['Reply', 'New message', 'Forward', 'Reply all', 'New message']) {
+      await command(label);
+      await seen(`Boolean(document.querySelector('.ml-compose .ml-rich'))`, 'a form');
+      await wait(700);
+    }
+    await closeForm();
+    const afterUntouched = (await draftsOf('')).length;
+    check('mail kept: forms opened one over another with nothing written in them leave nothing in Drafts',
+      afterUntouched === beforeUntouched, JSON.stringify({ before: beforeUntouched, after: afterUntouched }));
+
+    // Not kept (the save fails): the form stays as it was, and nothing opens over it.
+    const stuck = `Kept though not saved ${stamp}`;
+    await atAnswered();
+    await write(stuck, 'Cannot be saved just now. ');
+    const channel = `${CHANNEL_PREFIX}/mail:saveDraft`;
+    const real = ipcMain._invokeHandlers.get(channel);
+    let tried = 0;
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, () => { tried += 1; throw new Error('The check: the draft could not be saved.'); });
+    const stayed = [];
+    try {
+      for (const [label, ask] of [['New message', () => command('New message')], ['Reply', () => command('Reply')], ['Forward', () => command('Forward')], ['a mailto link', async () => sendEvent(win, 'app:link', { mailto: 'mailto:bo@work.example?subject=Over' })]]) {
+        await ask();
+        await wait(900);
+        stayed.push({ label, ...(await inForm()) });
+      }
+    } finally {
+      ipcMain.removeHandler(channel);
+      ipcMain._invokeHandlers.set(channel, real);
+    }
+    check('mail kept: a form that cannot be kept stays as it was, and the new one does not open',
+      tried === 4 && stayed.every((f) => f.subject === stuck && f.words.includes('Cannot be saved just now.')), JSON.stringify({ tried, stayed }));
+    await closeForm();
+
+    // The save this check made fail says so, as it should.
+    const complaints = (await errorsIn(win)).filter((c) => c && !String(c).includes('The check: the draft could not be saved.'));
     check('mail kept: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');
   } catch (err) {
     check('mail kept: the check ran to the end', false, err?.stack || err?.message || String(err));

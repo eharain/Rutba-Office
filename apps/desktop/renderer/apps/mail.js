@@ -147,27 +147,33 @@ function MailWindow({ app, shell, opened = null }) {
     if (readingStopsFor({ reading: readingNow.current, opening: Boolean(next) })) stopReadingRef.current?.();
     // The form held out of sight is gone or shown now: an open asked for before the next render keeps nothing again.
     formHidden.current = false;
+    // Nor is a form let go or replaced read again before the next render: it would be kept a second time.
+    composeOpen.current = null;
     composeKey.current += 1;
     updateCompose(next);
   }, []);
   const composeOpen = useRef(null);
   const editAsked = useRef(0);
   const selectedWas = useRef(null);
-  // Every new form (Reply, Reply all, Forward, New message, a message taken back, a mailto link) opens through here.
-  // While a docked form is out of sight (Read Aloud reads, or Attachments or People is shown), what was typed in it
-  // is kept in Drafts first, as opening a draft does (keepWriting); then the reading stops (setCompose) and the new
-  // form shows, in Mail. Not kept: that form shows again, as it was, so nothing in it goes unseen.
+  // Every new form (Reply, Reply all, Forward, New message, a message taken back, a mailto link, an answer to an
+  // invitation) opens through here. A form already being written, in view or out of sight (Read Aloud reads, or
+  // Attachments or People is shown), is kept in Drafts first if it was changed, as opening a draft does
+  // (keepWriting); then the reading stops (setCompose) and the new form shows, in Mail. Not kept: the old form
+  // stays as it was, shown again if it was out of sight, and the new one does not open (B164).
   // A form is kept once however many ask at a time (createKeepOnce): Reply pressed twice saves one draft, not two.
   const keepWritingNow = useRef(null);
   const [keepFormOnce] = useState(() => createKeepOnce((writing) => keepWritingNow.current(writing)));
   const openForm = useCallback(async (next) => {
-    const hidden = formHidden.current ? composeOpen.current?.() : null;
+    const writing = composeOpen.current?.();
+    const hidden = formHidden.current;
     // The last asked wins: a form being left, or a draft being opened, meanwhile does not close this one.
     const asked = (editAsked.current += 1);
-    if (hidden) {
-      if (!(await keepFormOnce(composeKey.current, hidden))) {
-        stopReadingRef.current?.();
-        setView('mail');
+    if (writing) {
+      if (!(await keepFormOnce(composeKey.current, writing))) {
+        if (hidden) {
+          stopReadingRef.current?.();
+          setView('mail');
+        }
         return false;
       }
       // Another form was asked for while that one was being kept.
@@ -2453,7 +2459,7 @@ function MailWindow({ app, shell, opened = null }) {
       message={message}
       zoom={prefs.zoom ?? 1}
       insight={insight}
-      inviteCard={shell.calendar ? <InviteCard shell={shell} message={message} where={shownAt} onCompose={setCompose} /> : null}
+      inviteCard={shell.calendar ? <InviteCard shell={shell} message={message} where={shownAt} onCompose={openForm} /> : null}
       onKeepSender={keepSender}
       remote={remote}
       plain={plain}
