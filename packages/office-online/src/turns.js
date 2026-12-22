@@ -13,7 +13,8 @@
 
 import { refuse } from './errors.js';
 
-const WAIT_MS = 10000;
+// Long enough for an overtaken request, and short, for each that waits holds one of the browser's few connections.
+const WAIT_MS = 2000;
 const KEPT_MOST = 128;
 
 /** The number a request carries, and the last one whose answer the page has: `X-Office-Turn: 12 heard 9`. */

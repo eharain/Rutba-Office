@@ -167,7 +167,8 @@ used again and takes a stream back.
 Each call that a window makes carries its place in the row, `X-Office-Turn`, so
 that a call sent again after a dropped connection is not done twice and two calls
 are never done in the wrong order. A call that overtakes another is answered 425
-(`early`) and the page sends it again.
+(`early`) after 2 seconds and the page sends it again. After a dropped connection the
+page sends its calls again in their order, and new ones wait behind them.
 
 Answers can overtake each other as well. An answer that changes a document carries
 the document as it was then, so an older one shown after a newer one would hide the

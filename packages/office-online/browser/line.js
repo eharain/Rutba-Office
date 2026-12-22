@@ -6,6 +6,10 @@
 // the work was already done (src/turns.js). Only a window the server no longer
 // knows ends the waiting.
 //
+// What is asked again goes in the order it was first asked, and new calls wait
+// behind it. A browser has six connections to a server: filled with calls that
+// wait there for an earlier one, they leave that one no way through.
+//
 // Answers are handed on in the order the server finished the calls. Each has a
 // connection of its own and can come after a later one.
 
@@ -76,6 +80,9 @@ export class Line {
     this.answered = new Set();
     /** The calls whose answers have not been handed on: turn -> a promise that it has been. */
     this.out = new Map();
+    /** The calls that did not get through and are to be asked again. */
+    this.resting = new Set();
+    this.behind = [];
     this.lost = false;
     this.gone = null;
     this.reader = null;
@@ -132,6 +139,11 @@ export class Line {
 
   async #asked(turn, group, name, parcel) {
     for (let tries = 0; ; tries += 1) {
+      while (!this.gone && [...this.resting].some((other) => other < turn)) await new Promise((resolve) => { this.behind.push(resolve); });
+      // Those let go here go on after this one has been sent.
+      this.resting.delete(turn);
+      for (const go of this.behind.splice(0)) go();
+      if (this.gone) throw this.gone;
       try {
         const res = await ask(`api/call/${group}/${name}`, { body: parcel, window: this.id, headers: { 'Content-Type': PARCEL, 'X-Office-Turn': `${turn} heard ${this.heard}` } });
         const bytes = await res.arrayBuffer().catch(() => { throw new LineError('away', 'The server cannot be reached.'); });
@@ -149,6 +161,7 @@ export class Line {
           this.#answer(turn);
           throw err;
         }
+        this.resting.add(turn);
         await wait(PAUSES[Math.min(tries, PAUSES.length - 1)]);
       }
     }

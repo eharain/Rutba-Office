@@ -91,3 +91,45 @@ test('the page hands answers on in the order the work was finished, whichever co
   await settle();
   assert.equal(line.out.size, 0);
 });
+
+test('after a dropped line the calls are sent again in their order, and new ones wait behind them', async (t) => {
+  const page = new EventTarget();
+  const before = globalThis.window;
+  globalThis.window = page;
+  t.after(() => { globalThis.window = before; });
+  let down = true;
+  let sent = [];
+  t.mock.method(globalThis, 'fetch', async (at, { headers }) => {
+    sent.push(parseInt(headers['X-Office-Turn'], 10));
+    if (down) throw new TypeError('no line');
+    return new Response(pack('done'));
+  });
+  const line = new Line({ id: 'w', limits: { call: 1e6 }, said() {}, state() {} });
+  const settle = (ms) => new Promise((r) => { setTimeout(r, ms); });
+  // The first is tried a second time after the others were asked, and rests again.
+  const calls = [line.call('doc', 'apply', {})];
+  await settle(250);
+  calls.push(line.call('doc', 'apply', {}), line.call('doc', 'apply', {}));
+  assert.deepEqual(sent, [1]);
+  await settle(150);
+  down = false;
+  sent = [];
+  page.dispatchEvent(new Event('online'));
+  assert.deepEqual(await Promise.all(calls), ['done', 'done', 'done']);
+  assert.deepEqual([sent, line.heard, line.resting.size], [[1, 2, 3], 3, 0]);
+});
+
+test('calls that rest end when the window is gone', async (t) => {
+  const before = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => { globalThis.window = before; });
+  let asked = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    if ((asked += 1) === 1) throw new TypeError('no line');
+    return Response.json({ error: { code: 'window-gone', message: 'Closed.' } }, { status: 410 });
+  });
+  const line = new Line({ id: 'w', limits: { call: 1e6 }, said() {}, state() {} });
+  const calls = [1, 2, 3].map(() => line.call('doc', 'apply', {}));
+  const ends = await Promise.allSettled(calls);
+  assert.deepEqual(ends.map((e) => e.reason?.code), ['window-gone', 'window-gone', 'window-gone']);
+});
