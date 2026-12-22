@@ -1,0 +1,360 @@
+// The online version as a person meets it: the real command, a hidden browser,
+// real files opened, changed, saved and opened again.
+//
+//   npm run verify:online      builds both parts, then runs this
+//
+// Each test has its own documents and its own tabs, so they run side by side.
+// The one that stops the server has a server to itself.
+
+import test, { after, before, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readZip } from '@rutba/ooxml';
+import { findBrowser, hiddenBrowser } from './chrome.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const command = path.resolve(here, '..', 'index.js');
+const corpus = path.resolve(here, '..', '..', '..', 'tests', 'corpus-public');
+const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'rutba-online-verify-')));
+const picture = path.join(base, 'red dot.png');
+const running = new Set();
+let browser;
+let main;
+
+/** The command, as `npm run online` starts it. */
+async function serve(name, files, { port = 0 } = {}) {
+  const folder = path.join(base, name, 'files');
+  fs.mkdirSync(folder, { recursive: true });
+  for (const [to, from] of Object.entries(files)) fs.copyFileSync(path.join(corpus, from), path.join(folder, to));
+  const child = spawn(process.execPath, [command, '--files', folder, '--data', path.join(base, name, 'data'), '--port', String(port)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  running.add(child);
+  let said = '';
+  child.stderr.on('data', (b) => { said += b; });
+  const at = await new Promise((resolve, reject) => {
+    child.stdout.on('data', (b) => {
+      said += b;
+      const m = /is at (http:\/\/127\.0\.0\.1:\d+)/.exec(said);
+      if (m) resolve(m[1]);
+    });
+    child.once('exit', () => reject(new Error(`the server stopped: ${said}`)));
+  });
+  const stop = async () => {
+    const gone = new Promise((r) => { child.once('exit', r); });
+    child.kill();
+    await gone;
+    running.delete(child);
+  };
+  return { at, folder, stop, port: Number(new URL(at).port), said: () => said };
+}
+
+const listed = async (server, name) => {
+  const said = await (await fetch(`${server.at}/api/files?q=${encodeURIComponent(name)}`, { headers: { 'x-office-request': '1' } })).json();
+  return said.files.find((f) => f.name === name);
+};
+const READY = "document.documentElement.dataset.ready === '1'";
+async function openFile(server, name, words, more) {
+  const f = await listed(server, name);
+  assert.ok(f, `${name} is not listed`);
+  const page = await browser.page(`${server.at}/edit?app=${f.app}&file=${encodeURIComponent(f.path)}`, more);
+  await page.until(READY);
+  await page.until(`document.body.innerText.includes(${JSON.stringify(words)})`);
+  return page;
+}
+const paragraph = (words) => `([...document.querySelectorAll('[data-block]')].filter((e) => e.textContent.trim().startsWith(${JSON.stringify(words)})).pop())`;
+const cell = (ref) => `(document.querySelector('.sh-cell[data-ref="${ref}"]'))`;
+const BARS = "(document.querySelector('.on-bars')?.innerText || '')";
+const partsOf = (file) => new Map(readZip(fs.readFileSync(file)).entries.map((e) => [e.name, e.data.toString('utf8')]));
+const saved = async (file, was, page) => {
+  const end = Date.now() + 15000;
+  while (fs.statSync(file).mtimeMs === was) {
+    if (Date.now() > end) assert.fail(`${path.basename(file)} was not saved: ${await page.eval("[document.title, document.activeElement.outerHTML.slice(0, 200), document.querySelector('dialog')?.innerText, document.querySelector('.on-bars')?.innerText].join(' | ')")} ${page.errors.join(' | ')}`);
+    await new Promise((r) => { setTimeout(r, 50); });
+  }
+};
+/** What a page may say to its console here and still be well: the browser's own note of a line cut on purpose. */
+const quiet = (page, allowed = /^$/) => assert.deepEqual(page.errors.filter((e) => !allowed.test(e)), []);
+
+const exe = findBrowser();
+describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chrome or Edge on this computer' }, () => {
+  before(async () => {
+    fs.writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC', 'base64'));
+    [browser, main] = await Promise.all([hiddenBrowser(exe), serve('main', {
+      'letter.docx': 'docx/letter.docx', 'typing.docx': 'docx/letter.docx', 'line.docx': 'docx/letter.docx', 'pictures.docx': 'docx/letter.docx',
+      'found.docx': 'docx/letter.docx', 'budget.xlsx': 'xlsx/budget.xlsx', 'cells.xlsx': 'xlsx/budget.xlsx', 'found.xlsx': 'xlsx/budget.xlsx',
+    })]);
+  });
+  after(async () => {
+    await browser?.close();
+    for (const child of running) child.kill();
+    await new Promise((r) => { setTimeout(r, 300); });
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  test('a letter is opened, changed, saved and opened again, and nothing else in it changes', async () => {
+    const file = path.join(main.folder, 'letter.docx');
+    const then = partsOf(file);
+    const was = fs.statSync(file).mtimeMs;
+    const page = await openFile(main, 'letter.docx', 'Bo Lindqvist');
+    await page.click(paragraph('Bo Lindqvist'));
+    await page.key('End');
+    await page.type(', Director');
+    await page.until("document.body.innerText.includes('Bo Lindqvist, Director')");
+    await page.key('s', { ctrl: true });
+    await saved(file, was, page);
+    const now = partsOf(file);
+    assert.deepEqual([...now.keys()].sort(), [...then.keys()].sort());
+    const changed = [...now].filter(([name, text]) => text !== then.get(name)).map(([name]) => name);
+    assert.ok(changed.includes('word/document.xml'));
+    assert.deepEqual(changed.filter((name) => !/^(word\/document\.xml|docProps\/(core|app)\.xml)$/.test(name)), []);
+    const words = (xml) => [...xml.matchAll(/<w:p[ >].*?<\/w:p>/gs)].map((p) => [...p[0].matchAll(/<w:t(?: [^>]*)?>([^<]*)</g)].map((t) => t[1]).join(''));
+    assert.deepEqual(words(now.get('word/document.xml')), words(then.get('word/document.xml')).map((p) => (p === 'Bo Lindqvist' ? 'Bo Lindqvist, Director' : p)));
+    quiet(page);
+    await page.close();
+    const again = await openFile(main, 'letter.docx', 'Bo Lindqvist, Director');
+    quiet(again);
+    await again.close();
+  });
+
+  test('a workbook is opened, changed, worked out, saved and opened again', async () => {
+    const file = path.join(main.folder, 'budget.xlsx');
+    const then = partsOf(file);
+    const was = fs.statSync(file).mtimeMs;
+    const page = await openFile(main, 'budget.xlsx', 'Salaries');
+    const total = await page.eval(`${cell('B5')}.textContent`);
+    await page.click(cell('B2'));
+    await page.key('Delete');
+    await page.until(`${cell('B2')}.textContent.trim() === ''`);
+    // Two values one after the other, as fast as keys can come.
+    for (const value of ['1500', '8500']) {
+      await page.keys(value);
+      await page.key('Enter');
+    }
+    await page.until(`/1,?500/.test(${cell('B2')}.textContent) && /8,?500/.test(${cell('B3')}.textContent)`);
+    await page.until(`${cell('B5')}.textContent !== ${JSON.stringify(total)}`);
+    const sum = await page.eval(`${cell('B5')}.textContent`);
+    assert.match(sum.replace(/,/g, ''), /10310\.25/);
+    await page.key('s', { ctrl: true });
+    await saved(file, was, page);
+    const now = partsOf(file);
+    assert.deepEqual([...now.keys()].sort(), [...then.keys()].sort());
+    assert.match(now.get('xl/worksheets/sheet1.xml'), /<c r="B2"[^>]*><v>1500<\/v>/);
+    assert.match(now.get('xl/worksheets/sheet1.xml'), /<c r="B3"[^>]*><v>8500<\/v>/);
+    quiet(page);
+    await page.close();
+    const again = await openFile(main, 'budget.xlsx', 'Salaries');
+    await again.until(`${cell('B5')}.textContent === ${JSON.stringify(sum)}`);
+    quiet(again);
+    await again.close();
+  });
+
+  test('letters typed one after another land in order, also while the line is down', async () => {
+    const page = await openFile(main, 'typing.docx', 'Bo Lindqvist');
+    await page.click(paragraph('Bo Lindqvist'));
+    await page.key('End');
+    for (const letter of ', one two') await page.type(letter);
+    await page.until("document.body.innerText.includes('Bo Lindqvist, one two')");
+    await page.offline(true);
+    for (const letter of ' three') await page.type(letter);
+    await page.until(`${BARS}.includes('No connection to the server')`);
+    await page.offline(false);
+    await page.until("document.body.innerText.includes('Bo Lindqvist, one two three')");
+    await page.until(`!${BARS}.includes('No connection')`);
+    quiet(page, /ERR_INTERNET_DISCONNECTED/);
+    await page.close();
+  });
+
+  test('a new document is saved under a name, saved as another, and found on the page of files', async () => {
+    const page = await browser.page(`${main.at}/edit?app=word`);
+    await page.until(READY);
+    await page.click('[contenteditable=true]');
+    await page.type('A new page');
+    await page.until("document.body.innerText.includes('A new page')");
+    for (const [name, shift] of [['Fresh', false], ['Fresher', true]]) {
+      await page.key('s', { ctrl: true, shift });
+      await page.until("Boolean(document.querySelector('dialog input'))");
+      await page.eval("document.querySelector('dialog input').select()");
+      await page.type(name);
+      await page.key('Enter');
+      await page.until(`document.title.startsWith('${name}.docx') && decodeURIComponent(location.search).includes('/${name}.docx')`);
+    }
+    assert.match(partsOf(path.join(main.folder, 'Fresher.docx')).get('word/document.xml'), /A new page/);
+    const start = await browser.page(`${main.at}/`);
+    await start.until("[...document.querySelectorAll('.on-files .on-name')].filter((e) => e.textContent.startsWith('Fresh')).length === 2");
+    assert.ok(await start.eval("Boolean(document.querySelector('a[href=\"source\"]'))"));
+    // Files are added from this computer, and what no app here opens is refused by name.
+    fs.copyFileSync(path.join(corpus, 'docx/multilingual.docx'), path.join(base, 'From here.docx'));
+    await start.choose([path.join(base, 'From here.docx'), picture], () => start.press('Add from this computer'));
+    await start.until("document.body.innerText.includes('From here.docx')");
+    await start.until(`${BARS}.includes('red dot.png')`);
+    // The name saved over has its earlier version.
+    await page.type('!');
+    await page.until("document.body.innerText.includes('!')");
+    await page.key('s', { ctrl: true });
+    await start.until("fetch('api/files?q=Fresher', { headers: { 'X-Office-Request': '1' } }).then((r) => r.json()).then((f) => fetch('api/versions?file=' + encodeURIComponent(f.files[0].path), { headers: { 'X-Office-Request': '1' } })).then((r) => r.json()).then((v) => v.versions.length === 2)");
+    await start.click("([...document.querySelectorAll('.on-row')].find((r) => r.textContent.includes('Fresher')).querySelector('button'))");
+    await start.until("document.querySelectorAll('dialog .on-row').length === 2");
+    quiet(page);
+    quiet(start, /415|400/);
+    await Promise.all([page.close(), start.close()]);
+  });
+
+  test('a new workbook is filled in, undone and redone, saved, and listed among the recent files', async () => {
+    const page = await browser.page(`${main.at}/edit?app=sheets`);
+    await page.until(READY);
+    await page.until("Boolean(document.querySelector('.sh-cell, .sh-grid'))");
+    await page.keys('40');
+    await page.key('Enter');
+    await page.keys('=A1+2');
+    await page.key('Enter');
+    await page.until(`${cell('A2')}?.textContent === '42'`);
+    await page.key('z', { ctrl: true });
+    await page.until(`!${cell('A2')}?.textContent`);
+    await page.key('y', { ctrl: true });
+    await page.until(`${cell('A2')}?.textContent === '42'`);
+    await page.key('s', { ctrl: true });
+    await page.until("Boolean(document.querySelector('dialog input'))");
+    await page.eval("document.querySelector('dialog input').select()");
+    await page.type('Sums');
+    await page.key('Enter');
+    await page.until("document.title.startsWith('Sums.xlsx')");
+    assert.match([...partsOf(path.join(main.folder, 'Sums.xlsx'))].find(([n]) => /worksheets\/sheet1\.xml$/.test(n))[1], /<f>A1\+2<\/f><v>42<\/v>/);
+    const recent = await browser.page(`${main.at}/edit?app=sheets&start=1`);
+    await recent.until("document.body.innerText.includes('Sums')");
+    quiet(page);
+    quiet(recent);
+    await Promise.all([page.close(), recent.close()]);
+  });
+
+  test('a picture goes in, comes out with Undo, and the letter leaves as a PDF', async () => {
+    const page = await openFile(main, 'pictures.docx', 'Bo Lindqvist');
+    await page.click(paragraph('Bo Lindqvist'));
+    await page.key('End');
+    const there = await page.eval("document.querySelectorAll('[contenteditable] img').length");
+    await page.press('Insert');
+    await page.choose([picture], () => page.press('Pictures'));
+    await page.until(`[...document.querySelectorAll('[contenteditable] img')].filter((i) => i.naturalWidth === 10).length === ${there + 1}`);
+    await page.click(paragraph('Bo Lindqvist'));
+    await page.key('z', { ctrl: true });
+    await page.until(`document.querySelectorAll('[contenteditable] img').length === ${there}`);
+    await page.press('Rutba Office');
+    await page.press('Export as PDF…');
+    await page.until("Boolean(document.querySelector('dialog input'))");
+    await page.key('Enter');
+    await page.until(`${BARS}.includes('pictures.pdf is in My files.') && Boolean(document.querySelector('.on-bars a[download]'))`);
+    assert.equal(fs.readFileSync(path.join(main.folder, 'pictures.pdf')).subarray(0, 5).toString(), '%PDF-');
+    quiet(page);
+    await page.close();
+  });
+
+  test('find goes to the words, in a letter and in a workbook', async () => {
+    await Promise.all([
+      openFile(main, 'found.docx', 'Bo Lindqvist').then(async (page) => {
+        await page.key('f', { ctrl: true });
+        await page.until("['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)");
+        await page.type('Lindqvist');
+        await page.key('Enter');
+        await page.until("document.body.innerText.includes('1 of 1')");
+        quiet(page);
+        await page.close();
+      }),
+      openFile(main, 'found.xlsx', 'Salaries').then(async (page) => {
+        await page.key('f', { ctrl: true });
+        await page.until("['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)");
+        await page.type('Travel');
+        await page.key('Enter');
+        await page.until("document.body.innerText.includes('1 of 1')");
+        quiet(page);
+        await page.close();
+      }),
+    ]);
+  });
+
+  test('words are copied and pasted, and cells as well', async () => {
+    // The page's own clipboard and not the computer's, which is somebody's.
+    const own = `(() => {
+      let held = [];
+      const clipboard = {
+        read: async () => held,
+        write: async (items) => { held = items; },
+        readText: async () => { for (const i of held) if (i.types.includes('text/plain')) return (await i.getType('text/plain')).text(); return ''; },
+        writeText: async (text) => { held = [new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }) })]; },
+      };
+      Object.defineProperty(Navigator.prototype, 'clipboard', { get: () => clipboard });
+    })()`;
+    const page = await openFile(main, 'cells.xlsx', 'Salaries', { before: own });
+    await page.click(cell('A2'));
+    await page.key('c', { ctrl: true });
+    await page.until("navigator.clipboard.readText().then((s) => s.includes('Rent'))");
+    await page.click(cell('A4'));
+    await page.key('v', { ctrl: true });
+    await page.until(`${cell('A4')}.textContent.includes('Rent')`);
+    // What only the desktop program does is said in a line, not left silent.
+    await page.press('View');
+    await page.press('Arrange All');
+    await page.until(`${BARS}.includes('This works in the Rutba Office desktop program.')`);
+    quiet(page);
+    await page.close();
+  });
+
+  test('a file open in one tab is not opened in another, in front or behind', async () => {
+    const first = await openFile(main, 'line.docx', 'Bo Lindqvist');
+    const address = await first.eval('location.href');
+    for (const front of [true, false]) {
+      await first.inFront(front);
+      const second = await browser.page(address);
+      await second.until("document.body.innerText.includes('You have this file open in another tab.')");
+      await second.close();
+    }
+    await first.close();
+    await openFile(main, 'line.docx', 'Bo Lindqvist').then((p) => p.close());
+  });
+
+  test('seven windows in view at once all work, though a browser has six lines to one server', async () => {
+    const own = await serve('many', { 'line.docx': 'docx/letter.docx' });
+    const pages = await Promise.all(Array.from({ length: 6 }, () => browser.page(`${own.at}/edit?app=word`)));
+    for (const page of pages) await page.until(READY);
+    const last = await openFile(own, 'line.docx', 'Bo Lindqvist');
+    await pages[0].click('[data-block]');
+    await pages[0].type('Still here');
+    await pages[0].until("document.body.innerText.includes('Still here')");
+    await last.close();
+    await openFile(own, 'line.docx', 'Bo Lindqvist').then((p) => p.close());
+    for (const page of pages) quiet(page);
+    await Promise.all(pages.map((p) => p.close()));
+    await own.stop();
+  });
+
+  test('work outlives a server that is stopped without warning', async () => {
+    let own = await serve('restart', { 'kept.docx': 'docx/letter.docx' });
+    const page = await openFile(own, 'kept.docx', 'Bo Lindqvist');
+    await page.click(paragraph('Bo Lindqvist'));
+    await page.key('End');
+    await page.type(', not yet saved');
+    await page.until("document.body.innerText.includes('not yet saved')");
+    // Nothing is told to the server: the copy it makes by the clock, every half minute, is all there is.
+    const kept = () => fs.readdirSync(path.join(base, 'restart', 'data'), { recursive: true, withFileTypes: true }).some((e) => e.isFile() && /recover/i.test(e.parentPath));
+    for (let i = 0; i < 900 && !kept(); i += 1) await new Promise((r) => { setTimeout(r, 50); });
+    assert.ok(kept(), 'no copy was kept');
+    await own.stop();
+    await page.until(`${BARS}.includes('No connection to the server')`);
+    own = await serve('restart', {}, { port: own.port });
+    await page.until(`${BARS}.includes('The server closed this window.')`);
+    await page.press('Load again');
+    await page.until(`${BARS}.includes('There is a later copy of kept.docx')`);
+    assert.equal(await page.eval("document.body.innerText.includes('not yet saved.')"), false);
+    await page.press('Open the copy');
+    await page.until("document.body.innerText.includes('Bo Lindqvist, not yet saved')");
+    const file = path.join(own.folder, 'kept.docx');
+    const was = fs.statSync(file).mtimeMs;
+    await page.until(READY);
+    await page.key('s', { ctrl: true });
+    await saved(file, was, page);
+    assert.match(partsOf(file).get('word/document.xml'), /not yet saved/);
+    await page.close();
+    await own.stop();
+  });
+});
