@@ -112,6 +112,15 @@ test('the cell editor keeps its own text while it is being typed', () => {
   assert.match(sheets.text, /startingRef/, 'starting an edit is decided synchronously');
 });
 
+test('a cell left with Enter is left at once, and an answer sent before that does not open it again', () => {
+  const sheets = FILES.find((f) => f.name.endsWith('sheets.js'));
+  const commit = sheets.text.slice(sheets.text.indexOf('const commitDraft = '), sheets.text.indexOf('const commitRich = '));
+  assert.match(commit, /closeEditor\(\);\s*return dispatch\(/, 'the editor goes before the engine answers');
+  assert.match(sheets.text, /const closeEditor = [\s\S]{0,200}putDraft\(null\);\s*startingRef\.current = false;\s*setModel\(\(m\) => \(m\?\.editing \? \{ \.\.\.m, editing: null \} : m\)\);/);
+  assert.match(sheets.text, /turn === editTurn\.current\) setModel\(next\.model\);\s*else setModel\(\(m\) => \(\{ \.\.\.next\.model, editing: m\?\.editing \?\? null \}\)\)/, 'an older answer leaves the editor as it is');
+  assert.match(sheets.text, /startingRef\.current && draftRef\.current != null && !e\.ctrlKey[\s\S]{0,400}await commitDraft\(ends\)/, 'Enter ends an entry whose editor is not drawn yet');
+});
+
 test('typing into a document sends a patch, not the whole document', () => {
   const service = readFileSync(join(ROOT, 'apps', 'desktop', 'main', 'documents.js'), 'utf8');
   assert.match(service, /function docDelta/, 'the service can answer with a difference');

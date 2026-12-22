@@ -332,16 +332,27 @@ export default function Sheets({ app, shell, boot }) {
   const saveRef = useRef(null);
   const appMenu = useAppMenu({ shell, appKey: 'sheets', onNew: () => shell.win.create({ app: 'sheets' }), onOpen: () => openFileRef.current?.(), saveAs: doc ? [{ label: t('common.save-as-4'), icon: 'save', key: 'Ctrl+Shift+S', run: () => saveRef.current?.(true) }, { label: otherFormLabel('sheets', doc), icon: 'save', run: async () => { const picked = await pickSaveOtherForm(shell, 'sheets', doc); if (picked) saveRef.current?.(true, picked.target, picked.conformance); } }, { label: t('common.save-as-template'), icon: 'save', run: async () => { const target = await pickSaveTemplate(shell, 'sheets', doc?.name); if (target) saveRef.current?.(true, target); } }] : null, own: doc ? [protection.menuItem].filter(Boolean) : [] });
 
+  /**
+   * How many edits have been begun or ended here. An answer to something sent
+   * before the latest of them speaks of an editor that has since opened or
+   * gone, and drawing its word on that would open again the cell just left:
+   * a value, Enter and the next value typed briskly met in the wrong cell.
+   */
+  const editTurn = useRef(0);
+
   const dispatch = useCallback(
     async (...ops) => {
       if (!doc) return null;
+      if (ops.some((o) => o.op === 'beginEdit' || o.op === 'commitEdit' || o.op === 'cancelEdit')) editTurn.current += 1;
+      const turn = editTurn.current;
       // Record Actions: what this does, as script lines, against the selection it acts on.
       if (recordingRef.current) recordingRef.current.push(...recordLines(ops, modelRef.current));
       try {
         const next = await shell.doc.apply({ id: doc.id, ops });
         setDoc(next);
         if (next.patch) setModel((m) => (m ? withSelection(m, next.patch) : m));
-        else setModel(next.model);
+        else if (turn === editTurn.current) setModel(next.model);
+        else setModel((m) => ({ ...next.model, editing: m?.editing ?? null }));
         return next;
       } catch (err) {
         // A cell in an edit range with a password: Excel's Unlock Range
@@ -950,14 +961,20 @@ export default function Sheets({ app, shell, boot }) {
     return next;
   }, [toast]);
 
+  /** The editor goes at once, not when the engine has answered: what is typed next is for the next cell. */
+  const closeEditor = useCallback(() => {
+    putDraft(null);
+    startingRef.current = false;
+    setModel((m) => (m?.editing ? { ...m, editing: null } : m));
+  }, [putDraft]);
+
   const commitDraft = useCallback(
     (move = 'down') => {
       const text = draftRef.current ?? '';
-      putDraft(null);
-      startingRef.current = false;
+      closeEditor();
       return dispatch({ op: 'updateDraft', text }, { op: 'commitEdit', move }).then(sayRefusal);
     },
-    [dispatch, putDraft, sayRefusal]
+    [dispatch, closeEditor, sayRefusal]
   );
 
   /** The rich cell editor's words handed to the engine, their runs with them, then a move as a spreadsheet makes. Once. */
@@ -971,11 +988,10 @@ export default function Sheets({ app, shell, boot }) {
         return r;
       });
       const text = runs.map((r) => r.text).join('');
-      putDraft(null);
-      startingRef.current = false;
+      closeEditor();
       return dispatch({ op: 'updateDraft', text }, { op: 'commitEdit', move, runs }).then(sayRefusal);
     },
-    [dispatch, putDraft, sayRefusal]
+    [dispatch, closeEditor, sayRefusal]
   );
 
   /** The ribbon's font buttons while a cell is typed in: to the words chosen there, when some are. */
@@ -1299,6 +1315,20 @@ export default function Sheets({ app, shell, boot }) {
         return;
       }
 
+      // The edit is on its way and its editor not drawn yet: these keys are
+      // the entry's, as they are once it is. Enter moved the selection from
+      // under the entry, and Backspace cleared the cell.
+      if (startingRef.current && draftRef.current != null && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const ends = { Enter: e.shiftKey ? 'up' : 'down', Tab: e.shiftKey ? 'left' : 'right' }[e.key];
+        if (ends || e.key === 'Escape' || e.key === 'Backspace') {
+          e.preventDefault();
+          if (ends) await commitDraft(ends);
+          else if (e.key === 'Backspace') putDraft((d) => (d ?? '').slice(0, -1));
+          else { closeEditor(); await dispatch({ op: 'cancelEdit' }); }
+          return;
+        }
+      }
+
       // A picked drawing takes Delete and Escape before the cells do.
       if (picked.length) {
         if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -1421,10 +1451,13 @@ export default function Sheets({ app, shell, boot }) {
         // Begun by typing: Excel's Enter mode, in which the arrows point.
         typedRef.current = true;
         putDraft(e.key);
-        await dispatch({ op: 'beginEdit', replace: true, initial: e.key });
+        const turn = editTurn.current + 1;
+        const begun = await dispatch({ op: 'beginEdit', replace: true, initial: e.key });
+        // Refused, on a protected sheet above all: the next key starts afresh.
+        if (!begun && editTurn.current === turn) closeEditor();
       }
     },
-    [model, editing, dispatch, picked]
+    [model, editing, dispatch, picked, commitDraft, closeEditor]
   );
 
   /**
