@@ -564,6 +564,8 @@ describe('the online server', { concurrency: 4 }, () => {
     await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'First words. ' }] });
     const at1 = await win.ok('doc.save', { id: doc.id, path: `/new/${folder.id}/Reply.docx` });
     await win.ok('app.addRecent', { path: at1.path, app: 'word' });
+    // What is not the person's file, as after a share has ended, is not noted and is not an error either.
+    assert.equal(await win.ok('app.addRecent', { path: `/f/${folder.id}/Letters.docx`, app: 'word' }), true);
     const inside = await list(at, `?folder=${folder.id}`);
     assert.deepEqual([names(inside), inside.path.map((p) => p.name).at(-1), inside.path.length], [['Reply.docx'], 'Letters', 2]);
     const file = inside.nodes[0];

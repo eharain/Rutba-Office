@@ -461,3 +461,12 @@ test('the people and the steps of their database', async () => {
   copy.close();
   assert.ok(secret);
 });
+
+test('the secret part of an invitation is not logged when something goes wrong with it', async () => {
+  const s = await site({ people: { who: 'invited' } });
+  const { secret } = s.signIn.people.invite({ label: 'Anna', until: Date.now() + 60_000 });
+  s.signIn.people.good = () => { throw new Error('the list cannot be read'); };
+  assert.equal((await s.browser().ask(`/auth/invite/${secret}`)).status, 500);
+  assert.ok(s.logged.some((l) => l.includes('the list cannot be read')));
+  assert.ok(!s.logged.some((l) => l.includes(secret.slice(0, 12))), s.logged.join('\n'));
+});

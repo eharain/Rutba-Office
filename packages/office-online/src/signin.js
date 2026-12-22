@@ -337,7 +337,8 @@ export async function openIdSignIn({
       else if (what === 'GET /auth/logout-frame') await framed(res, asked);
       else show(res, 404, { title: 'Not found', message: 'There is nothing at this address.', links: [{ href: `${home}/`, text: 'Your files' }] });
     } catch (err) {
-      log(`${what.slice(0, 60)}: ${err?.stack || err}`);
+      // The secret part of an invitation is in nobody's log.
+      log(`${what.replace(/(\/invite\/).*/, '$1...').slice(0, 60)}: ${err?.stack || err}`);
       show(res, 500, { title: 'That did not work', message: 'Something went wrong here. Try again.', links: [{ href: signInAgain(), text: 'Sign in' }] });
     }
     return true;

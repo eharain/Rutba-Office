@@ -26,7 +26,7 @@ export const when = (at) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 };
 
-export const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
+export const size = (n) => (n >= 1073741824 ? `${Number((n / 1073741824).toFixed(1))} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
 
 /**
  * A dialog over the page: `body(done)` makes what is in it, `done(answer)`

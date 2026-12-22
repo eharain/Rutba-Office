@@ -209,8 +209,9 @@ export const calls = {
       // The desktop's windows note whatever they open. Only a stored file can be opened again.
       if (typeof token !== 'string' || !token.startsWith('/f/')) return true;
       const said = readToken(token, ['f']);
-      const file = await fileOf(desk, said.id);
-      await desk.addRecent(file, Object.hasOwn(APPS, app || '') ? app : appForName(file.name));
+      // A recovered copy is of a file that may be the person's no longer. There is nothing to note then, and nothing is wrong.
+      const file = await fileOf(desk, said.id).catch((err) => { if (err?.code === 'not-found') return null; throw err; });
+      if (file) await desk.addRecent(file, Object.hasOwn(APPS, app || '') ? app : appForName(file.name));
       return true;
     },
     removeRecent: async (at, { path: token }) => {
