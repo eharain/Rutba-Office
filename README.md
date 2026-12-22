@@ -157,9 +157,11 @@ packages/
   calendar         iCalendar read and written, recurrence, time zones
   contacts         vCard and CSV address books, read and written
   office-shell     the platform contract, and its Electron backend
+  office-online    the same contract over HTTP, for a browser: server, limits, browser side
   office-ui        the design system every app renders with
 
 apps/desktop       the application: main process, renderer, fifteen apps
+apps/online        the development server for a browser: Documents and Worksheets
 tools/             probes for looking inside real files during development
 tests/             the engine suite
 ```
