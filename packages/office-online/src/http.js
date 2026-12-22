@@ -445,11 +445,19 @@ export function httpFor(office) {
     const win = windowIn(desk, req);
     const { turn, heard } = turnOf(req);
     win.turns.heard(heard);
+    /** The answer or the refusal, with the calls finished before it, which the page hands on first. */
+    const answered = async (answer) => {
+      const [said] = await Promise.allSettled([answer]);
+      const after = win.turns.after(turn);
+      if (after.length && !res.headersSent) res.setHeader('x-office-after', after.join(' '));
+      if (said.status === 'rejected') throw said.reason;
+      return send(res, 200, { 'content-type': PARCEL }, said.value);
+    };
     // The page asks again when it never got the answer. It is given the first one: nothing is done twice.
     const done = win.turns.answerTo(turn);
     if (done) {
       req.resume();
-      return send(res, 200, { 'content-type': PARCEL }, await done);
+      return answered(done);
     }
     let run;
     try {
@@ -465,7 +473,7 @@ export function httpFor(office) {
       if (req.destroyed && !req.complete) throw err;
       run = () => Promise.reject(err);
     }
-    return send(res, 200, { 'content-type': PARCEL }, await win.turns.take(turn, run));
+    return answered(win.turns.take(turn, run));
   };
 
   const answer = async (req, res, at, query) => {

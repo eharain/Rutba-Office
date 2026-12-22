@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Turns, turnOf } from '../packages/office-online/src/turns.js';
+import { Line } from '../packages/office-online/browser/line.js';
+import { pack } from '../packages/office-online/src/wire.js';
 
 const code = (c) => (err) => err.code === c;
 
@@ -47,4 +49,45 @@ test('the header a page numbers its calls with', () => {
   assert.deepEqual(at(undefined), { turn: null, heard: 0 });
   assert.deepEqual(at('12 heard 9'), { turn: 12, heard: 9 });
   for (const bad of ['', '0 heard 0', '-1 heard 0', '1', '1 heard x', '1e9 heard 1']) assert.throws(() => at(bad), code('bad-request'));
+});
+
+test('each answer names the calls that were finished before it, a refusal as well', async () => {
+  const turns = new Turns();
+  let finish;
+  const slow = new Promise((resolve) => { finish = resolve; });
+  const first = turns.take(1, () => slow);
+  await turns.take(2, async () => 'b');
+  await assert.rejects(turns.take(3, () => { throw new Error('no'); }));
+  finish('a');
+  await first;
+  assert.deepEqual([turns.after(2), turns.after(3), turns.after(1)], [[], [2], [2, 3]]);
+  turns.heard(3);
+  await turns.take(4, async () => 'd');
+  assert.deepEqual(turns.after(4), []);
+  assert.equal(turns.before.size, 1);
+});
+
+test('the page hands answers on in the order the work was finished, whichever comes first', async (t) => {
+  const waiting = [];
+  t.mock.method(globalThis, 'fetch', (at, { headers }) => new Promise((resolve) => { waiting.push({ turn: parseInt(headers['X-Office-Turn'], 10), resolve }); }));
+  const line = new Line({ id: 'w', limits: { call: 1e6 }, said() {}, state() {} });
+  const got = [];
+  const calls = ['a', 'b', 'c', 'd'].map((name) => line.call('doc', name, {}).then((v) => got.push(v), (err) => got.push(err.code)));
+  const say = (turn, after, answer) => waiting.find((w) => w.turn === turn).resolve(answer
+    ? new Response(pack(answer), { headers: { 'x-office-after': after } })
+    : Response.json({ error: { code: 'forbidden', message: 'No.' } }, { status: 403, headers: { 'x-office-after': after } }));
+  const settle = () => new Promise((r) => { setTimeout(r, 20); });
+  // The third was finished after the second and the first; the fourth, a refusal, after the second only.
+  say(3, '2 4 1', 'third');
+  say(4, '2');
+  await settle();
+  assert.deepEqual([got, line.heard], [[], 0]);
+  say(2, '', 'second');
+  await settle();
+  assert.deepEqual(got, ['second', 'forbidden']);
+  say(1, '2 4', 'first');
+  await Promise.all(calls);
+  assert.deepEqual([got, line.heard], [['second', 'forbidden', 'first', 'third'], 4]);
+  await settle();
+  assert.equal(line.out.size, 0);
 });

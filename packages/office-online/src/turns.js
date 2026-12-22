@@ -6,6 +6,10 @@
 // numbers its calls: each starts after the one before it has started, and one
 // asked again gets the answer it had. A call without a number is done as it
 // comes.
+//
+// Answers can overtake each other too, and an older picture of a document put
+// up after a newer one hides the letters typed last. So each answer says which
+// calls were finished before it, and the page hands them on in that order.
 
 import { refuse } from './errors.js';
 
@@ -26,12 +30,23 @@ export class Turns {
     this.waitMs = waitMs;
     this.next = 1;
     this.done = new Map(); // turn -> the promise of its answer
+    this.before = new Map(); // turn -> the turns finished before it whose answers the page had not said it has
     this.early = new Map(); // turn -> what to run when it comes up
   }
 
   /** The page has every answer up to this one: they need not be kept. */
   heard(turn) {
-    for (const n of this.done.keys()) if (n <= turn) this.done.delete(n);
+    for (const n of this.done.keys()) if (n <= turn) this.#forget(n);
+  }
+
+  #forget(turn) {
+    this.done.delete(turn);
+    this.before.delete(turn);
+  }
+
+  /** What a finished call's answer has to wait for in the page. */
+  after(turn) {
+    return this.before.get(turn) || [];
   }
 
   answerTo(turn) {
@@ -60,10 +75,10 @@ export class Turns {
     const already = this.answerTo(turn);
     if (already) return already;
     // The run begins before the next in line is let go, so the order holds.
-    const answer = Promise.resolve().then(run);
+    const answer = Promise.resolve().then(run).finally(() => { if (this.done.has(turn)) this.before.set(turn, [...this.before.keys()]); });
     answer.catch(() => {});
     this.done.set(turn, answer);
-    if (this.done.size > KEPT_MOST) this.done.delete(this.done.keys().next().value);
+    if (this.done.size > KEPT_MOST) this.#forget(this.done.keys().next().value);
     this.next = turn + 1;
     const after = this.early.get(this.next);
     this.early.delete(this.next);

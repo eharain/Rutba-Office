@@ -5,6 +5,9 @@
 // same number until it is answered, and the server gives the answer it had if
 // the work was already done (src/turns.js). Only a window the server no longer
 // knows ends the waiting.
+//
+// Answers are handed on in the order the server finished the calls. Each has a
+// connection of its own and can come after a later one.
 
 import { PARCEL, pack, unpack } from '../src/wire.js';
 
@@ -31,10 +34,13 @@ const wait = (ms) => new Promise((resolve) => {
   window.addEventListener('online', go);
 });
 
+/** The calls the server finished before the one this answers. */
+const afterOf = (res) => (res.headers.get('x-office-after') || '').split(' ').filter(Boolean).map(Number);
+
 /** What a refused request says, or a plain line when something between here and the server answered instead. */
 async function refusal(res) {
   const said = await res.json().catch(() => null);
-  if (said?.error?.message) return new LineError(said.error.code, said.error.message);
+  if (said?.error?.message) return Object.assign(new LineError(said.error.code, said.error.message), { after: afterOf(res) });
   return new LineError([502, 503, 504].includes(res.status) ? 'away' : 'failed', 'The server did not answer as it should.');
 }
 
@@ -68,6 +74,8 @@ export class Line {
     this.turn = 0;
     this.heard = 0;
     this.answered = new Set();
+    /** The calls whose answers have not been handed on: turn -> a promise that it has been. */
+    this.out = new Map();
     this.lost = false;
     this.gone = null;
     this.reader = null;
@@ -101,17 +109,34 @@ export class Line {
     while (this.answered.delete(this.heard + 1)) this.heard += 1;
   }
 
+  /** Until the answers to these have been handed on, and what waited for them has gone on with them. */
+  #handedOn(turns) {
+    return Promise.all(turns.map((turn) => this.out.get(turn)));
+  }
+
   async call(group, name, payload) {
     const parcel = pack(payload ?? {});
     // Said before it takes a number, so nothing waits for a call that was never sent.
     if (parcel.length > this.limits.call) throw new LineError('too-large', `That is more than the ${Math.round(this.limits.call / 1048576)} MB that can be sent at once.`);
     if (this.gone) throw this.gone;
     const turn = ++this.turn;
+    let handOn;
+    this.out.set(turn, new Promise((resolve) => { handOn = resolve; }));
+    try {
+      return await this.#asked(turn, group, name, parcel);
+    } finally {
+      // After a turn of the page's own loop, so whoever asked has used this answer before the next is given.
+      setTimeout(() => { this.out.delete(turn); handOn(); });
+    }
+  }
+
+  async #asked(turn, group, name, parcel) {
     for (let tries = 0; ; tries += 1) {
       try {
         const res = await ask(`api/call/${group}/${name}`, { body: parcel, window: this.id, headers: { 'Content-Type': PARCEL, 'X-Office-Turn': `${turn} heard ${this.heard}` } });
         const bytes = await res.arrayBuffer().catch(() => { throw new LineError('away', 'The server cannot be reached.'); });
         this.#up();
+        await this.#handedOn(afterOf(res));
         this.#answer(turn);
         return unpack(new Uint8Array(bytes));
       } catch (err) {
@@ -120,6 +145,7 @@ export class Line {
         const waits = err.code === 'away' || err.code === 'sign-in';
         if (waits) this.#down(err);
         if (!waits && err.code !== 'early') {
+          await this.#handedOn(err.after || []);
           this.#answer(turn);
           throw err;
         }

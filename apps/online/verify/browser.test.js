@@ -78,7 +78,7 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
   before(async () => {
     fs.writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC', 'base64'));
     [browser, main] = await Promise.all([hiddenBrowser(exe), serve('main', {
-      'letter.docx': 'docx/letter.docx', 'typing.docx': 'docx/letter.docx', 'line.docx': 'docx/letter.docx', 'pictures.docx': 'docx/letter.docx',
+      'letter.docx': 'docx/letter.docx', 'typing.docx': 'docx/letter.docx', 'late.docx': 'docx/letter.docx', 'line.docx': 'docx/letter.docx', 'pictures.docx': 'docx/letter.docx',
       'found.docx': 'docx/letter.docx', 'budget.xlsx': 'xlsx/budget.xlsx', 'cells.xlsx': 'xlsx/budget.xlsx', 'found.xlsx': 'xlsx/budget.xlsx',
     })]);
   });
@@ -155,6 +155,23 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     await page.until("document.body.innerText.includes('Bo Lindqvist, one two three')");
     await page.until(`!${BARS}.includes('No connection')`);
     quiet(page, /ERR_INTERNET_DISCONNECTED/);
+    await page.close();
+  });
+
+  test('an answer that comes late does not put older words over newer ones', async () => {
+    // Each call has a connection of its own, so the answer to one letter can come after the answer to the next.
+    const held = (word) => `(() => { const real = window.fetch; let n = 0; window.fetch = async (at, how) => { const res = await real(at, how); if (String(at).includes('${word}') && (n += 1) === 2) await new Promise((r) => { setTimeout(r, 1500); }); return res; }; })()`;
+    const page = await openFile(main, 'late.docx', 'Bo Lindqvist');
+    await page.click(paragraph('Bo Lindqvist'));
+    await page.key('End');
+    await page.eval(held('doc/apply'));
+    for (const letter of ', one') await page.type(letter);
+    await page.until("document.body.innerText.includes('Bo Lindqvist, one')");
+    await new Promise((r) => { setTimeout(r, 2500); });
+    assert.ok(await page.eval("document.body.innerText.includes('Bo Lindqvist, one')"), 'the letters typed last are no longer shown');
+    await page.type('!');
+    await page.until("document.body.innerText.includes('Bo Lindqvist, one!')");
+    quiet(page);
     await page.close();
   });
 

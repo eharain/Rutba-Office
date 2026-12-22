@@ -169,6 +169,11 @@ that a call sent again after a dropped connection is not done twice and two call
 are never done in the wrong order. A call that overtakes another is answered 425
 (`early`) and the page sends it again.
 
+Answers can overtake each other as well. An answer that changes a document carries
+the document as it was then, so an older one shown after a newer one would hide the
+letters typed last. Each answer therefore names the calls the server finished before
+it (`X-Office-After`), and the page hands answers on in that order.
+
 ### Recovery
 
 Every 30 seconds, and when a window's stream drops, each changed document is
