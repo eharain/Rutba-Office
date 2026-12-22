@@ -27,6 +27,7 @@
     "test:perf":"node tools/run-temp.js node --test --test-concurrency=1 \"tests/*.perf.js\"",
     "gate": "node tools/run-temp.js node tools/gate.js",
     "gate:groups": "node tools/gate-groups.js",
+    "online": "npm run build:renderer --workspace=@rutba/office-desktop && npm run build --workspace=@rutba/office-online-server && node apps/online/index.js",
     "smoke":"npm run smoke --workspace=@rutba/office-desktop",
     "icon": "npm run icon --workspace=@rutba/office-desktop",
     "icons": "npm run icons --workspace=@rutba/office-desktop",

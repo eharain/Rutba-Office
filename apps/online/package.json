@@ -1,0 +1,20 @@
+{
+  "name": "@rutba/office-online-server",
+  "version": "1.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "description": "Runs the online version of Rutba Office: Documents and Worksheets in a browser tab, served from this computer.",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "build": "node build/bundle.js",
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@rutba/office-online": "*",
+    "@rutba/office-ui": "*"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
