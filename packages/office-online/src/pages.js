@@ -33,6 +33,8 @@ export const printCsp = (nonce) => `default-src 'none'; style-src 'unsafe-inline
 
 const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+const ICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2b5fd9"/><path d="M9 7h10l5 5v13H9z" fill="#fff"/><path d="M12 15h9M12 19h9" stroke="#2b5fd9" stroke-width="2"/></svg>')}`;
+
 const page = ({ title, head = '', body }) => `<!doctype html>
 <html lang="en">
 <head>
@@ -40,6 +42,7 @@ const page = ({ title, head = '', body }) => `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>${escape(title)}</title>
+<link rel="icon" href="${ICON}">
 ${head}
 </head>
 <body>

@@ -184,6 +184,7 @@ export function httpFor(office) {
   /** `?once=1` is for a page that asks now and then: what is waiting for it, and no more. */
   const events = (req, res, desk, query) => {
     const win = windowIn(desk, req);
+    const asks = query.get('once') === '1';
     res.writeHead(200, { 'content-type': LINES, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-accel-buffering': 'no' });
     const line = (m) => {
       if (res.destroyed) return;
@@ -195,11 +196,11 @@ export function httpFor(office) {
     const stream = { send: line, end: () => res.end() };
     res.on('close', () => {
       clearInterval(beat);
-      desk.unheard(win, stream);
+      desk.unheard(win, stream, { asks });
     });
     line({ event: 'online:ready' });
     desk.listen(win, stream);
-    if (query.get('once') === '1') res.end();
+    if (asks) res.end();
   };
 
   const row = (file) => ({ path: fileToken(file.id, file.name), app: appForName(file.name), name: file.name, size: file.size, modified: file.modified, readOnly: Boolean(file.readOnly) });
@@ -253,6 +254,11 @@ export function httpFor(office) {
     },
     '/api/window/close': async (req, res, desk) => {
       await desk.shut(windowIn(desk, req));
+      json(res, {});
+    },
+    '/api/discard': async (req, res, desk) => {
+      const { file } = await jsonOf(req);
+      await calls.doc.discardRecovery({ desk }, { file });
       json(res, {});
     },
     '/api/upload': async (req, res, desk, query) => {

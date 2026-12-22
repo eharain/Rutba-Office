@@ -119,7 +119,7 @@ export const TABLE = {
 };
 
 /** The events a window online may hear. */
-export const HEARD = ['win:state', 'app:command', 'app:open-file', 'theme:changed'];
+export const HEARD = ['win:state', 'app:command', 'theme:changed'];
 
 /** The row for a call, or null: looked up by own names only, so `constructor` is not a call. */
 export function rowFor(group, name) {

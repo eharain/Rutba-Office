@@ -208,11 +208,12 @@ export class Desk {
   }
 
   /** The page stopped listening: its unsaved work is copied at once, and the window waits a while for it. */
-  unheard(win, stream) {
+  unheard(win, stream, { asks = false } = {}) {
     if (win.stream !== stream) return;
     win.stream = null;
     win.goneAt = Date.now();
-    this.copyNow().catch(() => {});
+    // A page that only asks now and then is not one that was lost.
+    if (!asks) this.copyNow().catch(() => {});
   }
 
   tell(win, event, data) {
