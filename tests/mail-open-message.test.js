@@ -142,11 +142,14 @@ test('the form being written is left before the row opens, and the pending comma
 });
 
 test('Safety turned off is held against the message the pane shows, not the selection', () => {
-  assert.match(src, /const safety = !\(safetyOffFor && safetyOffFor === shownFor\);/);
-  // Stable, so the message's own right-click menu (set up once) turns it off for the message shown then.
-  assert.match(src, /const setSafety = useCallback\(\(on\) => setSafetyOffFor\(on \? null : shownForRef\.current\), \[\]\);/);
+  assert.match(src, /const safety = safetyChoice && safetyChoice\.key === shownFor \? !safetyChoice\.off : !insight\?\.safety\?\.off;/);
+  // Over refs, so the message's own right-click menu (set up once) turns it off for the message shown then.
+  const press = bodyOf('setSafety');
+  assert.match(press, /const where = shownAtRef\.current;/);
+  assert.match(press, /setSafetyChoice\(\{ key: rowKey\(where\), off: !on \}\);/);
+  assert.doesNotMatch(press, /selected/);
   assert.match(src, /onSafetyOff: \(\) => setSafety\(false\)/);
-  assert.match(src, /useEffect\(\(\) => \{ setSafetyOffFor\(\(off\) => \(off === shownFor \? off : null\)\); \}, \[shownFor\]\);/);
+  assert.match(src, /useEffect\(\(\) => \{ setSafetyChoice\(\(c\) => \(c && c\.key === shownFor \? c : null\)\); \}, \[shownFor\]\);/);
 });
 
 test('with the reading pane off, Reply and Forward wait for the message selected to load', () => {

@@ -39,6 +39,7 @@ export default function Reader({
   // The Safety switch (safety.js): on, copying and saving wait until it is turned off.
   safety = true,
   onSafety = null,
+  safetyNote = null,
   onSource = null,
   onPrint = null,
   onBlocked = null,
@@ -114,6 +115,12 @@ export default function Reader({
             <Icon name="spam" size={15} />
             <span>{message.junk?.reason ? t('mail.reader.message-junk-because', { reason: message.junk.reason }) : t('mail.message-junk')}</span>
             <Button label={t('mail.not-junk')} onClick={onNotJunk} />
+          </div>
+        ) : null}
+        {safetyNote ? (
+          <div className="ml-safety-note">
+            <Icon name="shield" size={15} />
+            <span>{safetyNote}</span>
           </div>
         ) : null}
         {inviteCard}

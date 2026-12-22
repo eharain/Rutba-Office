@@ -108,6 +108,8 @@ function MailWindow({ app, shell, opened = null }) {
   // and, once it is the one selected, what the ribbon and its keys act on (openMessage).
   const [shownAt, setShownAt] = useState(null);
   const shownFor = shownAt ? rowKey(shownAt) : null;
+  const shownAtRef = useRef(shownAt);
+  shownAtRef.current = shownAt;
   // Why the message selected could not be opened, said in the pane where it would have been.
   const [openError, setOpenError] = useState(null);
   // One's own certificates for signed and encrypted mail, and a count that
@@ -115,6 +117,8 @@ function MailWindow({ app, shell, opened = null }) {
   const [identities, setIdentities] = useState([]);
   const [smimeTick, setSmimeTick] = useState(0);
   const [insight, setInsight] = useState(null);
+  // A press of the Safety switch (safety.js), held against the message it was pressed on: { key, off }.
+  const [safetyChoice, setSafetyChoice] = useState(null);
   const [expanded, setExpanded] = useState(() => new Set());
   const lastClicked = useRef(null);
 
@@ -862,6 +866,24 @@ function MailWindow({ app, shell, opened = null }) {
     });
   }, []);
 
+  /** How the message the reading pane shows opens, asked again once something is called safe. */
+  const refreshSafety = useCallback(async () => {
+    const where = shownAtRef.current;
+    if (!where) return;
+    const next = await shell.mail.insight(where).catch(() => null);
+    if (!next || rowKey(where) !== shownForRef.current) return;
+    setSafetyChoice(null);
+    setInsight(next);
+  }, [shell]);
+  /** Called safe, its sender not: the person is told only this message is, and why. */
+  const sayOnlyThis = useCallback((held, sender) => {
+    const why = held === 'none' ? t('mail.only-message-marked-safe', { sender })
+      : held === 'failed' ? t('mail.only-message-marked', { sender })
+      : held === 'other' ? t('mail.only-message-marked-safe-mail', { sender })
+      : null;
+    if (why) toast(why, { ms: 8000 });
+  }, [toast]);
+
   const act = useCallback(
     async (what, extra, rows = null) => {
       // `rows`: the messages dragged onto a folder, whatever is selected.
@@ -886,7 +908,10 @@ function MailWindow({ app, shell, opened = null }) {
         } else if (what === 'junk') {
           await overRows(chosen, (g) => shell.mail.move({ ...g, to: foldersFor(g.accountId).find((f) => f.role === 'junk')?.path || 'Junk' }));
         } else if (what === 'notJunk') {
-          await overRows(chosen, (g) => shell.mail.notJunk(g));
+          let held = null;
+          await overRows(chosen, async (g) => { held = (await shell.mail.notJunk(g))?.held || held; });
+          sayOnlyThis(held, String(chosen[0].from?.address || ''));
+          await refreshSafety();
         } else if (what === 'block' || what === 'safe' || what === 'safeDomain') {
           // Block Sender, Never Block Sender, Never Block Sender's Domain: the
           // list changed, then the message put where the list now says.
@@ -903,7 +928,12 @@ function MailWindow({ app, shell, opened = null }) {
           for (const p of pairs.values()) await shell.mail.listSender({ ...p, list: what === 'block' ? 'blocked' : 'safe' });
           const inJunk = (r) => foldersFor(r.accountId).find((f) => f.path === r.folder)?.role === 'junk' || (unified && role === 'junk');
           if (what === 'block') await overRows(chosen.filter((r) => !inJunk(r)), (g) => shell.mail.move({ ...g, to: foldersFor(g.accountId).find((f) => f.role === 'junk')?.path || 'Junk' }));
-          else await overRows(chosen.filter(inJunk), (g) => shell.mail.notJunk(g));
+          else {
+            // The messages themselves are safe too; the sender is on the list already, or the domain is.
+            await overRows(chosen, (g) => shell.mail.markSafe({ ...g, sender: false }));
+            await overRows(chosen.filter(inJunk), (g) => shell.mail.notJunk({ ...g, mark: false }));
+          }
+          await refreshSafety();
           toast(
             entries.length === 1
               ? what === 'block' ? t('mail.sender-added-blocked', { sender: entries[0] }) : t('mail.sender-added-safe', { sender: entries[0] })
@@ -925,7 +955,8 @@ function MailWindow({ app, shell, opened = null }) {
           });
           if (!added.size) { toast(refused || t('mail.nothing-to-keep'), { tone: 'bad' }); return; }
           const inJunk = (r) => foldersFor(r.accountId).find((f) => f.path === r.folder)?.role === 'junk' || (unified && role === 'junk');
-          await overRows(chosen.filter(inJunk), (g) => shell.mail.notJunk(g));
+          // The group is trusted, not whoever wrote to it: nothing is marked safe.
+          await overRows(chosen.filter(inJunk), (g) => shell.mail.notJunk({ ...g, mark: false }));
           toast(added.size === 1 ? t('mail.recipient-added-safe', { recipient: [...added][0] }) : tn(added.size, 'mail.count-group-added'), { tone: 'good' });
         } else if (what === 'move') {
           await overRows(chosen, (g) => shell.mail.move({ ...g, to: extra }));
@@ -969,7 +1000,7 @@ function MailWindow({ app, shell, opened = null }) {
         await refreshList().catch(() => {});
       }
     },
-    [alone, targets, overRows, foldersFor, unified, role, shell, refreshList, loadAccounts, toast, threads, allRowsIn, selected, markRows, dropRows]
+    [alone, targets, overRows, foldersFor, unified, role, shell, refreshList, loadAccounts, toast, threads, allRowsIn, selected, markRows, dropRows, refreshSafety, sayOnlyThis]
   );
 
   /**
@@ -2192,21 +2223,51 @@ function MailWindow({ app, shell, opened = null }) {
   }, [shell, toast, writeToLink]);
   useEffect(() => shell.on('win:link', ({ url } = {}) => followLink(url)), [shell, followLink]);
 
-  // Safety (safety.js): on for every message as it opens. Turned off, it is off for the message the
-  // reading pane shows, held against that message: one clicked meanwhile arrives with Safety on.
-  const [safetyOffFor, setSafetyOffFor] = useState(null);
-  const safety = !(safetyOffFor && safetyOffFor === shownFor);
-  // Stable, over a ref: the message's own right-click menu keeps the one it was given when the window opened.
+  // Safety (safety.js): on for a message as it opens, unless the person has called it or its sender
+  // safe (main/mail-safe.js, which `insight` answers as `safety`). A press of the switch is held
+  // against the message the reading pane shows, and saved: one clicked meanwhile opens as its own.
+  const safety = safetyChoice && safetyChoice.key === shownFor ? !safetyChoice.off : !insight?.safety?.off;
+  // Stable, over refs: the message's own right-click menu keeps the one it was given when the window opened.
   const shownForRef = useRef(shownFor);
   shownForRef.current = shownFor;
-  const setSafety = useCallback((on) => setSafetyOffFor(on ? null : shownForRef.current), []);
-  const safetyRef = useRef(true);
-  safetyRef.current = safety;
-  useEffect(() => { setSafetyOffFor((off) => (off === shownFor ? off : null)); }, [shownFor]);
-  const safetyFirst = useCallback(() => toast(t('mail.safety-message-turn'), { ms: 4500 }), [toast]);
-  const [sourceView, setSourceView] = useState(null);
   const messageRef = useRef(null);
   messageRef.current = message;
+  const setSafety = useCallback(async (on) => {
+    const where = shownAtRef.current;
+    if (!where) return;
+    setSafetyChoice({ key: rowKey(where), off: !on });
+    const at = { accountId: where.accountId, folder: where.folder, ids: [where.id] };
+    const sender = String(messageRef.current?.from?.[0]?.address || '');
+    try {
+      if (!on) {
+        sayOnlyThis((await shell.mail.markSafe(at))?.held, sender);
+        return;
+      }
+      const { entry } = (await shell.mail.unmarkSafe(at)) || {};
+      if (!entry) return;
+      const { response } = await shell.dialog.message({
+        type: 'question',
+        message: t('mail.stop-trusting-entry', { entry }),
+        detail: t('mail.later-messages-entry', { entry }),
+        buttons: [t('mail.stop-trusting'), t('common.keep')],
+        cancelId: 1,
+      });
+      if (response === 0) await shell.mail.unlistSender({ accountId: where.accountId, entry });
+    } catch (err) {
+      toast(err.message, { tone: 'bad', ms: 6000 });
+    }
+  }, [shell, toast, sayOnlyThis]);
+  const safetyRef = useRef(true);
+  safetyRef.current = safety;
+  useEffect(() => { setSafetyChoice((c) => (c && c.key === shownFor ? c : null)); }, [shownFor]);
+  // A sender on the Safe list whom this message does not show to be the sender: why Safety stayed on.
+  const heldSender = safety && insight?.safety?.held ? { why: insight.safety.held, sender: insight.safety.sender } : null;
+  const safetyNote = !heldSender ? null
+    : heldSender.why === 'none' ? t('mail.sender-safe-sender', { sender: heldSender.sender })
+    : heldSender.why === 'failed' ? t('mail.sender-safe-sender-message', { sender: heldSender.sender })
+    : t('mail.sender-safe-sender-mail', { sender: heldSender.sender });
+  const safetyFirst = useCallback(() => toast(t('mail.safety-message-turn'), { ms: 4500 }), [toast]);
+  const [sourceView, setSourceView] = useState(null);
 
   // A right-click in the message: Mail's own menu, as Safety allows.
   useEffect(() => shell.on('win:frameMenu', (at = {}) => {
@@ -2364,6 +2425,7 @@ function MailWindow({ app, shell, opened = null }) {
       }}
       safety={safety}
       onSafety={setSafety}
+      safetyNote={safetyNote}
       onBlocked={safetyFirst}
       onClose={alone ? null : () => setSelected(null)}
       onSource={async () => {

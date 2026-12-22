@@ -4,11 +4,16 @@
 // safety button on top and let this copy and download happen when its
 // turned off").
 //
-// Safety is on for every message as it opens. While it is on, a link's
-// address and a picture cannot be copied, a picture cannot be saved, and an
+// Safety is on for a message as it opens. While it is on, a link's address
+// and a picture cannot be copied, a picture cannot be saved, and an
 // attachment cannot be saved or handed to another program; words chosen can
-// still be copied, and an attachment still opens in Office's own apps. Off
-// is for this message only: the next one opens with it on again.
+// still be copied, and an attachment still opens in Office's own apps.
+//
+// Turning it off (as Not junk and Never Block Sender do) marks the message
+// safe, and its sender: that message always opens with it off, and so do
+// later ones from the sender that the mail server's own checks show came
+// from them (main/mail-safe.js). Turning it on again forgets the message.
+// Pictures from the web are not fetched for a safe sender.
 
 import React, { useState } from 'react';
 import { Dialog, Button, Icon, Spinner, formatBytes, basename, t } from '@rutba/office-ui';
@@ -92,7 +97,7 @@ export function SafetySwitch({ on, onChange }) {
       aria-pressed={on}
       data-tip={on
         ? t('mail.safety.safety-links-pictures')
-        : t('mail.safety.safety-off-message')}
+        : t('mail.safety.safety-off-message-links')}
       onClick={() => onChange(!on)}
     >
       <Icon name={on ? 'shield' : 'unlock'} size={14} />
@@ -162,6 +167,7 @@ export const SAFETY_CSS = `
 :root[data-theme='dark'] .ml-safety.on { color: #7ee2ad; }
 :root[data-theme='dark'] .ml-safety.off { color: #ffc56b; }
 :root[data-theme='dark'] .ml-source-note.rebuilt { color: #ffc56b; }
+.ml-safety-note { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 7px 10px; border-radius: var(--r-2); background: var(--sunken); color: var(--ink-2); font-size: 12.5px; }
 .ml-source .rw-dialog-body { padding-top: 6px; }
 .ml-source-note { margin: 0 0 8px; font-size: 12.5px; color: var(--ink-2); }
 .ml-source-note.rebuilt { color: #a15c00; }
