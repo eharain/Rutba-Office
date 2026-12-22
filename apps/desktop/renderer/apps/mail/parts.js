@@ -10,6 +10,7 @@
 import { plainOf } from '@rutba/mailbox/reply';
 import { keepingTest } from './keep-shown.js';
 import { MAILTO_HOST } from './links.js';
+import { holdHiddenPictures } from './pictures.js';
 import { t } from '@rutba/office-ui/messages';
 import { parseColour, readableOn, inkOn, contrast, INK, AA } from '@rutba/office-ui/contrast';
 
@@ -26,9 +27,10 @@ export const unsafeDecrypted = (smime) => smime?.encrypted?.status === 'decrypte
 /**
  * Build the document shown in the sandboxed frame.
  *
- * Everything remote is stripped unless the reader asked for it; `cid:` images
- * are rewritten to the URLs the backend is holding for this message, so inline
- * pictures work with no network at all.
+ * Everything remote is stripped unless the reader asked for it (`remote`) or
+ * the message opens with Safety off (`safe`, which still holds back a hidden
+ * picture; pictures.js). `cid:` images are rewritten to the URLs the backend is
+ * holding for this message, so inline pictures work with no network at all.
  */
 const NOT_IN_A_DRAFT = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'FRAME', 'FRAMESET', 'OBJECT', 'EMBED', 'APPLET', 'LINK', 'META', 'BASE', 'FORM', 'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT', 'SVG', 'MATH', 'VIDEO', 'AUDIO', 'SOURCE', 'TEMPLATE', 'NOSCRIPT', 'TITLE']);
 const FINE_LINK = /^\s*(https?:|mailto:|#)/i;
@@ -99,7 +101,8 @@ export async function pictureInline(html, attachment, fetchHeld) {
   }
 }
 
-export function bodyDocument(message, { remote = false, dark = false, plain = false } = {}) {
+export function bodyDocument(message, { remote = false, safe = false, dark = false, plain = false } = {}) {
+  const fetches = remote || safe;
   const escape = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   let html = plain ? '' : message.html || '';
 
@@ -113,7 +116,7 @@ export function bodyDocument(message, { remote = false, dark = false, plain = fa
     html = html.split(`cid:${cid}`).join(url);
   }
 
-  if (!remote) {
+  if (!fetches) {
     html = html.replace(/(<img\b[^<>]*?\bsrc=)(["'])(https?:[^"']*)\2/gi, `$1$2$2 data-${BLOCKED_NOTE}=$2$3$2`);
   }
 
@@ -130,11 +133,11 @@ export function bodyDocument(message, { remote = false, dark = false, plain = fa
   // (links.js MAILTO_HOST), which Mail turns back into a new message.
   html = html.replace(/(<a\b[^<>]*?\bhref\s*=\s*)(["'])mailto:([^"']*)\2/gi, (m, a, q, rest) => `${a}${q}${MAILTO_HOST}${rest}${q}`);
 
-  const csp = remote
-    ? "default-src 'none'; img-src https: data: rutba://blob blob:; style-src 'unsafe-inline'; font-src data:"
+  const csp = fetches
+    ? "default-src 'none'; img-src http: https: data: rutba://blob blob:; style-src 'unsafe-inline'; font-src data:"
     : "default-src 'none'; img-src data: rutba://blob blob:; style-src 'unsafe-inline'; font-src data:";
 
-  return `<!doctype html><html><head><meta charset="utf-8">
+  const page = `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <base target="_blank">
 <style>
@@ -151,6 +154,8 @@ export function bodyDocument(message, { remote = false, dark = false, plain = fa
   a { color: ${dark ? '#7fb0ff' : '#1a56c4'}; }
   table { max-width: 100%; }
 </style></head><body>${html}</body></html>`;
+  // Over the whole page, so a tag the message leaves open is read as the frame reads it.
+  return safe && !remote ? holdHiddenPictures(page) : page;
 }
 
 /** The reading frame's own colours at night: its paper, and its light-theme inks for a box the sender filled light. */

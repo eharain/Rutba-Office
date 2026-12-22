@@ -32,10 +32,13 @@ let blobSeq = 0;
  * thread) comes with its own `id`, minted there, and the `owner` its
  * request named, since no request is being answered here when it arrives.
  *
- * @param {{ group?: string, generation?: string, id?: string, owner?: number|null }} [options]
+ * A `policy` is the content security policy the blob is served with, for a
+ * page a frame loads that must not take the window's own.
+ *
+ * @param {{ group?: string, generation?: string, id?: string, owner?: number|null, policy?: string }} [options]
  * @returns {{ id: string, size: number }}
  */
-export function hold(bytes, type = 'application/octet-stream', name = '', { group = null, generation = null, id: given = null, owner: named } = {}) {
+export function hold(bytes, type = 'application/octet-stream', name = '', { group = null, generation = null, id: given = null, owner: named, policy = null } = {}) {
   const owner = named !== undefined ? named : blobOwner.getStore() ?? null;
   if (group) {
     for (const [id, b] of blobs) if (b.owner === owner && b.group === group && b.generation !== generation) blobs.delete(id);
@@ -44,7 +47,7 @@ export function hold(bytes, type = 'application/octet-stream', name = '', { grou
   // Bytes already in memory are kept as they are, not copied: a deck's
   // pictures were each held twice, once by the deck and once here.
   const buf = Buffer.isBuffer(bytes) ? bytes : bytes instanceof Uint8Array ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.from(bytes);
-  blobs.set(id, { bytes: buf, type, name, owner, group, generation });
+  blobs.set(id, { bytes: buf, type, name, owner, group, generation, policy });
   return { id, size: buf.length };
 }
 

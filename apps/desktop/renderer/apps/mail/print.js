@@ -4,7 +4,8 @@
 // what is attached, and the body. The same rules hold as on the screen:
 //
 // - a message shown as plain text prints as plain text;
-// - remote pictures print only when the reader has let them be shown, and
+// - remote pictures print only when the pane shows them ("show" pressed, or
+//   the message opens with Safety off, when a hidden one stays held), and
 //   the page's policy fetches nothing else either way (print-page.js); when
 //   shown, each is fetched once for the print (webPictures) and the page draws
 //   the held copy, so counting, page one and the print are one open each, not
@@ -23,15 +24,16 @@
 import { t, tn, numberTag } from '@rutba/office-ui/messages';
 import { pageHtml, esc, sizeWords } from '../../print-page.js';
 import { BLOCKED_NOTE, stripTags, unsafeDecrypted } from './parts.js';
+import { holdHiddenPictures } from './pictures.js';
 
 /**
- * How a message is shown, as the reading pane shows it: the pane's remote and plain, and a message
+ * How a message is shown, as the reading pane shows it: the pane's remote, safe and plain, and a message
  * decrypted but not signed by anyone known as plain text with nothing fetched, whichever message of a
- * conversation it is (R3).
+ * conversation it is (R3). `remote` here is whether any picture is fetched; `safe`, that hidden ones are not.
  */
-const shownAs = (message, { remote = false, plain = false }) => {
+const shownAs = (message, { remote = false, safe = false, plain = false }) => {
   const guarded = unsafeDecrypted(message?.smime);
-  return { remote: Boolean(remote) && !guarded, plain: Boolean(plain) || guarded };
+  return { remote: Boolean(remote || safe) && !guarded, safe: Boolean(safe) && !remote && !guarded, plain: Boolean(plain) || guarded };
 };
 
 const person = (p) => (p?.name && p?.address ? `${p.name} <${p.address}>` : p?.name || p?.address || '');
@@ -54,19 +56,20 @@ const blockedOf = (html) => html.split(`data-${BLOCKED_NOTE}=`).length - 1;
 const unescapeAmp = (url) => url.replace(/&amp;/g, '&');
 
 /** The web addresses of the pictures a message's body draws: what Mail fetches once for its print. */
-export function remotePictureUrls(message) {
+export function remotePictureUrls(message, { safe = false } = {}) {
   const out = new Set();
-  for (const m of String(message?.html || '').matchAll(REMOTE_IMG)) if (/^https:/i.test(m[3])) out.add(unescapeAmp(m[3]));
+  const html = safe ? holdHiddenPictures(message?.html) : String(message?.html || '');
+  for (const m of html.matchAll(REMOTE_IMG)) if (/^https:/i.test(m[3])) out.add(unescapeAmp(m[3]));
   return [...out];
 }
 
 /**
  * The body as it prints: the sender's HTML with its inline pictures drawn
  * from where the main process holds them, remote pictures left out unless
- * shown, and links as words unless `links`. A closing template tag in the
+ * shown (a hidden one even then when `safe`), and links as words unless `links`. A closing template tag in the
  * message is written as text, so nothing in it leaves the tree it is drawn in.
  */
-export function messagePrintBody(message, { remote = false, plain = false, links = false, held = null } = {}) {
+export function messagePrintBody(message, { remote = false, safe = false, plain = false, links = false, held = null } = {}) {
   let html = plain ? '' : String(message?.html || '');
   if (!html) {
     const text = message?.text || (plain ? stripTags(message?.html || '') : '');
@@ -76,7 +79,9 @@ export function messagePrintBody(message, { remote = false, plain = false, links
   // a reference, so the words read the same and the main process finds no file named in the page.
   html = html.replace(/rutba:\/\//gi, 'rutba:&#47;/');
   for (const [cid, url] of Object.entries(message.inlineUrls || {})) html = html.split(`cid:${cid}`).join(url);
-  if (!remote) html = html.replace(REMOTE_IMG, `$1$2$2 data-${BLOCKED_NOTE}=$2$3$2`);
+  // The closing tags the page puts after it, so a tag the message leaves open is read as it will be.
+  if (safe && !remote) html = holdHiddenPictures(`${html}</template></div>`).slice(0, -'</template></div>'.length);
+  if (!remote && !safe) html = html.replace(REMOTE_IMG, `$1$2$2 data-${BLOCKED_NOTE}=$2$3$2`);
   else if (held) {
     // Each picture from the web as the copy fetched once for this print; one that could not be fetched is left out.
     html = html.replace(REMOTE_IMG, (all, open, q, url) => {
@@ -116,8 +121,8 @@ const CSS = `
  * from the web are left out) and its body in a tree of its own. `remote`, `plain`, `links` and `held`
  * as messagePrintHtml takes them.
  */
-function messageSection(message, { remote: paneRemote = false, plain: panePlain = false, links = false, held = null, tag = numberTag(), heading = 'h1' } = {}) {
-  const { remote, plain } = shownAs(message, { remote: paneRemote, plain: panePlain });
+function messageSection(message, { remote: paneRemote = false, safe: paneSafe = false, plain: panePlain = false, links = false, held = null, tag = numberTag(), heading = 'h1' } = {}) {
+  const { remote, safe, plain } = shownAs(message, { remote: paneRemote, safe: paneSafe, plain: panePlain });
   const subject = message?.subject || t('mail.no-subject');
   const attachments = (message?.attachments || []).filter((a) => !a.inline);
   const rows = [
@@ -128,7 +133,7 @@ function messageSection(message, { remote: paneRemote = false, plain: panePlain 
     [t('common.date'), sentWords(message?.date, tag)],
     [t('common.attachments'), attachments.map((a) => `${a.filename || t('common.file')} (${sizeWords(a.size)})`).join(', ')],
   ].filter(([, value]) => value);
-  const inner = messagePrintBody(message, { remote, plain, links, held });
+  const inner = messagePrintBody(message, { remote: remote && !safe, safe, plain, links, held });
   // Said on the paper, so a print with holes in it is not taken for the whole message.
   const blocked = blockedOf(inner);
   const note = !blocked ? '' : remote
@@ -144,15 +149,15 @@ ${note ? `<p class="note">${esc(note)}</p>` : ''}
 
 /**
  * The page for the open message. `options` are the print dialog's (paper,
- * orientation, margins); `remote`, `plain` and `links` are the reading
- * pane's own state (links: Safety is off); `held` the pictures from the web
+ * orientation, margins); `remote`, `safe`, `plain` and `links` are the reading
+ * pane's own state (safe: pictures shown with hidden ones held; links: Safety is off); `held` the pictures from the web
  * fetched once for this print (webPictures), by address.
  */
-export function messagePrintHtml(message, { options = {}, remote = false, plain = false, links = false, held = null, lang = 'en', dir = 'ltr', tag = numberTag() } = {}) {
+export function messagePrintHtml(message, { options = {}, remote = false, safe = false, plain = false, links = false, held = null, lang = 'en', dir = 'ltr', tag = numberTag() } = {}) {
   const subject = message?.subject || t('mail.no-subject');
-  const body = messageSection(message, { remote, plain, links, held, tag });
+  const body = messageSection(message, { remote, safe, plain, links, held, tag });
   // With the pictures held, the page reaches nothing on the web.
-  const shown = shownAs(message, { remote, plain });
+  const shown = shownAs(message, { remote, safe, plain });
   return pageHtml({ title: subject, options, css: CSS, body, remote: shown.remote && !shown.plain && !held, files: false, lang, dir });
 }
 
@@ -161,7 +166,7 @@ export function messagePrintHtml(message, { options = {}, remote = false, plain 
  * reading pane (`open`, its key) prints its pictures from the web as the pane shows them; the others print
  * none, since the pane has not been asked to show theirs, and their paper says so.
  */
-export function conversationPrintHtml(messages, { open = null, keyOf = (m) => m?.id, options = {}, remote = false, plain = false, links = false, held = null, lang = 'en', dir = 'ltr', tag = numberTag() } = {}) {
+export function conversationPrintHtml(messages, { open = null, keyOf = (m) => m?.id, options = {}, remote = false, safe = false, plain = false, links = false, held = null, lang = 'en', dir = 'ltr', tag = numberTag() } = {}) {
   const list = [...(messages || [])].filter(Boolean).sort((a, b) => (Date.parse(a.date) || 0) - (Date.parse(b.date) || 0));
   const first = list[0];
   const title = first?.subject || t('mail.no-subject');
@@ -169,9 +174,9 @@ export function conversationPrintHtml(messages, { open = null, keyOf = (m) => m?
   let reaches = false;
   const sections = list.map((m) => {
     const isOpen = keyOf(m) === open;
-    const shown = shownAs(m, { remote: isOpen && remote, plain });
+    const shown = shownAs(m, { remote: isOpen && remote, safe: isOpen && safe, plain });
     if (shown.remote && !shown.plain) reaches = true;
-    return `<section class="one">${messageSection(m, { remote: isOpen && remote, plain, links, held: isOpen ? held : null, tag, heading: 'h2' })}</section>`;
+    return `<section class="one">${messageSection(m, { remote: isOpen && remote, safe: isOpen && safe, plain, links, held: isOpen ? held : null, tag, heading: 'h2' })}</section>`;
   });
   const lead = `<p class="count">${esc(tn(list.length, 'mail.print.conversation-count'))}</p>`;
   return pageHtml({ title, options, css: CSS + CONVERSATION_CSS, body: `<h1>${esc(title)}</h1>${lead}${sections.join('')}`, remote: reaches && !held, files: false, lang, dir });

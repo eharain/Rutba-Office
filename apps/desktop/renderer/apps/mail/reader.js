@@ -1,8 +1,11 @@
 // The reading pane.
 //
-// The body is drawn in a frame with an empty sandbox attribute — no scripts, no
-// forms, no same-origin access, no navigation — under a policy that blocks every
-// remote fetch. That is where most clients stop. This one also says what it
+// The body is drawn in a sandboxed frame (no scripts, no forms, no same-origin
+// access, no navigation) under a policy that blocks every remote fetch until
+// the message opens with Safety off or "show" is pressed (pictures.js). The
+// frame is then given the message from an address of its own, with a rule of
+// its own for pictures: one written into the frame takes the window's rule,
+// which fetches nothing from the web. That is where most clients stop. This one also says what it
 // blocked and who it belonged to, because "images blocked" is a fact about the
 // software and "Mailchimp tried to record that you opened this" is a fact about
 // the message, and only the second one is worth a person's attention.
@@ -12,6 +15,7 @@ import { Button, Icon, Chip, formatWhen, formatBytes, t, tn } from '@rutba/offic
 import { bodyDocument, avatarFor, displayName } from './parts.js';
 import { SmimeStrip, unsafeDecrypted } from './smime.js';
 import { SafetySwitch } from './safety.js';
+import { HELD_MARK, pictureState } from './pictures.js';
 
 export default function Reader({
   message,
@@ -21,6 +25,8 @@ export default function Reader({
   dark,
   plain,
   onRemote,
+  // Holds a message's page at an address of its own, for its frame to load: (html) => Promise<{ url }>.
+  onFrame = null,
   onSaveAttachment,
   onOpenAttachment,
   onReply,
@@ -51,8 +57,22 @@ export default function Reader({
   const [showTrackers, setShowTrackers] = useState(false);
   // An encrypted message not signed by someone trusted is drawn as plain text, nothing fetched (EFAIL).
   const guarded = unsafeDecrypted(message.smime);
-  const doc = useMemo(() => bodyDocument(message, { remote: remote && !guarded, dark, plain: plain || guarded }), [message, remote, dark, plain, guarded]);
-  const blocked = !remote && /data-blocked-remote=/.test(doc);
+  const pictures = pictureState({ remote, safety, junk: inJunk || Boolean(insight?.junk), guarded });
+  const doc = useMemo(() => bodyDocument(message, { remote: pictures === 'all', safe: pictures === 'safe', dark, plain: plain || guarded }), [message, pictures, dark, plain, guarded]);
+  // What the frame is written with until the page is at its address, and if it cannot be: nothing from the web.
+  const quiet = useMemo(() => (pictures === 'none' ? doc : bodyDocument(message, { dark, plain: plain || guarded })), [doc, message, pictures, dark, plain, guarded]);
+  const [served, setServed] = useState(null);
+  useEffect(() => {
+    if (pictures === 'none' || !onFrame) return undefined;
+    let live = true;
+    Promise.resolve(onFrame(doc)).then((r) => { if (live && r?.url) setServed({ doc, url: r.url }); }, () => { /* the message stays readable, without its pictures */ });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, pictures]);
+  const url = pictures !== 'none' && served?.doc === doc ? served.url : null;
+  const blocked = pictures === 'none' && !remote && /data-blocked-remote=/.test(doc);
+  const held = pictures === 'safe' ? doc.split(` ${HELD_MARK}`).length - 1 : 0;
+  const loaded = remote || (pictures === 'safe' && /(\b(src|srcset|background)\s*=\s*["']?|url\(\s*["']?)\s*https?:/i.test(doc));
   const from = message.from?.[0];
   const avatar = avatarFor(from);
 
@@ -61,10 +81,11 @@ export default function Reader({
   // frame is simply given room and allowed to scroll itself.
   useEffect(() => {
     setHeight(600);
-    const el = frameRef.current;
-    if (!el?.parentElement) return undefined;
-    const ro = new ResizeObserver(() => setHeight(el.parentElement?.clientHeight || 600));
-    ro.observe(el.parentElement);
+    // The box, not the frame in it: the frame is replaced when its pictures are let through.
+    const box = frameRef.current?.parentElement;
+    if (!box) return undefined;
+    const ro = new ResizeObserver(() => setHeight(box.clientHeight || 600));
+    ro.observe(box);
     return () => ro.disconnect();
   }, [message]);
 
@@ -103,7 +124,7 @@ export default function Reader({
           </div>
           <span className="ml-date">{formatWhen(message.date, { long: true })}</span>
           {onSafety ? <SafetySwitch on={safety} onChange={onSafety} /> : null}
-          <Button icon="reply" title={t('common.reply')} onClick={onReply} />
+          <Button icon="reply" title={t('common.reply')} className="ml-reply" onClick={onReply} />
           <Button icon="replyAll" title={t('mail.reply-all')} onClick={onReplyAll} />
           <Button icon="forward" title={t('common.forward')} onClick={onForward} />
           {onPrint ? <Button icon="print" title={t('common.print-2')} className="ml-print-btn" onClick={onPrint} /> : null}
@@ -165,17 +186,17 @@ export default function Reader({
           when there is something to say about it.
         */}
         <div className="ml-strip">
-          {blocked ? (
+          {blocked || held ? (
             <button type="button" className="ml-badge act warn" onClick={onRemote}>
               <Icon name="shield" size={13} />
               <span>
-                {trackers?.watching
-                  ? tn(trackers.watching, 'mail.reader.count-tracker-blocked')
+                {held || trackers?.watching
+                  ? tn(held || trackers.watching, 'mail.reader.count-tracker-blocked')
                   : t('mail.reader.remote-images')}
               </span>
               <span style={{ opacity: 0.7 }}>· {t('mail.reader.show')}</span>
             </button>
-          ) : remote ? (
+          ) : loaded ? (
             <span className="ml-badge">
               <Icon name="eye" size={13} />
               <span>{t('mail.reader.images-loaded')}</span>
@@ -241,7 +262,17 @@ export default function Reader({
           and hands the link to Mail, which opens it in the browser or warns
           first. With no scripts, nothing but a click can ask.
         */}
-        <iframe ref={frameRef} title={t('mail.message')} sandbox="allow-popups" referrerPolicy="no-referrer" srcDoc={doc} style={{ height }} />
+        {/* A new frame for each address, so none is left in the window's history. */}
+        <iframe
+          key={url || 'written'}
+          ref={frameRef}
+          title={t('mail.message')}
+          sandbox="allow-popups"
+          referrerPolicy="no-referrer"
+          data-pictures={pictures}
+          {...(url ? { src: url } : { srcDoc: quiet })}
+          style={{ height }}
+        />
       </div>
 
       {message.internetHeaders || message.headers?.length ? (

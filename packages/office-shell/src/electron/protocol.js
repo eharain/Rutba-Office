@@ -585,6 +585,7 @@ export function installProtocol({ rendererDir, allowFile = () => true, thumbnail
       if (held.name) {
         headers['content-disposition'] = dispositionFor(held.name);
       }
+      if (held.policy) headers['content-security-policy'] = held.policy;
       return new Response(held.bytes, { status: 200, headers });
     }
 

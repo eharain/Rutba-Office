@@ -202,7 +202,8 @@ export const METHODS = {
     'attachment',   // ({ accountId, folder, id, index }) -> { url, name, type, size }
     'search',       // ({ accountId, query, limit }) -> [header]
     'unified',      // ({ role, query }) -> one list across every account
-    'insight',      // ({ accountId, folder, id }) -> { trackers, unsubscribe, auth, bulk, safety: { off, why, held, sender, entry } }  safety: whether it opens with Safety off (the message or its sender marked safe), and why a safe sender's does not
+    'insight',      // ({ accountId, folder, id }) -> { trackers, unsubscribe, auth, bulk, safety: { off, why, held, sender, entry } }  safety: whether it opens with Safety off (the message or its sender marked safe), and why a safe sender's does not; junk: whether its folder is Junk
+    'frame',        // ({ html }) -> { url }  a message's page at an address of its own, for its frame to load with its pictures from the web
     'unsubscribe',  // ({ accountId, folder, id }) -> { done, status?, reason? }  the one RFC 8058 one-click POST
     'files',        // ({ accountId, query }) -> every attachment in the mailbox
     'people',       // ({ accountId }) -> the addresses seen, ranked

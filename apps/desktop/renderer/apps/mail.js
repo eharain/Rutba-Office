@@ -49,6 +49,7 @@ import { isArchiveId, ArchiveBanner, ExportHoldDialog, SearchHelp, installArchiv
 import { CertificatesDialog, installSmimeStyles, unsafeDecrypted } from './mail/smime.js';
 import { PrintDialog, pageWords } from '../print.js';
 import { messagePrintHtml, conversationPrintHtml, remotePictureUrls } from './mail/print.js';
+import { pictureState } from './mail/pictures.js';
 import { BulkAccountsDialog, installBulkStyles } from './mail/accounts-bulk.js';
 import { ArchiveLabelDialog } from './mail/archive-label.js';
 import { addOffer, answerOf, labelName } from './mail/label-offer.js';
@@ -2417,6 +2418,7 @@ function MailWindow({ app, shell, opened = null }) {
       plain={plain}
       dark={dark}
       onRemote={() => setRemote(true)}
+      onFrame={shell.mail.frame ? (html) => shell.mail.frame({ html }) : null}
       onSaveAttachment={(index) => (safety ? safetyFirst() : saveAttachment(index))}
       onOpenAttachment={(index, meta) => {
         // Handed to another program only with Safety off; Office's own apps open it either way.
@@ -3267,18 +3269,18 @@ function MailWindow({ app, shell, opened = null }) {
             // Pictures from the web, when shown, are fetched once for this print and every layout draws
             // the held copies (B13): the sender's server sees one open, not one for each count.
             html: async (options) => {
-              const shownRemote = remote && !unsafeDecrypted(message.smime);
+              const pictures = pictureState({ remote, safety, junk: inJunk || Boolean(insight?.junk), guarded: unsafeDecrypted(message.smime) });
               const showPlain = plain || unsafeDecrypted(message.smime);
               let held = null;
-              if (shownRemote && !showPlain && typeof shell.print.webPictures === 'function') {
-                const urls = remotePictureUrls(message);
+              if (pictures !== 'none' && !showPlain && typeof shell.print.webPictures === 'function') {
+                const urls = remotePictureUrls(message, { safe: pictures === 'safe' });
                 if (urls.length) {
-                  if (printHeld.current?.message !== message) printHeld.current = { message, ready: shell.print.webPictures({ urls }).then((r) => r.held || {}, () => ({})) };
+                  if (printHeld.current?.message !== message || printHeld.current.pictures !== pictures) printHeld.current = { message, pictures, ready: shell.print.webPictures({ urls }).then((r) => r.held || {}, () => ({})) };
                   held = await printHeld.current.ready;
                 }
               }
               // The pane's own plain: each message of a conversation is then shown as the pane shows it (mail/print.js).
-              const words = { options, remote: shownRemote, plain, links: !safety, held, ...pageWords() };
+              const words = { options, remote: pictures === 'all', safe: pictures === 'safe', plain, links: !safety, held, ...pageWords() };
               if (options.what !== 'thread' || printThread.length < 2) return messagePrintHtml(message, words);
               // Every message of the conversation, read once for this print; the open one is the pane's own.
               if (printMessages.current?.message !== message) {

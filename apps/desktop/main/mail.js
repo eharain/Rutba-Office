@@ -45,6 +45,12 @@ const CHECK_RUN = Boolean(process.env.RUTBA_OFFICE_VERIFY_APPS || process.env.RU
 // A person can always press Retry sooner; this is only the automatic pace.
 const RETRY_DELAY_MS = 5 * 60_000;
 
+// The rule a message's page is served with once its pictures from the web are
+// fetched: pictures, its own styles and nothing else, sandboxed wherever it is
+// opened. The window's own rule fetches nothing from the web and stays so:
+// Compose, which quotes messages, is under it.
+export const FRAME_POLICY = "default-src 'none'; img-src http: https: data: rutba://blob blob:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; sandbox allow-popups";
+
 const SPECIAL = [
   { test: /^inbox$/i, role: 'inbox', icon: 'inbox', order: 0 },
   { test: /(drafts?)$/i, role: 'drafts', icon: 'file', order: 1 },
@@ -749,6 +755,7 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
   const listsOf = (accountId) => (ownJunk()[accountId] ? accountId : null);
   const fromOf = (message) => String(message?.from?.[0]?.address || '').trim().toLowerCase();
   /** How a message opens: what `insight` says as `safety`. */
+  let frames = 0;
   const safetyOf = (accountId, message) => {
     const { safe, blocked } = hasSenders(accountId) ? junk(accountId) : { safe: [], blocked: [] };
     return safetyFor(message, { marked: isMarkedSafe(safeMarks(), accountId, message), safe, blocked });
@@ -1939,8 +1946,16 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
      */
     insight: ({ accountId, folder, id }) => {
       const message = store.get(accountId, folder, id);
-      return message ? { ...insightFor(message), safety: safetyOf(accountId, message) } : null;
+      return message ? { ...insightFor(message), safety: safetyOf(accountId, message), junk: roleOf(accountId, folder) === 'junk' } : null;
     },
+
+    /**
+     * A message's page held at an address of its own, for its frame to load
+     * with FRAME_POLICY. The next one a window asks for lets this one go.
+     */
+    frame: ({ html }) => ({
+      url: holdBlob(Buffer.from(String(html || ''), 'utf8'), 'text/html; charset=utf-8', '', { group: 'mail-frame', generation: String(++frames), policy: FRAME_POLICY }).url,
+    }),
 
     /**
      * Safety turned off, Not junk and Never Block Sender call a message safe

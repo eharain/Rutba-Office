@@ -175,7 +175,7 @@ test('each message of a conversation prints as the pane shows it, a decrypted on
   // One message alone, the same rule.
   assert.ok(messagePrintHtml(other, { remote: true, links: true }).includes('<pre class="plain">'));
   // The dialog hands the pane's own plain on, and the page decides each message.
-  assert.match(read('apps/desktop/renderer/apps/mail.js'), /const words = \{ options, remote: shownRemote, plain, links: !safety, held, \.\.\.pageWords\(\) \};/);
+  assert.match(read('apps/desktop/renderer/apps/mail.js'), /const words = \{ options, remote: pictures === 'all', safe: pictures === 'safe', plain, links: !safety, held, \.\.\.pageWords\(\) \};/);
 });
 
 test('a message\'s pictures from the web are fetched once, only https pictures, without cookies', async () => {
