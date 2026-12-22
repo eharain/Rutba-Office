@@ -23,7 +23,7 @@ const KEYS = { ArrowDown: ['ArrowDown', 40], ArrowRight: ['ArrowRight', 39], Ent
 
 export async function hiddenBrowser(exe) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'rutba-online-browser-'));
-  const child = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--window-size=1400,900', 'about:blank'], { stdio: 'ignore', windowsHide: true });
+  const child = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-default-apps', '--disable-component-extensions-with-background-pages', '--disable-sync', '--window-size=1400,900', 'about:blank'], { stdio: 'ignore', windowsHide: true });
   const gone = new Promise((r) => { child.once('exit', r); });
   const portFile = path.join(profile, 'DevToolsActivePort');
   let where = [];
