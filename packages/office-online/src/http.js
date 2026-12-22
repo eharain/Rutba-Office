@@ -7,12 +7,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
-import { calls, upload } from './calls.js';
+import { calls, makeNewest, recentFiles, throwAway, upload } from './calls.js';
 import { DESKTOP_ONLY, NOT_THERE, OnlineError, STATUS, isKnown, refuse } from './errors.js';
-import { cleanName, fileToken, readToken, versionToken } from './names.js';
+import { cleanName, extOf, fileToken, isId, readToken, versionToken } from './names.js';
 import { HELD_CSP, PAGE_CSP, WORKER_CSP, editPage, messagePage, printCsp, printPage, sourcePage, startPage } from './pages.js';
 import { APPS, appForName, contractFor, rowFor } from './policy.js';
 import { turnOf } from './turns.js';
@@ -39,6 +39,10 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 export const isLoopbackName = (host) => ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(String(host).toLowerCase());
 
 const own = { 'cross-origin-opener-policy': 'same-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' };
+
+/** A person's id: who vouches for them and what that issuer calls them, and nothing they could change. */
+export const idOf = ({ issuer, subject }) => createHash('sha256').update(JSON.stringify([issuer, subject])).digest('hex');
+const isKey = (v) => typeof v === 'string' && v.length > 0 && v.length <= 500;
 
 /** A name for `Content-Disposition`, in both the forms browsers read. */
 const attachment = (name) => `attachment; filename="${cleanName(name).replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(cleanName(name)).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
@@ -116,15 +120,20 @@ export function httpFor(office) {
     if (from !== undefined && from !== 'same-origin' && !also.includes(from)) refuse('forbidden', 'This request came from another site.');
   };
 
-  const personOf = async (req) => {
-    const who = await office.part('identity').who({ req });
-    if (!who) return null;
-    if (typeof who.id !== 'string' || !who.id || who.id.length > 500) throw new Error('identity.who gave a person without an id');
-    return Object.freeze({ id: who.id, name: String(who.name || '').slice(0, 200) });
+  /** Who is asking, or null. `until` is kept with the request, for the one that stays open. */
+  const personOf = async (req, res) => {
+    const who = await office.part('identity').who({ req, res });
+    if (!who || (who.until !== undefined && who.until !== null && who.until <= Date.now())) return null;
+    if (!isKey(who.issuer) || !isKey(who.subject)) throw new Error('identity.who gave a person without an issuer and a subject');
+    req.until = who.until ?? null;
+    return Object.freeze({ id: idOf(who), issuer: who.issuer, subject: who.subject, name: String(who.name || '').slice(0, 200) });
   };
-  const deskOf = async (req) => {
-    const person = await personOf(req);
-    if (!person) refuse('sign-in', 'You are signed out. Sign in again to go on.');
+  const deskOf = async (req, res) => {
+    const person = await personOf(req, res);
+    if (!person) {
+      office.hush(String(req.headers['x-office-window'] || ''));
+      refuse('sign-in', 'You are signed out. Sign in again to go on.');
+    }
     return office.deskFor(person);
   };
 
@@ -194,8 +203,11 @@ export function httpFor(office) {
     };
     const beat = setInterval(() => line({ event: 'online:ping' }), 15000);
     const stream = { send: line, end: () => res.end(), asks };
+    // The page asks for its line again at once. Whoever has renewed the session by then gets it.
+    const over = req.until === null ? null : setTimeout(stream.end, Math.min(req.until - Date.now(), 2 ** 31 - 1));
     res.on('close', () => {
       clearInterval(beat);
+      clearTimeout(over);
       desk.unheard(win, stream);
     });
     line({ event: 'online:ready' });
@@ -203,7 +215,16 @@ export function httpFor(office) {
     if (asks) res.end();
   };
 
-  const row = (file) => ({ path: fileToken(file.id, file.name), app: appForName(file.name), name: file.name, size: file.size, modified: file.modified, readOnly: Boolean(file.readOnly) });
+  const row = ({ id, kind, name, folder = null, size = 0, modified = null, may = 'view', owner = null, shared = false }) => ({
+    id, kind, name, folder, modified, may, owner, shared: Boolean(shared),
+    ...(kind === 'folder' ? {} : { path: fileToken(id, name), app: appForName(name), size }),
+  });
+  const rows = ({ nodes, next }) => ({ nodes: nodes.map(row), next: next || null });
+  const drive = () => office.part('storage');
+  /** A call the storage may be without. What it lacks is not on the page, and is not there when asked for. */
+  const has = (name) => drive()[name] || refuse('not-found', 'There is nothing here.');
+  const idIn = (v) => (isId(v) ? v : refuse('not-found', NOT_THERE));
+  const nameIn = (v, fallback) => (typeof v === 'string' && v.trim() ? cleanName(v, fallback) : refuse('bad-request', 'Give it a name first.'));
 
   const get = {
     '/api/start': async (req, res, desk) => {
@@ -217,11 +238,36 @@ export function httpFor(office) {
         }
       }));
       const kept = await calls.doc.recoverable({ desk });
-      json(res, { person: { name: desk.person.name }, apps, recovery: kept.map((k) => ({ ...k, app: Object.keys(APPS).find((a) => APPS[a].kind === k.kind) })), version: office.version, development: developing, limits: { file: limits.file } });
+      const top = await drive().root({ person: desk.person });
+      const offers = Object.fromEntries(['find', 'shared', 'makeFolder', 'rename', 'move', 'trash', 'quota'].map((name) => [name, Boolean(drive()[name])]));
+      json(res, { person: { name: desk.person.name }, apps, top: row(top), drive: offers, recovery: kept.map((k) => ({ ...k, app: Object.keys(APPS).find((a) => APPS[a].kind === k.kind) })), version: office.version, development: developing, limits: { file: limits.file } });
     },
     '/api/files': async (req, res, desk, query) => {
-      const said = await office.part('storage').list({ person: desk.person, query: (query.get('q') || '').slice(0, 200), cursor: query.get('after') || null, limit: 100 });
-      json(res, { files: said.files.map(row), next: said.next || null });
+      const { person } = desk;
+      const page = { person, cursor: query.get('after') || null, limit: 100 };
+      const within = query.get('in');
+      const wanted = (query.get('q') || '').trim().slice(0, 200);
+      if (wanted) return json(res, rows(await has('find')({ ...page, query: wanted })));
+      if (within === 'recent') return json(res, { nodes: (await recentFiles(desk)).map(({ file, at }) => ({ ...row(file), at })), next: null });
+      if (within === 'shared') return json(res, rows(await has('shared')(page)));
+      if (within === 'trash') return json(res, rows(await has('trashed')(page)));
+      if (within) refuse('not-found', 'There is nothing here.');
+      const given = query.get('folder');
+      const folder = await (given ? drive().stat({ person, id: idIn(given) }) : drive().root({ person }));
+      if (folder.kind !== 'folder') refuse('not-found', NOT_THERE);
+      const said = await drive().list({ ...page, folder: folder.id });
+      return json(res, { ...rows(said), folder: row(folder), path: said.path.map(({ id, name }) => ({ id, name })) });
+    },
+    '/api/named': async (req, res, desk, query) => {
+      const { person } = desk;
+      const given = query.get('folder');
+      const folder = given ? idIn(given) : (await drive().root({ person })).id;
+      const there = await drive().named({ person, folder, name: nameIn(query.get('name')) });
+      json(res, { node: there ? row(there) : null });
+    },
+    '/api/space': async (req, res, desk) => {
+      const { used, total } = await has('quota')({ person: desk.person });
+      json(res, { used, total: total ?? null });
     },
     '/api/versions': async (req, res, desk, query) => {
       const { id, name } = readToken(query.get('file'), ['f']);
@@ -270,15 +316,52 @@ export function httpFor(office) {
       await calls.doc.discardRecovery({ desk }, { file });
       json(res, {});
     },
+    '/api/folder': async (req, res, desk) => {
+      const { folder, name } = await jsonOf(req);
+      json(res, row(await has('makeFolder')({ person: desk.person, folder: idIn(folder), name: nameIn(name, 'Folder') })));
+    },
+    '/api/rename': async (req, res, desk) => {
+      const { id, name } = await jsonOf(req);
+      const rename = has('rename');
+      const { kind, name: old } = await drive().stat({ person: desk.person, id: idIn(id) });
+      let next = nameIn(name, old);
+      // The ending says which app opens a file, so it stays when only the name was typed.
+      if (kind === 'file' && extOf(old) && extOf(next) !== extOf(old)) next = cleanName(`${next}.${extOf(old)}`);
+      json(res, row(await rename({ person: desk.person, id, name: next })));
+    },
+    '/api/move': async (req, res, desk) => {
+      const { id, folder } = await jsonOf(req);
+      json(res, row(await has('move')({ person: desk.person, id: idIn(id), folder: idIn(folder) })));
+    },
+    '/api/trash': async (req, res, desk) => {
+      const { id } = await jsonOf(req);
+      has('trash');
+      await throwAway(desk, idIn(id));
+      json(res, {});
+    },
+    '/api/restore': async (req, res, desk) => {
+      const { id } = await jsonOf(req);
+      json(res, row(await has('restore')({ person: desk.person, id: idIn(id) })));
+    },
+    '/api/purge': async (req, res, desk) => {
+      const { id } = await jsonOf(req);
+      await has('purge')({ person: desk.person, id: idIn(id) });
+      json(res, {});
+    },
+    '/api/version': async (req, res, desk) => {
+      const { file } = await jsonOf(req);
+      json(res, row(await makeNewest(desk, file)));
+    },
     '/api/upload': async (req, res, desk, query) => {
       let name = '';
       try { name = decodeURIComponent(String(req.headers['x-office-name'] || '')); } catch { /* no name */ }
       if (!name) refuse('bad-request', 'The file has no name.');
       const lent = query.get('lent') === '1';
       if (lent) windowIn(desk, req);
+      const folder = query.get('folder') ? idIn(query.get('folder')) : null;
       if (!appForName(name)) await upload(desk, name, null);
       await desk.mayUse(appForName(name));
-      json(res, await upload(desk, cleanName(name), await reading(desk, req, limits.file), { lent }));
+      json(res, await upload(desk, cleanName(name), await reading(desk, req, limits.file), { lent, folder }));
     },
   };
 
@@ -315,7 +398,7 @@ export function httpFor(office) {
     if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') refuse('bad-request', 'The server does not take this kind of request.');
     if (method !== 'POST') {
       if (at === '/' || at === '/edit') {
-        const person = await personOf(req);
+        const person = await personOf(req, res);
         if (!person) {
           const to = await office.part('identity').signIn?.({ req });
           if (to) return send(res, 303, { location: String(to) });
@@ -330,13 +413,13 @@ export function httpFor(office) {
       }
       if (at.startsWith('/blob/')) {
         notAcross(req, ['none']);
-        const held = (await deskOf(req)).blobs.get(at.slice(6)) || refuse('not-found', NOT_THERE);
+        const held = (await deskOf(req, res)).blobs.get(at.slice(6)) || refuse('not-found', NOT_THERE);
         const shown = SHOWN.test(held.type);
         return send(res, 200, { 'content-type': shown ? held.type : 'application/octet-stream', 'content-security-policy': HELD_CSP, 'cache-control': 'private, max-age=3600', ...(shown ? {} : { 'content-disposition': attachment(held.name || 'file') }) }, held.bytes);
       }
       if (at.startsWith('/print/')) {
         notAcross(req);
-        const job = (await deskOf(req)).prints.get(at.slice(7)) || refuse('not-found', 'These pages are no longer there. Print again.');
+        const job = (await deskOf(req, res)).prints.get(at.slice(7)) || refuse('not-found', 'These pages are no longer there. Print again.');
         if (job.type === 'application/pdf') return send(res, 200, { 'content-type': job.type, 'content-security-policy': "frame-ancestors 'self'", 'content-disposition': `inline; ${attachment(`${job.name}.pdf`).slice(12)}` }, job.body);
         const nonce = randomBytes(16).toString('base64');
         return send(res, 200, { 'content-type': HTML, 'content-security-policy': printCsp(nonce) }, printPage(job, nonce));
@@ -344,13 +427,13 @@ export function httpFor(office) {
       if (Object.hasOwn(get, at)) {
         if (at === '/api/download') notAcross(req, ['none']);
         else fromUs(req, site);
-        return get[at](req, res, await deskOf(req), query);
+        return get[at](req, res, await deskOf(req, res), query);
       }
     } else {
       fromUs(req, site);
-      if (Object.hasOwn(post, at)) return post[at](req, res, await deskOf(req), query);
+      if (Object.hasOwn(post, at)) return post[at](req, res, await deskOf(req, res), query);
       const [, api, word, group, name, ...more] = at.split('/');
-      if (api === 'api' && word === 'call' && name && !more.length) return call(req, res, await deskOf(req), group, name);
+      if (api === 'api' && word === 'call' && name && !more.length) return call(req, res, await deskOf(req, res), group, name);
     }
     return refuse('not-found', 'There is nothing here.');
   };

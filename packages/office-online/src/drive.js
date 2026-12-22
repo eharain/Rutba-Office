@@ -429,6 +429,6 @@ export function driveStorage({ folder, leases = null, total = null, keeps = KEEP
   return {
     ...Object.fromEntries(Object.entries(calls).map(([name, call]) => [name, async (args) => call(args)])),
     /** Gives the folder up. The server calls no part after `office.close()`. */
-    close: () => db.close(),
+    close: () => { if (db.isOpen) db.close(); },
   };
 }

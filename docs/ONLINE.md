@@ -317,7 +317,8 @@ header on it, such as a cookie with a later end. `until`, milliseconds since
 **It ends** when `who` answers null, or at `until`, or when the host calls `await
 office.end({ issuer, subject })`, which it should on a sign-out. Then:
 
-- calls are answered 401 and the window's event stream is ended;
+- calls are answered 401 and the window's event stream is ended, at `until` or
+  with the first call that is refused;
 - the window says that the person is signed out and offers the sign-in in a new
   tab. What is typed until then is kept in the page and sent afterwards;
 - a person who is back within the grace time (`limits.graceMs`, two minutes)
@@ -325,7 +326,8 @@ office.end({ issuer, subject })`, which it should on a sign-out. Then:
 - after that each changed document is written as a recovery copy, its lease is
   given back and the window is forgotten. The start page offers the copy at the
   next sign-in. Nothing is saved over a stored file on the person's behalf;
-- `office.end` does not wait: it does the last step at once.
+- `office.end` does not wait: it does the last step at once. A page that still has
+  a good session after it starts afresh, so end the session first.
 
 Another person signed in, in the same browser, gets none of it: a window belongs
 to the person it was made for.
@@ -438,7 +440,7 @@ that a window of this person has open is not put in the trash.
 
 #### The drive that comes with it
 
-`driveStorage({ folder, leases, each, total })` in `src/drive.js` is a drive on a
+`driveStorage({ folder, leases, total })` in `src/drive.js` is a drive on a
 local disk, and what `npm run online` uses. It has every call above. What there
 is, who owns it and who may see it are in a database in that folder, `drive.db`
 (Node's own SQLite); the bytes are beside it, each under the hash of what it
@@ -449,8 +451,9 @@ newest versions of a file. `total` is how much each owner may keep, in bytes.
 one's own, or change it, and `unshare({ person, id, with })` ends that; `with` is
 a person's `id`. They are calls for a host to make: no page asks for them yet.
 
-One server process has a drive at a time. To keep it safe, copy the folder while
-the server is stopped.
+One server process has a drive at a time; a second one on the same folder is
+refused at the start. Call its `close()` after `office.close()`. To back it up,
+copy the folder while the server is stopped.
 
 ### `leases`
 

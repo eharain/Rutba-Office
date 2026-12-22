@@ -1,12 +1,12 @@
 // The online version of Rutba Office, served from this computer.
 //
 //   npm run online                          http://127.0.0.1:8790
-//   npm run online -- --files D:/Papers     the folder the files are in
+//   npm run online -- --files D:/Papers     where the drive is kept
 //   npm run online -- --port 9000
 //   npm run online -- --parts ./my-parts.js --host 0.0.0.0 --origin https://office.example.org
 //
 // With no parts of its own it is for development: one person, no sign-in, a
-// plain folder, and only this computer can reach it. A parts module exports
+// drive in a folder, and only this computer can reach it. A parts module exports
 // `identity`, `access`, `storage` and `leases`, and may export `settings`
 // (docs/ONLINE.md).
 
@@ -43,13 +43,14 @@ async function main() {
   const office = await createOnlineOffice({ data, program, browser, origin: given.origin || null, ...(given.source ? { source: given.source } : {}), ...parts, log: (...said) => console.error(...said) });
   const server = await office.listen({ port: Number(given.port), host: given.host });
   const { address, port } = server.address();
-  console.log(`Rutba Office is at ${given.origin || `http://${address.includes(':') ? `[${address}]` : address}:${port}`}${given.parts ? '' : `, with the files in ${files}`}`);
+  console.log(`Rutba Office is at ${given.origin || `http://${address.includes(':') ? `[${address}]` : address}:${port}`}${given.parts ? '' : `, with its drive in ${files}`}`);
 
   let going = false;
   const stop = async () => {
     if (going) return;
     going = true;
     await office.close();
+    if (!given.parts) parts.storage.close();
     process.exit(0);
   };
   process.on('SIGINT', stop);

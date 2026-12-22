@@ -10,6 +10,7 @@ export const STATUS = {
   forbidden: 403,
   'sign-in': 401,
   conflict: 409,
+  exists: 409,
   'lease-lost': 409,
   held: 409,
   'too-large': 413,

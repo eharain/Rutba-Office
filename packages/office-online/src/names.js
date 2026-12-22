@@ -52,14 +52,15 @@ export function diskName(name) {
 
 const say = (kind, id, name) => `/${kind}/${id}/${String(name)}`;
 export const fileToken = (id, name) => say('f', id, name);
-export const newToken = (name) => `/new/${name}`;
+/** A file still to be made: in a folder, or with none in the person's own top one. */
+export const newToken = (name, folder = null) => (folder ? say('new', folder, name) : `/new/${name}`);
 export const tempToken = (id, name) => say('t', id, name);
 export const keptToken = (id, name) => say('r', id, name);
 /** An earlier version of a file, opened to be read. */
 export const versionToken = (id, version, name) => `/v/${id}/${encodeURIComponent(version)}/${name}`;
 
 /**
- * What a token says: `{ kind: 'f' | 'v' | 'new' | 'r' | 't', id, name, version }`. Anything else, a
+ * What a token says: `{ kind: 'f' | 'v' | 'new' | 'r' | 't', id, name, version, folder }`. Anything else, a
  * path of the server's above all, is refused with the answer a file that is not there gets.
  */
 export function readToken(token, kinds) {
@@ -68,8 +69,9 @@ export function readToken(token, kinds) {
   const [, kind, ...rest] = token.split('/');
   if (!kinds.includes(kind)) bad();
   if (kind === 'new') {
-    if (rest.length !== 1 || !rest[0]) bad();
-    return { kind, name: cleanName(rest[0]) };
+    const folder = rest.length === 2 ? rest.shift() : null;
+    if (rest.length !== 1 || !rest[0] || (folder !== null && !isId(folder))) bad();
+    return { kind, folder, name: cleanName(rest[0]) };
   }
   if (!isId(rest[0])) bad();
   if (kind === 'v') {

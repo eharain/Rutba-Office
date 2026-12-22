@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Desk } from './desk.js';
 import { OnlineError, isKnown, refuse } from './errors.js';
-import { httpFor, isLoopbackName, programFiles } from './http.js';
+import { httpFor, idOf, isLoopbackName, programFiles } from './http.js';
 import { limitsFrom } from './limits.js';
 import { folderSettings } from './parts.js';
 import { personKey } from './scratch.js';
@@ -24,12 +24,15 @@ const SOURCE = 'https://github.com/eharain/Rutba-Office';
 const PARTS = {
   identity: ['who'],
   access: ['may'],
-  storage: ['list', 'stat', 'open', 'create', 'save', 'versions'],
+  storage: ['root', 'list', 'named', 'stat', 'open', 'create', 'save', 'versions'],
   leases: ['take', 'renew', 'release'],
   settings: ['get', 'set'],
 };
+/** What a part may have. A page offers only what is there. */
+const TRASH = ['trash', 'trashed', 'restore', 'purge'];
+const MORE = { identity: ['signIn'], storage: ['find', 'shared', 'makeFolder', 'rename', 'move', 'quota', ...TRASH] };
 /** What a host may throw for a person to read. Anything else is the host's own business, and is logged. */
-const SAID = new Set(['not-found', 'forbidden', 'conflict', 'lease-lost', 'too-large', 'full', 'unavailable']);
+const SAID = new Set(['not-found', 'forbidden', 'conflict', 'exists', 'lease-lost', 'too-large', 'full', 'unavailable']);
 const WORDS = {
   identity: 'Who you are could not be checked. Try again in a moment.',
   access: 'Whether you may use this app could not be checked. Try again in a moment.',
@@ -47,6 +50,8 @@ export async function createOnlineOffice({
   for (const [name, calls] of Object.entries(PARTS)) {
     for (const call of calls) if (typeof parts[name]?.[call] !== 'function') throw new Error(`The ${name} part has no ${call}.`);
   }
+  const thrown = TRASH.filter((call) => typeof storage[call] === 'function');
+  if (thrown.length && thrown.length < TRASH.length) throw new Error(`The storage part has ${thrown.join(' and ')} without the rest of the trash: ${TRASH.join(', ')}.`);
   if (!identity.development && !origin) throw new Error('origin must be given: it is the only site requests may come from.');
   if (!/^https?:\/\//.test(source)) throw new Error('source must be a web address.');
   fs.mkdirSync(data, { recursive: true, mode: 0o700 });
@@ -58,7 +63,7 @@ export async function createOnlineOffice({
   /** A part of the host's, whose silence and whose own errors never reach a person. */
   const wrapped = Object.fromEntries(Object.entries(parts).map(([part, object]) => {
     const calls = {};
-    const names = part === 'identity' && typeof object.signIn === 'function' ? [...PARTS[part], 'signIn'] : PARTS[part];
+    const names = [...PARTS[part], ...(MORE[part] || []).filter((name) => typeof object[name] === 'function')];
     for (const name of names) {
       calls[name] = async (args) => {
         let timer = null;
@@ -98,6 +103,10 @@ export async function createOnlineOffice({
       if (!desk.windows.size) desk.idleSince = Date.now();
       return desk;
     },
+    /** A window whose person is signed out hears nothing more until they are back. */
+    hush(id) {
+      for (const desk of desks.values()) desk.windows.get(id)?.stream?.end();
+    },
   };
 
   const clear = (key, desk) => {
@@ -134,6 +143,13 @@ export async function createOnlineOffice({
       });
       servers.add(server);
       return server;
+    },
+    /** The person signed out: their unsaved work is kept as recovery copies and their files are let go, now. */
+    async end({ issuer, subject }) {
+      const key = personKey(idOf({ issuer, subject }));
+      const desk = desks.get(key);
+      if (desk) clear(key, desk);
+      await leaving.get(key);
     },
     async close() {
       office.closing = true;

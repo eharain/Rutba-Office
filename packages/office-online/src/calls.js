@@ -27,7 +27,7 @@ export async function fetchFile(desk, { id, version = null }, { lease = false } 
   const storage = desk.office.part('storage');
   const file = await storage.stat({ person: desk.person, id });
   if (file.size > desk.limits.file) tooLarge(desk.limits);
-  const readOnly = Boolean(version || file.readOnly);
+  const readOnly = Boolean(version || file.may === 'view');
   const entry = desk.scratch.add({ kind: version ? 'v' : 'f', id, name: file.name, version: version || file.version, readOnly });
   entry.busy = true;
   let fetched = null;
@@ -37,7 +37,7 @@ export async function fetchFile(desk, { id, version = null }, { lease = false } 
     const got = await storage.open({ person: desk.person, id, version });
     if (got.bytes.byteLength > desk.limits.file) tooLarge(desk.limits);
     entry.version = version || got.file.version;
-    if (got.file.readOnly) entry.readOnly = true;
+    if (got.file.may === 'view') entry.readOnly = true;
     if (entry.kind === 'f') desk.scratch.write();
     desk.place(entry, got.bytes);
     return entry;
@@ -75,14 +75,14 @@ async function mayMake(desk, kind) {
 async function target(desk, token, own = null) {
   const said = readToken(token, ['new', 'f']);
   if (said.kind === 'new') {
-    const entry = desk.scratch.add({ kind: 'new', name: said.name });
+    const entry = desk.scratch.add({ kind: 'new', folder: said.folder, name: said.name });
     entry.busy = true;
     return entry;
   }
   if (own?.kind === 'f' && own.id === said.id) return own;
   if (desk.openIn(said.id)) refuse('held', 'That file is open. Close it first, or choose another name.');
   const file = await desk.office.part('storage').stat({ person: desk.person, id: said.id });
-  if (file.readOnly) refuse('read-only', 'That file can only be read. Choose another name.');
+  if (file.may === 'view') refuse('read-only', 'That file can only be read. Choose another name.');
   const entry = desk.scratch.add({ kind: 'f', id: file.id, name: file.name, version: file.version });
   entry.busy = true;
   try {
@@ -134,24 +134,71 @@ async function saveOne({ desk, win, after }, doc, { id, path: token = null, conf
   return answer;
 }
 
+/** The files opened lately that are still the person's to open. One the storage cannot tell about now keeps the name it had. */
+export async function recentFiles(desk) {
+  const { recent } = await desk.mine();
+  const storage = desk.office.part('storage');
+  const rows = await Promise.all(recent.map(async ({ id, name, app, at }) => {
+    try {
+      return { file: await storage.stat({ person: desk.person, id }), app, at };
+    } catch (err) {
+      return err.code === 'not-found' || err.code === 'forbidden' ? null : { file: { id, name, kind: 'file' }, app, at };
+    }
+  }));
+  return rows.filter(Boolean);
+}
+
+/** An earlier version becomes the newest one, saved like any other, so there is a version more and none less. */
+export async function makeNewest(desk, token) {
+  const { id, version } = readToken(token, ['v']);
+  const storage = desk.office.part('storage');
+  if (await desk.heldBy(id, null)) refuse('held', 'You have this file open. Close it first.');
+  const file = await storage.stat({ person: desk.person, id });
+  if (file.may === 'view') refuse('forbidden', 'You may look at this file and not change it.');
+  const entry = { id };
+  await desk.takeLease(entry);
+  let fetched = null;
+  try {
+    fetched = desk.fetching();
+    const { bytes } = await storage.open({ person: desk.person, id, version });
+    return await storage.save({ person: desk.person, id, bytes, base: file.version, lease: entry.lease.lease });
+  } finally {
+    fetched?.();
+    desk.releaseLease(entry);
+  }
+}
+
+/** Into the trash, unless it is open here or holds something that is. */
+export async function throwAway(desk, id) {
+  const storage = desk.office.part('storage');
+  if (await desk.heldBy(id, null)) refuse('held', 'You have this file open. Close it first.');
+  for (const doc of [...desk.docs.values()]) {
+    if (doc.entry?.kind !== 'f' || !(await isWithin(desk, doc.entry.id, id))) continue;
+    if (await desk.heldBy(doc.entry.id, null)) refuse('held', `You have ${doc.entry.name} open. Close it first.`);
+  }
+  await storage.trash({ person: desk.person, id });
+}
+
+/** Whether a file is the thing with this id, or lies somewhere below it. */
+async function isWithin(desk, file, id) {
+  const storage = desk.office.part('storage');
+  try {
+    for (let at = file, deep = 0; at && deep < 100; deep += 1) {
+      if (at === id) return true;
+      at = (await storage.stat({ person: desk.person, id: at })).folder;
+    }
+  } catch (err) {
+    if (err.code !== 'not-found' && err.code !== 'forbidden') throw err;
+  }
+  return false;
+}
+
 const MERGE_AWAY = new Set(['attach', 'sheets', 'createList', 'reattach', 'messages']);
 const PROOF_AWAY = new Set(['dictionaryImport', 'dictionaryExport']);
 
 export const calls = {
   app: {
-    recent: async ({ desk }) => {
-      const { recent } = await desk.mine();
-      const storage = desk.office.part('storage');
-      const rows = await Promise.all(recent.map(async (r) => {
-        try {
-          const file = await storage.stat({ person: desk.person, id: r.id });
-          return { path: fileToken(file.id, file.name), name: file.name, app: r.app, at: r.at };
-        } catch (err) {
-          return err.code === 'not-found' || err.code === 'forbidden' ? null : { path: fileToken(r.id, r.name), name: r.name, app: r.app, at: r.at };
-        }
-      }));
-      return rows.filter(Boolean);
-    },
+    recent: async ({ desk }) => (await recentFiles(desk)).map(({ file, app, at }) => ({ path: fileToken(file.id, file.name), name: file.name, app, at })),
     addRecent: async ({ desk }, { path: token, app }) => {
       // The desktop's windows note whatever they open. Only a stored file can be opened again.
       if (typeof token !== 'string' || !token.startsWith('/f/')) return true;
@@ -395,13 +442,13 @@ export const calls = {
 };
 
 /** Bytes from the person's own computer, kept as a file of theirs or, `lent`, as one that is only read. */
-export async function upload(desk, name, bytes, { lent = false } = {}) {
+export async function upload(desk, name, bytes, { lent = false, folder = null } = {}) {
   if (!appForName(name)) refuse('bad-request', `Documents and Worksheets cannot open ${extOf(name) ? `a .${extOf(name)} file` : 'a file of this kind'}.`);
   if (lent) {
     const entry = desk.scratch.add({ kind: 't', id: randomId(), name });
     desk.place(entry, bytes);
     return { path: desk.scratch.tokenOf(entry), name: entry.name };
   }
-  const file = await desk.keepNew(name, bytes);
-  return { path: fileToken(file.id, file.name), ...file };
+  const file = await desk.keepNew(name, bytes, folder);
+  return { path: fileToken(file.id, file.name), name: file.name, size: file.size, modified: file.modified };
 }

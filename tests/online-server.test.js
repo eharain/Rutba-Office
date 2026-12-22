@@ -8,6 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createOnlineOffice } from '../packages/office-online/src/index.js';
+import { idOf } from '../packages/office-online/src/http.js';
 import { developmentParts } from '../packages/office-online/src/parts.js';
 import { ZipEntry, readZip, writeZip } from '../packages/ooxml/src/index.js';
 import { PARCEL, pack, unpack } from '../packages/office-online/src/wire.js';
@@ -17,15 +18,21 @@ const corpus = (name) => fs.readFileSync(new URL(`corpus-public/${name}`, import
 const SITE = 'https://office.test';
 const MB = 1024 * 1024;
 const offices = [];
+const drives = [];
 
-async function start(name, { limits = {}, ...more } = {}) {
+/** Who a test's person is to the server: the header is all there is to signing in. */
+const whoIs = (name) => ({ issuer: 'https://login.test', subject: name, name: `${name} Example` });
+const personOf = (name) => ({ ...whoIs(name), id: idOf(whoIs(name)) });
+
+async function start(name, { limits = {}, over = null, total = null, ...more } = {}) {
   const files = path.join(base, name, 'files');
   const data = path.join(base, name, 'data');
   fs.mkdirSync(files, { recursive: true });
-  const identity = { who: async ({ req }) => (req.headers['x-test-person'] ? { id: req.headers['x-test-person'], name: `${req.headers['x-test-person']} Example` } : null) };
+  const identity = { who: async ({ req }) => (req.headers['x-test-person'] ? whoIs(req.headers['x-test-person']) : null) };
   const said = [];
-  const parts = developmentParts({ folder: files, each: true, identity });
-  const settings = { data, mount: '/office', origin: SITE, ...parts, limits, log: (l) => said.push(l), ...more };
+  const parts = developmentParts({ folder: files, identity, total });
+  drives.push(parts.storage);
+  const settings = { data, mount: '/office', origin: SITE, ...parts, ...over?.(parts), limits, log: (l) => said.push(l), ...more };
   const office = await createOnlineOffice(settings);
   offices.push(office);
   const server = await office.listen({ port: 0 });
@@ -33,8 +40,19 @@ async function start(name, { limits = {}, ...more } = {}) {
 }
 test.after(async () => {
   await Promise.all(offices.map((o) => o.close()));
+  for (const drive of drives) drive.close();
   fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 });
 });
+
+/** The same data and the same drive under a new server. */
+async function restarted(at) {
+  at.parts.storage.close();
+  const parts = developmentParts({ folder: at.files, identity: at.settings.identity });
+  drives.push(parts.storage);
+  const office = await createOnlineOffice({ ...at.settings, ...parts });
+  offices.push(office);
+  return { ...at, office, parts, port: (await office.listen({ port: 0 })).address().port };
+}
 
 /** One request with exactly these headers, as a program that is no browser could send it. */
 function ask({ port }, method, at, { headers = {}, body = null, person = 'ann', from = SITE } = {}) {
@@ -133,9 +151,9 @@ describe('the online server', { concurrency: 4 }, () => {
       assert.match(page.bytes.toString(), />42</);
       assert.match(page.headers['content-security-policy'], /sandbox allow-modals allow-scripts$/);
       const list = await ask(main, 'GET', '/api/files');
-      assert.deepEqual(list.value.files.map((f) => f.name).sort(), ['Copy.docx', 'Copy.pdf', 'Letter to Zoë.docx', 'budget.xlsx']);
+      assert.deepEqual(list.value.nodes.map((f) => f.name).sort(), ['Copy.docx', 'Copy.pdf', 'Letter to Zoë.docx', 'budget.xlsx']);
       // Nothing sent, and nothing in a stored file, says where the server keeps things.
-      const stored = readZip(fs.readFileSync(path.join(main.files, fs.readdirSync(main.files).find((d) => fs.existsSync(path.join(main.files, d, 'Copy.docx'))), 'Copy.docx')));
+      const stored = readZip((await ask(main, 'GET', `/api/download?file=${encodeURIComponent(list.value.nodes.find((f) => f.name === 'Copy.docx').path)}`)).bytes);
       const inside = stored.entries.map((e) => e.data.toString('latin1')).join('\n');
       assert.match(inside, /Written online/);
       assert.doesNotMatch(inside, /scratch|people|rutba-online-server/);
@@ -173,7 +191,7 @@ describe('the online server', { concurrency: 4 }, () => {
       const job = (await ann.ok('print.document', { id: doc.id })).print;
       await same(ask(main, 'GET', `/print/${job}`, other), ask(main, 'GET', '/print/none', other));
       assert.equal((await ask(main, 'GET', `/print/${job}`, { from: null })).status, 200);
-      assert.deepEqual((await ask(main, 'GET', '/api/files', { person: 'ben' })).value.files, []);
+      assert.deepEqual((await ask(main, 'GET', '/api/files', { person: 'ben' })).value.nodes, []);
       // One of her own windows does not reach into another either.
       const second = await windowFor(main);
       assert.equal((await second.call('doc.model', { id: doc.id })).status, 404);
@@ -247,7 +265,9 @@ describe('the online server', { concurrency: 4 }, () => {
   test('without a sign-in of the host\'s it listens to this computer only, and answers to no other name', async () => {
     const folder = path.join(base, 'dev');
     fs.mkdirSync(folder);
-    const office = await createOnlineOffice({ data: path.join(base, 'dev-data'), ...developmentParts({ folder }) });
+    const parts = developmentParts({ folder });
+    drives.push(parts.storage);
+    const office = await createOnlineOffice({ data: path.join(base, 'dev-data'), ...parts });
     offices.push(office);
     await assert.rejects(office.listen({ port: 0, host: '0.0.0.0' }), /listens on 127\.0\.0\.1 only/);
     await assert.rejects(office.listen({ port: 0, host: os.hostname() }), /listens on 127\.0\.0\.1 only/);
@@ -258,7 +278,7 @@ describe('the online server', { concurrency: 4 }, () => {
     assert.equal(await named(`127.0.0.1:${port}`), 200);
     assert.equal(await named(`localhost:${port}`), 200);
     assert.equal(await named(`rebound.test:${port}`), 403);
-    await assert.rejects(createOnlineOffice({ data: path.join(base, 'x'), ...developmentParts({ folder, identity: { who: async () => null } }) }), /origin must be given/);
+    await assert.rejects(createOnlineOffice({ data: path.join(base, 'x'), ...parts, identity: { who: async () => null } }), /origin must be given/);
   });
 
   test('one file, one call or one person cannot take the server from the rest', async () => {
@@ -289,9 +309,8 @@ describe('the online server', { concurrency: 4 }, () => {
     const shut = () => { gate = new Promise((r) => { go = r; }); };
     shut();
     let asked = 0;
-    const real = developmentParts({ folder: path.join(base, 'fetches', 'files'), each: true }).storage;
-    const storage = { ...real, open: async (q) => { asked += 1; if (q.person.id === 'ann') await gate; return real.open(q); } };
-    const at = await start('fetches', { limits: { fetches: 2 }, storage });
+    const slowly = ({ storage: real }) => ({ storage: { ...real, open: async (q) => { asked += 1; if (q.person.subject === 'ann') await gate; return real.open(q); } } });
+    const at = await start('fetches', { limits: { fetches: 2 }, over: slowly });
     const address = async (person) => `/api/download?file=${encodeURIComponent((await put(at, 'letter.docx', corpus('docx/letter.docx'), person)).value.path)}`;
     const [ann, ben] = [await address('ann'), await address('ben')];
     const get = (to, person) => ask(at, 'GET', to, { person, from: null });
@@ -348,9 +367,7 @@ describe('the online server', { concurrency: 4 }, () => {
     win.live.destroy();
     await until(async () => (await win.call('doc.meta', { id: doc.id })).status === 200);
     await at.office.close();
-    const office = await createOnlineOffice({ ...at.settings, ...developmentParts({ folder: at.files, each: true, identity: at.settings.identity }) });
-    offices.push(office);
-    const next = { ...at, port: (await office.listen({ port: 0 })).address().port };
+    const next = await restarted(at);
     assert.equal((await ask(next, 'POST', '/api/call/doc/meta', { headers: { 'x-office-window': win.id, 'content-type': PARCEL }, body: Buffer.from(pack({ id: doc.id })) })).status, 410);
     const begin = await ask(next, 'GET', '/api/start');
     assert.equal(begin.value.recovery.length, 1);
@@ -463,9 +480,7 @@ describe('the online server', { concurrency: 4 }, () => {
     await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Not wanted' }] });
     win.live.destroy();
     await at.office.close();
-    const office = await createOnlineOffice({ ...at.settings, ...developmentParts({ folder: at.files, each: true, identity: at.settings.identity }) });
-    offices.push(office);
-    const next = { ...at, port: (await office.listen({ port: 0 })).address().port };
+    const next = await restarted(at);
     const kept = async () => (await ask(next, 'GET', '/api/start')).value.recovery;
     const [{ file }] = await kept();
     const drop = (person) => ask(next, 'POST', '/api/discard', { person, body: JSON.stringify({ file }) });
@@ -508,8 +523,9 @@ describe('the online server', { concurrency: 4 }, () => {
     await win.ok('doc.new', { kind: 'word' });
     assert.equal((await win.call('doc.new', { kind: 'sheets' })).status, 403);
     // A workbook called a letter in its token, and one asked for as a letter, are workbooks still.
-    await at.parts.storage.create({ person: { id: 'ann', name: 'Ann' }, name: 'budget.xlsx', bytes: corpus('xlsx/budget.xlsx') });
-    const book = (await ask(at, 'GET', '/api/files')).value.files.find((f) => f.name === 'budget.xlsx');
+    const ann = personOf('ann');
+    await at.parts.storage.create({ person: ann, folder: (await at.parts.storage.root({ person: ann })).id, name: 'budget.xlsx', bytes: corpus('xlsx/budget.xlsx') });
+    const book = (await ask(at, 'GET', '/api/files')).value.nodes.find((f) => f.name === 'budget.xlsx');
     assert.equal((await win.call('doc.open', { path: book.path, kind: 'sheet' })).status, 403);
     assert.equal((await win.call('doc.open', { path: book.path.replace('.xlsx', '.docx'), kind: 'doc' })).status, 403);
     barred = true;
@@ -518,7 +534,7 @@ describe('the online server', { concurrency: 4 }, () => {
 
     const real = at.parts.storage;
     const storage = { ...real, list: async (q) => { if (broken) throw new Error('password=hunter2 at db.internal'); return real.list(q); } };
-    const signed = await start('signed', { storage, identity: { who: async ({ req }) => (req.headers['x-test-person'] ? { id: 'ann', name: 'Ann' } : null), signIn: async () => 'https://login.test/?back=1' } });
+    const signed = await start('signed', { storage, identity: { who: async ({ req }) => (req.headers['x-test-person'] ? whoIs('ann') : null), signIn: async () => 'https://login.test/?back=1' } });
     const page = await ask(signed, 'GET', '/', { person: null, from: null });
     assert.deepEqual([page.status, page.headers.location], [303, 'https://login.test/?back=1']);
     assert.equal((await ask(signed, 'GET', '/api/files', { person: null })).status, 401);
@@ -527,5 +543,169 @@ describe('the online server', { concurrency: 4 }, () => {
     assert.equal(failed.status, 503);
     assert.doesNotMatch(failed.bytes.toString(), /hunter2|db\.internal/);
     assert.match(signed.said.join('\n'), /hunter2/);
+  });
+
+  const post = (at, to, body, person = 'ann', more = {}) => ask(at, 'POST', to, { person, body: JSON.stringify(body), ...more });
+  const list = async (at, query = '', person = 'ann') => (await ask(at, 'GET', `/api/files${query}`, { person })).value;
+  const names = (said) => said.nodes.map((n) => n.name);
+
+  test('the drive: folders, names, the trash, versions and room', async () => {
+    const at = await start('drive', { total: 200_000 });
+    const begin = (await ask(at, 'GET', '/api/start')).value;
+    assert.deepEqual(begin.drive, { find: true, shared: true, makeFolder: true, rename: true, move: true, trash: true, quota: true });
+    const top = begin.top.id;
+    const folder = (await post(at, '/api/folder', { folder: top, name: 'Letters' })).value;
+    assert.equal(folder.kind, 'folder');
+    const again = await post(at, '/api/folder', { folder: top, name: 'letters' });
+    assert.deepEqual([again.status, again.value.error.code], [409, 'exists']);
+    // A new document is saved in a folder, under a name that is asked about first.
+    const win = await windowFor(at);
+    const doc = await win.ok('doc.new', { kind: 'word' });
+    await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'First words. ' }] });
+    const at1 = await win.ok('doc.save', { id: doc.id, path: `/new/${folder.id}/Reply.docx` });
+    await win.ok('app.addRecent', { path: at1.path, app: 'word' });
+    const inside = await list(at, `?folder=${folder.id}`);
+    assert.deepEqual([names(inside), inside.path.map((p) => p.name).at(-1), inside.path.length], [['Reply.docx'], 'Letters', 2]);
+    const file = inside.nodes[0];
+    assert.equal(file.path, at1.path);
+    const named = (name) => ask(at, 'GET', `/api/named?folder=${folder.id}&name=${encodeURIComponent(name)}`);
+    assert.equal((await named('REPLY.docx')).value.node.id, file.id);
+    assert.equal((await named('Other.docx')).value.node, null);
+    // Open, it is not put in the trash, and nor is the folder that it is in.
+    for (const id of [file.id, folder.id]) assert.equal((await post(at, '/api/trash', { id })).value.error?.code, 'held');
+    await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Second words. ' }] });
+    await win.ok('doc.save', { id: doc.id });
+    const [newest, first] = (await ask(at, 'GET', `/api/versions?file=${encodeURIComponent(file.path)}`)).value.versions;
+    assert.equal((await post(at, '/api/version', { file: first.path })).value.error.code, 'held');
+    await win.ok('doc.close', { id: doc.id });
+    assert.equal((await post(at, '/api/version', { file: first.path })).status, 200);
+    const versions = (await ask(at, 'GET', `/api/versions?file=${encodeURIComponent(file.path)}`)).value.versions;
+    assert.equal(versions.length, 3);
+    assert.deepEqual([newest.at, versions[1].at === newest.at, versions[2].path === first.path], [versions[1].at, true, true]);
+    const words = await win.ok('doc.open', { path: file.path, kind: 'doc' });
+    assert.doesNotMatch(JSON.stringify(words.model), /Second words/);
+    await win.ok('doc.close', { id: words.id });
+    // The ending stays when only the name is typed.
+    assert.equal((await post(at, '/api/rename', { id: file.id, name: 'Answer' })).value.name, 'Answer.docx');
+    assert.deepEqual(names(await list(at, '?q=answ')), ['Answer.docx']);
+    assert.deepEqual(names(await list(at, '?in=recent')), ['Answer.docx']);
+    assert.equal((await post(at, '/api/move', { id: file.id, folder: top })).value.folder, top);
+    assert.deepEqual(names(await list(at)), ['Letters', 'Answer.docx']);
+    assert.equal((await post(at, '/api/trash', { id: file.id })).status, 200);
+    assert.deepEqual([names(await list(at)), names(await list(at, '?in=trash')), names(await list(at, '?in=recent'))], [['Letters'], ['Answer.docx'], []]);
+    assert.equal((await win.call('doc.open', { path: file.path, kind: 'doc' })).status, 404);
+    assert.equal((await post(at, '/api/restore', { id: file.id })).value.name, 'Answer.docx');
+    await post(at, '/api/trash', { id: file.id });
+    assert.equal((await post(at, '/api/purge', { id: file.id })).status, 200);
+    assert.deepEqual(names(await list(at, '?in=trash')), []);
+    // No more is kept than there is room for.
+    const space = (await ask(at, 'GET', '/api/space')).value;
+    assert.deepEqual([space.used, space.total], [0, 200_000]);
+    assert.deepEqual([(await put(at, 'big.docx', Buffer.alloc(200_001))).status, names(await list(at))], [507, ['Letters']]);
+    const small = await ask(at, 'POST', `/api/upload?folder=${folder.id}`, { headers: { 'x-office-name': 'small.docx' }, body: Buffer.alloc(10) });
+    assert.equal(small.status, 200);
+    assert.deepEqual(names(await list(at, `?folder=${folder.id}`)), ['small.docx']);
+    win.live.destroy();
+  });
+
+  test('nothing in one person\'s drive answers to another, and what is lent to look at is not changed', async () => {
+    const at = await start('others');
+    const mine = (await ask(at, 'GET', '/api/start')).value.top.id;
+    const theirs = (await ask(at, 'GET', '/api/start', { person: 'ben' })).value.top.id;
+    assert.notEqual(mine, theirs);
+    const folder = (await post(at, '/api/folder', { folder: mine, name: 'Private' })).value;
+    const file = (await put(at, 'secret.docx', corpus('docx/letter.docx'))).value;
+    const id = file.path.split('/')[2];
+    const none = 'A'.repeat(id.length);
+    const [{ version: only }] = await at.parts.storage.versions({ person: personOf('ann'), id });
+    const version = `/v/${id}/${only}/secret.docx`;
+    const tries = (what, where) => [
+      ['GET', `/api/files?folder=${where}`], ['GET', `/api/named?folder=${where}&name=secret.docx`],
+      ['GET', `/api/versions?file=${encodeURIComponent(`/f/${what}/x.docx`)}`], ['GET', `/api/download?file=${encodeURIComponent(`/f/${what}/x.docx`)}`],
+      ['POST', '/api/folder', { folder: where, name: 'In' }], ['POST', '/api/rename', { id: what, name: 'Mine now' }],
+      ['POST', '/api/move', { id: what, folder: theirs }], ['POST', '/api/trash', { id: what }], ['POST', '/api/trash', { id: where }],
+      ['POST', '/api/restore', { id: what }], ['POST', '/api/purge', { id: what }],
+      ['POST', '/api/version', { file: version.replace(id, what) }], ['POST', `/api/upload?folder=${where}`, null],
+    ];
+    const tried = async () => {
+      const [real, guess] = [tries(id, folder.id), tries(none, none)];
+      for (const [i, [method, to, body]] of real.entries()) {
+        const by = (p, b) => ask(at, method, p, { person: 'ben', headers: { 'x-office-name': 'in.docx' }, body: b === undefined ? null : b === null ? Buffer.from('x') : JSON.stringify(b) });
+        const got = await by(to, body);
+        const other = await by(guess[i][1], guess[i][2]);
+        assert.equal(got.status, 404, `${method} ${to}`);
+        assert.equal(got.bytes.toString(), other.bytes.toString(), `${method} ${to}: another's is told apart from none`);
+      }
+    };
+    await tried();
+    const ben = await windowFor(at, 'word', 'ben');
+    const doc = await ben.ok('doc.new', { kind: 'word' });
+    assert.equal((await ben.call('doc.save', { id: doc.id, path: `/new/${folder.id}/Dropped.docx` })).status, 404);
+    await post(at, '/api/trash', { id });
+    await tried();
+    await post(at, '/api/restore', { id });
+    assert.deepEqual([names(await list(at)), names(await list(at, '?in=trash', 'ben')), names(await list(at, '?q=secret', 'ben'))], [['Private', 'secret.docx'], [], []]);
+
+    // Lent to look at: it opens, and nothing about it is changed.
+    await at.parts.storage.share({ person: personOf('ann'), id, with: personOf('ben').id, may: 'view' });
+    const [seen] = (await list(at, '?in=shared', 'ben')).nodes;
+    assert.deepEqual([seen.name, seen.may, seen.owner], ['secret.docx', 'view', 'ann Example']);
+    const open = await ben.ok('doc.open', { path: seen.path, kind: 'doc' });
+    assert.equal(open.readOnly, true);
+    await ben.ok('doc.apply', { id: open.id, ops: [{ op: 'insertText', text: 'Mine. ' }] });
+    assert.equal((await ben.call('doc.save', { id: open.id })).value.error.code, 'read-only');
+    await ben.ok('doc.close', { id: open.id });
+    for (const [to, body] of [['/api/rename', { id, name: 'x' }], ['/api/trash', { id }], ['/api/move', { id, folder: theirs }], ['/api/version', { file: version }]]) {
+      assert.equal((await post(at, to, body, 'ben')).status, 403, to);
+    }
+    // And no other site may ask for any of it.
+    for (const to of ['/api/folder', '/api/rename', '/api/move', '/api/trash', '/api/restore', '/api/purge', '/api/version']) {
+      assert.equal((await post(at, to, { id, folder: mine, name: 'x', file: file.path }, 'ann', { from: 'https://elsewhere.test' })).status, 403, to);
+    }
+    for (const id of ['..', '../x', 'C:\\x', 'a/b', '', null, {}, 7]) assert.ok([400, 404].includes((await post(at, '/api/trash', { id })).status), String(id));
+    ben.live.destroy();
+  });
+
+  test('a storage without the rest has less on the page, and half a trash is refused', async () => {
+    const only = ({ storage: { root, list: inside, named, stat, open, create, save, versions } }) => ({ storage: { root, list: inside, named, stat, open, create, save, versions } });
+    const at = await start('plain', { over: only });
+    assert.deepEqual(Object.values((await ask(at, 'GET', '/api/start')).value.drive), Array(7).fill(false));
+    for (const to of ['/api/space', '/api/files?in=trash', '/api/files?in=shared', '/api/files?q=x']) assert.equal((await ask(at, 'GET', to)).status, 404, to);
+    assert.equal((await post(at, '/api/trash', { id: 'x' })).status, 404);
+    await assert.rejects(createOnlineOffice({ ...at.settings, storage: { ...at.settings.storage, trash: async () => {} } }), /trash without the rest/);
+  });
+
+  test('a session that ends: calls are refused, the work waits, and signing out keeps it as a recovery copy', async () => {
+    let until1 = null;
+    const signed = new Set(['ann', 'ben']);
+    const identity = { who: async ({ req }) => (signed.has(req.headers['x-test-person']) ? { ...whoIs(req.headers['x-test-person']), until: until1 } : null) };
+    const at = await start('session', { identity });
+    const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
+    const win = await windowFor(at);
+    const doc = await win.ok('doc.open', { path: file.path, kind: 'doc' });
+    await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Typed before. ' }] });
+    let ended = false;
+    win.live.on('close', () => { ended = true; });
+    signed.delete('ann');
+    assert.equal((await win.call('doc.meta', { id: doc.id })).status, 401);
+    await until(() => ended);
+    // Somebody else in the same browser gets nothing of it.
+    assert.equal((await win.call('doc.meta', { id: doc.id }, 'ben')).status, 410);
+    signed.add('ann');
+    assert.equal((await win.ok('doc.meta', { id: doc.id })).dirty, true);
+    until1 = Date.now() - 1;
+    assert.equal((await win.call('doc.meta', { id: doc.id })).status, 401);
+    until1 = null;
+    await at.office.end(whoIs('ann'));
+    assert.equal((await win.call('doc.meta', { id: doc.id })).status, 410);
+    assert.ok((await at.parts.leases.take({ person: personOf('ben'), id: file.path.split('/')[2] })).lease, 'the file is free for somebody else');
+    assert.equal((await ask(at, 'GET', '/api/start')).value.recovery.length, 1);
+    assert.equal((await ask(at, 'GET', '/api/start', { person: 'ben' })).value.recovery.length, 0);
+    await at.office.end({ issuer: 'https://login.test', subject: 'nobody' });
+    until1 = Date.now() + 300;
+    const short = await windowFor(at);
+    let over = false;
+    short.live.on('close', () => { over = true; });
+    await until(() => over);
   });
 });

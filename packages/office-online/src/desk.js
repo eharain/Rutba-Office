@@ -407,8 +407,8 @@ export class Desk {
       }
       return file;
     }
-    const stored = await storage.create({ person: this.person, name: entry.name, bytes });
-    Object.assign(entry, { kind: 'f', id: stored.id, version: stored.version });
+    const stored = await this.keepNew(entry.name, bytes, entry.folder);
+    Object.assign(entry, { kind: 'f', id: stored.id, folder: null, version: stored.version });
     const at = this.scratch.rename(entry, stored.name);
     this.scratch.write();
     // Nobody else knows the file yet. If the lease cannot be had now, the next save says so.
@@ -416,10 +416,11 @@ export class Desk {
     return at;
   }
 
-  /** Bytes the engine made, kept as a new file of the person's. */
-  async keepNew(name, bytes) {
+  /** Bytes kept as a new file, in a folder the person chose or in their own top one. */
+  async keepNew(name, bytes, folder = null) {
     if (bytes.byteLength > this.limits.file) refuse('too-large', 'This file is larger than the online version keeps.');
-    return this.office.part('storage').create({ person: this.person, name, bytes });
+    const storage = this.office.part('storage');
+    return storage.create({ person: this.person, folder: folder || (await storage.root({ person: this.person })).id, name, bytes });
   }
 
   /** A stored file, an earlier version or bytes of one, written where the engine can read it. */

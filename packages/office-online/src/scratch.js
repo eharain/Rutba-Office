@@ -97,9 +97,9 @@ export class Scratch {
   }
 
   /** A folder for one file. `kind` is f (stored), v (an earlier version), new, or t (made here). */
-  add({ kind, id = null, name, version = null, readOnly = false }) {
+  add({ kind, id = null, folder = null, name, version = null, readOnly = false }) {
     const dir = randomId().slice(0, 12);
-    const entry = { dir, kind, id, name: cleanName(name), base: diskName(name), version, readOnly };
+    const entry = { dir, kind, id, folder, name: cleanName(name), base: diskName(name), version, readOnly };
     this.entries.set(dir, entry);
     this.ready(entry);
     if (kind !== 'new') this.write();
@@ -148,7 +148,7 @@ export class Scratch {
     if (entry.kind === 'f') return fileToken(entry.id, entry.name);
     if (entry.kind === 'v') return versionToken(entry.id, entry.version, entry.name);
     if (entry.kind === 't') return tempToken(entry.id, entry.name);
-    return newToken(entry.name);
+    return newToken(entry.name, entry.folder);
   }
 
   keptTokenOf(kept) {
