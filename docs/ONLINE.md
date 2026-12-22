@@ -11,7 +11,8 @@ the start page does not show them.
 This page has two readers. The first half is the design, for people who work on
 it. From [What the host supplies](#what-the-host-supplies) on, it is the written
 interface for somebody who wants to run it over their own storage and their own
-sign-in.
+sign-in. To run it as it is on a server of your own, for people who sign in, read
+[ONLINE-SERVER.md](ONLINE-SERVER.md).
 
 ## Try it
 
@@ -22,11 +23,13 @@ npm run online
 The command builds the windows and serves them at `http://127.0.0.1:8790`. The
 drive is kept in `~/Rutba Office Online` and the server's own data in
 `~/.rutba-office-online`. The drive is empty at first: add files from the computer
-on the start page. There is no sign-in, so it answers this computer only.
-See [Listening elsewhere](#listening-elsewhere).
+on the start page. Started like this it has no sign-in, so it answers this
+computer only. With a configuration file it has: see
+[ONLINE-SERVER.md](ONLINE-SERVER.md).
 
 | Option | What it sets |
 | --- | --- |
+| `--config <file>` | The configuration of a server with sign-in. The options below do not go with it |
 | `--files <folder>` | Where [the drive](#the-drive-that-comes-with-it) is kept |
 | `--data <folder>` | Scratch, recovery copies and settings. One running server to a folder |
 | `--port <number>` | The port, 8790 if left out |
@@ -40,8 +43,8 @@ files in it and compares what was saved.
 
 | Where | What |
 | --- | --- |
-| `packages/office-online` | The server as a library: HTTP, windows, the list of calls offered, limits, a drive on a local disk, and the browser's side |
-| `apps/online` | The program: the library with the suite's engine, its built windows and the drive on a local disk |
+| `packages/office-online` | The server as a library: HTTP, windows, the list of calls offered, limits, sign-in, a drive on a local disk, and the browser's side |
+| `apps/online` | The program: the library with the suite's engine, its built windows, the drive on a local disk and, from a configuration file, sign-in |
 | `apps/desktop/main/doc-worker.js` | The document engine's own thread on the desktop. Online it is a process |
 | `packages/office-shell/src/contract.js` | Every call a window can make. Both places answer the same list |
 
@@ -92,6 +95,23 @@ load.
 It has no storage credentials and never sees another person's bytes. If a file
 makes it run too long, use too much memory or fall over, that process is stopped,
 the person's windows are told, and everyone else carries on.
+
+### The data the server keeps
+
+Office keeps its own data. No other program has a copy of it or writes to it.
+
+| Where | What |
+| --- | --- |
+| `drive.db` | The drive: folders, files, versions, trash, who has a share, and invitation links |
+| `bytes/` beside it | What the files hold, each under its hash |
+| `people.db` | Who has signed in, who may come in, and sessions |
+| `scratch/`, `settings/` in the data folder | Work in progress, recovery copies, and each person's settings |
+
+Both databases are Node's own SQLite. `src/store.js` opens them. Each has a schema
+number, and a list of steps that go forward from one number to the next. At the
+start the steps that are missing are done, each one whole or not at all, after a
+copy of the database as it was has been put beside it. A database with a higher
+number than the program knows is refused, so an older program never writes in it.
 
 ## Files and names
 
@@ -182,10 +202,27 @@ All addresses are below the place the host mounts the program.
 | `POST /api/version` | An earlier version is made the newest one |
 | `POST /api/upload?folder=` | A file from this computer, its name in `X-Office-Name`. With `?lent=1` it is for one call and not kept |
 | `POST /api/discard` | A recovery copy is thrown away |
+| `GET /api/sharing?id=` | Who has a file or folder of this person's, and its links that are open |
+| `POST /api/share`, `/api/unshare`, `/api/leave` | What somebody who has it may do; it ends for them; this person gives it up |
+| `POST /api/invite`, `/api/withdraw` | A new invitation link; it no longer works |
+| `GET /join/<secret>` | The start page, with an invitation on it |
+| `POST /api/invitation`, `/api/accept` | What a link is for; yes to it |
 | `GET /api/download?file=<token>` | A stored file, a version or an export, always as an attachment |
 | `GET /blob/<id>` | A picture or a font in an open document |
 | `GET /print/<id>` | A workbook laid out for the browser to print |
 | `GET /source` | Where to get the source of the version being served |
+
+The sign-in that comes with it has addresses of its own, from the top of the site
+and not below the mount:
+
+| Request | What it is |
+| --- | --- |
+| `GET /auth/sign-in?back=&with=` | To the provider. With several and none chosen, the page that offers them |
+| `GET /auth/callback` | Back from the provider |
+| `POST /auth/sign-out` | The session ends. The answer, `{ go }`, is where the page goes next: the provider's own sign-out where it has one |
+| `GET /auth/signed-out` | Says so, and offers the sign-in |
+| `GET /auth/logout-frame?iss=&sid=` | The provider says that a person signed out there |
+| `GET /auth/invite/<secret>` | An invitation to the server itself, where only invited people may come in |
 
 A call's body and its answer are a *parcel* (`src/wire.js`): a length, a JSON tree
 and the bytes it refers to, so that a picture is not turned into text on the way.
@@ -212,6 +249,24 @@ Errors are JSON: `{ "error": { "code", "message" } }`.
   also bound to the person. Knowing an id is not enough.
 - **Answers.** A thing that is somebody else's and a thing that does not exist get
   the same answer.
+- **Sign-in.** A sign-in can be finished only once, only in the browser that began
+  it, and within ten minutes. The ID token is checked whole: its signature with a
+  key the provider publishes now, `iss`, `aud` and `azp`, `exp`, `iat` and
+  `nonce`. An algorithm that needs no key, or a shared one, is refused.
+- **Sessions.** A session gets a new random value when a sign-in is done, never one
+  that was there before. The browser has that value in a cookie, and the server
+  only its hash. The provider's tokens never go to the browser, and are kept
+  encrypted with a key made from the cookie's value: somebody with a copy of the
+  database has neither.
+- **Where a sign-in ends.** Only at an address of this server.
+- **The provider's addresses** are fetched over HTTPS, from the issuer's own host
+  and those the configuration names, with a time and a size limit. Another
+  address in the provider's answers is refused, and so is a redirect to one.
+- **Links.** An invitation link has 256 random bits. The server keeps its hash. It
+  works for one person, once, until its end date or until it is withdrawn, and a
+  link that does not work gets the same answer whatever the reason.
+- **Guessing.** Sign-ins and invitations are counted for each address they come
+  from, and wrong links for each person. Past the limit the answer is 429.
 
 ### Limits
 
@@ -232,6 +287,7 @@ These are the defaults. A host can change them.
 | Pictures held, one person | 256 MB |
 | One engine's memory | 1.5 GB |
 | Engines at once | 50 |
+| Wrong invitation links, one person | 20 in ten minutes |
 
 A call past its time stops that person's engine, because a program that is busy
 inside one file cannot be asked to put it down. Their other documents come back
@@ -291,6 +347,7 @@ logged, and the person is told that the storage did not answer.
 ```
 who({ req, res })   -> { issuer, subject, name, until } | null
 signIn({ req })     -> an address to send them to, or null      optional
+signOut({ req })    -> the address the start page posts to, or null      optional
 ```
 
 A person is an `issuer` and a `subject`: who vouches for them, and what that
@@ -315,6 +372,10 @@ it. A call by nobody is answered 401.
 header on it, such as a cookie with a later end. `until`, milliseconds since
 1970, is optional and says when the session ends unless it is renewed.
 
+With `signOut`, the start page shows the person's name and offers to sign out. It
+posts to that address with the header `X-Office-Request`, and goes to the address
+in the answer, `{ go }`.
+
 **It ends** when `who` answers null, or at `until`, or when the host calls `await
 office.end({ issuer, subject })`, which it should on a sign-out. Then:
 
@@ -333,12 +394,49 @@ office.end({ issuer, subject })`, which it should on a sign-out. Then:
 Another person signed in, in the same browser, gets none of it: a window belongs
 to the person it was made for.
 
-This is meant to fit OpenID Connect, the authorisation code flow with PKCE. The
-issuer's address and the client come from configuration, `issuer` is the `iss` of
-the checked ID token and `subject` its `sub`. The part keeps the tokens on the
-server and gives the browser only a session cookie, with `HttpOnly`, `Secure`,
-`SameSite=Lax` and a random value. The sign-in's own addresses are the host's:
-answer them before `office.handle`. There is no such part in this repository yet.
+#### The sign-in that comes with it
+
+`src/signin.js` is this part for OpenID Connect: the authorisation code flow with
+PKCE. `issuer` is the `iss` of the checked ID token and `subject` its `sub`. The
+browser gets a session cookie only, with `HttpOnly`, `Secure`, `SameSite=Lax` and
+a random value.
+
+```js
+import { openIdSignIn } from '@rutba/office-online/signin';
+
+const signIn = await openIdSignIn({
+  origin: 'https://example.org',
+  data: '/var/lib/office',        // people.db is kept here
+  home: '/office',                // where a person goes after the sign-in
+  providers: [{ name: 'Rutba account', issuer: 'https://auth.rutba.io', client: '...' }],
+  people: { who: 'invited' },     // or 'anybody', or 'claim' with claim and value
+});
+const office = await createOnlineOffice({ identity: signIn.identity, /* ... */ });
+signIn.onEnd((person) => office.end(person));
+
+http.createServer(async (req, res) => {
+  if (!(await signIn.handle(req, res))) await office.handle(req, res);
+}).listen(8080);
+```
+
+- **Providers.** With one, a page asked for by nobody goes straight to it. With
+  several, the person chooses by name. The issuer's address is the whole of what
+  is configured about a provider's addresses; the rest is read from its
+  `/.well-known/openid-configuration`.
+- **The client** may be a public one. A secret is used where there is one.
+- **The keys** are fetched again when a token names one that is not known, at most
+  once a minute, and after an hour in any case.
+- **Who may come in** is asked before there is a session. A person who is signed in
+  at the provider and may not come in is told so, with the name they signed in
+  under, and can sign in as somebody else.
+- **A session** ends twelve hours after it was last used and seven days after the
+  sign-in, unless configured otherwise. Where the provider gives a refresh token,
+  the server renews with it every quarter of an hour of use. A provider that says no
+  ends the session; one that does not answer does not.
+- **Signing out** ends the session here, then `onEnd` is called if it was the
+  person's last, then the browser is sent to the provider's own sign-out. A
+  provider that calls `/auth/logout-frame` when a person signs out there ends the
+  session here too.
 
 ### `access`
 
@@ -408,6 +506,7 @@ node = { id, kind, name, folder, size, modified, version, may, owner, shared }
   after it is safe.
 
 The rest is optional. What a storage does not have is not on the screen.
+Sharing is described [below](#sharing).
 
 ```
 find({ person, query, cursor, limit })            -> { nodes, next }
@@ -439,6 +538,46 @@ taking the lease, opening the version and saving it, so there is a version more
 and none less. A recovery copy is the server's own and never a version. A file
 that a window of this person has open is not put in the trash.
 
+#### Sharing
+
+```
+sharing({ person, id })                           -> { people: [{ id, name, may, at, from }], links: [{ id, may, made, until }] }
+share({ person, id, with, may })                  -> nothing
+unshare({ person, id, with })                     -> nothing
+leave({ person, id })                             -> nothing
+invite({ person, id, may, until })                -> { id, may, made, until, secret }
+withdraw({ person, id, link })                    -> nothing
+invitation({ person, secret })                    -> { name, kind, may, until, owner, id }
+accept({ person, secret })                        -> node
+```
+
+These are optional and come together or not at all. Without them there is no
+sharing screen. With them, the owner of a file or folder makes an invitation link
+and sends it as they like. Whoever opens it signs in, sees what it is and who it
+is from, and says yes or no. After a yes the owner sees their name. Nobody is
+looked up by name or by e-mail address, and the server sends no e-mail.
+
+- Only the owner may use `sharing`, `share`, `unshare`, `invite` and `withdraw`.
+  To somebody who can see the file say `forbidden`, and to others `not-found`.
+- `may` is `view` or `edit`. A person who has a thing twice, by itself and in a
+  folder, has the larger of the two.
+- `people` holds those who have it by itself, and those who have it through a
+  folder it is in: then `from` is `{ id, name }` of that folder, and otherwise null.
+  `at` is when, in milliseconds since 1970.
+- `share` changes what somebody may do who has it by itself. The server asks it
+  only for a person in `people`.
+- `invite` answers the `secret` once and never again; keep its hash. The secret is
+  43 characters of `A-Z a-z 0-9 _ -`. `until` is at most 90 days ahead. The
+  server makes the link of it, `<origin><mount>/join/<secret>`.
+- A link is for one person. After `accept` it is used up and is no longer in
+  `links`.
+- `invitation` changes nothing. `owner` is a name. `id` is null, or the file's id
+  when this person has it already. A link that was used by somebody else, withdrawn
+  or past its end, or whose file is in the trash, is `not-found`.
+- `leave` is for the person it was shared with, at the place it was shared.
+- When somebody may no longer edit, end their lease too. Their window is told, and
+  keeps the work in it for a Save As.
+
 #### The drive that comes with it
 
 `driveStorage({ folder, leases, total })` in `src/drive.js` is a drive on a
@@ -446,15 +585,28 @@ local disk, and what `npm run online` uses. It has every call above. What there
 is, who owns it and who may see it are in a database in that folder, `drive.db`
 (Node's own SQLite); the bytes are beside it, each under the hash of what it
 holds, so no name that a person types is ever a name on the disk. It keeps the 50
-newest versions of a file. `total` is how much each owner may keep, in bytes.
+newest versions of a file.
 
-`share({ person, id, with, may })` lets another person see a file or folder of
-one's own, or change it, and `unshare({ person, id, with })` ends that; `with` is
-a person's `id`. They are calls for a host to make: no page asks for them yet.
+`total` is how much each owner may keep, in bytes. Versions and the trash count,
+and so does what others put in a shared folder: it counts for the folder's owner.
+When there is no room, a new file and a save are refused with `full`, and nothing
+that is there is touched. The window keeps the work. Room is made by emptying the
+trash, or by whoever runs the server.
+
+What a file holds is compared with its hash each time it is opened. A file that was
+damaged on the disk is refused, and not handed out as if it were whole.
+
+Two calls are for whoever runs the server:
+
+- `copy({ to })` makes a whole copy of the drive in a new folder while people work
+  in it. What is copied is the drive at one moment. Each file is compared with
+  its hash on the way. Files that the copy before it has are linked to and not
+  written again.
+- `check()` looks for damage: in the database, in the files, files that are missing
+  and files that nothing refers to. It changes nothing and answers a list.
 
 One server process has a drive at a time; a second one on the same folder is
-refused at the start. Call its `close()` after `office.close()`. To back it up,
-copy the folder while the server is stopped.
+refused at the start. Call its `close()` after `office.close()`.
 
 ### `leases`
 
@@ -493,9 +645,11 @@ KB as JSON. Leave the part out and it is kept in the data folder.
 
 ### Listening elsewhere
 
-The program in `apps/online` uses the development parts, which know one person
-and ask nothing. It listens on 127.0.0.1. Asked for any other address it stops
-with a message, unless it is given a file with the host's own parts:
+Without a configuration file, the program in `apps/online` uses the development
+parts, which know one person and ask nothing. It listens on 127.0.0.1. Asked for
+any other address it stops with a message. To serve others, give it a
+configuration file ([ONLINE-SERVER.md](ONLINE-SERVER.md)), or a file with the host's
+own parts:
 
 ```bash
 npm run online -- --host 0.0.0.0 --origin https://example.org --parts ./my-parts.js
