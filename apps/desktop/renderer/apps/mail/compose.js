@@ -482,9 +482,9 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
               {accounts.length > 1 ? (
                 sender
               ) : (
-                <div className="ml-draft-from">
-                  <strong>{from.name || from.address}</strong>
-                  {from.name && from.address ? <span className="ml-addr"> &lt;{from.address}&gt;</span> : null}
+                <div className="ml-draft-from ml-from">
+                  <strong dir="auto" title={from.address}>{from.name || from.address}</strong>
+                  {from.name && from.address ? <span className="ml-addr" dir="ltr" title={from.address}> &lt;{from.address}&gt;</span> : null}
                 </div>
               )}
               {recipients}

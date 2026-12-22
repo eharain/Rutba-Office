@@ -161,7 +161,7 @@ export function SourceDialog({ shell, source, subject, safe, onClose, toast }) {
 }
 
 export const SAFETY_CSS = `
-.ml-safety { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 13px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border: 1px solid transparent; }
+.ml-safety { display: inline-flex; flex: none; white-space: nowrap; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 13px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border: 1px solid transparent; }
 .ml-safety.on { background: color-mix(in srgb, var(--good, #2bb673) 14%, transparent); color: var(--good-text, #157a47); border-color: color-mix(in srgb, var(--good, #2bb673) 40%, transparent); }
 .ml-safety.off { background: color-mix(in srgb, #f5a524 16%, transparent); color: #a15c00; border-color: color-mix(in srgb, #f5a524 45%, transparent); }
 :root[data-theme='dark'] .ml-safety.on { color: #7ee2ad; }

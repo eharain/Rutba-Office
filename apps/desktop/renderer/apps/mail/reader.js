@@ -92,6 +92,8 @@ export default function Reader({
   useEffect(() => setShowTrackers(false), [message]);
 
   const attachments = (message.attachments || []).filter((a) => !a.inline);
+  const recipients = (list) => (list || []).map((r) => r.name || r.address).join(', ');
+  const toLine = `${t('mail.reader.to-recipients', { recipients: recipients(message.to) || t('mail.reader.undisclosed') })}${message.cc?.length ? ` · ${t('mail.reader.cc-recipients', { recipients: recipients(message.cc) })}` : ''}`;
   const trackers = insight?.trackers;
   const auth = insight?.auth;
 
@@ -103,33 +105,36 @@ export default function Reader({
           <span>{message.subject || t('mail.no-subject')}</span>
         </h2>
 
-        <div className="ml-meta">
+        {/* Wraps by the pane's own width: the date and buttons take a second row before the sender's line runs out of room. */}
+        <div className="ml-meta ml-meta-read">
           <span className="ml-avatar" style={{ background: avatar.colour }}>{avatar.initial}</span>
           <div className="ml-meta-text">
-            <div>
-              <button type="button" className="ml-linkchip" style={{ fontSize: 'inherit', padding: 0 }} onClick={() => onSender?.(from)}>
+            <div className="ml-from">
+              <button type="button" dir="auto" className="ml-linkchip" style={{ fontSize: 'inherit', padding: 0 }} title={from?.address || displayName(from)} onClick={() => onSender?.(from)}>
                 <strong>{displayName(from)}</strong>
               </button>
-              {from?.name && from?.address ? <span className="ml-addr"> &lt;{from.address}&gt;</span> : null}
+              {from?.name && from?.address ? <span className="ml-addr" dir="ltr" title={from.address}> &lt;{from.address}&gt;</span> : null}
               {from?.address && onKeepSender ? (
                 <button type="button" className="ml-keep" title={t('mail.reader.keep-sender-contacts')} onClick={() => onKeepSender(from)}>
                   <Icon name="contacts" size={13} /> {t('mail.reader.keep')}
                 </button>
               ) : null}
             </div>
-            <div className="ml-to">
-              {t('mail.reader.to-recipients', { recipients: (message.to || []).map((t) => t.name || t.address).join(', ') || t('mail.reader.undisclosed') })}
-              {message.cc?.length ? ` · ${t('mail.reader.cc-recipients', { recipients: message.cc.map((c) => c.name || c.address).join(', ') })}` : ''}
+            <div className="ml-to" title={toLine}>{toLine}</div>
+          </div>
+          <div className="ml-meta-actions">
+            <span className="ml-date">{formatWhen(message.date, { long: true })}</span>
+            {onSafety ? <SafetySwitch on={safety} onChange={onSafety} /> : null}
+            {/* The buttons move to another row together, not one at a time. */}
+            <div className="ml-meta-buttons">
+              <Button icon="reply" title={t('common.reply')} className="ml-reply" onClick={onReply} />
+              <Button icon="replyAll" title={t('mail.reply-all')} onClick={onReplyAll} />
+              <Button icon="forward" title={t('common.forward')} onClick={onForward} />
+              {onPrint ? <Button icon="print" title={t('common.print-2')} className="ml-print-btn" onClick={onPrint} /> : null}
+              {onSource ? <Button icon="eye" title={t('mail.reader.view-source-whole')} className="ml-source-btn" onClick={onSource} /> : null}
+              {onClose ? <Button icon="close" title={t('common.close')} className="ml-reader-close" onClick={onClose} /> : null}
             </div>
           </div>
-          <span className="ml-date">{formatWhen(message.date, { long: true })}</span>
-          {onSafety ? <SafetySwitch on={safety} onChange={onSafety} /> : null}
-          <Button icon="reply" title={t('common.reply')} className="ml-reply" onClick={onReply} />
-          <Button icon="replyAll" title={t('mail.reply-all')} onClick={onReplyAll} />
-          <Button icon="forward" title={t('common.forward')} onClick={onForward} />
-          {onPrint ? <Button icon="print" title={t('common.print-2')} className="ml-print-btn" onClick={onPrint} /> : null}
-          {onSource ? <Button icon="eye" title={t('mail.reader.view-source-whole')} className="ml-source-btn" onClick={onSource} /> : null}
-          {onClose ? <Button icon="close" title={t('common.close')} className="ml-reader-close" onClick={onClose} /> : null}
         </div>
 
         {inJunk ? (
@@ -164,7 +169,7 @@ export default function Reader({
                   title={safety && onBlocked ? t('mail.reader.name-click-open-turn', { name: a.filename }) : t('mail.reader.name-click-open', { name: a.filename })}
                 >
                   <Icon name="attach" size={14} />
-                  <span className="name">{a.filename}</span>
+                  <span className="name" dir="auto">{a.filename}</span>
                   <span className="size">{formatBytes(a.size)}</span>
                 </button>
               );

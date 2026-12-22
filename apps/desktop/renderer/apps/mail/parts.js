@@ -682,10 +682,22 @@ export const CSS = `
 .ml-avatar { width: 36px; height: 36px; border-radius: 50%; color: #fff; display: grid; place-items: center; font-weight: 600; flex: none; }
 .ml-meta-text { flex: 1; min-width: 0; font-size: 12.5px; }
 .ml-addr { color: var(--ink-3); }
+/* The message's header in a narrow pane: the date and buttons wrap to a second row, a long name or address is cut with dots. */
+.ml-head h2 > span { min-width: 0; overflow-wrap: anywhere; }
+.ml-meta-read { flex-wrap: wrap; row-gap: 8px; }
+/* The sender's line sets the width the text asks for (the recipients do not), so the actions leave it before it is cut. */
+.ml-meta-read .ml-meta-text { flex: 1 1 auto; max-width: calc(100% - 47px); }
+.ml-meta-read .ml-to { contain: inline-size; }
+.ml-from { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.ml-from > .ml-linkchip, .ml-from > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-from > .ml-addr { flex: 0 100 auto; min-width: min(6ch, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-meta-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 11px; margin-inline-start: auto; min-width: 0; max-width: 100%; }
+.ml-meta-buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 11px; min-width: 0; max-width: 100%; }
+.ml-meta-actions > .ml-date { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ml-to { color: var(--ink-3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ml-date { color: var(--ink-3); font-size: 11.5px; flex: none; }
 .ml-attachments { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
-.ml-keep { margin-left: 8px; border: 0; background: none; padding: 0 4px; font: inherit; font-size: 11.5px; color: var(--accent-text); cursor: pointer; display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; }
+.ml-keep { flex: none; white-space: nowrap; margin-inline-start: 3px; border: 0; background: none; padding: 0 4px; font: inherit; font-size: 11.5px; color: var(--accent-text); cursor: pointer; display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; }
 .ml-invite { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; padding: 12px 14px; border-radius: var(--r-2); background: var(--sunken); border-left: 4px solid #1a9f7a; }
 .ml-invite-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ml-invite-title { font-weight: 600; }
@@ -704,7 +716,9 @@ export const CSS = `
   color: var(--ink); font: inherit; font-size: 12px; cursor: pointer;
 }
 .ml-attachment:hover { border-color: var(--accent-line); background: var(--selected); }
-.ml-attachment .size { color: var(--ink-3); font-size: 11px; }
+.ml-attachment .size { color: var(--ink-3); font-size: 11px; white-space: nowrap; }
+.ml-attachments .ml-attachment { max-width: 100%; white-space: nowrap; }
+.ml-attachments .ml-attachment .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ml-body { flex: 1; min-height: 0; }
 .ml-body iframe { width: 100%; border: 0; display: block; }
 .ml-headers { border-top: 1px solid var(--line); padding: 8px 22px; font-size: 11.5px; color: var(--ink-3); }
@@ -717,6 +731,8 @@ export const CSS = `
   background: var(--sunken); font-size: 11.5px; color: var(--ink-2); border: 1px solid transparent;
   font: inherit; font-size: 11.5px; cursor: default;
 }
+.ml-strip > .ml-badge { max-width: 100%; white-space: nowrap; overflow: hidden; }
+.ml-strip > .ml-badge > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ml-badge.act { cursor: pointer; }
 .ml-badge.act:hover { border-color: var(--accent-line); background: var(--selected); }
 .ml-badge.warn { color: #a8620a; background: color-mix(in srgb, #e0a800 14%, transparent); }
@@ -842,7 +858,7 @@ select.rw-input { appearance: auto; }
 .ml-compose-draft .ml-head h2 input:hover { border-color: var(--line-soft); }
 .ml-compose-draft .ml-head h2 input:focus { border-color: var(--accent); outline: none; }
 .ml-compose-draft .ml-meta { flex-wrap: wrap; align-items: flex-start; }
-.ml-compose-draft .ml-meta-text { flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px; }
+.ml-compose-draft .ml-meta-text { flex: 1 1 min(260px, calc(100% - 47px)); display: flex; flex-direction: column; gap: 6px; }
 .ml-compose-draft .ml-meta-text > .rw-field { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; column-gap: 8px; row-gap: 3px; }
 .ml-compose-draft .ml-meta-text > .rw-field > :not(label) { grid-column: 2; }
 .ml-compose-draft .ml-meta-text > .rw-field > label { grid-column: 1; text-align: end; }

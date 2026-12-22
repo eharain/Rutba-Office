@@ -38,6 +38,7 @@ import { verifyAppsChoice } from './verify-apps-choice.js';
 import { verifyHomeSets } from './verify-home-sets.js';
 import { verifyMailSafety } from './verify-mail-safety.js';
 import { verifyMailPictures } from './verify-mail-pictures.js';
+import { verifyMailHeader } from './verify-mail-header.js';
 import { verifyTalk } from './verify-talk.js';
 import { verifyTalkSignIn } from './verify-talk-signin.js';
 import { verifyTalkInvite } from './verify-talk-invite.js';
@@ -5424,6 +5425,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('home-sets')) await verifyHomeSets({ open, check, until, wait, errorsIn, capture: shotTo });
     if (only.includes('mail-safety')) await verifyMailSafety({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('mail-pictures')) await verifyMailPictures({ open, check, until, wait, errorsIn });
+    if (only.includes('mail-header')) await verifyMailHeader({ open, check, until, wait, errorsIn });
     if (only.includes('talk')) await verifyTalk({ open, check, until, wait, errorsIn });
     if (only.includes('talk-signin')) await verifyTalkSignIn({ open, check, until, wait });
     if (only.includes('talk-invite')) await verifyTalkInvite({ open, check, until, wait, errorsIn });
@@ -7859,6 +7861,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('mail', () => verifyAiReachApps({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailWindow({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailPictures({ open, check, until, wait, errorsIn }));
+  await part('mail', () => verifyMailHeader({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailSync({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyKeystore({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailDrafts({ open, check, until, wait, errorsIn }));
