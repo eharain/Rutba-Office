@@ -43,7 +43,7 @@ function open(made) {
     unsaved: { dirty: false },
     over: false,
     emit: (event, data) => { for (const f of [...(listeners.get(event) || [])]) f(data); },
-    keep: (at) => keptLocal(at, (f) => sendFile(f, { window: made.id })),
+    keep: (at) => keptLocal(at, (f) => sendFile(f, { window: made.id, most: made.limits.file })),
     closed: () => { office.over = true; return ask('api/window/close', { json: {}, window: made.id }); },
   };
 
@@ -86,7 +86,7 @@ function open(made) {
     for (const [k, v] of Object.entries(out)) {
       if (!isLocal(v)) continue;
       const keeps = group === 'app' || name === 'open';
-      out[k] = (keeps ? await office.keep(v) : await keptLocal(v, (f) => sendFile(f, { window: made.id, lent: true }))).path;
+      out[k] = (keeps ? await office.keep(v) : await keptLocal(v, (f) => sendFile(f, { window: made.id, lent: true, most: made.limits.file }))).path;
     }
     return out;
   };
@@ -125,6 +125,12 @@ function open(made) {
   }
   globalThis.rutbaOffice = bridge;
 
+  // A button may start a call and not wait for its answer: a refusal would be lost, and the button seem broken.
+  window.addEventListener('unhandledrejection', (e) => {
+    if (e.reason?.code !== 'desktop-only') return;
+    e.preventDefault();
+    bar('note', e.reason.message);
+  });
   document.addEventListener('fullscreenchange', async () => office.emit('win:state', await here.win.state()));
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => office.emit('theme:changed', { dark: e.matches }));
   window.addEventListener('beforeunload', (e) => { if (office.unsaved.dirty) e.preventDefault(); });

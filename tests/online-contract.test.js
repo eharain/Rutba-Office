@@ -3,9 +3,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { METHODS } from '@rutba/office-shell/contract';
 import { TABLE, contractFor, counts, rowFor, HEARD } from '../packages/office-online/src/policy.js';
 import { pack, unpack } from '../packages/office-online/src/wire.js';
+import { pageCalls } from '../packages/office-online/browser/page.js';
+import { DESKTOP_ONLY } from '../packages/office-online/src/errors.js';
 import { cleanName, diskName, fileToken, newToken, readToken, versionToken } from '../packages/office-online/src/names.js';
 
 test('every call offered is one the contract names, and says who answers it', () => {
@@ -22,6 +25,16 @@ test('every call offered is one the contract names, and says who answers it', ()
   assert.equal(rowFor('constructor', 'name'), null);
   assert.equal(rowFor('fs', 'write'), null);
   assert.ok(counts());
+});
+
+test('the page answers exactly the calls the list says are its own', () => {
+  const named = (groups, own = () => true) => Object.entries(groups).flatMap(([g, rows]) => Object.entries(rows).filter(([, row]) => own(row)).map(([n]) => `${g}.${n}`)).sort();
+  assert.deepEqual(named(pageCalls({})), named(TABLE, (row) => row.by === 'page'));
+});
+
+test('what works on the desktop only is said in one way', () => {
+  const client = fs.readFileSync(new URL('../packages/office-shell/src/client.js', import.meta.url), 'utf8');
+  assert.ok(client.includes(`ONLY_ON_DESKTOP = '${DESKTOP_ONLY}'`));
 });
 
 test('no row that reaches the server takes a plain path', () => {

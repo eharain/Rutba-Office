@@ -59,7 +59,7 @@ function page(start) {
 
   const add = async (files) => {
     for (const f of files) {
-      try { await sendFile(f); } catch (err) { bar('note', `${f.name}: ${err.message}`); }
+      try { await sendFile(f, { most: start.limits.file }); } catch (err) { bar('note', `${f.name}: ${err.message}`); }
     }
     show(find.value.trim());
   };

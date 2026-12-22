@@ -205,7 +205,7 @@ export const calls = {
         if (said.kind === 'f') {
           const other = desk.openIn(said.id);
           // A window whose page has gone, a reload above all, gives the file up at once.
-          if (other && other.win !== win && !other.win.stream) await desk.leave(other.win);
+          if (other && other.win !== win && !desk.isThere(other.win)) await desk.leave(other.win);
           else if (other) refuse('held', other.win === win ? 'This file is open in this window already.' : 'You have this file open in another tab. Go on there, or close it first.');
         }
         entry = await fetchFile(desk, said, { lease: true });

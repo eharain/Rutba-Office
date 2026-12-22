@@ -28,6 +28,8 @@ export const LIMITS = Object.freeze({
   idleMs: 2 * 60 * 1000,
   /** A window whose page has gone quiet is kept this long. */
   graceMs: 2 * 60 * 1000,
+  /** A page out of sight asks every 20 seconds, or once a minute when the browser slows it. Past this it has gone. */
+  asksMs: 75 * 1000,
   /** Copies of unsaved work are written this often. */
   autosaveMs: 30 * 1000,
   /** Whether the person may still use the app is asked this often while a window is open. */

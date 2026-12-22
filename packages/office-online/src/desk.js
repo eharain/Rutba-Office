@@ -185,18 +185,23 @@ export class Desk {
     if (!Object.hasOwn(APPS, app)) refuse('bad-request', 'There is no such app.');
     await this.mayUse(app);
     if (this.windows.size >= this.limits.windows) {
-      const left = [...this.windows.values()].find((w) => !w.stream && w.goneAt);
+      const left = [...this.windows.values()].find((w) => !this.isThere(w));
       if (left) await this.leave(left);
       else refuse('too-many', 'You have too many windows open. Close one and try again.');
     }
     const now = Date.now();
-    const win = { id: randomId(), n: ++this.numbers, app, stream: null, queue: [], goneAt: now, askedAt: now, barred: null, turns: new Turns() };
+    const win = { id: randomId(), n: ++this.numbers, app, stream: null, queue: [], goneAt: now, asksUntil: 0, askedAt: now, barred: null, turns: new Turns() };
     this.windows.set(win.id, win);
     return win;
   }
 
   windowOf(id) {
     return this.windows.get(id) || refuse('window-gone', 'This window was closed on the server. Open the file again from your files.');
+  }
+
+  /** Whether the window's page is still open: listening, or out of sight and asking now and then. */
+  isThere(win) {
+    return Boolean(win.stream) || win.asksUntil > Date.now();
   }
 
   /** The page is listening. What was said while it was away is said now. */
@@ -212,6 +217,7 @@ export class Desk {
     if (win.stream !== stream) return;
     win.stream = null;
     win.goneAt = Date.now();
+    win.asksUntil = asks ? win.goneAt + this.limits.asksMs : 0;
     // A page that only asks now and then is not one that was lost.
     if (!asks) this.copyNow().catch(() => {});
   }

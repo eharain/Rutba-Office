@@ -328,6 +328,46 @@ function wideEntry(name) {
   return entry;
 }
 
+test('a page out of sight keeps its file, and one that has gone gives it up', async () => {
+  const at = await start('unseen', { limits: { asksMs: 1500, file: 3 * MB } });
+  assert.equal((await ask(at, 'GET', '/api/start')).value.limits.file, 3 * MB);
+  const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
+  const win = await windowFor(at);
+  const doc = await win.ok('doc.open', { path: file.path, kind: 'doc' });
+  win.live.destroy();
+  const now = () => ask(at, 'GET', '/api/events?once=1', { headers: { 'x-office-window': win.id } });
+  const heard = await now();
+  assert.equal(heard.status, 200);
+  assert.match(heard.bytes.toString(), /online:ready/);
+  const other = await windowFor(at);
+  const refused = await other.call('doc.open', { path: file.path, kind: 'doc' });
+  assert.equal(refused.value.error.code, 'held');
+  assert.match(refused.value.error.message, /open in another tab/);
+  await win.ok('doc.meta', { id: doc.id });
+  await until(async () => (await other.call('doc.open', { path: file.path, kind: 'doc' })).status === 200);
+  assert.equal((await now()).status, 410);
+  other.live.destroy();
+});
+
+test('a kept copy is thrown away when its person says so, and nobody else can', async () => {
+  const at = await start('kept');
+  const win = await windowFor(at);
+  const doc = await win.ok('doc.new', { kind: 'word' });
+  await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Not wanted' }] });
+  win.live.destroy();
+  await at.office.close();
+  const office = await createOnlineOffice({ ...at.settings, ...developmentParts({ folder: at.files, each: true, identity: at.settings.identity }) });
+  offices.push(office);
+  const next = { ...at, port: (await office.listen({ port: 0 })).address().port };
+  const kept = async () => (await ask(next, 'GET', '/api/start')).value.recovery;
+  const [{ file }] = await kept();
+  const drop = (person) => ask(next, 'POST', '/api/discard', { person, body: JSON.stringify({ file }) });
+  assert.equal((await drop('bob')).status, 404);
+  assert.equal((await kept()).length, 1);
+  assert.equal((await drop('ann')).status, 200);
+  assert.deepEqual(await kept(), []);
+});
+
 test('a file that unpacks past the limit is refused and the next one opens', async () => {
   const at = await start('wide', { limits: { unpack: { total: 4 * MB, part: 2 * MB, parts: 100 } } });
   const win = await windowFor(at);

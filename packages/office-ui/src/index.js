@@ -332,15 +332,16 @@ export function TitleBar({ app, title, subtitle, dirty, platform, shell, right, 
         {right}
         {/*
           On macOS the traffic lights are the system's, and in a browser tab
-          the controls are the browser's, so the full-screen button lives here beside them rather than in a set of controls this
-          application does not draw.
+          the controls are the browser's, so the full-screen button lives here
+          beside them rather than in a set of controls this application does
+          not draw.
         */}
         {!ownControls ? (
           <button
             type="button"
             className="rw-btn ghost"
             onClick={toggleFullscreen}
-            title={fullscreen ? t('ui.leave-full-screen-escape') : t('ui.full-screen-f')}
+            title={fullscreen ? t('ui.leave-full-screen-escape') : isMac ? t('ui.full-screen-f') : t('common.full-screen-2')}
             aria-label={fullscreen ? t('common.leave-full-screen') : t('common.full-screen-2')}
           >
             <Icon name={fullscreen ? 'restore' : 'maximize'} size={13} />

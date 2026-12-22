@@ -48,8 +48,11 @@ export async function ask(at, { body = null, json = null, raw = null, headers = 
 
 export const askJson = async (at, how) => (await ask(at, how)).json();
 
-/** A file sent up. Answers `{ path, name }`. */
-export const sendFile = (file, { window: id = null, lent = false } = {}) => askJson(`api/upload${lent ? '?lent=1' : ''}`, { raw: file, window: id, headers: { 'X-Office-Name': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream' } });
+/** A file sent up. Answers `{ path, name }`. One too large is refused here, before any of it is sent. */
+export const sendFile = async (file, { window: id = null, lent = false, most = Infinity } = {}) => {
+  if (file.size > most) throw new LineError('too-large', `That is more than the ${Math.round(most / 1048576) || 1} MB the server takes at once.`);
+  return askJson(`api/upload${lent ? '?lent=1' : ''}`, { raw: file, window: id, headers: { 'X-Office-Name': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream' } });
+};
 
 export class Line {
   /** `said(event, data)` hears the server; `state('lost' | 'back' | 'gone', error)` hears about the line itself. */

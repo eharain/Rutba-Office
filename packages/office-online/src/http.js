@@ -217,7 +217,7 @@ export function httpFor(office) {
         }
       }));
       const kept = await calls.doc.recoverable({ desk });
-      json(res, { person: { name: desk.person.name }, apps, recovery: kept.map((k) => ({ ...k, app: Object.keys(APPS).find((a) => APPS[a].kind === k.kind) })), version: office.version, development: developing });
+      json(res, { person: { name: desk.person.name }, apps, recovery: kept.map((k) => ({ ...k, app: Object.keys(APPS).find((a) => APPS[a].kind === k.kind) })), version: office.version, development: developing, limits: { file: limits.file } });
     },
     '/api/files': async (req, res, desk, query) => {
       const said = await office.part('storage').list({ person: desk.person, query: (query.get('q') || '').slice(0, 200), cursor: query.get('after') || null, limit: 100 });
