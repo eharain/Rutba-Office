@@ -193,10 +193,10 @@ export function httpFor(office) {
       if (res.writableLength > 1024 * 1024) res.destroy();
     };
     const beat = setInterval(() => line({ event: 'online:ping' }), 15000);
-    const stream = { send: line, end: () => res.end() };
+    const stream = { send: line, end: () => res.end(), asks };
     res.on('close', () => {
       clearInterval(beat);
-      desk.unheard(win, stream, { asks });
+      desk.unheard(win, stream);
     });
     line({ event: 'online:ready' });
     desk.listen(win, stream);

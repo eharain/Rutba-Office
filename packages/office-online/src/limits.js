@@ -17,6 +17,8 @@ export const LIMITS = Object.freeze({
   /** Calls of one person waiting for an answer. */
   waiting: 64,
   windows: 20,
+  /** Pages of one person the server keeps a line open to. A browser has six to one server: past these, the page heard from longest ago asks instead. */
+  lines: 3,
   documents: 30,
   /** The pictures held for one person's windows. */
   pictures: 256 * MB,

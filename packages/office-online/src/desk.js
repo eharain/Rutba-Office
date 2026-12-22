@@ -193,6 +193,8 @@ export class Desk {
     const now = Date.now();
     const win = { id: randomId(), n: ++this.numbers, app, stream: null, queue: [], goneAt: now, asksUntil: 0, askedAt: now, barred: null, ending: null, turns: new Turns() };
     this.windows.set(win.id, win);
+    // The engine loads while the page does. One that cannot start says so to the first call that needs it.
+    this.working().catch(() => {});
     return win;
   }
 
@@ -221,16 +223,26 @@ export class Desk {
     win.stream = stream;
     win.goneAt = null;
     for (const m of win.queue.splice(0)) stream.send(m);
+    if (stream.asks) return;
+    // The newest line goes last, so the first of too many is the oldest.
+    this.windows.delete(win.id);
+    this.windows.set(win.id, win);
+    const open = [...this.windows.values()].filter((w) => w.stream && !w.stream.asks);
+    for (const w of open.slice(0, Math.max(0, open.length - this.limits.lines))) {
+      w.stream.asks = true;
+      w.stream.send({ event: 'online:ask' });
+      w.stream.end();
+    }
   }
 
   /** The page stopped listening: its unsaved work is copied at once, and the window waits a while for it. */
-  unheard(win, stream, { asks = false } = {}) {
+  unheard(win, stream) {
     if (win.stream !== stream) return;
     win.stream = null;
     win.goneAt = Date.now();
-    win.asksUntil = asks ? win.goneAt + this.limits.asksMs : 0;
+    win.asksUntil = stream.asks ? win.goneAt + this.limits.asksMs : 0;
     // A page that only asks now and then is not one that was lost.
-    if (!asks) this.copyNow().catch(() => {});
+    if (!stream.asks) this.copyNow().catch(() => {});
   }
 
   tell(win, event, data) {

@@ -1,7 +1,7 @@
 // The online version over HTTP: a document made, saved, found and opened again;
 // and everything one person might try against another, or against the server.
 
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -89,382 +89,408 @@ const until = async (what, ms = 8000) => {
 
 const main = await start('main');
 
-test('a letter and a workbook are sent up, changed, saved, closed and opened again', async () => {
-  const letter = await put(main, 'Letter to Zoë.docx', corpus('docx/letter.docx'));
-  assert.equal(letter.status, 200);
-  const win = await windowFor(main);
-  const doc = await win.ok('doc.open', { path: letter.value.path, kind: 'doc' });
-  assert.equal(doc.path, letter.value.path);
-  assert.ok(doc.model);
-  await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Written online. ' }] });
-  assert.equal((await win.ok('doc.meta', { id: doc.id })).dirty, true);
-  const saved = await win.ok('doc.save', { id: doc.id });
-  assert.equal(saved.dirty, false);
-  const copy = await win.ok('doc.save', { id: doc.id, path: '/new/Copy.docx' });
-  assert.match(copy.path, /^\/f\/[^/]+\/Copy\.docx$/);
-  const pdf = await win.ok('print.pdf', { id: doc.id, path: '/new/Copy.pdf' });
-  assert.match(pdf.path, /Copy\.pdf$/);
-  const got = await ask(main, 'GET', `/api/download?file=${encodeURIComponent(pdf.path)}`, { from: null });
-  assert.equal(got.bytes.subarray(0, 5).toString(), '%PDF-');
-  assert.match(got.headers['content-disposition'], /^attachment; /);
-  await win.ok('doc.close', { id: doc.id });
-  const again = await win.ok('doc.open', { path: letter.value.path, kind: 'doc' });
-  assert.match(JSON.stringify(again.model), /Written online/);
-  await win.ok('doc.close', { id: again.id });
-  const versions = await ask(main, 'GET', `/api/versions?file=${encodeURIComponent(letter.value.path)}`);
-  assert.equal(versions.value.versions.length, 2);
-  const old = await win.ok('doc.open', { path: versions.value.versions[1].path, kind: 'doc' });
-  assert.equal(old.readOnly, true);
-  assert.doesNotMatch(JSON.stringify(old.model), /Written online/);
-  assert.equal((await win.call('doc.save', { id: old.id })).value.error.code, 'read-only');
+// Each has a server and people of its own, but for the first four, which share one and so take turns.
+describe('the online server', { concurrency: 4 }, () => {
+  describe('on one server', { concurrency: 1 }, () => {
+    test('a letter and a workbook are sent up, changed, saved, closed and opened again', async () => {
+      const letter = await put(main, 'Letter to Zoë.docx', corpus('docx/letter.docx'));
+      assert.equal(letter.status, 200);
+      const win = await windowFor(main);
+      const doc = await win.ok('doc.open', { path: letter.value.path, kind: 'doc' });
+      assert.equal(doc.path, letter.value.path);
+      assert.ok(doc.model);
+      await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Written online. ' }] });
+      assert.equal((await win.ok('doc.meta', { id: doc.id })).dirty, true);
+      const saved = await win.ok('doc.save', { id: doc.id });
+      assert.equal(saved.dirty, false);
+      const copy = await win.ok('doc.save', { id: doc.id, path: '/new/Copy.docx' });
+      assert.match(copy.path, /^\/f\/[^/]+\/Copy\.docx$/);
+      const pdf = await win.ok('print.pdf', { id: doc.id, path: '/new/Copy.pdf' });
+      assert.match(pdf.path, /Copy\.pdf$/);
+      const got = await ask(main, 'GET', `/api/download?file=${encodeURIComponent(pdf.path)}`, { from: null });
+      assert.equal(got.bytes.subarray(0, 5).toString(), '%PDF-');
+      assert.match(got.headers['content-disposition'], /^attachment; /);
+      await win.ok('doc.close', { id: doc.id });
+      const again = await win.ok('doc.open', { path: letter.value.path, kind: 'doc' });
+      assert.match(JSON.stringify(again.model), /Written online/);
+      await win.ok('doc.close', { id: again.id });
+      const versions = await ask(main, 'GET', `/api/versions?file=${encodeURIComponent(letter.value.path)}`);
+      assert.equal(versions.value.versions.length, 2);
+      const old = await win.ok('doc.open', { path: versions.value.versions[1].path, kind: 'doc' });
+      assert.equal(old.readOnly, true);
+      assert.doesNotMatch(JSON.stringify(old.model), /Written online/);
+      assert.equal((await win.call('doc.save', { id: old.id })).value.error.code, 'read-only');
 
-  const budget = await put(main, 'budget.xlsx', corpus('xlsx/budget.xlsx'));
-  const sheets = await windowFor(main, 'sheets');
-  const book = await sheets.ok('doc.open', { path: budget.value.path, kind: 'sheet' });
-  await sheets.ok('doc.apply', { id: book.id, ops: [{ op: 'setCell', row: 1, col: 1, value: '=6*7' }] });
-  await sheets.ok('doc.save', { id: book.id });
-  await sheets.ok('doc.close', { id: book.id });
-  const reopened = await sheets.ok('doc.open', { path: budget.value.path, kind: 'sheet' });
-  const paper = await sheets.ok('print.pdf', { id: reopened.id, path: '/new/budget.pdf' });
-  const page = await ask(main, 'GET', `/print/${paper.print}`, { from: null });
-  assert.match(page.bytes.toString(), />42</);
-  assert.match(page.headers['content-security-policy'], /sandbox allow-modals allow-scripts$/);
-  const list = await ask(main, 'GET', '/api/files');
-  assert.deepEqual(list.value.files.map((f) => f.name).sort(), ['Copy.docx', 'Copy.pdf', 'Letter to Zoë.docx', 'budget.xlsx']);
-  // Nothing sent, and nothing in a stored file, says where the server keeps things.
-  const stored = readZip(fs.readFileSync(path.join(main.files, fs.readdirSync(main.files).find((d) => fs.existsSync(path.join(main.files, d, 'Copy.docx'))), 'Copy.docx')));
-  const inside = stored.entries.map((e) => e.data.toString('latin1')).join('\n');
-  assert.match(inside, /Written online/);
-  assert.doesNotMatch(inside, /scratch|people|rutba-online-server/);
-  sheets.live.destroy();
-  win.live.destroy();
-});
+      const budget = await put(main, 'budget.xlsx', corpus('xlsx/budget.xlsx'));
+      const sheets = await windowFor(main, 'sheets');
+      const book = await sheets.ok('doc.open', { path: budget.value.path, kind: 'sheet' });
+      await sheets.ok('doc.apply', { id: book.id, ops: [{ op: 'setCell', row: 1, col: 1, value: '=6*7' }] });
+      await sheets.ok('doc.save', { id: book.id });
+      await sheets.ok('doc.close', { id: book.id });
+      const reopened = await sheets.ok('doc.open', { path: budget.value.path, kind: 'sheet' });
+      const paper = await sheets.ok('print.pdf', { id: reopened.id, path: '/new/budget.pdf' });
+      const page = await ask(main, 'GET', `/print/${paper.print}`, { from: null });
+      assert.match(page.bytes.toString(), />42</);
+      assert.match(page.headers['content-security-policy'], /sandbox allow-modals allow-scripts$/);
+      const list = await ask(main, 'GET', '/api/files');
+      assert.deepEqual(list.value.files.map((f) => f.name).sort(), ['Copy.docx', 'Copy.pdf', 'Letter to Zoë.docx', 'budget.xlsx']);
+      // Nothing sent, and nothing in a stored file, says where the server keeps things.
+      const stored = readZip(fs.readFileSync(path.join(main.files, fs.readdirSync(main.files).find((d) => fs.existsSync(path.join(main.files, d, 'Copy.docx'))), 'Copy.docx')));
+      const inside = stored.entries.map((e) => e.data.toString('latin1')).join('\n');
+      assert.match(inside, /Written online/);
+      assert.doesNotMatch(inside, /scratch|people|rutba-online-server/);
+      sheets.live.destroy();
+      win.live.destroy();
+    });
 
-test('another person gets the same answer for what is somebody else\'s and for what is not there', async () => {
-  const mine = (await put(main, 'secret.docx', corpus('docx/office-showcase.docx'))).value;
-  const ann = await windowFor(main);
-  const ben = await windowFor(main, 'word', 'ben');
-  const doc = await ann.ok('doc.open', { path: mine.path, kind: 'doc' });
-  await ann.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'x' }] });
-  const held = await ann.ok('doc.asset', { id: doc.id, ref: 'word/document.xml' });
-  const picture = /^\/office\/blob\/([\w-]+)$/.exec(held.url)?.[1];
-  assert.ok(picture, held.url);
-  assert.equal((await ask(main, 'GET', `/blob/${picture}`, { from: null })).headers['x-content-type-options'], 'nosniff');
-  const same = async (theirs, nothing) => {
-    const [a, b] = [await theirs, await nothing];
-    assert.ok(a.status >= 400, `answered ${a.status}`);
-    assert.deepEqual([a.status, a.bytes.toString()], [b.status, b.bytes.toString()]);
-  };
-  const other = { person: 'ben', from: null };
-  await same(ask(main, 'GET', `/blob/${picture}`, other), ask(main, 'GET', '/blob/w9-999', other));
-  await same(ask(main, 'GET', `/api/download?file=${encodeURIComponent(mine.path)}`, other), ask(main, 'GET', '/api/download?file=/f/none/none.docx', other));
-  await same(ask(main, 'GET', `/api/versions?file=${encodeURIComponent(mine.path)}`, { person: 'ben' }), ask(main, 'GET', '/api/versions?file=/f/none/none.docx', { person: 'ben' }));
-  await same(ben.call('doc.open', { path: mine.path, kind: 'doc' }), ben.call('doc.open', { path: '/f/none/none.docx', kind: 'doc' }));
-  // His own window and her document; her window and his name on it.
-  for (const name of ['doc.model', 'doc.save', 'doc.close', 'doc.undo', 'print.preview']) {
-    await same(ben.call(name, { id: doc.id }), ben.call(name, { id: 'd999' }));
-  }
-  await same(ann.call('doc.model', { id: doc.id }, 'ben'), ask(main, 'POST', '/api/call/doc/model', { person: 'ben', headers: { 'x-office-window': 'f'.repeat(32), 'content-type': PARCEL }, body: Buffer.from(pack({ id: doc.id })) }));
-  assert.equal((await ask(main, 'GET', '/api/events', { person: 'ben', headers: { 'x-office-window': ann.id } })).status, 410);
-  assert.equal((await ask(main, 'POST', '/api/window/close', { person: 'ben', headers: { 'x-office-window': ann.id } })).status, 410);
-  const job = (await ann.ok('print.document', { id: doc.id })).print;
-  await same(ask(main, 'GET', `/print/${job}`, other), ask(main, 'GET', '/print/none', other));
-  assert.equal((await ask(main, 'GET', `/print/${job}`, { from: null })).status, 200);
-  assert.deepEqual((await ask(main, 'GET', '/api/files', { person: 'ben' })).value.files, []);
-  // One of her own windows does not reach into another either.
-  const second = await windowFor(main);
-  assert.equal((await second.call('doc.model', { id: doc.id })).status, 404);
-  // An unsaved document's recovery copy is hers alone.
-  ann.live.destroy();
-  await ask(main, 'POST', '/api/window/leave', { headers: { 'x-office-window': ann.id } });
-  const kept = await second.ok('doc.recoverable');
-  assert.equal(kept.length, 1);
-  assert.equal(kept[0].name, 'secret.docx');
-  await same(ben.call('doc.recover', { file: kept[0].file }), ben.call('doc.recover', { file: '/r/none/none.docx' }));
-  assert.deepEqual(await ben.ok('doc.recoverable'), []);
-  const back = await second.ok('doc.recover', { file: kept[0].file });
-  assert.equal(back.dirty, true);
-  assert.equal(back.path, mine.path);
-  await second.ok('doc.save', { id: back.id });
-  await until(async () => !(await second.ok('doc.recoverable')).length);
-  second.live.destroy();
-  ben.live.destroy();
-});
+    test('another person gets the same answer for what is somebody else\'s and for what is not there', async () => {
+      const mine = (await put(main, 'secret.docx', corpus('docx/office-showcase.docx'))).value;
+      const ann = await windowFor(main);
+      const ben = await windowFor(main, 'word', 'ben');
+      const doc = await ann.ok('doc.open', { path: mine.path, kind: 'doc' });
+      await ann.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'x' }] });
+      const held = await ann.ok('doc.asset', { id: doc.id, ref: 'word/document.xml' });
+      const picture = /^\/office\/blob\/([\w-]+)$/.exec(held.url)?.[1];
+      assert.ok(picture, held.url);
+      assert.equal((await ask(main, 'GET', `/blob/${picture}`, { from: null })).headers['x-content-type-options'], 'nosniff');
+      const same = async (theirs, nothing) => {
+        const [a, b] = [await theirs, await nothing];
+        assert.ok(a.status >= 400, `answered ${a.status}`);
+        assert.deepEqual([a.status, a.bytes.toString()], [b.status, b.bytes.toString()]);
+      };
+      const other = { person: 'ben', from: null };
+      await same(ask(main, 'GET', `/blob/${picture}`, other), ask(main, 'GET', '/blob/w9-999', other));
+      await same(ask(main, 'GET', `/api/download?file=${encodeURIComponent(mine.path)}`, other), ask(main, 'GET', '/api/download?file=/f/none/none.docx', other));
+      await same(ask(main, 'GET', `/api/versions?file=${encodeURIComponent(mine.path)}`, { person: 'ben' }), ask(main, 'GET', '/api/versions?file=/f/none/none.docx', { person: 'ben' }));
+      await same(ben.call('doc.open', { path: mine.path, kind: 'doc' }), ben.call('doc.open', { path: '/f/none/none.docx', kind: 'doc' }));
+      // His own window and her document; her window and his name on it.
+      for (const name of ['doc.model', 'doc.save', 'doc.close', 'doc.undo', 'print.preview']) {
+        await same(ben.call(name, { id: doc.id }), ben.call(name, { id: 'd999' }));
+      }
+      await same(ann.call('doc.model', { id: doc.id }, 'ben'), ask(main, 'POST', '/api/call/doc/model', { person: 'ben', headers: { 'x-office-window': 'f'.repeat(32), 'content-type': PARCEL }, body: Buffer.from(pack({ id: doc.id })) }));
+      assert.equal((await ask(main, 'GET', '/api/events', { person: 'ben', headers: { 'x-office-window': ann.id } })).status, 410);
+      assert.equal((await ask(main, 'POST', '/api/window/close', { person: 'ben', headers: { 'x-office-window': ann.id } })).status, 410);
+      const job = (await ann.ok('print.document', { id: doc.id })).print;
+      await same(ask(main, 'GET', `/print/${job}`, other), ask(main, 'GET', '/print/none', other));
+      assert.equal((await ask(main, 'GET', `/print/${job}`, { from: null })).status, 200);
+      assert.deepEqual((await ask(main, 'GET', '/api/files', { person: 'ben' })).value.files, []);
+      // One of her own windows does not reach into another either.
+      const second = await windowFor(main);
+      assert.equal((await second.call('doc.model', { id: doc.id })).status, 404);
+      // An unsaved document's recovery copy is hers alone.
+      ann.live.destroy();
+      await ask(main, 'POST', '/api/window/leave', { headers: { 'x-office-window': ann.id } });
+      const kept = await second.ok('doc.recoverable');
+      assert.equal(kept.length, 1);
+      assert.equal(kept[0].name, 'secret.docx');
+      await same(ben.call('doc.recover', { file: kept[0].file }), ben.call('doc.recover', { file: '/r/none/none.docx' }));
+      assert.deepEqual(await ben.ok('doc.recoverable'), []);
+      const back = await second.ok('doc.recover', { file: kept[0].file });
+      assert.equal(back.dirty, true);
+      assert.equal(back.path, mine.path);
+      await second.ok('doc.save', { id: back.id });
+      await until(async () => !(await second.ok('doc.recoverable')).length);
+      second.live.destroy();
+      ben.live.destroy();
+    });
 
-test('a path on the server is never a name for anything', async () => {
-  const win = await windowFor(main);
-  fs.writeFileSync(path.join(base, 'outside.docx'), corpus('docx/letter.docx'));
-  const paths = [path.join(base, 'outside.docx'), 'C:\\Windows\\win.ini', '/etc/passwd', '../../outside.docx', '/f/../outside.docx', '/f/%2e%2e/outside.docx', '\\\\localhost\\c$\\x.docx', 'file:///etc/passwd', '/t/x/../../y.docx', '/new/../../x.docx', '\0'];
-  const doc = await win.ok('doc.new', { kind: 'word' });
-  for (const p of paths) {
-    assert.ok((await win.call('doc.open', { path: p, kind: 'doc' })).status >= 400, p);
-    assert.ok((await win.call('doc.recover', { file: p })).status >= 400, p);
-    assert.ok((await win.call('doc.compare', { original: p, revised: p })).status >= 400, p);
-    assert.ok((await ask(main, 'GET', `/api/download?file=${encodeURIComponent(p)}`, { from: null })).status >= 400, p);
-  }
-  for (const p of paths.filter((x) => !x.startsWith('/new/'))) {
-    assert.ok((await win.call('doc.save', { id: doc.id, path: p })).status >= 400, p);
-    assert.ok((await win.call('doc.export', { id: doc.id, format: 'txt', path: p })).status >= 400, p);
-  }
-  const odd = await win.call('doc.save', { id: doc.id, path: '/new/..%2F..%2Fescaped.docx' });
-  assert.equal(odd.status, 200);
-  assert.match(odd.value.path, /^\/f\/[\w-]+\/[^/\\]+$/);
-  assert.equal(fs.existsSync(path.join(base, 'escaped.docx')), false);
-  for (const at of ['/../package.json', '/%2e%2e/package.json', '/preload.cjs', '/online/../../package.json', '/chunks/', '/constructor', '/api/constructor', '/api/call/constructor/call', '/api/call/doc/constructor']) {
-    assert.ok((await ask(main, 'GET', at)).status >= 400, at);
-  }
-  const sheet = await win.ok('doc.new', { kind: 'sheets' });
-  assert.equal((await win.call('doc.apply', { id: sheet.id, ops: [{ op: 'previewQuery', source: { kind: 'csv', path: path.join(base, 'x.csv') } }] })).value.error.code, 'desktop-only');
-  for (const name of ['fs.write', 'shell.openPath', 'mail.send', 'doc.constructor']) assert.equal((await win.call(name)).value.error.code, 'desktop-only', name);
-  assert.equal((await win.call('doc.mailMerge', { id: doc.id, action: 'attach', path: path.join(base, 'x.csv') })).value.error.code, 'desktop-only');
-  win.live.destroy();
-});
+    test('a path on the server is never a name for anything', async () => {
+      const win = await windowFor(main);
+      fs.writeFileSync(path.join(base, 'outside.docx'), corpus('docx/letter.docx'));
+      const paths = [path.join(base, 'outside.docx'), 'C:\\Windows\\win.ini', '/etc/passwd', '../../outside.docx', '/f/../outside.docx', '/f/%2e%2e/outside.docx', '\\\\localhost\\c$\\x.docx', 'file:///etc/passwd', '/t/x/../../y.docx', '/new/../../x.docx', '\0'];
+      const doc = await win.ok('doc.new', { kind: 'word' });
+      for (const p of paths) {
+        assert.ok((await win.call('doc.open', { path: p, kind: 'doc' })).status >= 400, p);
+        assert.ok((await win.call('doc.recover', { file: p })).status >= 400, p);
+        assert.ok((await win.call('doc.compare', { original: p, revised: p })).status >= 400, p);
+        assert.ok((await ask(main, 'GET', `/api/download?file=${encodeURIComponent(p)}`, { from: null })).status >= 400, p);
+      }
+      for (const p of paths.filter((x) => !x.startsWith('/new/'))) {
+        assert.ok((await win.call('doc.save', { id: doc.id, path: p })).status >= 400, p);
+        assert.ok((await win.call('doc.export', { id: doc.id, format: 'txt', path: p })).status >= 400, p);
+      }
+      const odd = await win.call('doc.save', { id: doc.id, path: '/new/..%2F..%2Fescaped.docx' });
+      assert.equal(odd.status, 200);
+      assert.match(odd.value.path, /^\/f\/[\w-]+\/[^/\\]+$/);
+      assert.equal(fs.existsSync(path.join(base, 'escaped.docx')), false);
+      for (const at of ['/../package.json', '/%2e%2e/package.json', '/preload.cjs', '/online/../../package.json', '/chunks/', '/constructor', '/api/constructor', '/api/call/constructor/call', '/api/call/doc/constructor']) {
+        assert.ok((await ask(main, 'GET', at)).status >= 400, at);
+      }
+      const sheet = await win.ok('doc.new', { kind: 'sheets' });
+      assert.equal((await win.call('doc.apply', { id: sheet.id, ops: [{ op: 'previewQuery', source: { kind: 'csv', path: path.join(base, 'x.csv') } }] })).value.error.code, 'desktop-only');
+      for (const name of ['fs.write', 'shell.openPath', 'mail.send', 'doc.constructor']) assert.equal((await win.call(name)).value.error.code, 'desktop-only', name);
+      assert.equal((await win.call('doc.mailMerge', { id: doc.id, action: 'attach', path: path.join(base, 'x.csv') })).value.error.code, 'desktop-only');
+      win.live.destroy();
+    });
 
-test('requests from other sites, without a person or without the program\'s header are refused', async () => {
-  const body = JSON.stringify({ app: 'word' });
-  const status = async (o) => (await ask(main, 'POST', '/api/window', { body, ...o })).status;
-  assert.equal(await status({ from: 'https://elsewhere.test' }), 403);
-  assert.equal(await status({ from: 'null' }), 403);
-  assert.equal(await status({ from: null }), 403);
-  assert.equal(await status({ headers: { 'sec-fetch-site': 'same-site' } }), 403);
-  assert.equal(await status({ person: null }), 401);
-  for (const at of ['/api/files', '/api/start', '/api/events']) assert.equal((await ask(main, 'GET', at, { from: null })).status, 403, at);
-  for (const at of ['/api/download?file=/f/a/a.docx', '/print/x', '/blob/x', '/app.js']) assert.equal((await ask(main, 'GET', at, { from: null, headers: { 'sec-fetch-site': 'cross-site' } })).status, 403, at);
-  const page = await ask(main, 'GET', '/edit?app=word', { from: null });
-  assert.equal(page.status, 200);
-  assert.match(page.headers['content-security-policy'], /script-src 'self';.*frame-ancestors 'none'/);
-  assert.equal(page.headers['x-frame-options'], 'DENY');
-  assert.equal(page.headers['access-control-allow-origin'], undefined);
-  assert.equal((await ask(main, 'GET', '/', { person: null, from: null })).status, 401);
-  assert.match((await ask(main, 'GET', '/source', { person: null, from: null })).bytes.toString(), /https:\/\/github\.com\//);
-  assert.equal((await ask(main, 'PUT', '/api/window')).status, 400);
-});
-
-test('without a sign-in of the host\'s it listens to this computer only, and answers to no other name', async () => {
-  const folder = path.join(base, 'dev');
-  fs.mkdirSync(folder);
-  const office = await createOnlineOffice({ data: path.join(base, 'dev-data'), ...developmentParts({ folder }) });
-  offices.push(office);
-  await assert.rejects(office.listen({ port: 0, host: '0.0.0.0' }), /listens on 127\.0\.0\.1 only/);
-  await assert.rejects(office.listen({ port: 0, host: os.hostname() }), /listens on 127\.0\.0\.1 only/);
-  const port = (await office.listen({ port: 0 })).address().port;
-  const named = (host) => new Promise((resolve, reject) => {
-    http.get({ port, host: '127.0.0.1', path: '/', headers: { host } }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject);
+    test('requests from other sites, without a person or without the program\'s header are refused', async () => {
+      const body = JSON.stringify({ app: 'word' });
+      const status = async (o) => (await ask(main, 'POST', '/api/window', { body, ...o })).status;
+      assert.equal(await status({ from: 'https://elsewhere.test' }), 403);
+      assert.equal(await status({ from: 'null' }), 403);
+      assert.equal(await status({ from: null }), 403);
+      assert.equal(await status({ headers: { 'sec-fetch-site': 'same-site' } }), 403);
+      assert.equal(await status({ person: null }), 401);
+      for (const at of ['/api/files', '/api/start', '/api/events']) assert.equal((await ask(main, 'GET', at, { from: null })).status, 403, at);
+      for (const at of ['/api/download?file=/f/a/a.docx', '/print/x', '/blob/x', '/app.js']) assert.equal((await ask(main, 'GET', at, { from: null, headers: { 'sec-fetch-site': 'cross-site' } })).status, 403, at);
+      const page = await ask(main, 'GET', '/edit?app=word', { from: null });
+      assert.equal(page.status, 200);
+      assert.match(page.headers['content-security-policy'], /script-src 'self';.*frame-ancestors 'none'/);
+      assert.equal(page.headers['x-frame-options'], 'DENY');
+      assert.equal(page.headers['access-control-allow-origin'], undefined);
+      assert.equal((await ask(main, 'GET', '/', { person: null, from: null })).status, 401);
+      assert.match((await ask(main, 'GET', '/source', { person: null, from: null })).bytes.toString(), /https:\/\/github\.com\//);
+      assert.equal((await ask(main, 'PUT', '/api/window')).status, 400);
+    });
   });
-  assert.equal(await named(`127.0.0.1:${port}`), 200);
-  assert.equal(await named(`localhost:${port}`), 200);
-  assert.equal(await named(`rebound.test:${port}`), 403);
-  await assert.rejects(createOnlineOffice({ data: path.join(base, 'x'), ...developmentParts({ folder, identity: { who: async () => null } }) }), /origin must be given/);
-});
 
-test('one file, one call or one person cannot take the server from the rest', async () => {
-  const at = await start('small', { limits: { file: MB, call: MB, windows: 2, documents: 2, engines: 1, unpack: { total: 2 * MB, part: MB } } });
-  assert.equal((await put(at, 'big.docx', Buffer.alloc(MB + 1)).catch(() => ({ status: 413 }))).status, 413);
-  assert.equal((await put(at, 'program.exe', Buffer.from('x'))).status, 400);
-  const win = await windowFor(at);
-  assert.equal((await ask(at, 'POST', '/api/call/doc/new', { headers: { 'x-office-window': win.id, 'content-type': PARCEL, 'content-length': String(64 * MB) }, body: Buffer.from('x') }).catch(() => ({ status: 413 }))).status, 413);
-  assert.equal((await ask(at, 'POST', '/api/call/doc/new', { headers: { 'x-office-window': win.id, 'content-type': PARCEL }, body: Buffer.from('nonsense') })).status, 400);
-  const wide = await put(at, 'showcase.docx', corpus('docx/letter.docx'));
-  assert.equal(wide.status, 200);
-  const bad = await put(at, 'bad.docx', Buffer.from('this is not a document'));
-  assert.ok((await win.call('doc.open', { path: bad.value.path, kind: 'doc' })).status >= 400);
-  await win.ok('doc.new', { kind: 'word' });
-  await win.ok('doc.new', { kind: 'word' });
-  assert.equal((await win.call('doc.new', { kind: 'word' })).value.error.code, 'too-many');
-  const second = await windowFor(at);
-  assert.equal((await ask(at, 'POST', '/api/window', { body: JSON.stringify({ app: 'word' }) })).status, 429);
-  // The one engine this server has is Ann's.
-  const ben = await windowFor(at, 'word', 'ben');
-  assert.equal((await ben.call('doc.new', { kind: 'word' })).status, 503);
-  for (const w of [win, second, ben]) w.live.destroy();
-});
+  test('without a sign-in of the host\'s it listens to this computer only, and answers to no other name', async () => {
+    const folder = path.join(base, 'dev');
+    fs.mkdirSync(folder);
+    const office = await createOnlineOffice({ data: path.join(base, 'dev-data'), ...developmentParts({ folder }) });
+    offices.push(office);
+    await assert.rejects(office.listen({ port: 0, host: '0.0.0.0' }), /listens on 127\.0\.0\.1 only/);
+    await assert.rejects(office.listen({ port: 0, host: os.hostname() }), /listens on 127\.0\.0\.1 only/);
+    const port = (await office.listen({ port: 0 })).address().port;
+    const named = (host) => new Promise((resolve, reject) => {
+      http.get({ port, host: '127.0.0.1', path: '/', headers: { host } }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject);
+    });
+    assert.equal(await named(`127.0.0.1:${port}`), 200);
+    assert.equal(await named(`localhost:${port}`), 200);
+    assert.equal(await named(`rebound.test:${port}`), 403);
+    await assert.rejects(createOnlineOffice({ data: path.join(base, 'x'), ...developmentParts({ folder, identity: { who: async () => null } }) }), /origin must be given/);
+  });
 
-test('one editor at a time: a lease taken away stops Save, and Save As keeps the work', async () => {
-  const at = await start('lease', { limits: { graceMs: 400 } });
-  const file = (await put(at, 'shared.docx', corpus('docx/letter.docx'))).value;
-  const win = await windowFor(at);
-  const doc = await win.ok('doc.open', { path: file.path, kind: 'doc' });
-  const other = await windowFor(at);
-  assert.equal((await other.call('doc.open', { path: file.path, kind: 'doc' })).status, 409);
-  const id = file.path.split('/')[2];
-  at.parts.leases.takeAway(id, { id: 'cat', name: 'Cat Example' });
-  await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Mine. ' }] });
-  const said = await win.call('doc.save', { id: doc.id });
-  assert.equal(said.value.error.code, 'lease-lost');
-  await until(() => win.heard.some((m) => m.event === 'online:lease-lost'));
-  const kept = await win.ok('doc.save', { id: doc.id, path: '/new/shared mine.docx' });
-  assert.match(decodeURIComponent(kept.path), /shared mine\.docx$/);
-  const refused = await other.call('doc.open', { path: file.path, kind: 'doc' });
-  assert.match(refused.value.error.message, /Cat Example is working on this file/);
-  other.live.destroy();
-  win.live.destroy();
-});
+  test('one file, one call or one person cannot take the server from the rest', async () => {
+    const at = await start('small', { limits: { file: MB, call: MB, windows: 2, documents: 2, engines: 1, unpack: { total: 2 * MB, part: MB } } });
+    assert.equal((await put(at, 'big.docx', Buffer.alloc(MB + 1)).catch(() => ({ status: 413 }))).status, 413);
+    assert.equal((await put(at, 'program.exe', Buffer.from('x'))).status, 400);
+    const win = await windowFor(at);
+    assert.equal((await ask(at, 'POST', '/api/call/doc/new', { headers: { 'x-office-window': win.id, 'content-type': PARCEL, 'content-length': String(64 * MB) }, body: Buffer.from('x') }).catch(() => ({ status: 413 }))).status, 413);
+    assert.equal((await ask(at, 'POST', '/api/call/doc/new', { headers: { 'x-office-window': win.id, 'content-type': PARCEL }, body: Buffer.from('nonsense') })).status, 400);
+    const wide = await put(at, 'showcase.docx', corpus('docx/letter.docx'));
+    assert.equal(wide.status, 200);
+    const bad = await put(at, 'bad.docx', Buffer.from('this is not a document'));
+    assert.ok((await win.call('doc.open', { path: bad.value.path, kind: 'doc' })).status >= 400);
+    await win.ok('doc.new', { kind: 'word' });
+    await win.ok('doc.new', { kind: 'word' });
+    assert.equal((await win.call('doc.new', { kind: 'word' })).value.error.code, 'too-many');
+    const second = await windowFor(at);
+    assert.equal((await ask(at, 'POST', '/api/window', { body: JSON.stringify({ app: 'word' }) })).status, 429);
+    // The one engine this server has is Ann's.
+    const ben = await windowFor(at, 'word', 'ben');
+    assert.equal((await ben.call('doc.new', { kind: 'word' })).status, 503);
+    for (const w of [win, second, ben]) w.live.destroy();
+  });
 
-test('work survives a dropped connection, a stopped engine and a restarted server', async () => {
-  const at = await start('again');
-  const win = await windowFor(at);
-  const doc = await win.ok('doc.new', { kind: 'word' });
-  await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Before the server stopped' }] });
-  // The page listens again with the same window: the document is still open.
-  win.live.destroy();
-  await until(async () => (await win.call('doc.meta', { id: doc.id })).status === 200);
-  await at.office.close();
-  const office = await createOnlineOffice({ ...at.settings, ...developmentParts({ folder: at.files, each: true, identity: at.settings.identity }) });
-  offices.push(office);
-  const next = { ...at, port: (await office.listen({ port: 0 })).address().port };
-  assert.equal((await ask(next, 'POST', '/api/call/doc/meta', { headers: { 'x-office-window': win.id, 'content-type': PARCEL }, body: Buffer.from(pack({ id: doc.id })) })).status, 410);
-  const begin = await ask(next, 'GET', '/api/start');
-  assert.equal(begin.value.recovery.length, 1);
-  assert.equal(begin.value.recovery[0].app, 'word');
-  const page = await windowFor(next);
-  const back = await page.ok('doc.recover', { file: begin.value.recovery[0].file });
-  assert.match(JSON.stringify(back.model), /Before the server stopped/);
-  page.live.destroy();
-});
+  test('one editor at a time: a lease taken away stops Save, and Save As keeps the work', async () => {
+    const at = await start('lease', { limits: { graceMs: 400 } });
+    const file = (await put(at, 'shared.docx', corpus('docx/letter.docx'))).value;
+    const win = await windowFor(at);
+    const doc = await win.ok('doc.open', { path: file.path, kind: 'doc' });
+    const other = await windowFor(at);
+    assert.equal((await other.call('doc.open', { path: file.path, kind: 'doc' })).status, 409);
+    const id = file.path.split('/')[2];
+    at.parts.leases.takeAway(id, { id: 'cat', name: 'Cat Example' });
+    await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Mine. ' }] });
+    const said = await win.call('doc.save', { id: doc.id });
+    assert.equal(said.value.error.code, 'lease-lost');
+    await until(() => win.heard.some((m) => m.event === 'online:lease-lost'));
+    const kept = await win.ok('doc.save', { id: doc.id, path: '/new/shared mine.docx' });
+    assert.match(decodeURIComponent(kept.path), /shared mine\.docx$/);
+    const refused = await other.call('doc.open', { path: file.path, kind: 'doc' });
+    assert.match(refused.value.error.message, /Cat Example is working on this file/);
+    other.live.destroy();
+    win.live.destroy();
+  });
 
-function wideEntry(name) {
-  const entry = new ZipEntry({ name, method: 8, crc: 0, compressedSize: 0, uncompressedSize: 0, compressed: Buffer.alloc(0), dosTime: 0, dosDate: 0x2821 });
-  entry.data = Buffer.alloc(3 * MB, 32);
-  return entry;
-}
+  test('work survives a dropped connection, a stopped engine and a restarted server', async () => {
+    const at = await start('again');
+    const win = await windowFor(at);
+    const doc = await win.ok('doc.new', { kind: 'word' });
+    await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Before the server stopped' }] });
+    // The page listens again with the same window: the document is still open.
+    win.live.destroy();
+    await until(async () => (await win.call('doc.meta', { id: doc.id })).status === 200);
+    await at.office.close();
+    const office = await createOnlineOffice({ ...at.settings, ...developmentParts({ folder: at.files, each: true, identity: at.settings.identity }) });
+    offices.push(office);
+    const next = { ...at, port: (await office.listen({ port: 0 })).address().port };
+    assert.equal((await ask(next, 'POST', '/api/call/doc/meta', { headers: { 'x-office-window': win.id, 'content-type': PARCEL }, body: Buffer.from(pack({ id: doc.id })) })).status, 410);
+    const begin = await ask(next, 'GET', '/api/start');
+    assert.equal(begin.value.recovery.length, 1);
+    assert.equal(begin.value.recovery[0].app, 'word');
+    const page = await windowFor(next);
+    const back = await page.ok('doc.recover', { file: begin.value.recovery[0].file });
+    assert.match(JSON.stringify(back.model), /Before the server stopped/);
+    page.live.destroy();
+  });
 
-test('a page out of sight keeps its file, and one that has gone gives it up', async () => {
-  const at = await start('unseen', { limits: { asksMs: 3500, file: 3 * MB } });
-  assert.equal((await ask(at, 'GET', '/api/start')).value.limits.file, 3 * MB);
-  const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
-  const win = await windowFor(at);
-  const doc = await win.ok('doc.open', { path: file.path, kind: 'doc' });
-  win.live.destroy();
-  const now = () => ask(at, 'GET', '/api/events?once=1', { headers: { 'x-office-window': win.id } });
-  const heard = await now();
-  assert.equal(heard.status, 200);
-  assert.match(heard.bytes.toString(), /online:ready/);
-  const other = await windowFor(at);
-  const refused = await other.call('doc.open', { path: file.path, kind: 'doc' });
-  assert.equal(refused.value.error.code, 'held');
-  assert.match(refused.value.error.message, /open in another tab/);
-  await win.ok('doc.meta', { id: doc.id });
-  await until(async () => (await other.call('doc.open', { path: file.path, kind: 'doc' })).status === 200);
-  assert.equal((await now()).status, 410);
-  other.live.destroy();
-});
+  function wideEntry(name) {
+    const entry = new ZipEntry({ name, method: 8, crc: 0, compressedSize: 0, uncompressedSize: 0, compressed: Buffer.alloc(0), dosTime: 0, dosDate: 0x2821 });
+    entry.data = Buffer.alloc(3 * MB, 32);
+    return entry;
+  }
 
-test('a file is opened again at once after its tab was closed, and the work kept from that tab as well', async () => {
-  const at = await start('closed', { limits: { autosaveMs: 200 } });
-  const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
-  const first = await windowFor(at);
-  const doc = await first.ok('doc.open', { path: file.path, kind: 'doc' });
-  await first.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Kept words. ' }] });
-  const copies = async () => fs.readdirSync(at.data, { recursive: true, withFileTypes: true }).some((e) => e.isFile() && /recover/i.test(e.parentPath));
-  await until(copies);
-  // The server hears that the tab has gone a little after the next one asks.
-  const second = await windowFor(at);
-  setTimeout(() => first.live.destroy(), 300);
-  await second.ok('doc.open', { path: file.path, kind: 'doc' });
-  // And the page that offered the copy is still closing when the copy is asked for.
-  const [kept] = (await ask(at, 'GET', '/api/start')).value.recovery;
-  const third = await windowFor(at);
-  setTimeout(() => second.live.destroy(), 300);
-  const back = await third.ok('doc.recover', { file: kept.file });
-  assert.match(JSON.stringify(back.model), /Kept words/);
-  // It has the file to itself, so Save writes it.
-  const saved = await third.ok('doc.save', { id: back.id, path: back.path });
-  assert.equal(saved.path, back.path);
-  third.live.destroy();
-});
+  test('a page out of sight keeps its file, and one that has gone gives it up', async () => {
+    const at = await start('unseen', { limits: { asksMs: 3500, file: 3 * MB } });
+    assert.equal((await ask(at, 'GET', '/api/start')).value.limits.file, 3 * MB);
+    const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
+    const win = await windowFor(at);
+    const doc = await win.ok('doc.open', { path: file.path, kind: 'doc' });
+    win.live.destroy();
+    const now = () => ask(at, 'GET', '/api/events?once=1', { headers: { 'x-office-window': win.id } });
+    const heard = await now();
+    assert.equal(heard.status, 200);
+    assert.match(heard.bytes.toString(), /online:ready/);
+    const other = await windowFor(at);
+    const refused = await other.call('doc.open', { path: file.path, kind: 'doc' });
+    assert.equal(refused.value.error.code, 'held');
+    assert.match(refused.value.error.message, /open in another tab/);
+    await win.ok('doc.meta', { id: doc.id });
+    await until(async () => (await other.call('doc.open', { path: file.path, kind: 'doc' })).status === 200);
+    assert.equal((await now()).status, 410);
+    other.live.destroy();
+  });
 
-test('a file still opening in a tab that has gone is let go before another tab has it, and keeps its lease there', async () => {
-  const at = await start('opening');
-  const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
-  const first = await windowFor(at);
-  // The storage part is slow with the first of them, and its page goes meanwhile.
-  const { open } = at.parts.storage;
-  let letGo;
-  const slow = new Promise((r) => { letGo = r; });
-  let n = 0;
-  at.parts.storage.open = async (q) => { n += 1; if (n === 1) await slow; return open.call(at.parts.storage, q); };
-  const lost = first.call('doc.open', { path: file.path, kind: 'doc' });
-  await until(() => n === 1);
-  first.live.destroy();
-  const second = await windowFor(at);
-  const opened = second.ok('doc.open', { path: file.path, kind: 'doc' });
-  setTimeout(letGo, 400);
-  assert.equal((await lost).value.error.code, 'window-gone');
-  const doc = await opened;
-  await second.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Second. ' }] });
-  await second.ok('doc.save', { id: doc.id, path: doc.path });
-  second.live.destroy();
-});
+  test('the server keeps few lines open to one person, and the page heard from longest ago asks instead', async () => {
+    const at = await start('lines', { limits: { lines: 2 } });
+    const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
+    const first = await windowFor(at);
+    const doc = await first.ok('doc.open', { path: file.path, kind: 'doc' });
+    const over = new Promise((resolve) => { first.live.once('close', resolve); });
+    const second = await windowFor(at);
+    await until(() => second.heard.length);
+    const other = await windowFor(at, 'word', 'bo');
+    await until(() => other.heard.length);
+    assert.equal(first.heard.some((m) => m.event === 'online:ask'), false, 'one person\'s lines were counted with another\'s');
+    const third = await windowFor(at);
+    await over;
+    assert.equal(first.heard.at(-1).event, 'online:ask');
+    // It is still there: its document is open, and its file is not another tab's to have.
+    await first.ok('doc.meta', { id: doc.id });
+    assert.equal((await third.call('doc.open', { path: file.path, kind: 'doc' })).value.error.code, 'held');
+    assert.equal(second.heard.some((m) => m.event === 'online:ask'), false);
+    for (const w of [second, third, other]) w.live.destroy();
+  });
 
-test('a kept copy is thrown away when its person says so, and nobody else can', async () => {
-  const at = await start('kept');
-  const win = await windowFor(at);
-  const doc = await win.ok('doc.new', { kind: 'word' });
-  await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Not wanted' }] });
-  win.live.destroy();
-  await at.office.close();
-  const office = await createOnlineOffice({ ...at.settings, ...developmentParts({ folder: at.files, each: true, identity: at.settings.identity }) });
-  offices.push(office);
-  const next = { ...at, port: (await office.listen({ port: 0 })).address().port };
-  const kept = async () => (await ask(next, 'GET', '/api/start')).value.recovery;
-  const [{ file }] = await kept();
-  const drop = (person) => ask(next, 'POST', '/api/discard', { person, body: JSON.stringify({ file }) });
-  assert.equal((await drop('bob')).status, 404);
-  assert.equal((await kept()).length, 1);
-  assert.equal((await drop('ann')).status, 200);
-  assert.deepEqual(await kept(), []);
-});
+  test('a file is opened again at once after its tab was closed, and the work kept from that tab as well', async () => {
+    const at = await start('closed', { limits: { autosaveMs: 200 } });
+    const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
+    const first = await windowFor(at);
+    const doc = await first.ok('doc.open', { path: file.path, kind: 'doc' });
+    await first.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Kept words. ' }] });
+    const copies = async () => fs.readdirSync(at.data, { recursive: true, withFileTypes: true }).some((e) => e.isFile() && /recover/i.test(e.parentPath));
+    await until(copies);
+    // The server hears that the tab has gone a little after the next one asks.
+    const second = await windowFor(at);
+    setTimeout(() => first.live.destroy(), 300);
+    await second.ok('doc.open', { path: file.path, kind: 'doc' });
+    // And the page that offered the copy is still closing when the copy is asked for.
+    const [kept] = (await ask(at, 'GET', '/api/start')).value.recovery;
+    const third = await windowFor(at);
+    setTimeout(() => second.live.destroy(), 300);
+    const back = await third.ok('doc.recover', { file: kept.file });
+    assert.match(JSON.stringify(back.model), /Kept words/);
+    // It has the file to itself, so Save writes it.
+    const saved = await third.ok('doc.save', { id: back.id, path: back.path });
+    assert.equal(saved.path, back.path);
+    third.live.destroy();
+  });
 
-test('a file that unpacks past the limit is refused and the next one opens', async () => {
-  const at = await start('wide', { limits: { unpack: { total: 4 * MB, part: 2 * MB, parts: 100 } } });
-  const win = await windowFor(at);
-  const wide = await put(at, 'wide.docx', Buffer.from(writeZip(['[Content_Types].xml', 'word/document.xml'].map((name) => wideEntry(name)))));
-  assert.equal(wide.status, 200);
-  const refused = await win.call('doc.open', { path: wide.value.path, kind: 'doc' });
-  assert.ok(refused.status >= 400, String(refused.status));
-  const good = await put(at, 'good.docx', corpus('docx/letter.docx'));
-  assert.ok((await win.ok('doc.open', { path: good.value.path, kind: 'doc' })).id);
-  // The engine stops: this person's windows are told, the copies are offered, and the next call starts another.
-  const { id } = await win.ok('doc.new', { kind: 'word' });
-  await win.ok('doc.apply', { id, ops: [{ op: 'insertText', text: 'Kept' }] });
-  const [desk] = at.office.desks();
-  await desk.copyNow();
-  desk.engine.child.kill();
-  await until(() => win.heard.some((m) => m.event === 'online:engine-stopped'));
-  assert.equal((await win.call('doc.meta', { id })).status, 404);
-  const [kept] = await win.ok('doc.recoverable');
-  assert.match(JSON.stringify((await win.ok('doc.recover', { file: kept.file })).model), /Kept/);
-  win.live.destroy();
-});
+  test('a file still opening in a tab that has gone is let go before another tab has it, and keeps its lease there', async () => {
+    const at = await start('opening');
+    const file = (await put(at, 'letter.docx', corpus('docx/letter.docx'))).value;
+    const first = await windowFor(at);
+    // The storage part is slow with the first of them, and its page goes meanwhile.
+    const { open } = at.parts.storage;
+    let letGo;
+    const slow = new Promise((r) => { letGo = r; });
+    let n = 0;
+    at.parts.storage.open = async (q) => { n += 1; if (n === 1) await slow; return open.call(at.parts.storage, q); };
+    const lost = first.call('doc.open', { path: file.path, kind: 'doc' });
+    await until(() => n === 1);
+    first.live.destroy();
+    const second = await windowFor(at);
+    const opened = second.ok('doc.open', { path: file.path, kind: 'doc' });
+    setTimeout(letGo, 400);
+    assert.equal((await lost).value.error.code, 'window-gone');
+    const doc = await opened;
+    await second.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Second. ' }] });
+    await second.ok('doc.save', { id: doc.id, path: doc.path });
+    second.live.destroy();
+  });
 
-test('the host\'s own parts: who may use an app, where to sign in, and what is said when one fails', async () => {
-  let barred = false;
-  let broken = false;
-  const at = await start('host', { limits: { accessMs: 50 }, access: { may: async ({ app }) => (barred || app === 'sheets' ? { ok: false, message: 'Ask your administrator for this app.' } : true) } });
-  assert.deepEqual((await ask(at, 'GET', '/api/start')).value.apps.map((a) => [a.id, a.may, a.message]), [['word', true, undefined], ['sheets', false, 'Ask your administrator for this app.']]);
-  assert.equal((await ask(at, 'POST', '/api/window', { body: '{"app":"sheets"}' })).status, 403);
-  assert.equal((await ask(at, 'POST', '/api/window', { body: '{"app":"mail"}' })).status, 400);
-  const win = await windowFor(at);
-  await win.ok('doc.new', { kind: 'word' });
-  assert.equal((await win.call('doc.new', { kind: 'sheets' })).status, 403);
-  // A workbook called a letter in its token, and one asked for as a letter, are workbooks still.
-  await at.parts.storage.create({ person: { id: 'ann', name: 'Ann' }, name: 'budget.xlsx', bytes: corpus('xlsx/budget.xlsx') });
-  const book = (await ask(at, 'GET', '/api/files')).value.files.find((f) => f.name === 'budget.xlsx');
-  assert.equal((await win.call('doc.open', { path: book.path, kind: 'sheet' })).status, 403);
-  assert.equal((await win.call('doc.open', { path: book.path.replace('.xlsx', '.docx'), kind: 'doc' })).status, 403);
-  barred = true;
-  await until(async () => (await win.call('doc.new', { kind: 'word' })).status === 403);
-  win.live.destroy();
+  test('a kept copy is thrown away when its person says so, and nobody else can', async () => {
+    const at = await start('kept');
+    const win = await windowFor(at);
+    const doc = await win.ok('doc.new', { kind: 'word' });
+    await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Not wanted' }] });
+    win.live.destroy();
+    await at.office.close();
+    const office = await createOnlineOffice({ ...at.settings, ...developmentParts({ folder: at.files, each: true, identity: at.settings.identity }) });
+    offices.push(office);
+    const next = { ...at, port: (await office.listen({ port: 0 })).address().port };
+    const kept = async () => (await ask(next, 'GET', '/api/start')).value.recovery;
+    const [{ file }] = await kept();
+    const drop = (person) => ask(next, 'POST', '/api/discard', { person, body: JSON.stringify({ file }) });
+    assert.equal((await drop('bob')).status, 404);
+    assert.equal((await kept()).length, 1);
+    assert.equal((await drop('ann')).status, 200);
+    assert.deepEqual(await kept(), []);
+  });
 
-  const real = at.parts.storage;
-  const storage = { ...real, list: async (q) => { if (broken) throw new Error('password=hunter2 at db.internal'); return real.list(q); } };
-  const signed = await start('signed', { storage, identity: { who: async ({ req }) => (req.headers['x-test-person'] ? { id: 'ann', name: 'Ann' } : null), signIn: async () => 'https://login.test/?back=1' } });
-  const page = await ask(signed, 'GET', '/', { person: null, from: null });
-  assert.deepEqual([page.status, page.headers.location], [303, 'https://login.test/?back=1']);
-  assert.equal((await ask(signed, 'GET', '/api/files', { person: null })).status, 401);
-  broken = true;
-  const failed = await ask(signed, 'GET', '/api/files');
-  assert.equal(failed.status, 503);
-  assert.doesNotMatch(failed.bytes.toString(), /hunter2|db\.internal/);
-  assert.match(signed.said.join('\n'), /hunter2/);
+  test('a file that unpacks past the limit is refused and the next one opens', async () => {
+    const at = await start('wide', { limits: { unpack: { total: 4 * MB, part: 2 * MB, parts: 100 } } });
+    const win = await windowFor(at);
+    const wide = await put(at, 'wide.docx', Buffer.from(writeZip(['[Content_Types].xml', 'word/document.xml'].map((name) => wideEntry(name)))));
+    assert.equal(wide.status, 200);
+    const refused = await win.call('doc.open', { path: wide.value.path, kind: 'doc' });
+    assert.ok(refused.status >= 400, String(refused.status));
+    const good = await put(at, 'good.docx', corpus('docx/letter.docx'));
+    assert.ok((await win.ok('doc.open', { path: good.value.path, kind: 'doc' })).id);
+    // The engine stops: this person's windows are told, the copies are offered, and the next call starts another.
+    const { id } = await win.ok('doc.new', { kind: 'word' });
+    await win.ok('doc.apply', { id, ops: [{ op: 'insertText', text: 'Kept' }] });
+    const [desk] = at.office.desks();
+    await desk.copyNow();
+    desk.engine.child.kill();
+    await until(() => win.heard.some((m) => m.event === 'online:engine-stopped'));
+    assert.equal((await win.call('doc.meta', { id })).status, 404);
+    const [kept] = await win.ok('doc.recoverable');
+    assert.match(JSON.stringify((await win.ok('doc.recover', { file: kept.file })).model), /Kept/);
+    win.live.destroy();
+  });
+
+  test('the host\'s own parts: who may use an app, where to sign in, and what is said when one fails', async () => {
+    let barred = false;
+    let broken = false;
+    const at = await start('host', { limits: { accessMs: 50 }, access: { may: async ({ app }) => (barred || app === 'sheets' ? { ok: false, message: 'Ask your administrator for this app.' } : true) } });
+    assert.deepEqual((await ask(at, 'GET', '/api/start')).value.apps.map((a) => [a.id, a.may, a.message]), [['word', true, undefined], ['sheets', false, 'Ask your administrator for this app.']]);
+    assert.equal((await ask(at, 'POST', '/api/window', { body: '{"app":"sheets"}' })).status, 403);
+    assert.equal((await ask(at, 'POST', '/api/window', { body: '{"app":"mail"}' })).status, 400);
+    const win = await windowFor(at);
+    await win.ok('doc.new', { kind: 'word' });
+    assert.equal((await win.call('doc.new', { kind: 'sheets' })).status, 403);
+    // A workbook called a letter in its token, and one asked for as a letter, are workbooks still.
+    await at.parts.storage.create({ person: { id: 'ann', name: 'Ann' }, name: 'budget.xlsx', bytes: corpus('xlsx/budget.xlsx') });
+    const book = (await ask(at, 'GET', '/api/files')).value.files.find((f) => f.name === 'budget.xlsx');
+    assert.equal((await win.call('doc.open', { path: book.path, kind: 'sheet' })).status, 403);
+    assert.equal((await win.call('doc.open', { path: book.path.replace('.xlsx', '.docx'), kind: 'doc' })).status, 403);
+    barred = true;
+    await until(async () => (await win.call('doc.new', { kind: 'word' })).status === 403);
+    win.live.destroy();
+
+    const real = at.parts.storage;
+    const storage = { ...real, list: async (q) => { if (broken) throw new Error('password=hunter2 at db.internal'); return real.list(q); } };
+    const signed = await start('signed', { storage, identity: { who: async ({ req }) => (req.headers['x-test-person'] ? { id: 'ann', name: 'Ann' } : null), signIn: async () => 'https://login.test/?back=1' } });
+    const page = await ask(signed, 'GET', '/', { person: null, from: null });
+    assert.deepEqual([page.status, page.headers.location], [303, 'https://login.test/?back=1']);
+    assert.equal((await ask(signed, 'GET', '/api/files', { person: null })).status, 401);
+    broken = true;
+    const failed = await ask(signed, 'GET', '/api/files');
+    assert.equal(failed.status, 503);
+    assert.doesNotMatch(failed.bytes.toString(), /hunter2|db\.internal/);
+    assert.match(signed.said.join('\n'), /hunter2/);
+  });
 });

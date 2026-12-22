@@ -13,6 +13,8 @@ const PAUSES = [300, 1000, 2000, 5000];
 const SILENCE_MS = 45000;
 /** How often a page nobody is looking at asks what is new: well inside the time the server keeps a window. */
 const HIDDEN_MS = 20000;
+/** The same for a page in view that the server has no line to spare for, until it is used again. */
+const ASKING_MS = 5000;
 
 export class LineError extends Error {
   constructor(code, message) {
@@ -64,6 +66,7 @@ export class Line {
     this.lost = false;
     this.gone = null;
     this.reader = null;
+    this.asking = false;
   }
 
   #down() {
@@ -118,12 +121,20 @@ export class Line {
   /** Listens until the window is gone. A page out of sight asks now and then, for a browser holds few lines open at once. */
   async listen() {
     let tries = 0;
-    document.addEventListener('visibilitychange', () => this.reader?.abort());
+    document.addEventListener('visibilitychange', () => {
+      this.asking = false;
+      this.reader?.abort();
+    });
+    window.addEventListener('focus', () => {
+      if (!this.asking) return;
+      this.asking = false;
+      this.reader?.abort();
+    });
     while (!this.gone) {
       const hidden = document.visibilityState === 'hidden';
       try {
-        await this.#read(hidden, () => { tries = 0; });
-        if (hidden) await this.#pause(HIDDEN_MS);
+        await this.#read(hidden || this.asking, () => { tries = 0; });
+        if (hidden || this.asking) await this.#pause(hidden ? HIDDEN_MS : ASKING_MS);
       } catch (err) {
         if (err.code === 'window-gone') this.#over(err);
         else if (err.name !== 'AbortError') {
@@ -169,10 +180,10 @@ export class Line {
         for (const line of lines) {
           if (!line) continue;
           const { event, data } = JSON.parse(line);
-          if (event === 'online:ready') { begun(); this.#up(); } else if (event !== 'online:ping') this.said(event, data ?? {});
+          if (event === 'online:ready') { begun(); this.#up(); } else if (event === 'online:ask') this.asking = true; else if (event !== 'online:ping') this.said(event, data ?? {});
         }
       }
-      if (!once) throw new LineError('away', 'The server cannot be reached.');
+      if (!once && !this.asking) throw new LineError('away', 'The server cannot be reached.');
     } catch (err) {
       if (err instanceof LineError || (err.name === 'AbortError' && !quiet)) throw err;
       throw new LineError('away', 'The server cannot be reached.');
