@@ -11,6 +11,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { selectionToSend, samePosition } from '../apps/desktop/renderer/apps/word/caret.js';
 
 /** The smallest engine: one paragraph, one caret, the two operations typing uses. */
@@ -87,4 +88,14 @@ test('a range is compared by both ends', () => {
   assert.ok(!samePosition(range, { focus: { block: 0, offset: 4 } }));
   // Replacing a selection: the first keystroke sends the range, the next — the browser left the range standing — does not.
   assert.equal(selectionToSend(range, { sent: range }), null);
+});
+
+test('Home and End, told a moment after the key, say nothing while a letter typed since is unpainted', () => {
+  // End, then a letter before End's own caret was told: the page still shows the caret where the letter was sent from.
+  const sent = at(12);
+  assert.ok(samePosition(at(12), sent), 'the caret has not moved since the letter');
+  assert.ok(!samePosition(at(0), sent), 'Home pressed after it has moved it');
+  const word = readFileSync(new URL('../apps/desktop/renderer/apps/word.js', import.meta.url), 'utf8');
+  const sync = word.slice(word.indexOf('const syncSelection = '), word.indexOf('const syncSelection = ') + 3500);
+  assert.match(sync, /else if \(samePosition\(pos, sentCaret\.current\)\) \{[^}]*return;\s*\}\s*apply\(\.\.\.ops\)/);
 });

@@ -24,7 +24,7 @@ import WordRibbon from './word/ribbon.js';
 import { editInImage } from './edit-in-image.js';
 import { NavigationPane, installWordStyles } from './word/panes.js';
 import { Ruler, TableGrips, installRulerStyles } from './word/ruler.js';
-import { selectionToSend, selectAllKey } from './word/caret.js';
+import { selectionToSend, selectAllKey, samePosition } from './word/caret.js';
 import { PrintDialog, defaultPrintOptions } from '../print.js';
 import { usePasswordGate, openProtected, LockedAction, useProtection } from '../protect.js';
 import { sayIfSetAside } from './set-aside.js';
@@ -659,6 +659,11 @@ export default function Word({ app, shell, boot }) {
         if (Boolean(brush[key]) !== Boolean(here[key])) ops.push({ op: 'toggleFormat', tag: key });
       }
       patchView({ painting: null });
+    } else if (samePosition(pos, sentCaret.current)) {
+      // Home or End tells the engine a moment after the key. When a letter was
+      // typed in that moment the page's caret still stands where the letter was
+      // sent from, and saying so would put the next one ahead of it.
+      return;
     }
     apply(...ops);
   }, [apply, currentPosition, view.painting, model, patchView]);
