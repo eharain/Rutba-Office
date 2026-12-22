@@ -1,0 +1,372 @@
+// The calls the server answers itself, because they are about a person's files
+// and settings, or need a file fetched before the engine can work on it.
+//
+// Every function is given `{ desk, win, after }` and the fields desk.js let
+// through. A path in an answer is a scratch path, and becomes the file's token
+// on its way out (Desk.parcel); `after` runs once the answer has been packed.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { DESKTOP_ONLY, refuse } from './errors.js';
+import { extOf, fileToken, randomId, readToken } from './names.js';
+import { APPS, appForKind, appForName } from './policy.js';
+
+const LONG = { long: true };
+const tooLarge = (limits) => refuse('too-large', `This file is larger than the ${Math.round(limits.file / 1048576)} MB the online version opens.`);
+
+/** Closed again for good when the window it was opened for has gone meanwhile. */
+async function still(desk, win, id) {
+  if (desk.windows.get(win.id) === win) return;
+  await desk.engine?.call('close', { id }, null).catch(() => {});
+  refuse('window-gone', 'This window was closed.');
+}
+
+/** A stored file, or an earlier version of one, in the person's scratch folder. The entry is `busy` until the caller lets go. */
+export async function fetchFile(desk, { id, version = null }, { lease = false } = {}) {
+  const storage = desk.office.part('storage');
+  const file = await storage.stat({ person: desk.person, id });
+  if (file.size > desk.limits.file) tooLarge(desk.limits);
+  const readOnly = Boolean(version || file.readOnly);
+  const entry = desk.scratch.add({ kind: version ? 'v' : 'f', id, name: file.name, version: version || file.version, readOnly });
+  entry.busy = true;
+  try {
+    if (lease && !readOnly) await desk.takeLease(entry);
+    const got = await storage.open({ person: desk.person, id, version });
+    if (got.bytes.byteLength > desk.limits.file) tooLarge(desk.limits);
+    entry.version = version || got.file.version;
+    if (got.file.readOnly) entry.readOnly = true;
+    if (entry.kind === 'f') desk.scratch.write();
+    desk.place(entry, got.bytes);
+    return entry;
+  } catch (err) {
+    desk.releaseLease(entry);
+    desk.scratch.drop(entry);
+    throw err;
+  }
+}
+
+/** A file of the person's to be read and not kept open: compare. */
+async function lend(desk, token) {
+  const said = readToken(token, ['f', 'v', 't']);
+  if (said.kind === 't') return tempEntry(desk, said.id);
+  const entry = await fetchFile(desk, said);
+  // Not the open file: nothing is ever saved to it.
+  entry.readOnly = true;
+  return entry;
+}
+
+function tempEntry(desk, id) {
+  return [...desk.scratch.entries.values()].find((e) => e.kind === 't' && e.id === id) || refuse('not-found', 'That file is no longer there.');
+}
+
+/** Where a save or an export goes: a new name, or a file of the person's that they chose to replace. */
+async function target(desk, token, own = null) {
+  const said = readToken(token, ['new', 'f']);
+  if (said.kind === 'new') {
+    const entry = desk.scratch.add({ kind: 'new', name: said.name });
+    entry.busy = true;
+    return entry;
+  }
+  if (own?.kind === 'f' && own.id === said.id) return own;
+  if (desk.openIn(said.id)) refuse('held', 'That file is open. Close it first, or choose another name.');
+  const file = await desk.office.part('storage').stat({ person: desk.person, id: said.id });
+  if (file.readOnly) refuse('read-only', 'That file can only be read. Choose another name.');
+  const entry = desk.scratch.add({ kind: 'f', id: file.id, name: file.name, version: file.version });
+  entry.busy = true;
+  try {
+    await desk.takeLease(entry);
+  } catch (err) {
+    desk.scratch.drop(entry);
+    throw err;
+  }
+  return entry;
+}
+
+/** A file made by an export: written by the engine into its scratch place, then given to the storage part. */
+async function making({ desk, after }, token, make) {
+  const entry = await target(desk, token);
+  after.push(() => { entry.busy = false; desk.sweep(); });
+  const { answer, bytes = null } = await make(desk.scratch.pathOf(entry));
+  const at = await desk.keep(desk.scratch.pathOf(entry), bytes || fs.readFileSync(desk.scratch.pathOf(entry)));
+  return { ...answer, path: at };
+}
+
+/** A document just opened, new, recovered or taken up. */
+async function opened({ desk, win }, answer, { entry = null, kept = null } = {}) {
+  if (!answer?.id) return answer;
+  await still(desk, win, answer.id);
+  desk.addDoc(win, answer, entry, kept);
+  return entry?.readOnly ? { ...answer, readOnly: true } : answer;
+}
+
+async function saveOne({ desk, win, after }, doc, { id, path: token = null, conformance }) {
+  const own = doc.entry;
+  let entry = own;
+  if (token) entry = await target(desk, token, own);
+  else if (!own) refuse('bad-request', 'This document has never been saved, so it needs a name.');
+  if (entry === own && (own.readOnly || own.kind === 'v')) refuse('read-only', 'This file can only be read. Use Save As to keep your changes in a new file.');
+  if (entry === own && own.kind === 'f' && (!own.lease || own.lease.lost)) {
+    refuse('lease-lost', 'This file is no longer held for you, so it was not saved. Use Save As to keep your work in a new file.');
+  }
+  // A file made here and never stored is saved as a new file of the person's.
+  after.push(() => { entry.busy = false; desk.sweep(); });
+  const answer = await desk.ask('saveAsync', { id, path: desk.scratch.pathOf(entry), ...(conformance ? { conformance } : {}) }, win, LONG);
+  // Some forms are copies: the document goes on being the file it was.
+  const meta = await desk.ask('meta', { id }, win);
+  const now = desk.scratch.entryAt(meta?.path);
+  if (now && now !== own) {
+    desk.releaseLease(own);
+    doc.entry = now;
+  }
+  doc.kept = null;
+  return answer;
+}
+
+const MERGE_AWAY = new Set(['attach', 'sheets', 'createList', 'reattach', 'messages']);
+const PROOF_AWAY = new Set(['dictionaryImport', 'dictionaryExport']);
+
+export const calls = {
+  app: {
+    recent: async ({ desk }) => {
+      const { recent } = await desk.mine();
+      const storage = desk.office.part('storage');
+      const rows = await Promise.all(recent.map(async (r) => {
+        try {
+          const file = await storage.stat({ person: desk.person, id: r.id });
+          return { path: fileToken(file.id, file.name), name: file.name, app: r.app, at: r.at };
+        } catch (err) {
+          return err.code === 'not-found' || err.code === 'forbidden' ? null : { path: fileToken(r.id, r.name), name: r.name, app: r.app, at: r.at };
+        }
+      }));
+      return rows.filter(Boolean);
+    },
+    addRecent: async ({ desk }, { path: token, app }) => {
+      // The desktop's windows note whatever they open. Only a stored file can be opened again.
+      if (typeof token !== 'string' || !token.startsWith('/f/')) return true;
+      const said = readToken(token, ['f']);
+      const file = await desk.office.part('storage').stat({ person: desk.person, id: said.id });
+      await desk.addRecent(file, Object.hasOwn(APPS, app || '') ? app : appForName(file.name));
+      return true;
+    },
+    removeRecent: async (at, { path: token }) => {
+      const said = readToken(token, ['f']);
+      const mine = await at.desk.mine();
+      mine.recent = mine.recent.filter((r) => r.id !== said.id);
+      await at.desk.writeSettings();
+      return calls.app.recent(at);
+    },
+    clearRecent: async ({ desk }) => {
+      (await desk.mine()).recent = [];
+      await desk.writeSettings();
+      return [];
+    },
+  },
+
+  store: {
+    get: async ({ desk }, { key, fallback = null }) => {
+      const { store } = await desk.mine();
+      return Object.hasOwn(store, key) ? store[key] : fallback;
+    },
+    set: async ({ desk }, { key, value = null }) => {
+      await desk.setSetting(key, value);
+      return value;
+    },
+    delete: async ({ desk }, { key }) => {
+      await desk.setSetting(key, undefined);
+      return true;
+    },
+    all: async ({ desk }) => ({ ...(await desk.mine()).store }),
+  },
+
+  doc: {
+    new: async (at, { kind, template, design }) => {
+      at.desk.room();
+      const app = appForKind(kind);
+      if (!app) refuse('desktop-only', DESKTOP_ONLY);
+      return opened(at, await at.desk.ask('new', { kind, ...(template ? { template } : {}), ...(design ? { design } : {}) }, at.win, LONG));
+    },
+
+    open: async (at, { path: token, kind, password }) => {
+      const { desk, win } = at;
+      desk.room();
+      const said = readToken(token, ['f', 'v', 't']);
+      let entry;
+      if (said.kind === 't') entry = tempEntry(desk, said.id);
+      else {
+        if (said.kind === 'f') {
+          const other = desk.openIn(said.id);
+          // A window whose page has gone, a reload above all, gives the file up at once.
+          if (other && other.win !== win && !other.win.stream) await desk.leave(other.win);
+          else if (other) refuse('held', other.win === win ? 'This file is open in this window already.' : 'You have this file open in another tab. Go on there, or close it first.');
+        }
+        entry = await fetchFile(desk, said, { lease: true });
+      }
+      try {
+        const app = appForName(entry.name);
+        if (!app) refuse('desktop-only', DESKTOP_ONLY);
+        const answer = await desk.ask('openAsync', { path: desk.scratch.pathOf(entry), kind: kind || APPS[app].kind, ...(password == null ? {} : { password }) }, win, LONG);
+        return await opened(at, answer, { entry: answer?.id ? entry : null });
+      } finally {
+        entry.busy = false;
+        if (![...desk.docs.values()].some((d) => d.entry === entry)) at.after.push(() => desk.sweep());
+      }
+    },
+
+    recoverable: async ({ desk }) => desk.recoverable().map((e) => {
+      const entry = desk.scratch.entryAt(e.path);
+      return { file: desk.scratch.keptTokenOf(e), kind: e.kind, name: e.name, at: e.at, encrypted: Boolean(e.encrypted), from: entry ? desk.scratch.tokenOf(entry) : null };
+    }),
+
+    recover: async (at, { file, password }) => {
+      const { desk, win } = at;
+      desk.room();
+      const kept = desk.keptFrom(file, readToken(file, ['r']));
+      const entry = desk.scratch.entryAt(kept.path);
+      if (entry) desk.scratch.ready(entry);
+      const answer = await desk.ask('recoverAsync', { file: kept.file, ...(password == null ? {} : { password }) }, win, LONG);
+      if (!answer?.id) return answer;
+      if (entry?.kind === 'f') {
+        // The file may be with somebody else by now. The recovered work is shown all the same, and Save says so.
+        const other = desk.openIn(entry.id);
+        if (!other) await desk.takeLease(entry).catch(() => {});
+      }
+      const said = await opened(at, answer, { entry, kept: kept.file });
+      return { ...said, recoveredFrom: file };
+    },
+
+    discardRecovery: async ({ desk }, { file }) => {
+      const kept = desk.keptFrom(file, readToken(file, ['r']));
+      await desk.ask('discardRecovery', { file: kept.file });
+      desk.sweep();
+      return true;
+    },
+
+    adopt: async (at, { id }) => {
+      const answer = await at.desk.ask('adopt', { id }, at.win, LONG);
+      at.desk.orphans.delete(id);
+      return opened(at, answer);
+    },
+
+    close: async ({ desk, win }, { id }) => {
+      const doc = desk.docOf(win, id);
+      const answer = await desk.ask('close', { id }, win);
+      desk.forget(doc);
+      desk.sweep();
+      return answer;
+    },
+
+    /** One save of a document at a time: the next goes on from the version the last one made. */
+    save: (at, args) => {
+      const doc = at.desk.docOf(at.win, args.id);
+      const next = (doc.line || Promise.resolve()).then(() => saveOne(at, doc, args));
+      doc.line = next.catch(() => {});
+      return next;
+    },
+
+    saveLosses: async ({ desk, win }, { id, path: token }) => {
+      const doc = desk.docOf(win, id);
+      const name = token ? readToken(token, ['new', 'f', 't', 'v']).name : doc.entry?.name || '';
+      return desk.ask('saveLosses', { id, path: name }, win, LONG);
+    },
+
+    export: async (at, { id, format, path: token, options }) => {
+      const { desk, win } = at;
+      return making(at, token, async (file) => ({
+        answer: await desk.ask('export', { id, format, path: file, ...(options ? { options } : {}) }, win, LONG),
+      }));
+    },
+
+    compare: async ({ desk, win, after }, { original, revised, author }) => {
+      desk.room();
+      const lent = [];
+      after.push(() => { for (const e of lent) e.busy = false; desk.sweep(); });
+      for (const token of [original, revised]) lent.push(await lend(desk, token));
+      const answer = await desk.ask('compare', { original: desk.scratch.pathOf(lent[0]), revised: desk.scratch.pathOf(lent[1]), ...(author ? { author } : {}) }, win, LONG);
+      if (answer?.id) desk.orphans.add(answer.id);
+      return answer;
+    },
+
+    objectFile: async ({ desk, win }, { id, part }) => {
+      const answer = await desk.ask('objectFile', { id, part }, win, LONG);
+      const from = answer?.path;
+      const rel = typeof from === 'string' ? path.relative(desk.scratch.temp, from) : '..';
+      if (!from || rel.startsWith('..') || path.isAbsolute(rel)) refuse('failed', 'That object could not be opened.');
+      const entry = desk.scratch.add({ kind: 't', id: randomId(), name: path.basename(from) });
+      desk.place(entry, fs.readFileSync(from));
+      fs.rmSync(path.dirname(from), { recursive: true, force: true });
+      return { ...answer, path: desk.scratch.pathOf(entry) };
+    },
+
+    redact: async (at, { id, action, marks, pictures, path: token }) => {
+      const { desk, win } = at;
+      if (action !== 'apply') return desk.ask('redact', { id, action, marks, pictures }, win, LONG);
+      return making(at, token, async (file) => ({ answer: await desk.ask('redact', { id, action, marks, pictures, path: file }, win, LONG) }));
+    },
+
+    mailMerge: async ({ desk, win }, args) => {
+      if (MERGE_AWAY.has(args.action) || args.path) refuse('desktop-only', DESKTOP_ONLY);
+      const answer = await desk.ask('mailMerge', args, win, LONG);
+      if (['finish', 'makeLabels', 'makeEnvelope'].includes(args.action) && answer?.id && !desk.docs.has(answer.id)) desk.orphans.add(answer.id);
+      return answer;
+    },
+
+    proof: async ({ desk, win }, args) => {
+      if (PROOF_AWAY.has(args.action) || args.path) refuse('desktop-only', DESKTOP_ONLY);
+      return desk.ask('proof', args, win);
+    },
+  },
+
+  print: {
+    summary: async ({ desk, win }, { id, options = {} }) => {
+      await desk.ask('prepareMath', { id }, win, LONG);
+      return desk.ask('printSummary', { id, options: options || {} }, win, LONG);
+    },
+
+    preview: async ({ desk, win }, { id, options = {} }) => {
+      await desk.ask('prepareMath', { id }, win, LONG);
+      const source = await desk.ask('printSource', { id, options: options || {} }, win, LONG);
+      if (!source?.pdf) return { first: null };
+      return { first: (await desk.engine.cut(source.pdf, [1])).pdf };
+    },
+
+    pdf: async (at, { id, path: token, options, pages }) => {
+      const { desk, win } = at;
+      const { pages: chosen, ...layout } = options || {};
+      const wanted = pages ?? chosen ?? null;
+      await desk.ask('prepareMath', { id }, win, LONG);
+      const source = await desk.ask('printSource', { id, options: layout }, win, LONG);
+      if (!source?.pdf) {
+        // A sheet's pages are broken by the browser that prints them, so its PDF is made there too.
+        const { name } = readToken(token, ['new', 'f']);
+        return { print: desk.holdPrint({ type: 'text/html', body: source.html, name: name.replace(/\.pdf$/i, '') }) };
+      }
+      return making(at, token, async () => {
+        const cut = await desk.engine.cut(source.pdf, wanted);
+        return { answer: { format: 'pdf', pages: cut.pages }, bytes: cut.pdf };
+      });
+    },
+
+    /** The pages, held for the browser's own print window: browser/bridge.js shows them to it. */
+    document: async ({ desk, win }, { id, options, pages }) => {
+      const { pages: chosen, ...layout } = options || {};
+      await desk.ask('prepareMath', { id }, win, LONG);
+      const source = await desk.ask('printSource', { id, options: layout }, win, LONG);
+      const name = String(source.name || 'Document').replace(/\.[^.]+$/, '');
+      if (source.html) return { print: desk.holdPrint({ type: 'text/html', body: source.html, name }) };
+      const cut = await desk.engine.cut(source.pdf, pages ?? chosen ?? null);
+      return { print: desk.holdPrint({ type: 'application/pdf', body: Buffer.from(cut.pdf), name }) };
+    },
+  },
+};
+
+/** Bytes from the person's own computer, kept as a file of theirs or, `lent`, as one that is only read. */
+export async function upload(desk, name, bytes, { lent = false } = {}) {
+  if (!appForName(name)) refuse('bad-request', `Documents and Worksheets cannot open ${extOf(name) ? `a .${extOf(name)} file` : 'a file of this kind'}.`);
+  if (lent) {
+    const entry = desk.scratch.add({ kind: 't', id: randomId(), name });
+    desk.place(entry, bytes);
+    return { path: desk.scratch.tokenOf(entry), name: entry.name };
+  }
+  const file = await desk.keepNew(name, bytes);
+  return { path: fileToken(file.id, file.name), ...file };
+}

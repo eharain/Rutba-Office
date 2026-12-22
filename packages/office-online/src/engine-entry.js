@@ -20,6 +20,18 @@ fs.existsSync = (file) => {
     throw err;
   }
 };
+
+// Node turns fsync off for a process shut in like this one. A recovery copy is
+// written and renamed all the same: what is lost is only the promise that it
+// is on the disk already if the power fails in the next seconds.
+const flush = fs.fsyncSync;
+fs.fsyncSync = (fd) => {
+  try {
+    flush(fd);
+  } catch (err) {
+    if (err?.code !== 'ERR_ACCESS_DENIED') throw err;
+  }
+};
 syncBuiltinESMExports();
 
 // A PDF read back or cut to the pages asked for. It is done here and not in

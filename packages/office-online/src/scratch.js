@@ -68,7 +68,7 @@ export class Scratch {
 
   write() {
     const out = {};
-    for (const [dir, e] of this.entries) if (e.kind === 'f') out[dir] = { kind: 'f', id: e.id, name: e.name, version: e.version, base: e.base };
+    for (const [dir, e] of this.entries) if (e.kind !== 'new') out[dir] = { kind: e.kind, id: e.id, name: e.name, version: e.version, base: e.base, readOnly: e.readOnly };
     const next = `${this.table}.new`;
     fs.writeFileSync(next, JSON.stringify(out), { mode: 0o600 });
     fs.renameSync(next, this.table);
@@ -79,9 +79,14 @@ export class Scratch {
     const dir = randomId().slice(0, 12);
     const entry = { dir, kind, id, name: cleanName(name), base: diskName(name), version, readOnly };
     this.entries.set(dir, entry);
-    fs.mkdirSync(path.join(this.files, dir), { recursive: true, mode: 0o700 });
-    if (kind === 'f') this.write();
+    this.ready(entry);
+    if (kind !== 'new') this.write();
     return entry;
+  }
+
+  /** The folder an entry's copy is in, made again if it had gone. */
+  ready(entry) {
+    fs.mkdirSync(path.join(this.files, entry.dir), { recursive: true, mode: 0o700 });
   }
 
   pathOf(entry) {
@@ -109,7 +114,7 @@ export class Scratch {
   drop(entry) {
     if (!entry || !this.entries.delete(entry.dir)) return;
     fs.rmSync(path.join(this.files, entry.dir), { recursive: true, force: true, maxRetries: 3 });
-    if (entry.kind === 'f') this.write();
+    if (entry.kind !== 'new') this.write();
   }
 
   /** An entry whose copy goes but whose name is still needed: a recovery copy came from it. */

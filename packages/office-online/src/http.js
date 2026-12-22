@@ -1,0 +1,341 @@
+// The addresses the online version answers, and who may ask.
+//
+// The order matters: is the request for us, does it come from our own pages,
+// who is asking; and only then is a body read, up to its limit. Nothing here
+// opens a file by a name it was sent: the program's files are a list made when
+// the server starts, and everything else is found on the person's own desk.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
+import { calls, upload } from './calls.js';
+import { DESKTOP_ONLY, NOT_THERE, OnlineError, STATUS, isKnown, refuse } from './errors.js';
+import { cleanName, fileToken, readToken, versionToken } from './names.js';
+import { HELD_CSP, PAGE_CSP, WORKER_CSP, editPage, messagePage, printCsp, printPage, sourcePage, startPage } from './pages.js';
+import { APPS, appForName, contractFor, rowFor } from './policy.js';
+import { PARCEL, unpack } from './wire.js';
+
+const zipped = promisify(gzip);
+const JSON_TYPE = 'application/json; charset=utf-8';
+const HTML = 'text/html; charset=utf-8';
+const LINES = 'application/x-ndjson; charset=utf-8';
+const TYPES = {
+  '.html': HTML,
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': JSON_TYPE,
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+};
+/** What a file may hold that a page shows. Anything else is only ever a download. */
+const SHOWN = /^(image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml|x-icon|tiff)|font\/(ttf|otf|woff|woff2))$/;
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+export const isLoopbackName = (host) => ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(String(host).toLowerCase());
+
+const own = { 'cross-origin-opener-policy': 'same-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' };
+
+/** A name for `Content-Disposition`, in both the forms browsers read. */
+const attachment = (name) => `attachment; filename="${cleanName(name).replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(cleanName(name)).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+
+/** The program's files: a list of what is there, by the address each has. */
+export function programFiles(folders) {
+  const files = new Map();
+  for (const { folder, at } of folders) {
+    if (!folder || !fs.existsSync(folder)) continue;
+    for (const e of fs.readdirSync(folder, { recursive: true, withFileTypes: true })) {
+      if (!e.isFile() || e.name === 'index.html' || e.name.endsWith('.cjs')) continue;
+      const file = path.join(e.parentPath, e.name);
+      const stat = fs.statSync(file);
+      const name = at + path.relative(folder, file).split(path.sep).join('/');
+      files.set(name, { file, type: TYPES[path.extname(e.name).toLowerCase()] || 'application/octet-stream', tag: `"${stat.size.toString(36)}-${Math.trunc(stat.mtimeMs).toString(36)}"`, kept: /(^|\/)chunks\//.test(name), small: null });
+    }
+  }
+  return files;
+}
+
+export function httpFor(office) {
+  const { mount, limits } = office;
+  const developing = office.identity.development === true;
+
+  const send = (res, status, headers, body = null) => {
+    if (res.headersSent || res.destroyed) return res.destroy();
+    res.writeHead(status, {
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'cross-origin-resource-policy': 'same-origin',
+      'cache-control': 'no-store',
+      ...(body === null ? {} : { 'content-length': Buffer.byteLength(body) }),
+      ...headers,
+    });
+    return res.end(body ?? undefined);
+  };
+  const json = (res, value, status = 200) => send(res, status, { 'content-type': JSON_TYPE }, JSON.stringify(value));
+  const html = (res, text, status = 200, headers = {}) => send(res, status, { 'content-type': HTML, 'content-security-policy': PAGE_CSP, 'x-frame-options': 'DENY', ...own, ...headers }, text);
+
+  const sayError = (req, res, err, asPage) => {
+    let known = err;
+    if (!isKnown(err)) {
+      office.log(`${req.method} ${String(req.url).split('?')[0]}: ${err?.stack || err}`);
+      known = new OnlineError('failed', 'That did not work. Try again.');
+    }
+    const status = STATUS[known.code] || 500;
+    // A body that was not read to its end is not left waiting on the connection.
+    if (!req.complete) res.setHeader('connection', 'close');
+    if (asPage) html(res, messagePage({ title: 'Rutba Office', message: known.message }), status);
+    else json(res, { error: { code: known.code, message: known.message } }, status);
+    if (!req.complete) req.resume().on('error', () => {});
+  };
+
+  /** The site's own address, or a refusal. In development it is only ever this computer's own. */
+  const ours = (req) => {
+    const host = String(req.headers.host || '');
+    if (developing) {
+      const name = host.replace(/:\d+$/, '');
+      if (!isLoopbackName(name) || !LOOPBACK.has(req.socket.remoteAddress)) refuse('forbidden', 'This server answers this computer only.');
+    }
+    return office.origin || `http://${host}`;
+  };
+
+  /** Asked by a page of ours: another site can neither send the header nor hide where it is. */
+  const fromUs = (req, site) => {
+    const { origin } = req.headers;
+    if (origin !== undefined && origin !== site) refuse('forbidden', 'This request came from another site.');
+    const from = req.headers['sec-fetch-site'];
+    if (from !== undefined && from !== 'same-origin') refuse('forbidden', 'This request came from another site.');
+    if (!req.headers['x-office-window'] && !req.headers['x-office-request']) refuse('forbidden', 'This request did not come from the program.');
+  };
+  /** Pictures, downloads and pages to print are asked for by the browser itself, which says from where but sends no header of ours. */
+  const notAcross = (req, also = []) => {
+    const from = req.headers['sec-fetch-site'];
+    if (from !== undefined && from !== 'same-origin' && !also.includes(from)) refuse('forbidden', 'This request came from another site.');
+  };
+
+  const personOf = async (req) => {
+    const who = await office.part('identity').who({ req });
+    if (!who) return null;
+    if (typeof who.id !== 'string' || !who.id || who.id.length > 500) throw new Error('identity.who gave a person without an id');
+    return Object.freeze({ id: who.id, name: String(who.name || '').slice(0, 200) });
+  };
+  const deskOf = async (req) => {
+    const person = await personOf(req);
+    if (!person) refuse('sign-in', 'You are signed out. Sign in again to go on.');
+    return office.deskFor(person);
+  };
+
+  /** The body, up to `most` bytes. */
+  const bodyOf = (req, most) => new Promise((resolve, reject) => {
+    const large = () => new OnlineError('too-large', `That is more than the ${Math.round(most / 1048576) || 1} MB the server takes at once.`);
+    if (Number(req.headers['content-length']) > most) return reject(large());
+    if (req.headers['content-encoding']) return reject(new OnlineError('bad-request', 'The server does not read packed requests.'));
+    const parts = [];
+    let size = 0;
+    req.on('data', (part) => {
+      size += part.length;
+      if (size > most) {
+        req.removeAllListeners('data');
+        reject(large());
+      } else parts.push(part);
+    });
+    req.on('end', () => resolve(Buffer.concat(parts, size)));
+    req.on('error', reject);
+    req.on('close', () => reject(new OnlineError('bad-request', 'The request stopped before its end.')));
+    return undefined;
+  });
+  const jsonOf = async (req) => {
+    const text = (await bodyOf(req, 64 * 1024)).toString('utf8');
+    let value = null;
+    try { value = text ? JSON.parse(text) : {}; } catch { /* said below */ }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) refuse('bad-request', 'The request could not be read.');
+    return value;
+  };
+
+  /** A big body holds a place while it is read, so a person cannot fill the memory with halves of requests. */
+  const reading = async (desk, req, most) => {
+    if ((desk.reading || 0) >= 8) refuse('too-many', 'Too many things are being sent at once. Try again in a moment.');
+    desk.reading = (desk.reading || 0) + 1;
+    try {
+      return await bodyOf(req, most);
+    } finally {
+      desk.reading -= 1;
+    }
+  };
+
+  const windowIn = (desk, req) => desk.windowOf(String(req.headers['x-office-window'] || ''));
+
+  const program = async (req, res, name) => {
+    const item = office.files.get(name);
+    if (!item) refuse('not-found', 'There is nothing here.');
+    const headers = { 'content-type': item.type, etag: item.tag, vary: 'accept-encoding', 'cache-control': item.kept ? 'public, max-age=31536000, immutable' : 'no-cache', 'content-security-policy': WORKER_CSP[name] || PAGE_CSP };
+    if (req.headers['if-none-match'] === item.tag) return send(res, 304, headers);
+    const body = await fs.promises.readFile(item.file);
+    if (/\bgzip\b/.test(String(req.headers['accept-encoding'])) && /javascript|css|json|svg|wasm/.test(item.type)) {
+      item.small ||= zipped(body, { level: 6 });
+      return send(res, 200, { ...headers, 'content-encoding': 'gzip' }, await item.small);
+    }
+    return send(res, 200, headers, body);
+  };
+
+  const events = (req, res, desk) => {
+    const win = windowIn(desk, req);
+    res.writeHead(200, { 'content-type': LINES, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-accel-buffering': 'no' });
+    const line = (m) => {
+      if (res.destroyed) return;
+      res.write(`${JSON.stringify(m)}\n`);
+      // A page that does not read is not written to for ever.
+      if (res.writableLength > 1024 * 1024) res.destroy();
+    };
+    const beat = setInterval(() => line({ event: 'online:ping' }), 15000);
+    const stream = { send: line, end: () => res.end() };
+    res.on('close', () => {
+      clearInterval(beat);
+      desk.unheard(win, stream);
+    });
+    line({ event: 'online:ready' });
+    desk.listen(win, stream);
+  };
+
+  const row = (file) => ({ path: fileToken(file.id, file.name), app: appForName(file.name), name: file.name, size: file.size, modified: file.modified, readOnly: Boolean(file.readOnly) });
+
+  const get = {
+    '/api/start': async (req, res, desk) => {
+      const apps = await Promise.all(Object.entries(APPS).map(async ([id, { name, make }]) => {
+        try {
+          await desk.mayUse(id);
+          return { id, name, make, may: true };
+        } catch (err) {
+          if (err.code !== 'forbidden') throw err;
+          return { id, name, make, may: false, message: err.message };
+        }
+      }));
+      const kept = await calls.doc.recoverable({ desk });
+      json(res, { person: { name: desk.person.name }, apps, recovery: kept.map((k) => ({ ...k, app: Object.keys(APPS).find((a) => APPS[a].kind === k.kind) })), version: office.version, development: developing });
+    },
+    '/api/files': async (req, res, desk, query) => {
+      const said = await office.part('storage').list({ person: desk.person, query: (query.get('q') || '').slice(0, 200), cursor: query.get('after') || null, limit: 100 });
+      json(res, { files: said.files.map(row), next: said.next || null });
+    },
+    '/api/versions': async (req, res, desk, query) => {
+      const { id, name } = readToken(query.get('file'), ['f']);
+      const versions = await office.part('storage').versions({ person: desk.person, id });
+      json(res, { versions: versions.map((v, i) => ({ path: i ? versionToken(id, v.version, name) : fileToken(id, name), at: v.at, by: v.by || null, size: v.size, current: i === 0 })) });
+    },
+    '/api/events': events,
+    '/api/download': async (req, res, desk, query) => {
+      const { id, version = null } = readToken(query.get('file'), ['f', 'v']);
+      const { file, bytes } = await office.part('storage').open({ person: desk.person, id, version });
+      send(res, 200, { 'content-type': 'application/octet-stream', 'content-disposition': attachment(file.name), 'content-security-policy': HELD_CSP }, bytes);
+    },
+  };
+
+  const post = {
+    '/api/window': async (req, res, desk) => {
+      const { app, file = null } = await jsonOf(req);
+      const win = await desk.openWindow(app);
+      let kept = null;
+      if (typeof file === 'string' && file.startsWith('/f/')) {
+        const { id } = readToken(file, ['f']);
+        const entry = desk.recoverable().find((e) => desk.scratch.entryAt(e.path)?.id === id);
+        if (entry) kept = { file: desk.scratch.keptTokenOf(entry), at: entry.at, name: entry.name };
+      }
+      json(res, { id: win.id, contract: contractFor(), kept, version: office.version, person: { name: desk.person.name }, limits: { file: limits.file, call: limits.call } });
+    },
+    '/api/window/leave': async (req, res, desk) => {
+      await desk.leave(windowIn(desk, req));
+      json(res, {});
+    },
+    '/api/window/close': async (req, res, desk) => {
+      await desk.shut(windowIn(desk, req));
+      json(res, {});
+    },
+    '/api/upload': async (req, res, desk, query) => {
+      let name = '';
+      try { name = decodeURIComponent(String(req.headers['x-office-name'] || '')); } catch { /* no name */ }
+      if (!name) refuse('bad-request', 'The file has no name.');
+      const lent = query.get('lent') === '1';
+      if (lent) windowIn(desk, req);
+      if (!appForName(name)) await upload(desk, name, null);
+      await desk.mayUse(appForName(name));
+      json(res, await upload(desk, cleanName(name), await reading(desk, req, limits.file), { lent }));
+    },
+  };
+
+  const call = async (req, res, desk, group, name) => {
+    const win = windowIn(desk, req);
+    // Asked before the body is read: a call that is not offered costs nothing.
+    const offered = rowFor(group, name);
+    if (!offered || offered.by === 'page') refuse('desktop-only', DESKTOP_ONLY);
+    if (win.barred && ['new', 'open', 'recover', 'adopt'].includes(name)) refuse('forbidden', win.barred);
+    if (String(req.headers['content-type']) !== PARCEL) refuse('bad-request', 'The request could not be read.');
+    const payload = unpack(await reading(desk, req, limits.call));
+    send(res, 200, { 'content-type': PARCEL }, await desk.call(win, group, name, payload));
+  };
+
+  const answer = async (req, res, at, query) => {
+    const site = ours(req);
+    const { method } = req;
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') refuse('bad-request', 'The server does not take this kind of request.');
+    if (method !== 'POST') {
+      if (at === '/' || at === '/edit') {
+        const person = await personOf(req);
+        if (!person) {
+          const to = await office.part('identity').signIn?.({ req });
+          if (to) return send(res, 303, { location: String(to) });
+          refuse('sign-in', 'Sign in to use Rutba Office here.');
+        }
+        return html(res, at === '/' ? startPage() : editPage());
+      }
+      if (at === '/source') return html(res, sourcePage(office));
+      if (office.files.has(at.slice(1))) {
+        notAcross(req, ['none']);
+        return program(req, res, at.slice(1));
+      }
+      if (at.startsWith('/blob/')) {
+        notAcross(req, ['none']);
+        const held = (await deskOf(req)).blobs.get(at.slice(6)) || refuse('not-found', NOT_THERE);
+        const shown = SHOWN.test(held.type);
+        return send(res, 200, { 'content-type': shown ? held.type : 'application/octet-stream', 'content-security-policy': HELD_CSP, 'cache-control': 'private, max-age=3600', ...(shown ? {} : { 'content-disposition': attachment(held.name || 'file') }) }, held.bytes);
+      }
+      if (at.startsWith('/print/')) {
+        notAcross(req);
+        const job = (await deskOf(req)).prints.get(at.slice(7)) || refuse('not-found', 'These pages are no longer there. Print again.');
+        if (job.type === 'application/pdf') return send(res, 200, { 'content-type': job.type, 'content-security-policy': "frame-ancestors 'self'", 'content-disposition': `inline; ${attachment(`${job.name}.pdf`).slice(12)}` }, job.body);
+        const nonce = randomBytes(16).toString('base64');
+        return send(res, 200, { 'content-type': HTML, 'content-security-policy': printCsp(nonce) }, printPage(job, nonce));
+      }
+      if (Object.hasOwn(get, at)) {
+        if (at === '/api/download') notAcross(req, ['none']);
+        else fromUs(req, site);
+        return get[at](req, res, await deskOf(req), query);
+      }
+    } else {
+      fromUs(req, site);
+      if (Object.hasOwn(post, at)) return post[at](req, res, await deskOf(req), query);
+      const [, api, word, group, name, ...more] = at.split('/');
+      if (api === 'api' && word === 'call' && name && !more.length) return call(req, res, await deskOf(req), group, name);
+    }
+    return refuse('not-found', 'There is nothing here.');
+  };
+
+  return async (req, res) => {
+    let asPage = false;
+    try {
+      const url = new URL(req.url, 'http://office');
+      if (mount && url.pathname === mount) {
+        send(res, 308, { location: `${mount}/${url.search}` });
+        return;
+      }
+      if (mount && !url.pathname.startsWith(`${mount}/`)) refuse('not-found', 'There is nothing here.');
+      const at = url.pathname.slice(mount.length);
+      asPage = req.method === 'GET' && !at.startsWith('/api/') && !at.startsWith('/blob/');
+      if (office.closing) refuse('unavailable', 'The server is stopping. Try again in a moment.');
+      await answer(req, res, at, url.searchParams);
+    } catch (err) {
+      sayError(req, res, err instanceof TypeError && err.code === 'ERR_INVALID_URL' ? new OnlineError('bad-request', 'The request could not be read.') : err, asPage);
+    }
+  };
+}

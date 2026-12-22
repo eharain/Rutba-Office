@@ -55,7 +55,6 @@ export const TABLE = {
     recent: server(),
     addRecent: server({ path: 'text', app: 'text' }),
     removeRecent: server({ path: 'text' }),
-    renameRecent: server({ path: 'text', name: 'text' }),
     clearRecent: server(),
   },
   win: {
@@ -85,7 +84,7 @@ export const TABLE = {
   clipboard: { writeText: page, readText: page, write: page, read: page, writeImage: page, readImage: page },
   print: {
     printers: page,
-    document: page,
+    document: server({ id, options: 'object', pages: 'list' }, long),
     summary: server({ id, options: 'object' }, long),
     preview: server({ id, options: 'object' }, long),
     pdf: server({ id, path: 'make', options: 'object', pages: 'list' }, long),
@@ -160,5 +159,5 @@ export function appForName(name) {
   return Object.keys(APPS).find((a) => APPS[a].extensions.includes(ext)) || null;
 }
 
-/** The app that owns a kind of document. */
-export const appForKind = (kind) => Object.keys(APPS).find((a) => APPS[a].kind === kind) || null;
+/** The app that owns a kind of document, by the kind's name or the app's own. */
+export const appForKind = (kind) => Object.keys(APPS).find((a) => a === kind || APPS[a].kind === kind) || null;
