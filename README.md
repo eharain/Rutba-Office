@@ -128,7 +128,8 @@ npm run build     # bundle the renderer
 npm start         # run the app
 npm run dev       # run the app, rebuilding the window's code on every save
 npm run dist      # installers for this platform, into apps/desktop/release
-npm run online    # Documents and Worksheets in a browser, for this computer only (docs/ONLINE.md)
+npm run online    # Documents and Worksheets in a browser, for this computer only (docs/ONLINE.md);
+                  # for other people, with sign-in, from a configuration file (docs/ONLINE-SERVER.md)
 ```
 
 Node 22.15 or later. Nothing else: no Python, no C++ toolchain, no native modules.
@@ -161,7 +162,7 @@ packages/
   office-ui        the design system every app renders with
 
 apps/desktop       the application: main process, renderer, fifteen apps
-apps/online        the development server for a browser: Documents and Worksheets
+apps/online        the server for a browser: Documents and Worksheets
 tools/             probes for looking inside real files during development
 tests/             the engine suite
 ```

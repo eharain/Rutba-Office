@@ -37,7 +37,11 @@ computer only. With a configuration file it has: see
 | `--source <address>` | Where the source of the version being served is |
 
 `npm run verify:online` opens the program in a hidden Chrome or Edge, edits real
-files in it and compares what was saved.
+files in it and compares what was saved. It also signs two people in at a small
+provider written for the checks, and follows them as one shares a letter with the
+other. `node apps/online/verify/run.js people` runs one file of the checks by the
+start of its name. Everything they said is kept in `apps/online/build/out/verify`, for
+the last ten runs, and it ends with 1 when any check or any clearing up failed.
 
 ## The parts
 
@@ -106,6 +110,7 @@ Office keeps its own data. No other program has a copy of it or writes to it.
 | `bytes/` beside it | What the files hold, each under its hash |
 | `people.db` | Who has signed in, who may come in, and sessions |
 | `scratch/`, `settings/` in the data folder | Work in progress, recovery copies, and each person's settings |
+| `requests/` in the data folder | Commands left for the running server, such as `--copy`, and its answers |
 
 Both databases are Node's own SQLite. `src/store.js` opens them. Each has a schema
 number, and a list of steps that go forward from one number to the next. At the
@@ -185,7 +190,7 @@ All addresses are below the place the host mounts the program.
 | `GET /` | The start page |
 | `GET /edit?app=word&file=<token>` | A window. For an app that is not offered the page says so |
 | `GET /app.js`, `/chunks/...`, `/online/...` and the rest | The built program. The same for everybody |
-| `GET /api/start` | What the start page needs: the person's name, the apps, the largest file, the top folder, and which of the storage's optional calls there are |
+| `GET /api/start` | What the start page needs: the person's name, the apps, the largest file, the top folder, which of the storage's optional calls there are, and where to sign out |
 | `POST /api/window` | A new window |
 | `POST /api/window/leave`, `/api/window/close` | The page has gone; the window is closed |
 | `POST /api/call/<group>/<name>` | One call of the contract |
@@ -551,8 +556,9 @@ invitation({ person, secret })                    -> { name, kind, may, until, o
 accept({ person, secret })                        -> node
 ```
 
-These are optional and come together or not at all. Without them there is no
-sharing screen. With them, the owner of a file or folder makes an invitation link
+These are optional. The sharing screen is there when a storage has all eight, and
+not when one is missing: a host may have a `share` of its own that is something
+else. With them, the owner of a file or folder makes an invitation link
 and sends it as they like. Whoever opens it signs in, sees what it is and who it
 is from, and says yes or no. After a yes the owner sees their name. Nobody is
 looked up by name or by e-mail address, and the server sends no e-mail.
@@ -575,8 +581,11 @@ looked up by name or by e-mail address, and the server sends no e-mail.
   when this person has it already. A link that was used by somebody else, withdrawn
   or past its end, or whose file is in the trash, is `not-found`.
 - `leave` is for the person it was shared with, at the place it was shared.
-- When somebody may no longer edit, end their lease too. Their window is told, and
-  keeps the work in it for a Save As.
+- The page asks for a number of days, from 1 to 90, and the server makes `until` of
+  it.
+- When somebody may no longer edit, end their lease too. The window learns of it at
+  its next renewal or save, whichever is first: it says that the person may no
+  longer change the document, and keeps the work in it for a Save As.
 
 #### The drive that comes with it
 
@@ -598,10 +607,10 @@ damaged on the disk is refused, and not handed out as if it were whole.
 
 Two calls are for whoever runs the server:
 
-- `copy({ to })` makes a whole copy of the drive in a new folder while people work
+- `copy({ to, before })` makes a whole copy of the drive in a new folder while people work
   in it. What is copied is the drive at one moment. Each file is compared with
-  its hash on the way. Files that the copy before it has are linked to and not
-  written again.
+  its hash on the way. Files that the copy in the folder `before` has are linked
+  to, where the disk can do that, and not written again.
 - `check()` looks for damage: in the database, in the files, files that are missing
   and files that nothing refers to. It changes nothing and answers a list.
 
@@ -629,8 +638,8 @@ release({ person, id, lease })   -> nothing
 - `release` of a lease that has gone is not an error.
 
 **When a lease is lost** (`renew` answers null, or a save is refused with
-`lease-lost`) nothing is thrown away. The window says who has the document, Save
-is refused, and Save As makes a new file with the work in it. A renewal that
+`lease-lost`) nothing is thrown away. The window says who has the document, or
+that the person may no longer change it (it asks `access` again first), Save is refused, and Save As makes a new file with the work in it. A renewal that
 *fails* is not a loss: the server tries again until `until` has passed.
 
 ### `settings`
@@ -659,6 +668,9 @@ npm run online -- --host 0.0.0.0 --origin https://example.org --parts ./my-parts
 `settings`. The library
 makes the same refusal: `office.listen` will not open another address while
 `identity` is the development one.
+
+`office.listen({ port, host, before })` asks `before(req, res)` first, and stops there
+when it answers true. That is where `signIn.handle` goes.
 
 ### More than one server
 
