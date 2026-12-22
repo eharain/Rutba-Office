@@ -1330,6 +1330,14 @@ function MailWindow({ app, shell, opened = null }) {
         if (!can.ok) return toast(t('mail.cannot-encrypted-names', { names: can.missing.join(', ') }), { tone: 'bad' });
       }
       try {
+        // Kept with a draft, Sign or Encrypt can outlast the certificate it
+        // needs: nothing goes until one is here or the person switches them off.
+        if (draft.smime?.sign || draft.smime?.encrypt) {
+          const mine = String(accounts.find((a) => a.id === from)?.email || '').toLowerCase();
+          const held = await shell.mail.smimeIdentities();
+          if (!held.some((i) => (i.emails || [i.email]).includes(mine))) return toast(t('mail.no-certificate-address'), { tone: 'bad', ms: 9000 });
+        }
+
         // Attachments forwarded from another message are held by the backend;
         // they are written to a temporary file so SMTP can stream them.
         const attachments = [];
@@ -1374,7 +1382,7 @@ function MailWindow({ app, shell, opened = null }) {
         return null;
       }
     },
-    [accountId, shell, toast, refreshList, dropRows]
+    [accountId, accounts, shell, toast, refreshList, dropRows]
   );
 
   const unsend = useCallback(
@@ -1523,6 +1531,8 @@ function MailWindow({ app, shell, opened = null }) {
       cc: list(m.cc),
       // As typed here, or the Bcc line a draft from the server carries (one written in another mail program).
       bcc: m.draftBcc || list(m.bcc),
+      // Sign and Encrypt as they were when it was saved (B156).
+      smime: m.smimeChoice,
       subject: m.subject || '',
       text: m.text || '',
       html: html ? safeDraftHtml(html) : null,

@@ -309,13 +309,16 @@ export function CertificatesDialog({ shell, onClose, toast, start = null }) {
 /** Sign and Encrypt for a new message. */
 export function SecurityRow({ value = {}, identity, onChange, onCertificates }) {
   const none = !identity;
+  // Kept with a draft, a choice can outlast the certificate it needs: it stays
+  // shown, can be switched off, and the form says why it cannot be sent.
+  const stranded = none && Boolean(value.sign || value.encrypt);
   return (
     <div className="ml-security">
-      <button type="button" className={`ml-security-sign${value.sign ? ' on' : ''}`} aria-pressed={Boolean(value.sign)} disabled={none} data-tip={none ? t('mail.smime.sign-import') : t('mail.smime.sign-message-carries')} onClick={() => onChange({ ...value, sign: !value.sign })}>
+      <button type="button" className={`ml-security-sign${value.sign ? ' on' : ''}`} aria-pressed={Boolean(value.sign)} disabled={none && !value.sign} data-tip={none ? t('mail.smime.sign-import') : t('mail.smime.sign-message-carries')} onClick={() => onChange({ ...value, sign: !value.sign })}>
         <Icon name="shield" size={14} />
         {t('common.sign')}
       </button>
-      <button type="button" className={`ml-security-encrypt${value.encrypt ? ' on' : ''}`} aria-pressed={Boolean(value.encrypt)} disabled={none} data-tip={none ? t('mail.smime.encrypt-import') : t('mail.smime.encrypt-only-recipients')} onClick={() => onChange({ ...value, encrypt: !value.encrypt })}>
+      <button type="button" className={`ml-security-encrypt${value.encrypt ? ' on' : ''}`} aria-pressed={Boolean(value.encrypt)} disabled={none && !value.encrypt} data-tip={none ? t('mail.smime.encrypt-import') : t('mail.smime.encrypt-only-recipients')} onClick={() => onChange({ ...value, encrypt: !value.encrypt })}>
         <Icon name="lock" size={14} />
         {t('mail.smime.encrypt')}
       </button>
@@ -328,6 +331,11 @@ export function SecurityRow({ value = {}, identity, onChange, onCertificates }) 
           {identity.email}
         </span>
       )}
+      {stranded ? (
+        <span className="ml-security-stranded" role="alert">
+          {t('mail.no-certificate-address')}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -392,4 +400,5 @@ const SMIME_CSS = `
 .ml-security button:disabled { opacity: .55; cursor: default; }
 .ml-security .ml-security-certs { border: 0; background: none; color: var(--accent-text); font-weight: 600; padding: 2px 4px; }
 .ml-security-who { color: var(--ink-3); font-size: 11.5px; }
+.ml-security-stranded { flex-basis: 100%; color: var(--bad, #c62828); font-size: 11.5px; }
 `;

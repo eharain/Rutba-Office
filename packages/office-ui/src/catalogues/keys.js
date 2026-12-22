@@ -3712,6 +3712,7 @@ export default {
   "mail.new-name-folder": "A new name for {folder}",
   "mail.no-account-yet": "No account yet",
   "mail.no-accounts-file": "No accounts in that file.",
+  "mail.no-certificate-address": "No certificate for this address on this computer. Import it, or switch Sign and Encrypt off to send.",
   "mail.no-delay": "No delay",
   "mail.no-mail-server": "No mail server found for {domain}",
   "mail.no-mail-yet": "No mail here yet",

@@ -308,6 +308,7 @@ import { verifyMailWindow } from './verify-mail-window.js';
 import { verifyMailSync } from './verify-mail-sync.js';
 import { verifyKeystore } from './verify-keystore.js';
 import { verifyMailDrafts } from './verify-mail-drafts.js';
+import { verifyMailKept } from './verify-mail-kept.js';
 import { verifyMailArchive } from './verify-mail-archive.js';
 import { verifyMailIndexWorker } from './verify-mail-index-worker.js';
 import { verifyMailBigMbox } from './verify-mail-big-mbox.js';
@@ -5533,6 +5534,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('mail-sync')) await verifyMailSync({ open, check, until, wait, errorsIn });
     if (only.includes('keystore')) await verifyKeystore({ open, check, until, wait, errorsIn });
     if (only.includes('mail-drafts')) await verifyMailDrafts({ open, check, until, wait, errorsIn });
+    if (only.includes('mail-kept')) await verifyMailKept({ open, check, until, wait, errorsIn });
     if (only.includes('mail-archive')) await verifyMailArchive({ open, check, until, wait, errorsIn });
     if (only.includes('mail-index-worker')) await verifyMailIndexWorker({ open, check, until, wait, errorsIn, capture: shotTo });
     if (only.includes('mail-big-mbox')) await verifyMailBigMbox({ open, check, until, wait, errorsIn, capture: shotTo });
@@ -7865,6 +7867,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('mail', () => verifyMailSync({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyKeystore({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailDrafts({ open, check, until, wait, errorsIn }));
+  await part('mail', () => verifyMailKept({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailArchive({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailBigMbox({ open, check, until, wait, errorsIn, capture: shotTo }));
   await part('mail', () => verifySmime({ open, check, until, wait, errorsIn, capture: shotTo }));

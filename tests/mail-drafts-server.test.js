@@ -521,3 +521,37 @@ test('a move that names its folder still goes where it is told', async () => {
     await s.close();
   }
 });
+
+test('a draft keeps whether it is to be signed and encrypted: here, after a restart and on another computer', async () => {
+  const s = await setUp();
+  try {
+    const id = await s.save(s.draft('For your eyes.', { smime: { sign: true, encrypt: true } }));
+    const read = (svc, accountId = s.accountId) => {
+      const [row] = svc.messages({ accountId, folder: 'Drafts', limit: 10 }).rows;
+      return svc.message({ accountId, folder: 'Drafts', id: row.id });
+    };
+    assert.deepEqual(read(s.service).smimeChoice, { sign: true, encrypt: true });
+    assert.match(s.at('Drafts')[0].raw, /^X-Rutba-Security: sign, encrypt\r?$/m, 'it goes with the draft to the server');
+    // Closed and opened again.
+    await s.service.flushChanges({ accountId: s.accountId });
+    assert.deepEqual(read(s.make()).smimeChoice, { sign: true, encrypt: true });
+    // A second computer with the same account: its own store, the same server.
+    const elsewhere = s.make(fs.mkdtempSync(path.join(os.tmpdir(), 'rutba-maildrafts-c-')), fakeStores());
+    const { id: other } = elsewhere.addAccount({ account: s.server.account(), password: 'check' });
+    await elsewhere.sync({ accountId: other, folder: 'Drafts' });
+    assert.deepEqual(read(elsewhere, other).smimeChoice, { sign: true, encrypt: true });
+    // Changed by an assistant's tool, it is still to be signed and encrypted.
+    await s.service.editDraft({ accountId: s.accountId, folder: 'Drafts', id, patch: { subject: 'Still for your eyes' } });
+    await s.service.flushChanges({ accountId: s.accountId });
+    assert.deepEqual(read(s.service).smimeChoice, { sign: true, encrypt: true });
+    // One switched off and saved again: only the other is kept.
+    const again = await s.save(s.draft('For your eyes.', { id: s.idOf('Drafts', id), smime: { sign: false, encrypt: true } }), { accountId: s.accountId, folder: 'Drafts', id });
+    assert.deepEqual(s.service.message({ accountId: s.accountId, folder: 'Drafts', id: again }).smimeChoice, { sign: false, encrypt: true });
+    // Neither on: the draft says nothing of it.
+    const plain = await s.save(s.draft('For your eyes.', { id: s.idOf('Drafts', again), smime: { sign: false, encrypt: false } }), { accountId: s.accountId, folder: 'Drafts', id: again });
+    assert.equal(s.service.message({ accountId: s.accountId, folder: 'Drafts', id: plain }).smimeChoice, undefined);
+    assert.doesNotMatch(s.at('Drafts')[0].raw, /X-Rutba-Security/i);
+  } finally {
+    await s.close();
+  }
+});

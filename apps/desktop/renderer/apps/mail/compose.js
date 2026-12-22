@@ -98,7 +98,7 @@ function AddressInput({ value, onChange, shell, placeholder, autoFocus }) {
 }
 
 /** What a message says, to tell whether it has changed since it was opened. */
-const sameness = (d) => JSON.stringify([d.to || '', d.cc || '', d.bcc || '', d.subject || '', d.text || '', (d.attachments || []).length, d.accountId || '']);
+const sameness = (d) => JSON.stringify([d.to || '', d.cc || '', d.bcc || '', d.subject || '', d.text || '', (d.attachments || []).length, d.accountId || '', Boolean(d.smime?.sign), Boolean(d.smime?.encrypt)]);
 
 /**
  * Where the message is written (`place`): 'docked' in the reading pane, in

@@ -1010,6 +1010,17 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
   const composingNow = new Map();
   const composingWatched = new Set();
   /** The id a draft Mail made is known by, from its Message-ID ("draft-<id>"), or null for one made elsewhere. */
+  // Whether a draft is to be signed and encrypted is kept with it, in a header
+  // of its own, so it goes with the draft to the server (B156).
+  const SECURITY_HEADER = 'X-Rutba-Security';
+  const securityLine = (smime) => ['sign', 'encrypt'].filter((k) => smime?.[k]).join(', ');
+  const securityOf = (m) => {
+    const held = (m?.headers || []).find((h) => String(h.key || h.name || '').toLowerCase() === SECURITY_HEADER.toLowerCase());
+    if (!held) return null;
+    const said = String(held.value || '').toLowerCase().split(',').map((w) => w.trim());
+    return { sign: said.includes('sign'), encrypt: said.includes('encrypt') };
+  };
+
   const draftIdOf = (m) => (String(m?.messageId || '').startsWith('draft-') ? String(m.messageId).slice(6) : null);
   /**
    * A draft kept here, as Save draft takes it: its recipients, subject, words
@@ -1035,8 +1046,10 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       } catch { /* one that cannot be read is left out, and the rest kept */ }
     }
     const draftId = draftIdOf(m);
+    const smime = securityOf(m);
     return {
       ...(draftId ? { id: draftId } : {}),
+      ...(smime ? { smime } : {}),
       to: line(m.to),
       cc: line(m.cc),
       bcc: m.draftBcc || line(m.bcc),
@@ -1934,7 +1947,8 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
           /* an attachment that did not survive a copy */
         }
       }
-      return { ...message, inlineUrls: inline };
+      const smimeChoice = securityOf(message);
+      return { ...message, inlineUrls: inline, ...(smimeChoice ? { smimeChoice } : {}) };
     },
 
     /**
@@ -2367,16 +2381,18 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       const draftId = draft.id || `${crypto.randomUUID()}@${domain}`;
       // One draft, one id: saved again, it replaces itself, here and at the server.
       const messageId = `draft-${draftId}`;
+      const security = securityLine(draft.smime);
       let message;
       let raw;
       try {
-        raw = await composeRaw({ account, draft, messageId, bcc: true });
+        const kept = security ? { ...draft, headers: { ...draft.headers, [SECURITY_HEADER]: security } } : draft;
+        raw = await composeRaw({ account, draft: kept, messageId, bcc: true });
         message = parseMessage(String(raw));
       } catch (err) {
         console.log(`     [mail] the draft was kept as plain words: ${err?.message || err}`);
         raw = Buffer.from(
           `From: ${draft.from || ''}\r\nTo: ${draft.to || ''}\r\nSubject: ${draft.subject || ''}\r\n` +
-            `Date: ${new Date(now()).toUTCString()}\r\nMessage-ID: <${messageId}>\r\n\r\n${draft.text || ''}`,
+            `Date: ${new Date(now()).toUTCString()}\r\nMessage-ID: <${messageId}>\r\n${security ? `${SECURITY_HEADER}: ${security}\r\n` : ''}\r\n${draft.text || ''}`,
           'utf8'
         );
         message = parseMessage(String(raw));
