@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import { cleanName, diskName, fileToken, keptToken, newToken, randomId, tempToken, versionToken } from './names.js';
 
 /**
@@ -53,7 +54,7 @@ export class Scratch {
     this.recovery = path.join(this.root, 'recovery');
     this.table = path.join(this.root, 'files.json');
     this.entries = new Map();
-    fs.rmSync(this.files, { recursive: true, force: true, maxRetries: 3 });
+    removeTree(this.files, { retries: 3 });
     for (const dir of [this.temp, this.recovery]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.#remember();
     const parts = this.root.split(/[\\/]+/).filter(Boolean).map((p) => (encodeURI(p) === p ? escaped(p) : `(?:${escaped(p)}|${escaped(encodeURI(p))})`));
@@ -134,13 +135,13 @@ export class Scratch {
 
   drop(entry) {
     if (!entry || !this.entries.delete(entry.dir)) return;
-    fs.rmSync(path.join(this.files, entry.dir), { recursive: true, force: true, maxRetries: 3 });
+    removeTree(path.join(this.files, entry.dir), { retries: 3 });
     if (entry.kind !== 'new') this.write();
   }
 
   /** An entry whose copy goes but whose name is still needed: a recovery copy came from it. */
   empty(entry) {
-    if (entry) fs.rmSync(path.join(this.files, entry.dir), { recursive: true, force: true, maxRetries: 3 });
+    if (entry) removeTree(path.join(this.files, entry.dir), { retries: 3 });
   }
 
   tokenOf(entry) {

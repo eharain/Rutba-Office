@@ -7,6 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import { DESKTOP_ONLY, refuse } from './errors.js';
 import { extOf, fileToken, randomId, readToken } from './names.js';
 import { APPS, appForKind, appForName } from './policy.js';
@@ -327,7 +328,7 @@ export const calls = {
       if (!from || rel.startsWith('..') || path.isAbsolute(rel)) refuse('failed', 'That object could not be opened.');
       const entry = desk.scratch.add({ kind: 't', id: randomId(), name: path.basename(from) });
       desk.place(entry, fs.readFileSync(from));
-      fs.rmSync(path.dirname(from), { recursive: true, force: true });
+      removeTree(path.dirname(from));
       return { ...answer, path: desk.scratch.pathOf(entry) };
     },
 

@@ -52,6 +52,7 @@
   "tests/mcp-reach.test.js": "touches Windows paths",
   "tests/media-hardening.test.js": "touches Windows paths",
   "tests/notify-electron.test.js": "starts Electron to draw the icon by the clock from the Windows icon file, and touches what the platform is; not yet run on the lab machine",
+  "tests/online-server.test.js": "starts engine children under the permission model and sends Windows paths a person might name; not yet run on the lab machine",
   "tests/pack-carry.test.js": "touches Windows paths",
   "tests/pack-contract.test.js": "touches what the platform is",
   "tests/packs-service.test.js": "touches the registry, Windows' shells, Windows paths and what the platform is",
@@ -77,6 +78,7 @@
   "packages/pdf/test/unicode.test.js": "touches Windows paths"
  },
  "portable": {
+  "tests/online-contract.test.js": "its Windows paths are test data, names a window might send, refused as text the same on any system",
   "tests/installed-copy.test.js": "its Windows paths are test data, read with the Windows path rules on any system, and the file checks are made up",
   "tests/pin-repair.test.js": "its Windows paths and shortcuts are test data on a made-up disk, read with the Windows path rules on any system",
   "tests/app-identity.test.js": "the system is handed in as test data, so the same answers are checked on any system",

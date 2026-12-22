@@ -8,6 +8,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import { calls } from './calls.js';
 import { Engine } from './engine.js';
 import { DESKTOP_ONLY, NOT_THERE, OnlineError, isKnown, refuse } from './errors.js';
@@ -573,6 +574,6 @@ export class Desk {
     this.engine = null;
     await engine?.stop();
     for (const entry of this.scratch.entries.values()) this.releaseLease(entry);
-    fs.rmSync(this.scratch.files, { recursive: true, force: true, maxRetries: 5 });
+    removeTree(this.scratch.files, { retries: 5 });
   }
 }
