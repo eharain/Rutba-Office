@@ -71,6 +71,7 @@ import { ChangesPane, CHANGES_CSS } from './slides/changes.js';
 import { RevisionsPane, ReviewMarkers, REVISIONS_CSS } from './slides/revisions.js';
 import { useShowInk } from './slides/show-ink.js';
 import { useRedaction } from '../redact.js';
+import { editItems } from '../edit-menu.js';
 import { InspectDialog } from '../inspect.js';
 import { compareFingerprints } from '@rutba/presentation/changes';
 import { loadModelFile, modelDrawer, pngOf, urlOf, MODEL_PICTURE, DEFAULT_MODEL_VIEW } from '../model3d.js';
@@ -2377,7 +2378,8 @@ export default function Slides({ app, shell, boot }) {
       }
       case 'copyShape': {
         if (!selectedShape) return toast(t('slides.click-shape-first'), { ms: 3000 });
-        const got = await shell.doc.shapeClip({ id: doc.id, slide: index, shape: selectedShape.id });
+        // In Slide Master view the shape is the master's or the layout's own.
+        const got = await shell.doc.shapeClip({ id: doc.id, slide: masterRef.current || index, shape: selectedShape.id });
         if (!got) return;
         setClip({ ...got, geometry: selectedShape.geometry });
         toast(t('slides.copied-paste-puts'), { ms: 3000 });
@@ -2385,7 +2387,7 @@ export default function Slides({ app, shell, boot }) {
       }
       case 'cutShape': {
         if (!selectedShape) return;
-        const got = await shell.doc.shapeClip({ id: doc.id, slide: index, shape: selectedShape.id });
+        const got = await shell.doc.shapeClip({ id: doc.id, slide: masterRef.current || index, shape: selectedShape.id });
         if (!got) return;
         setClip({ ...got, geometry: selectedShape.geometry });
         await apply({ op: 'removeShape', slide: index, shape: selectedShape.id });
@@ -2999,6 +3001,16 @@ export default function Slides({ app, shell, boot }) {
               aria-label={`${t('slides.slide-number-2', { number: index + 1 })}: ${model.outline?.[index]?.title || t('slides.untitled-slide')}`}
               data-f6-home=""
               onMouseDown={(e) => { if (e.target === e.currentTarget) setSelected(null); }}
+              // The slide where no shape answers: Paste, and from the keyboard Cut and Copy of the shape picked.
+              onContextMenu={(e) => {
+                if (e.defaultPrevented || e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+                const picked = !editing && selectedShape && !e.clientX && !e.clientY;
+                menu.open(e, editItems({
+                  cut: picked ? () => actRef.current('cutShape') : null,
+                  copy: picked ? () => actRef.current('copyShape') : null,
+                  paste: clip ? () => actRef.current('pasteShape') : null,
+                }));
+              }}
               onKeyDown={(e) => {
                 // The keyboard on the stage: arrows nudge the selected shape
                 // (a pixel, ten with Shift), Delete removes it, Escape lets go.
@@ -3163,18 +3175,24 @@ export default function Slides({ app, shell, boot }) {
                         onContextMenu={(e) => {
                           if (!selectedIds.includes(s.id)) setSelected(s.id);
                           menu.open(e, [
+                            ...editItems({
+                              cut: () => actRef.current('cutShape'),
+                              copy: () => actRef.current('copyShape'),
+                              paste: clip ? () => actRef.current('pasteShape') : null,
+                            }),
+                            '-',
                             ...(s.text ? [{ label: t('slides.edit-text'), icon: 'textbox', run: () => setEditing({ id: s.id, text: s.text.paragraphs.map((p) => p.plain).join('\n') }) }] : []),
                             ...(s.kind === 'chart' ? [{ label: t('slides.edit-data'), icon: 'table', run: () => { setSelected(s.id); setChartDataOpen(s.id); } }] : []),
-                            { label: t('slides.format-shape'), icon: 'wand', run: () => { setSelected(s.id); act('formatPane'); } },
+                            { label: t('slides.format-shape'), icon: 'wand', run: () => { setSelected(s.id); actRef.current('formatPane'); } },
                             { label: t('slides.edit-points'), icon: 'shape', disabled: !canEditPoints(s), run: () => editPoints(s) },
                             { label: t('common.edit-alt-text'), icon: 'textbox', run: () => { setSelected(s.id); review.openAltText({ slide: index, shape: s.id }); } },
                             { label: t('slides.bring-to-front'), icon: 'chevronUp', run: () => { setSelected(s.id); apply({ op: 'reorderShape', slide: index, shape: s.id, to: 'front' }); } },
                             { label: t('slides.send-to-back'), icon: 'chevronDown', run: () => { setSelected(s.id); apply({ op: 'reorderShape', slide: index, shape: s.id, to: 'back' }); } },
                             '-',
-                            { label: t('common.group'), icon: 'grid', disabled: selectedIds.length < 2, run: () => act('group') },
-                            { label: t('common.ungroup'), icon: 'grid', disabled: s.kind !== 'group', run: () => act('ungroup') },
+                            { label: t('common.group'), icon: 'grid', disabled: selectedIds.length < 2, run: () => actRef.current('group') },
+                            { label: t('common.ungroup'), icon: 'grid', disabled: s.kind !== 'group', run: () => actRef.current('ungroup') },
                             '-',
-                            { label: t('slides.delete-shape'), icon: 'trash', run: () => act('deleteShape') },
+                            { label: t('slides.delete-shape'), icon: 'trash', run: () => actRef.current('deleteShape') },
                           ]);
                         }}
                         title={s.text
@@ -3206,6 +3224,12 @@ export default function Slides({ app, shell, boot }) {
                         onContextMenu={(e) => {
                           setSelected(s.id);
                           menu.open(e, [
+                            ...editItems({
+                              cut: () => actRef.current('cutShape'),
+                              copy: () => actRef.current('copyShape'),
+                              paste: clip ? () => actRef.current('pasteShape') : null,
+                            }),
+                            '-',
                             { label: t('common.insert-row-above'), run: () => act('tableRow', { shape: s.id, at: ri }) },
                             { label: t('common.insert-row-below'), run: () => act('tableRow', { shape: s.id, at: ri + 1 }) },
                             { label: t('common.insert-column-left'), run: () => act('tableColumn', { shape: s.id, at: ci }) },

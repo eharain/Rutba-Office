@@ -18,6 +18,7 @@ import '@rutba/office-ui/theme.css';
 import { installLostMouseupGuard } from './lost-mouseup.js';
 import { installHitDescriber } from './hit-describe.js';
 import { takeCopies, failedWords } from './copy-out.js';
+import { TextMenu } from './edit-menu.js';
 
 const APP_LOADERS = {
   home: () => import('./apps/home.js'),
@@ -86,6 +87,8 @@ function Root({ start, App, appKey: key }) {
     >
       <ToastProvider>
         <Copies platform={start.platform} />
+        {/* A browser has a menu of its own for its text boxes. */}
+        {start.platform !== 'web' ? <TextMenu shell={shell} /> : null}
         <Ready><App app={app} boot={start} shell={shell} /></Ready>
       </ToastProvider>
     </ThemeProvider>

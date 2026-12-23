@@ -132,7 +132,7 @@ const styleName = (s) => String(s.name || s.id).replace(/(^|\s)\p{Ll}/gu, (m) =>
 
 export default function WordRibbon({
   tab, setTab, doc, model, dispatch, commands, shell, menu, save, openFile, exportAs, openDialog, modifyStyle = null, insertPicture, act, view = {}, picked = null, mailings = null, review = null, drawing = null, references = null, ink = null, blocks = null, table = null,
-  forms = null, redaction = null,
+  forms = null, redaction = null, edits = null,
 }) {
   // Table Layout: an operation on the caret's table, and whether the selection runs across its cells.
   // A merge or a split while recording is asked about first, as Word asks (see untracked.js).
@@ -341,11 +341,11 @@ export default function WordRibbon({
       {tab === 'home' ? (
         <>
           <Group label={t('common.clipboard')}>
-            <Button tall icon="paste" label={t('common.paste')} title={t('common.paste-ctrl-v')} onClick={() => commands['edit.paste']?.run?.()} />
+            <Button tall icon="paste" disabled={!edits?.paste} label={t('common.paste')} title={t('common.paste-ctrl-v')} onClick={() => commands['edit.paste']?.run?.()} />
             <Rows>
               <>
-                <Button icon="cut" label={t('common.cut')} title={t('word.ribbon.cut-ctrl-x')} onClick={() => commands['edit.cut']?.run?.()} />
-                <Button icon="copy" label={t('common.copy')} title={t('word.ribbon.copy-ctrl-c')} onClick={() => commands['edit.copy']?.run?.()} />
+                <Button icon="cut" disabled={!edits?.cut} label={t('common.cut')} title={t('word.ribbon.cut-ctrl-x')} onClick={() => commands['edit.cut']?.run?.()} />
+                <Button icon="copy" disabled={!edits?.copy} label={t('common.copy')} title={t('word.ribbon.copy-ctrl-c')} onClick={() => commands['edit.copy']?.run?.()} />
               </>
               <Button icon="brush" label={t('common.format-painter')} pressed={Boolean(view.painting)} title={t('word.ribbon.format-painter-copy')} onClick={() => act('formatPainter')} />
             </Rows>

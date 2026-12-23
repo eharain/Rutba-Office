@@ -14,7 +14,7 @@
 
 import { RecentFiles } from '../start-page.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ribbon, Group, Rows, Button, Icon, Menu, Spacer, Chip, Empty, Spinner, Panel, Content, Select, Dialog, Field, Input, useToast, useCommands, formatBytes, basename, t, tn } from '@rutba/office-ui';
+import { Ribbon, Group, Rows, Button, Icon, Menu, Spacer, Chip, Empty, Spinner, Panel, Content, Select, Dialog, Field, Input, useToast, useMenu, useCommands, formatBytes, basename, t, tn } from '@rutba/office-ui';
 import { OPS, DEFAULT_ADJUSTMENTS, toCanvasPlan, isIdentity, constrainCrop, markToOperation, operationToMark, spotToOperation, spotInTarget, resizeTo } from '@rutba/imaging/pipeline';
 import { DEFAULT_PIXELS, NEUTRAL_LEVELS, CURVE_PRESETS, autoEnhance, histogram, isNeutral } from '@rutba/imaging/pixels';
 import { FORMATS, formatOf, underSize } from '@rutba/imaging/batch';
@@ -56,6 +56,7 @@ import { PHOTO_SIZES_MM } from '../print-page.js';
 import { pixelsPerInch } from '@rutba/imaging/probe';
 import { usePictureText, PictureTextBar, OcrLanguagesDialog, TextOverLayer, pixelsOf, OCR_CSS } from '../ocr-ui.js';
 import { copyAndSay } from '../copy-out.js';
+import { editItems } from '../edit-menu.js';
 
 /** The opened picture, with its quick edits, as the bottom layer of a layered picture. */
 const BACKGROUND = 'rimg:bitmaps/background.png';
@@ -1194,6 +1195,8 @@ export default function ImageTool({ app, shell, boot }) {
   /* ── the advanced editor's tools (I10 to I14) ─────────────────────── */
 
   const toast2 = toast;
+  // Cut, Copy and Paste on the picture's right-click.
+  const canvasMenu = useMenu();
   const opt = (patch) => setToolOpts((o) => ({ ...o, ...patch }));
   const canvasSizeNow = () => (layeredRef.current ? layeredRef.current.size : { width: 1, height: 1 });
   const chosenNow = () => {
@@ -1665,8 +1668,8 @@ export default function ImageTool({ app, shell, boot }) {
     const out = makeCanvas(b.width, b.height);
     out.getContext('2d').drawImage(c, b.x, b.y, b.width, b.height, 0, 0, b.width, b.height);
     const bytes = await pngBytes(out);
-    // A selection was there to copy, whatever the clipboard said of it.
-    if (!(await copyAndSay(toast2, () => shell.clipboard.writeImage({ bytes })))) return true;
+    // A selection was there to copy, whatever the clipboard said of it: Cut asks which.
+    if (!(await copyAndSay(toast2, () => shell.clipboard.writeImage({ bytes })))) return 'not-copied';
     copiedAt.current = { x: b.x, y: b.y, width: b.width, height: b.height };
     toast2(t('image.copied-selection-width', { width: b.width, height: b.height }), { tone: 'good' });
     return true;
@@ -2222,6 +2225,8 @@ export default function ImageTool({ app, shell, boot }) {
       'edit.redo': { label: t('common.redo'), icon: 'redo', key: 'Mod+Y', run: redo },
       'edit.reset': { label: t('image.reset-all'), icon: 'refresh', run: reset },
       'edit.copy': { label: selection ? t('image.copy-the-selection') : t('image.copy-the-picture'), icon: 'copy', key: 'Mod+C', when: () => hasResult, run: () => (selectionRef.current && layeredRef.current ? copySelection() : copy()) },
+      // Cut: the selection is cleared only once the clipboard has it.
+      'edit.cut': { label: t('common.cut'), icon: 'cut', key: 'Mod+X', when: () => Boolean(selection && layered && !draft && !crop && chosenNow()), run: async () => { if (await copySelection() === true) clearSelection(); } },
       'select.all': { label: t('image.select-all'), icon: 'selectAll', key: 'Mod+A', when: () => hasResult, run: selectAllNow },
       'select.none': { label: t('image.deselect'), icon: 'deselect', key: 'Mod+D', when: () => Boolean(selection), run: deselect },
       'select.invert': { label: t('image.invert-the-selection'), icon: 'invertSelection', key: 'Mod+Shift+I', when: () => Boolean(selection), run: invertSel },
@@ -2878,7 +2883,23 @@ export default function ImageTool({ app, shell, boot }) {
                 state={{ box: boxNow, selection, source: cloneSrc, target: paintNote, canTransform: Boolean(layered && chosen && quadOf(layered, chosen)), canLean: Boolean(chosen && LEANED_TYPES.has(chosen.type) && !lockedNow(chosen.id)), lean: chosen && LEANED_TYPES.has(chosen.type) ? { x: chosen.skewX || 0, y: chosen.skewY || 0 } : null, transformed: Boolean(chosen?.corners || chosen?.skewX || chosen?.skewY) }}
               />
             )}
-            <div className="im-stage" ref={stageRef} onMouseMove={showPointer} onMouseLeave={showPointer}>
+            <div
+              className="im-stage"
+              ref={stageRef}
+              onMouseMove={showPointer}
+              onMouseLeave={showPointer}
+              onContextMenu={async (e) => {
+                if (e.defaultPrevented || !hasResult || e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+                e.preventDefault();
+                const at = { type: e.type, clientX: e.clientX, clientY: e.clientY, target: e.target, currentTarget: e.currentTarget, preventDefault() {}, stopPropagation() {} };
+                const picture = await shell.clipboard.readImage().catch(() => null);
+                canvasMenu.open(at, editItems({
+                  cut: commands['edit.cut'].when() ? () => commands['edit.cut'].run() : null,
+                  copy: () => commands['edit.copy'].run(),
+                  paste: picture ? () => commands['edit.paste'].run() : null,
+                }));
+              }}
+            >
               <div className="im-canvas-wrap" data-result={resultSize ? `${resultSize.width}x${resultSize.height}` : ''} data-layers={layered ? layered.patches.length : 0}>
                 <canvas ref={canvasRef} className="im-canvas" />
                 {ptool === 'zoom' && !tool && !crop && hasResult ? (
@@ -3170,6 +3191,7 @@ export default function ImageTool({ app, shell, boot }) {
         />
       ) : null}
       {pictureText.asking ? <OcrLanguagesDialog onClose={() => pictureText.setAsking(false)} /> : null}
+      {canvasMenu.node}
       <style>{CSS + LAYERS_CSS + STAGE_CSS + INSERT_CSS + CANVAS_CSS + TOOLS_CSS + TOOL_STAGE_CSS + SELECTION_CSS + OCR_CSS + TYPE_CSS}</style>
     </AppFrame>
   );

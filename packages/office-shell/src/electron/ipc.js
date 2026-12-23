@@ -242,6 +242,13 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
     // copy, looked for on the clipboard, and where it does not arrive the words
     // the menu was opened on. Done only when the clipboard has them.
     frameAction: async (p, win) => {
+      // Paste in text being written, from its menu: the browser's own, as from
+      // the key, formatting and all. It reads the computer's clipboard only.
+      if (win && p.action === 'paste') {
+        if (clipboard().kind !== 'system') return { done: false };
+        win.webContents.paste();
+        return { done: true };
+      }
       if (!win || p.action !== 'copy' || !p.text) return { done: false };
       const wc = win.webContents;
       // The browser's copy goes to the computer's clipboard and no other.

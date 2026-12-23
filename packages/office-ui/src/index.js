@@ -1525,7 +1525,7 @@ export function Dialog({ title, children, actions, onClose, width, className = n
  * A submenu is a Menu too (`nested`), drawn inside its parent's box, so
  * the parent's keys, its focus and its closing hold for both.
  */
-export function Menu({ x, y, rtl = false, items, onClose, keyboard = false, nested = false, onBack, alt, label }) {
+export function Menu({ x, y, rtl = false, items, onClose, keyboard = false, nested = false, onBack, alt, label, keepFocus = false }) {
   // A menu's items may be the person's own (recent files, folders): never a call's key.
   const itemMarks = useLabels((items || []).map((item) => (item && item !== '-' ? item.label : null)), { calls: false });
   const ref = useRef(null);
@@ -1630,7 +1630,7 @@ export function Menu({ x, y, rtl = false, items, onClose, keyboard = false, nest
 
   const subItems = sub ? items[sub.at]?.items : null;
   return (
-    <div ref={ref} className={`rw-menu${nested ? ' rw-submenu' : ''}`} role="menu" aria-label={label} style={{ left: pos.x, top: pos.y }} onMouseDown={(e) => e.stopPropagation()} onKeyDown={keys}
+    <div ref={ref} className={`rw-menu${nested ? ' rw-submenu' : ''}`} role="menu" aria-label={label} style={{ left: pos.x, top: pos.y }} onMouseDown={(e) => { e.stopPropagation(); if (keepFocus) e.preventDefault(); }} onKeyDown={keys}
       onMouseEnter={nested ? undefined : () => clearTimeout(hover.current)}>
       {items.map((item, i) =>
         item === '-' ? (
@@ -1690,17 +1690,20 @@ export function Menu({ x, y, rtl = false, items, onClose, keyboard = false, nest
         )
       )}
       {subItems ? (
-        <Menu key={sub.at} nested x={sub.x} y={sub.y} alt={sub.alt} rtl={rtl} items={subItems} label={items[sub.at].label} keyboard={sub.keyboard} onClose={onClose} onBack={back} />
+        <Menu key={sub.at} nested x={sub.x} y={sub.y} alt={sub.alt} rtl={rtl} items={subItems} label={items[sub.at].label} keyboard={sub.keyboard} keepFocus={keepFocus} onClose={onClose} onBack={back} />
       ) : null}
     </div>
   );
 }
 
-/** Wire a right-click to a menu, and keep the state for it. */
+/**
+ * Wire a right-click to a menu, and keep the state for it. With `keepFocus`
+ * the pointer does not move the keys into the menu: they stay where they were.
+ */
 export function useMenu() {
   const [menu, setMenu] = useState(null);
   const opener = useRef(null);
-  const open = useCallback((e, items) => {
+  const open = useCallback((e, items, { keepFocus = false } = {}) => {
     e.preventDefault();
     e.stopPropagation();
     const from = e.currentTarget instanceof Element ? e.currentTarget.closest('button, [role="button"]') : null;
@@ -1715,12 +1718,12 @@ export function useMenu() {
     const r = button?.getBoundingClientRect();
     if (r && r.width) {
       const rtl = getComputedStyle(button).direction === 'rtl';
-      setMenu({ x: rtl ? r.right : r.left, y: r.bottom + 2, rtl, items, keyboard });
+      setMenu({ x: rtl ? r.right : r.left, y: r.bottom + 2, rtl, items, keyboard, keepFocus });
     } else if (e.type === 'contextmenu' && !e.clientX && !e.clientY && e.target instanceof Element) {
       const at = (document.activeElement && document.activeElement !== document.body ? document.activeElement : e.target).getBoundingClientRect();
-      setMenu({ x: at.left + Math.min(24, at.width / 2), y: at.top + Math.min(at.height, 24), items, keyboard });
+      setMenu({ x: at.left + Math.min(24, at.width / 2), y: at.top + Math.min(at.height, 24), items, keyboard, keepFocus });
     } else {
-      setMenu({ x: e.clientX, y: e.clientY, items, keyboard });
+      setMenu({ x: e.clientX, y: e.clientY, items, keyboard, keepFocus });
     }
   }, []);
   const close = useCallback(() => {

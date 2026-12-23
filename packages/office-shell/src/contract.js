@@ -47,7 +47,7 @@ export const METHODS = {
     'fullscreen',   // ({ on, display, presenter }) -> { fullscreen, display }   display: 'automatic' | 'primary' | a display's id
     'displays',     // () -> [{ id, name, primary, current, width, height }]   for Slide Show → Monitor
     'zoom',         // ({ delta, reset }) -> { factor }
-    'frameAction',  // ({ action: 'copy', text }) -> { done }   in a frame with no scripts of its own (Mail's message): the words chosen there (text, as the menu had them), to the clipboard; done only when it has them
+    'frameAction',  // ({ action: 'copy', text }) -> { done }   in a frame with no scripts of its own (Mail's message): the words chosen there (text, as the menu had them), to the clipboard; done only when it has them. ({ action: 'paste' }) -> { done }   the browser's own paste at the caret, formatting and all; not done where the window's clipboard is not the computer's
     'state',        // () -> { maximized, fullscreen, focused, platform }
     'devtools',     // () -> void
     'arrange',      // ({ mode }) -> { count }   this app's windows: stack, columns, tile, cascade, sideBySide

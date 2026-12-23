@@ -47,6 +47,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createReader } from '../../read-aloud/reader.js';
 import { offsetOfSelected } from '../../read-aloud/start.js';
 import { selectionStart, textOf, upTo } from '../../read-aloud/selection.js';
+import { editItems } from '../../edit-menu.js';
 import { ReadAloudBar } from '../../read-aloud/bar.js';
 import {
   Ribbon, Group, Rows, Button, Spacer, Chip, Empty, Spinner, Dialog, Input, ZoomSlider, useToast, useCommands, useMenu, useWheelZoom,
@@ -729,6 +730,16 @@ export default function PdfApp({ app, shell, boot }) {
     if (!now || !MARKUP_TOOLS.has(now)) return;
     setTimeout(() => markSelection(now), 0);
   }, [markSelection]);
+
+  // The right-click on a page's words: Copy. A page's own text takes no Cut or Paste.
+  const openPageMenu = menu.open;
+  const onViewContextMenu = useCallback((e) => {
+    if (e.defaultPrevented || !e.target.closest?.('.pdf-page')) return;
+    const sel = window.getSelection();
+    const held = Boolean(sel && !sel.isCollapsed && sel.toString() && viewRef.current?.contains(sel.anchorNode));
+    // The selection stays where it is while the menu is clicked.
+    openPageMenu(e, editItems({ copy: held ? () => document.execCommand('copy') : null }), { keepFocus: true });
+  }, [openPageMenu]);
 
   /** A shape drawn, or a place chosen for a note, on a page. */
   const onCreate = useCallback((d) => {
@@ -1876,6 +1887,7 @@ export default function PdfApp({ app, shell, boot }) {
               scrollerRef={viewRef}
               overlay={overlay}
               onMouseUp={onViewMouseUp}
+              onContextMenu={onViewContextMenu}
             />
             {busy ? (
               <div className="pdf-busy">

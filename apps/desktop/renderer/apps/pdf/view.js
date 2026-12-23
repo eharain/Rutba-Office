@@ -223,7 +223,7 @@ function PageBox({ entry, index, source, zoom, root, onText, overlay }) {
  * alone, 'two' pairs them side by side, 'continuous' runs them down in one
  * column. Scrolling tells the window which page is in view.
  */
-export function PageView({ pages, sources, zoom, layout, current, onCurrent, onText, scrollerRef, onFocusText, overlay, onMouseUp }) {
+export function PageView({ pages, sources, zoom, layout, current, onCurrent, onText, scrollerRef, onFocusText, overlay, onMouseUp, onContextMenu }) {
   const shown = layout === 'single' ? pages.filter((p) => p.key === current).slice(0, 1) : pages;
   const rows = [];
   if (layout === 'two') {
@@ -256,7 +256,7 @@ export function PageView({ pages, sources, zoom, layout, current, onCurrent, onT
 
   return (
     // The pages are one stop in the Tab order, so the keyboard scrolls them as a pointer would.
-    <div className={`pdf-view layout-${layout}`} ref={scrollerRef} onScroll={onScroll} dir="ltr" onMouseDown={onFocusText} onMouseUp={onMouseUp} role="document" aria-label={t('common.pages')} tabIndex={0} data-f6-home="">
+    <div className={`pdf-view layout-${layout}`} ref={scrollerRef} onScroll={onScroll} dir="ltr" onMouseDown={onFocusText} onMouseUp={onMouseUp} onContextMenu={onContextMenu} role="document" aria-label={t('common.pages')} tabIndex={0} data-f6-home="">
       <div className="pdf-view-inner">
         {rows.map((row) => (
           <div className="pdf-row" key={row.map((p) => p.key).join('-')}>

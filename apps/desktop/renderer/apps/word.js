@@ -43,6 +43,7 @@ import { ModifyStyleDialog } from './word/style-dialog.js';
 import { lineBoxes, rectOf, zoomOf } from './word/pages.js';
 import { MathRun, mathHostOf, EQUATION_CSS, EquationDialog, clipOf, CLIP_TYPE } from '../equations.js';
 import { copyAndSay, selectionNow } from '../copy-out.js';
+import { editItems, pasteable } from '../edit-menu.js';
 import { useMailings, installMailingsStyles } from './word/mailings.js';
 import { useEnvelopesLabels, installEnvelopeStyles } from './word/envelopes.js';
 import { MERGE_KINDS } from '@rutba/ooxml/mailmerge';
@@ -669,6 +670,45 @@ export default function Word({ app, shell, boot }) {
     apply(...ops);
   }, [apply, currentPosition, view.painting, model, patchView]);
 
+  /** Restrict Editing: whether the words at `pos` may be changed by this person. */
+  const allowedAt = useCallback((pos) => {
+    const guard = protectionRef.current;
+    if (!(guard?.enforced && guard.edit !== 'trackedChanges' && guard.edit !== 'none' && pos?.focus)) return true;
+    const a = (pos.anchor || pos.focus).block;
+    const b = pos.focus.block;
+    return guard.edit !== 'forms' && guard.regions.some((r) => Math.min(a, b) >= r.from && Math.max(a, b) <= r.to);
+  }, []);
+
+  /* ── Cut, Copy and Paste from the ribbon and the right-click ─────────── */
+
+  const holdsSelection = useCallback(() => {
+    const sel = window.getSelection();
+    return Boolean(sel && !sel.isCollapsed && pageRef.current?.contains(sel.anchorNode) && pageRef.current.contains(sel.focusNode));
+  }, []);
+  const mayChange = useCallback(() => Boolean(pageRef.current?.isContentEditable) && allowedAt(currentPosition()), [allowedAt, currentPosition]);
+
+  /** Paste as Ctrl+V does: the page's own handler reads the clipboard. */
+  const pasteWords = useCallback(() => {
+    const page = pageRef.current;
+    if (!page) return;
+    if (page.contains(window.getSelection()?.anchorNode)) page.focus({ preventScroll: true });
+    page.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertFromPaste', cancelable: true }));
+  }, []);
+
+  // What the ribbon's three buttons can act on, as the page stands.
+  const [edits, setEdits] = useState({ cut: false, copy: false, paste: true });
+  useEffect(() => {
+    const look = () => {
+      const copy = holdsSelection();
+      const paste = mayChange();
+      const cut = copy && paste;
+      setEdits((was) => (was.cut === cut && was.copy === copy && was.paste === paste ? was : { cut, copy, paste }));
+    };
+    look();
+    document.addEventListener('selectionchange', look);
+    return () => document.removeEventListener('selectionchange', look);
+  }, [model, view.immersive, holdsSelection, mayChange]);
+
   const handleBeforeInput = useCallback(
     (e) => {
       // A form field's own words are typed in the field and given to the engine whole (word/forms.js).
@@ -697,15 +737,9 @@ export default function Word({ app, shell, boot }) {
       const pos = currentPosition();
       // Restrict Editing, enforced: nothing typed outside a region this
       // person may edit (the service refuses it too; this spares the trip).
-      const guard = protectionRef.current;
-      if (guard?.enforced && guard.edit !== 'trackedChanges' && guard.edit !== 'none' && pos?.focus) {
-        const a = (pos.anchor || pos.focus).block;
-        const b = pos.focus.block;
-        const inside = guard.edit !== 'forms' && guard.regions.some((r) => Math.min(a, b) >= r.from && Math.max(a, b) <= r.to);
-        if (!inside) {
-          toast(refusalSentence(guard), { ms: 4500 });
-          return;
-        }
+      if (!allowedAt(pos)) {
+        toast(refusalSentence(protectionRef.current), { ms: 4500 });
+        return;
       }
       const ops = [];
       const selection = selectionToSend(pos, { sent: sentCaret.current, placed: placedCaret.current });
@@ -2540,6 +2574,9 @@ export default function Word({ app, shell, boot }) {
       'file.pdf': { label: t('common.export-as-pdf'), icon: 'pdf', run: () => exportAs('pdf') },
       'edit.undo': { label: t('common.undo'), icon: 'undo', key: 'Mod+Z', global: true, run: async () => { const n = await shell.doc.undo({ id: doc.id }); setDoc(n); setModel(n.model); } },
       'edit.redo': { label: t('common.redo'), icon: 'redo', key: 'Mod+Y', global: true, run: async () => { const n = await shell.doc.redo({ id: doc.id }); setDoc(n); setModel(n.model); } },
+      'edit.cut': { label: t('common.cut'), icon: 'cut', when: () => holdsSelection() && mayChange(), run: () => document.execCommand('cut') },
+      'edit.copy': { label: t('common.copy'), icon: 'copy', when: holdsSelection, run: () => document.execCommand('copy') },
+      'edit.paste': { label: t('common.paste'), icon: 'paste', when: mayChange, run: pasteWords },
       'edit.find': { label: t('word.find-and-replace'), icon: 'find', key: 'Mod+F', global: true, run: () => setFind({ find: '', replace: '' }) },
       'format.bold': { label: t('common.bold'), icon: 'bold', key: 'Mod+B', global: true, run: () => apply({ op: 'toggleFormat', tag: 'bold' }) },
       'format.italic': { label: t('common.italic'), icon: 'italic', key: 'Mod+I', global: true, run: () => apply({ op: 'toggleFormat', tag: 'italic' }) },
@@ -2619,6 +2656,7 @@ export default function Word({ app, shell, boot }) {
       menu={appMenu}
       ribbon={
         <WordRibbon
+          edits={edits}
           ink={ink}
           table={tableAt}
           tab={tab}
@@ -2890,7 +2928,18 @@ export default function Word({ app, shell, boot }) {
                 e.preventDefault();
                 apply(...caretAhead(), { op: 'pasteRuns', lines });
               }}
-              onContextMenu={(e) => review.contextMenu(e, [
+              onContextMenu={async (e) => {
+                e.preventDefault();
+                const held = holdsSelection();
+                const typing = mayChange();
+                const words = typing && await pasteable(shell);
+                review.contextMenu(e, [
+                ...editItems({
+                  cut: held && typing ? () => commands['edit.cut'].run() : null,
+                  copy: held ? () => commands['edit.copy'].run() : null,
+                  paste: words ? () => commands['edit.paste'].run() : null,
+                }),
+                '-',
                 ...menuItems(commands, ['edit.undo', 'edit.redo', '-', 'format.bold', 'format.italic', 'format.underline', '-', 'edit.find']),
                 // In a table, what Word's right-click offers there: rows and columns in and out, cells merged and split.
                 ...(tableAt ? [
@@ -2904,7 +2953,8 @@ export default function Word({ app, shell, boot }) {
                   { label: t('common.merge-cells'), icon: 'mergeCells', run: async () => { if (await untrackedOk(shell, model, 'mergeCells')) apply({ op: 'tableOp', kind: 'mergeCells' }); } },
                   { label: t('word.split-cells'), icon: 'splitCells', run: async () => { if (await untrackedOk(shell, model, 'splitCell')) apply({ op: 'tableOp', kind: 'splitCell' }); } },
                 ] : []),
-              ])}
+                ]);
+              }}
               style={{
                 // View → Zoom: the page scaled on its own, the window's chrome left alone.
                 zoom: view.zoom && Math.abs(view.zoom - 1) > 0.001 ? view.zoom : undefined,

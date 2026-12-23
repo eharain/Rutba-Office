@@ -4388,7 +4388,8 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     shapeClip: ({ id, slide, shape }) => {
       const session = get(id);
       if (session.kind !== 'deck') return null;
-      return session.engine.shapeClip(Number(slide) || 0, shape);
+      // A master's or a layout's part comes as its name, a slide as its number.
+      return session.engine.shapeClip(typeof slide === 'string' ? slide : Number(slide) || 0, shape);
     },
 
     /** Home → Find: every occurrence across the deck, for the find pane to walk. */
