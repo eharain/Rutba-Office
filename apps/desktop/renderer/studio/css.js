@@ -213,9 +213,9 @@ export const STUDIO_CSS = `
 .st-src .st-pv-btn:hover { background: var(--sunken); color: var(--ink); }
 .st-src .st-pv-btn.on { background: transparent; color: var(--accent-text); }
 .st-src .st-pv-btn.stop { background: transparent; color: var(--ink-3); }
-.st-src-acts { display: flex; gap: 4px; margin-top: 3px; }
-.st-src .st-src-acts .st-pv-btn { width: auto; height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border: 1px solid var(--line-soft); background: transparent; color: var(--ink-2); font: inherit; font-size: 11.5px; }
-.st-src .st-src-acts .st-pv-btn:hover { border-color: var(--accent-line); color: var(--ink); }
+.st-snd .st-mute { width: auto; min-width: 40px; padding: 0 8px; font: inherit; font-size: 11.5px; }
+.st-exact { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+.st-exact:hover { color: var(--ink); }
 .st-src .st-src-text small.st-src-wait { white-space: normal; }
 .st-frame-head { flex: none; display: flex; align-items: baseline; gap: 10px; min-height: 22px; font-size: 13px; }
 .st-frame-size, .st-frame-hint { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }

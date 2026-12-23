@@ -22,7 +22,8 @@ function screens() {
     const out = await esbuild.build({
       stdin: {
         contents: [
-          "export { PropertiesColumn } from './apps/desktop/renderer/studio/properties.js';",
+          "export { PropertiesColumn, ItemProps } from './apps/desktop/renderer/studio/properties.js';",
+          "export { soundOn, soundTurned } from './apps/desktop/renderer/studio/list.js';",
           "export { SourcesColumn } from './apps/desktop/renderer/studio/sources-column.js';",
           "export { PickRow, SceneStrip } from './apps/desktop/renderer/studio/scene-strip.js';",
           "export { noVoiceText } from './apps/desktop/renderer/spoken/voices.js';",
@@ -92,8 +93,17 @@ test('point 11: the no-voice message says where a voice is added', async () => {
   assert.match(studio('spoken-run.js'), /new Error\(noVoiceText\(\)\)/);
 });
 
+test('Place shows its eight pictures; the percent boxes open under Exact place (S59 point 3)', async () => {
+  const closed = await drawProps(S({ selItem: ITEM }));
+  assert.equal([...closed.matchAll(/st-place-/g)].length >= 8, true, 'the places stay in view');
+  assert.match(closed, /class="st-link st-exact" aria-expanded="false"/);
+  assert.match(textOf(closed), /Exact place/);
+  assert.doesNotMatch(closed, /st-box-[xywh]/);
+});
+
 test('point 9: Left, Top, Width and Height show their unit, percent of the frame', async () => {
-  const html = await drawProps(S({ selItem: ITEM }));
+  const { ItemProps } = await screens();
+  const html = renderToStaticMarkup(React.createElement(ItemProps, { s: S({ selItem: ITEM }), item: ITEM, exact: true, setExact: noop }));
   for (const cls of ['st-box-x', 'st-box-y', 'st-box-w', 'st-box-h']) {
     const at = html.indexOf(cls);
     assert.ok(at > 0, cls);
@@ -114,23 +124,20 @@ const drawSources = async (items) => {
 };
 const rowOf = (html, id) => { const at = html.indexOf(`data-id="${id}"`); return html.slice(at, html.indexOf('st-more', at)); };
 
-test('point 1: each source row says in words what its buttons do, and the two states apart', async () => {
+test('point 1, S59 point 3: each source is one line with an eye that says what it does, and Start and Stop are in its menu', async () => {
   const cam = { id: 'c1', kind: 'camera', ref: 'cam-a', name: 'Desk camera', on: true, live: true, box: ITEM.box };
   const camStopped = { ...cam, id: 'c2', live: false };
   const hidden = { ...cam, id: 'c3', on: false };
   const html = await drawSources([cam, camStopped, hidden]);
-  const shownRow = textOf(rowOf(html, 'c1'));
-  assert.match(shownRow, /\bHide\b/);
-  assert.match(shownRow, /\bStop\b/);
+  assert.match(rowOf(html, 'c1'), /st-eye on" aria-pressed="true" data-tip="Take off the frame" aria-label="Take off the frame"/);
   const stoppedRow = textOf(rowOf(html, 'c2'));
   assert.match(stoppedRow, /Stopped: no picture coming in\./);
-  assert.match(stoppedRow, /\bStart\b/);
-  const hiddenRow = textOf(rowOf(html, 'c3'));
-  assert.match(hiddenRow, /\bShow\b/);
+  assert.match(rowOf(html, 'c3'), /st-eye" aria-pressed="false" data-tip="Show on the frame" aria-label="Show on the frame"/);
   assert.match(textOf(html), /Not shown/, 'the hidden row sits under Not shown');
-  // The window checks find the same buttons by their classes.
-  assert.match(rowOf(html, 'c1'), /st-eye on/);
-  assert.match(rowOf(html, 'c1'), /st-run stop/);
+  // One line each: the eye and the menu, nothing else to press.
+  assert.doesNotMatch(html, /st-run|st-src-acts/);
+  const menu = studio('sources-column.js');
+  assert.match(menu, /label: it\.live \? t\('studio\.sources-column\.stop-the-picture'\) : t\('studio\.sources-column\.start-the-picture'\)/);
 });
 
 test('point 2: a window not chosen yet reads as waiting for a choice, not as broken', async () => {
@@ -189,6 +196,16 @@ test('a scene says SHOWING until a stream is live, and ON AIR only then (B153)',
   assert.match(studio('setup-panel.js'), /s\.airNow \? t\('studio\.setup-panel\.on-air-now'\) : t\('studio\.showing'\)/);
   assert.match(studio('window.js'), /airNow \? t\('studio\.window\.on-air-name', \{ name: airName \}\) : t\('studio\.window\.showing-name'/);
   assert.match(studio('window.js'), /const airNow = live && wentOut;/);
+});
+
+test('a sound is turned on and off by one button, in one place (S59 point 3)', async () => {
+  const { soundOn, soundTurned } = await screens();
+  const pressed = (x) => { const next = { ...x, ...soundTurned(x) }; assert.notEqual(soundOn(next), soundOn(x), JSON.stringify(x)); return next; };
+  for (const kind of ['mic', 'system']) for (const live of [true, false]) for (const muted of [true, false]) pressed(pressed({ kind, live, muted }));
+  assert.equal(pressed({ kind: 'mic', live: true, muted: false }).live, true, 'a microphone is muted, and comes back at once');
+  // Under the picture and in Arrange the same rule is used; Properties has the level and no second mute.
+  for (const file of ['bottom-bar.js', 'sources-column.js']) assert.match(studio(file), /soundTurned\(/);
+  assert.doesNotMatch(studio('properties.js'), /muted: !|st-bar-mute/);
 });
 
 test('the speaker of a sound is coloured only while it is on and heard (B154)', async () => {
@@ -266,13 +283,13 @@ test('point 4: the keys are listed in one place, from the menu and from the top 
   assert.match(win, /keysOpen \? <KeysDialog isLive=\{isLive\} stopKey=\{keys\?\.stop \|\| ''\}/);
 });
 
-test('point 5: Undo and Redo say they walk back changes made in Set up alone', async () => {
+test('point 5: Undo and Redo say they walk back changes made in Arrange alone', async () => {
   const { t } = await screens();
   const win = studio('window.js');
   const undoTip = win.match(/st-undo-btn"[^\n]*?data-tip=\{t\('([^']+)'/)[1];
   const redoTip = win.match(/st-redo-btn"[^\n]*?data-tip=\{t\('([^']+)'/)[1];
-  assert.equal(t(undoTip, { panel: 'Live' }), 'Undo a change made in Set up (Ctrl+Z). Changes made on the Live panel are not undone.');
-  assert.equal(t(redoTip), 'Redo a change made in Set up (Ctrl+Y).');
+  assert.equal(t(undoTip, { panel: 'Live' }), 'Undo a change made in Arrange (Ctrl+Z). Changes made on the Live panel are not undone.');
+  assert.equal(t(redoTip), 'Redo a change made in Arrange (Ctrl+Y).');
 });
 
 const SETTINGS = { size: 1080, fps: 30, quality: 'standard', folder: 'D:\\Videos\\Recordings', isolated: false, liveCopy: false, countdown: 3, minimise: false, shot: 'program', shotTimer: 0 };
@@ -551,7 +568,7 @@ test('point 23: Follow the speaker not paired yet opens the pairing, shots besid
   assert.match(html, /st-pair-start/);
   // No microphone at all: it says what to add, and only closes.
   const none = renderToStaticMarkup(React.createElement(FollowPairDialog, { ...first, mics: [], onStart: noop, onClose: noop }));
-  assert.match(textOf(none), /Add the microphones in Set up first\./);
+  assert.match(textOf(none), /Add the microphones in Arrange first\./);
   assert.doesNotMatch(none, /st-pair-start/);
   // Wired: the pairing replaces the message, and starting keeps the pairs.
   const w = studio('window.js');

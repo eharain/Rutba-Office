@@ -1,12 +1,12 @@
-// Set up's left column (A5): the sources in this scene, top of the list in
-// front, each a row with its picture, its name, Hide or Show and Start or
-// Stop in words, and a menu; what cannot be found says so and offers Choose.
-// Then the sounds, each with its level.
+// Arrange's left column (A5, S59): the sources in this scene, top of the list
+// in front, each one line with its picture, its name, an eye to show or hide it
+// and a menu for the rest; what cannot be found says so and offers Choose.
+// Then the sounds, each with its level and one button, on or off.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Icon, Menu, t } from '@rutba/office-ui';
 import { Meter, NameDialog } from './parts.js';
-import { KIND_ICON, kindName, itemName } from './list.js';
+import { KIND_ICON, kindName, itemName, soundOn, soundTurned } from './list.js';
 
 /** A source's picture, small: live, or its still, its thumbnail, or its kind's icon. */
 function Thumb({ item, media, thumb }) {
@@ -26,7 +26,6 @@ function Thumb({ item, media, thumb }) {
   );
 }
 
-const size = (x) => (x?.w ? `${x.w} × ${x.h}` : '');
 
 /** @param {{ s: object, thumbs: object }} p  the studio (window.js); the sources' thumbnails by id */
 export function SourcesColumn({ s, thumbs }) {
@@ -52,11 +51,11 @@ export function SourcesColumn({ s, thumbs }) {
     ...(it.kind === 'guest' && s.guests?.enabled ? [...s.guests.rowMenu(it), '-'] : []),
     ...(['screen', 'window', 'camera'].includes(it.kind) ? [
       { label: t('common.choose'), icon: KIND_ICON[it.kind], items: choices(it) },
-      { label: it.live ? t('common.stop') : t('common.start'), icon: it.live ? 'stop' : 'play', run: () => act.live(it.id, !it.live) },
+      { label: it.live ? t('studio.sources-column.stop-the-picture') : t('studio.sources-column.start-the-picture'), icon: it.live ? 'stop' : 'play', run: () => act.live(it.id, !it.live) },
     ] : []),
     ...(it.kind === 'netcam' ? [
       { label: t('studio.sources-column.camera-details'), icon: 'camera', run: () => act.cameraDetails(it) },
-      { label: it.live ? t('common.stop') : t('common.start'), icon: it.live ? 'stop' : 'play', run: () => act.live(it.id, !it.live) },
+      { label: it.live ? t('studio.sources-column.stop-the-picture') : t('studio.sources-column.start-the-picture'), icon: it.live ? 'stop' : 'play', run: () => act.live(it.id, !it.live) },
     ] : []),
     { label: t('common.duplicate'), icon: 'duplicate', run: () => act.copyOf(it.id) },
     { label: t('common.rename-2'), icon: 'textbox', run: () => setRenaming(it) },
@@ -95,17 +94,13 @@ export function SourcesColumn({ s, thumbs }) {
           {miss ? <span className="st-src-miss">{t('studio.not-found')}</span> : null}
           <span className="st-src-name">{name}</span>
           {/* A window not chosen yet is waiting for a choice, not broken (S18 point 2). */}
-          {unset ? <small className="st-src-wait">{t('studio.sources-column.chosen-first-show')}</small> : it.was ? <small>{t('studio.sources-column.was-name', { name: it.was })}</small> : it.kind === 'screen' && size(it.size) ? <small>{size(it.size)}</small> : null}
+          {unset ? <small className="st-src-wait">{t('studio.sources-column.chosen-first-show')}</small> : it.was ? <small>{t('studio.sources-column.was-name', { name: it.was })}</small> : null}
           {it.kind === 'guest' && s.guests?.enabled ? <small className="st-src-guest">{s.guests.note(it)}</small> : null}
           {capture && !miss && state === 'error' ? <small className="st-src-err">{err}</small> : capture && !miss && !unset && !it.live ? <small>{t('studio.sources-column.stopped-no-picture')}</small> : null}
           {it.kind === 'netcam' && !miss && state === 'error' && media.cams?.certificateOf?.(it) ? <button type="button" className="st-src-choose st-cam-check" onClick={(e) => { e.stopPropagation(); act.cameraDetails(it); }}>{t('studio.sources-column.check-certificate')}</button> : null}
           {miss || unset ? <button type="button" className="st-src-choose" data-tip={t('studio.sources-column.choose-show')} onClick={(e) => { e.stopPropagation(); setMenu({ ...place(e), items: choices(it) }); }}>{t('common.choose')}</button> : null}
-          {/* Hide or Show, Start or Stop, in words: two states, two buttons that say what they do (S18 point 1). */}
-          <span className="st-src-acts">
-            <button type="button" className={`st-pv-btn st-eye${it.on ? ' on' : ''}`} data-tip={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} aria-label={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} onClick={(e) => { e.stopPropagation(); act.show(it.id, !it.on); }}><Icon name={it.on ? 'eyeOff' : 'eye'} size={13} />{it.on ? t('common.hide') : t('common.show')}</button>
-            {capture && !miss && !unset ? <button type="button" className={`st-pv-btn st-run${it.live ? ' stop' : ''}`} data-tip={it.live ? t('studio.sources-column.stop-picture-coming') : t('studio.sources-column.start-picture-coming')} aria-label={it.live ? t('common.stop') : t('common.start')} onClick={(e) => { e.stopPropagation(); act.live(it.id, !it.live); }}><Icon name={it.live ? 'stop' : 'play'} size={12} />{it.live ? t('common.stop') : t('common.start')}</button> : null}
-          </span>
         </span>
+        <button type="button" className={`st-pv-btn st-eye${it.on ? ' on' : ''}`} aria-pressed={it.on} data-tip={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} aria-label={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} onClick={(e) => { e.stopPropagation(); act.show(it.id, !it.on); }}><Icon name={it.on ? 'eye' : 'eyeOff'} size={15} /></button>
         <button type="button" className="st-pv-btn st-more" aria-haspopup="menu" data-tip={t('common.more')} aria-label={t('common.more')} onClick={(e) => { e.stopPropagation(); setMenu({ ...place(e), items: rowMenu(it) }); }}><Icon name="more" size={14} /></button>
       </div>
     );
@@ -120,8 +115,7 @@ export function SourcesColumn({ s, thumbs }) {
         <span className="st-snd-name" data-tip={x.name}>{x.name}</span>
         <Meter media={media} id={x.id} live={x.live && state === 'live' && !x.muted} />
         <span className="st-snd-btns">
-          <button type="button" className={`st-pv-btn st-mute${x.live && state !== 'held' && !x.muted ? ' on' : ''}`} data-tip={x.muted ? t('common.unmute') : t('common.mute')} aria-label={x.muted ? t('common.unmute') : t('common.mute')} aria-pressed={x.muted} onClick={(e) => { e.stopPropagation(); act.sound(x.id, { muted: !x.muted }); }}><Icon name={x.muted ? 'micOff' : 'volume'} size={13} /></button>
-          <button type="button" className={`st-pv-btn st-run${x.live ? ' stop' : ''}`} data-tip={x.live ? t('common.stop') : t('common.start')} aria-label={x.live ? t('common.stop') : t('common.start')} onClick={(e) => { e.stopPropagation(); act.sound(x.id, { live: !x.live }); }}><Icon name={x.live ? 'stop' : 'play'} size={13} /></button>
+          <button type="button" className={`st-pv-btn st-mute${soundOn(x) && state !== 'held' ? ' on' : ''}`} data-tip={soundOn(x) ? t('studio.sources-column.turn-name-off', { name: x.name }) : t('studio.sources-column.turn-name-on', { name: x.name })} aria-label={x.name} aria-pressed={soundOn(x)} onClick={(e) => { e.stopPropagation(); act.sound(x.id, soundTurned(x)); }}>{soundOn(x) ? t('common.on') : t('common.off')}</button>
         </span>
         {err ? <div className="st-err" style={{ gridColumn: '1 / -1', padding: 0 }}>{err}</div> : null}
         {state === 'held' ? <div className="st-snd-held" role="note" style={{ gridColumn: '1 / -1' }}>{t('studio.sources-column.off-while-guests')}</div> : null}

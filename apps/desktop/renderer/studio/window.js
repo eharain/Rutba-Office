@@ -1749,8 +1749,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       {into ? <span className="st-into"><Icon name="record" size={13} />{into.title ? t('studio.window.recording-into-name', { name: into.title }) : t('studio.window.recording-slide')}</span> : null}
       {panel === 'setup' ? (
         <span className="st-undo">
-          <button type="button" className="st-hist st-undo-btn" disabled={!history.current.back.length} aria-label={t('common.undo')} data-tip={t('studio.window.undo-change-made', { panel: mainLabel })} onClick={undo}><Icon name="undo" size={15} /></button>
-          <button type="button" className="st-hist st-redo-btn" disabled={!history.current.ahead.length} aria-label={t('common.redo')} data-tip={t('studio.window.redo-change-made')} onClick={redo}><Icon name="redo" size={15} /></button>
+          <button type="button" className="st-hist st-undo-btn" disabled={!history.current.back.length} aria-label={t('common.undo')} data-tip={t('studio.window.undo-change-made-arrange', { panel: mainLabel })} onClick={undo}><Icon name="undo" size={15} /></button>
+          <button type="button" className="st-hist st-redo-btn" disabled={!history.current.ahead.length} aria-label={t('common.redo')} data-tip={t('studio.window.redo-change-made-arrange')} onClick={redo}><Icon name="redo" size={15} /></button>
         </span>
       ) : null}
       <span className="st-top-gap" />

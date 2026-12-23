@@ -1,4 +1,4 @@
-// The Set up panel (A5): the sources on the left, the frame they are arranged
+// The Arrange panel (A5): the sources on the left, the frame they are arranged
 // on in the middle with the scenes under it, the selected source's properties
 // on the right. While live, what is changed here goes to Next and the picture
 // on air stays as it is.

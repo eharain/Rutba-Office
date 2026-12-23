@@ -1,4 +1,4 @@
-// Set up's right column (A5): the selected source's place, size and shape, its
+// Arrange's right column (A5): the selected source's place, size and shape, its
 // crop and mirror, and what is its own: a camera's device, a title's words, a
 // picture's file, a sound's level. With nothing selected, Live's Back soon and
 // Auto, or how to begin.
@@ -40,10 +40,10 @@ function SoundProps({ s, sound }) {
   const { barAct } = s;
   return (
     <div className="st-bar" role="group" aria-label={kindName(sound.kind)} data-kind={sound.kind}>
-      <div className="st-col-actions">
+      {/* On and off is the button in the list, the one place for it (S59); here a microphone is let go for other programs. */}
+      {sound.kind === 'mic' ? <div className="st-col-actions">
         <Button icon={sound.live ? 'stop' : 'play'} label={sound.live ? t('common.stop') : t('common.start')} className="st-bar-run" onClick={() => barAct.sound({ live: !sound.live })} />
-        <Button icon={sound.muted ? 'micOff' : 'volume'} label={sound.muted ? t('common.unmute') : t('common.mute')} className="st-bar-mute" pressed={sound.muted} onClick={() => barAct.sound({ muted: !sound.muted })} />
-      </div>
+      </div> : null}
       <Field label={t('studio.level')}>
         <input type="range" className="st-level" min={0} max={2} step={0.05} value={sound.gain} aria-label={t('studio.level')} data-tip={`${Math.round(sound.gain * 100)}%`} onChange={(e) => barAct.sound({ gain: Number(e.target.value) })} />
       </Field>
@@ -51,7 +51,7 @@ function SoundProps({ s, sound }) {
   );
 }
 
-function ItemProps({ s, item }) {
+export function ItemProps({ s, item, exact, setExact }) {
   const { barAct, clipping } = s;
   const capture = ['screen', 'window', 'camera'].includes(item.kind);
   const shapes = [['rect', t('common.rectangle')], ['rounded', t('common.rounded')], ['circle', t('common.circle')]];
@@ -69,12 +69,13 @@ function ItemProps({ s, item }) {
           ))}
         </div>
       </Field>
-      <div className="st-fourfields">
+      <button type="button" className="st-link st-exact" aria-expanded={exact} onClick={() => setExact(!exact)}><Icon name={exact ? 'chevronDown' : 'chevronRight'} size={12} />{t('studio.properties.exact-place')}</button>
+      {exact ? <div className="st-fourfields">
         <Percent label={t('common.left')} className="st-box-x" value={box.x} disabled={off} onChange={(x) => barAct.box({ x })} />
         <Percent label={t('common.top')} className="st-box-y" value={box.y} disabled={off} onChange={(y) => barAct.box({ y })} />
         <Percent label={t('common.width')} className="st-box-w" value={box.w} disabled={off} onChange={(w) => barAct.box({ w })} />
         <Percent label={t('common.height')} className="st-box-h" value={box.h} disabled={off} onChange={(h) => barAct.box({ h })} />
-      </div>
+      </div> : null}
       <Toggle on={item.keep} label={t('studio.properties.keep-its-shape')} className="st-keep" onChange={(keep) => s.changeStack((st) => s.withItem(st, item.id, { keep }))} />
       <Field label={t('common.shape')}>
         <Seg value={(shown || item).shape} disabled={off} options={shapes} label={t('common.shape')} className="st-shapes" onChange={barAct.shape} />
@@ -106,7 +107,7 @@ function ItemProps({ s, item }) {
   );
 }
 
-/** Back soon and Auto, in Live's Set up with nothing selected (the LiveSetup artboard). */
+/** Back soon and Auto, in Live's Arrange with nothing selected (the LiveSetup artboard). */
 function LiveExtras({ s }) {
   const { stack, choosePlaceholder, chooseMusic, changeStack } = s;
   return (
@@ -140,11 +141,13 @@ export function PropertiesColumn({ s }) {
   const { selItem, selSound, isLive } = s;
   const name = selItem ? (selItem.label || itemName(selItem)) : selSound ? selSound.name : '';
   const kind = selItem?.kind || selSound?.kind;
+  // Opened once, the percent boxes stay open from source to source.
+  const [exact, setExact] = useState(false);
   return (
     <aside className="st-col st-props" aria-label={t('common.properties')}>
-      <div className="st-col-head"><span>{t('common.properties')}</span>{kind ? <span className="st-col-name" data-tip={name}><Icon name={KIND_ICON[kind]} size={13} />{name}</span> : null}</div>
+      <div className="st-col-head"><span>{isLive && !kind ? t('studio.properties.back-soon-auto') : t('common.properties')}</span>{kind ? <span className="st-col-name" data-tip={name}><Icon name={KIND_ICON[kind]} size={13} />{name}</span> : null}</div>
       <div className="st-col-body">
-        {selSound ? <SoundProps s={s} sound={selSound} /> : selItem ? <ItemProps s={s} item={selItem} /> : isLive ? <LiveExtras s={s} /> : <p className="st-col-note">{t('studio.properties.select-source-list')}</p>}
+        {selSound ? <SoundProps s={s} sound={selSound} /> : selItem ? <ItemProps s={s} item={selItem} exact={exact} setExact={setExact} /> : isLive ? <LiveExtras s={s} /> : <p className="st-col-note">{t('studio.properties.select-source-list')}</p>}
         {/* Back soon and Auto are set with nothing selected; from a source, one click goes there (S18 point 25). */}
         {isLive && (selItem || selSound) ? <Button icon="picture" label={t('studio.properties.back-soon-auto')} className="st-to-extras" onClick={() => s.setSelected(null)} /> : null}
       </div>

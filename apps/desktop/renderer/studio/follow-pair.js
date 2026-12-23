@@ -42,7 +42,7 @@ export function FollowPairDialog({ shots, mics, pairs: first, onStart, onClose }
         </>
       )}>
       {none ? (
-        <p className="st-pair-lead">{!mics.length ? t('studio.follow-pair.follow-speaker-needs') : t('studio.follow-pair.follow-speaker-needs-shot')}</p>
+        <p className="st-pair-lead">{!mics.length ? t('studio.follow-pair.follow-speaker-needs-microphone') : t('studio.follow-pair.follow-speaker-needs-shot-each')}</p>
       ) : (
         <>
           <p className="st-pair-lead">{t('studio.follow-pair.choose-microphone-goes')}</p>
