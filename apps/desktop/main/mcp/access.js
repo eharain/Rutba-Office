@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { folderEntries, allows, refusalFor, FOLDERS_KEY } from './reach.js';
 import { describeProcesses, isToolsCommand } from './processes.js';
+import { lockerWatch } from './locker-marks.js';
 
 export const MODE_KEY = 'ai.tools.mode';
 export const SESSION_KEY = 'ai.tools.sessionPid';
@@ -69,12 +70,13 @@ const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toL
 const insideAny = (folders, p) => folders.some((f) => (process.platform === 'win32' ? inside(f.toLowerCase(), p.toLowerCase()) : inside(f, p)) || same(f, p));
 
 /**
- * The full path of `given` if it lies in one of `folders`, else an error
- * that says which folders it may use. A relative path is taken from the first
- * folder. A path through a link that leads out of the folders is refused
- * too: what counts is where the file really is.
+ * The full path of `given` if it lies in one of `folders`, and where it
+ * really is, its links followed; else an error that says which folders it
+ * may use. A relative path is taken from the first folder. A path through a
+ * link that leads out of the folders is refused too: what counts is where
+ * the file really is.
  */
-export function resolveIn(folders, given) {
+function placeIn(folders, given) {
   if (!folders.length) throw new Error('No folder has been given to the AI tools yet. In Rutba Office, choose AI Tools from the app menu and add a folder.');
   const raw = String(given || '').trim();
   if (!raw) throw new Error('A file or folder name is needed.');
@@ -92,6 +94,31 @@ export function resolveIn(folders, given) {
   if (!insideAny(folders, full) || !insideAny(realFolders, real)) {
     throw new Error(`The AI tools may only use these folders: ${folders.join('; ')}. ${raw} is outside them.`);
   }
+  return { full, real };
+}
+
+/**
+ * The folder rule alone, for a caller that then applies the Locker rule
+ * itself, in its own words (picture-tools.js). Every other caller uses
+ * `resolveIn`.
+ */
+export const withinFolders = (folders, given) => placeIn(folders, given).full;
+
+/**
+ * The full path of a file or folder a tool may use: in one of `folders`
+ * (the rule above), and not a Locker folder, in one, or one of the Locker's
+ * own things (locker-marks.js), by its name here or by where it really is.
+ * Every tool that lists, reads, makes or changes a file names it through
+ * here, so the one rule holds for all of them.
+ */
+export function resolveIn(folders, given) {
+  const { full, real } = placeIn(folders, given);
+  const watch = lockerWatch();
+  if (watch.within(full) || (real !== full && watch.within(real))) {
+    let folder = false;
+    try { folder = fs.statSync(full).isDirectory(); } catch { folder = false; }
+    throw Object.assign(new Error(`${path.basename(full)} is ${folder ? 'a Locker folder' : 'in a Locker folder'}, and the AI tools use nothing there.`), { locker: true });
+  }
   return full;
 }
 
@@ -105,8 +132,9 @@ export function newFileIn(folders, given, extensions, readOnly = []) {
   try {
     full = resolveIn(folders, given);
   } catch (err) {
+    if (err?.locker) throw new Error('The AI tools make nothing in a Locker folder.');
     let inRead = null;
-    try { inRead = readOnly.length ? resolveIn(readOnly, given) : null; } catch { inRead = null; }
+    try { inRead = readOnly.length ? resolveIn(readOnly, given) : null; } catch (e) { if (e?.locker) throw new Error('The AI tools make nothing in a Locker folder.'); inRead = null; }
     if (!inRead) throw err;
     const folder = readOnly.find((f) => insideAny([f], inRead));
     throw new Error(refusalFor('folder', folder, 'read', 'prepare'));

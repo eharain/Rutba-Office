@@ -26,6 +26,7 @@ import { makeTemplate } from '@rutba/templates/make';
 import { openPdf } from '@rutba/pdf/reader';
 import { assemble, parsePageRange } from '@rutba/pdf/assemble';
 import { openNow, foldersOf, resolveIn, newFileIn, logCall, FOLDERS_KEY } from './access.js';
+import { LOCKER_MARKS, isLockerName } from './locker-marks.js';
 import { folderEntries } from './reach.js';
 import { REACH_TOOL_LIST, REACH_TOOLS } from './reach-tools.js';
 import { CHANGE_HANDLERS, CHANGE_KINDS } from './change-tools.js';
@@ -451,7 +452,9 @@ export function createTools({ settings, dataDir, ocr = null, pictures = async ()
     list_folders: async (_args, folders, made, steps) => text(steps.length ? steps.map((f) => `${f.path}\t${f.step === 'prepare' ? 'read and make new files' : 'read only'}`).join('\n') : 'No folder is set for the AI tools.'),
 
     list_files: async ({ folder }, folders) => {
-      const root = folder ? resolveIn(folders, folder) : folders[0];
+      const root = resolveIn(folders, folder || folders[0]);
+      // Nothing of a Locker folder is listed. The folder asked for is held to the rule where it is named (resolveIn);
+      // a folder under it is known by the marks among its own entries, which are read here anyway, and by its name.
       const found = [];
       const walk = (dir, depth) => {
         let entries = [];
@@ -460,11 +463,13 @@ export function createTools({ settings, dataDir, ocr = null, pictures = async ()
         } catch {
           return;
         }
+        if (entries.some((e) => LOCKER_MARKS.includes(e.name))) return;
         for (const e of entries) {
           if (found.length >= 300) return;
           const p = path.join(dir, e.name);
-          if (e.isDirectory() && depth < 1 && !e.name.startsWith('.')) walk(p, depth + 1);
-          else if (e.isFile() && KINDS[path.extname(e.name).toLowerCase()]) {
+          if (e.isDirectory()) {
+            if (depth < 1 && !e.name.startsWith('.') && !isLockerName(e.name)) walk(p, depth + 1);
+          } else if (e.isFile() && KINDS[path.extname(e.name).toLowerCase()] && !isLockerName(e.name)) {
             const st = fs.statSync(p);
             found.push(`${KINDS[path.extname(e.name).toLowerCase()]}\t${st.size}\t${st.mtime.toISOString()}\t${p}`);
           }

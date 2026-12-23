@@ -1,7 +1,8 @@
 // How the AI tools know a Locker folder, so that nothing in one is found,
-// counted or read by the picture tools: also when the Locker folder lies
-// inside a folder the person gave the tools, and whether it stands locked or
-// open at the time.
+// counted, read, made or changed by a tool that names a file (access.js
+// resolveIn) or walks a folder: also when the Locker folder lies inside a
+// folder the person gave the tools, and whether it stands locked or open at
+// the time.
 //
 // A Locker folder carries its own marks on the disk: its key file and its
 // rules file at its top, and the names the Locker gives its own things. The

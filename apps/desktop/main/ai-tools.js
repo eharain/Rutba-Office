@@ -121,8 +121,7 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
         // A folder the tools may make files in; the first of them when none is named.
         writable: (given) => {
           const made = foldersFor({ [FOLDERS_KEY]: settings.get(FOLDERS_KEY, []) }, 'prepare');
-          if (!given && made.length) return made[0];
-          return resolveIn(made, given);
+          return resolveIn(made, given || made[0]);
         },
       },
       readers: READERS,

@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { resolveIn } from './access.js';
+import { withinFolders } from './access.js';
 import { lockerWatch, isLockerName } from './locker-marks.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
@@ -107,13 +107,13 @@ function realOf(file) {
 
 /** A picture named to be read: inside the folders, and not in a Locker folder (said before it is looked for). */
 function sourceOf(folders, watch, given) {
-  const file = resolveIn(folders, given);
+  const file = withinFolders(folders, given);
   if (watch.holds(file) || watch.holds(realOf(file))) throw new Error(`${path.basename(file)} is in a Locker folder, and the picture tools read nothing there.`);
   return file;
 }
 
 function folderOf(folders, watch, given) {
-  const dir = resolveIn(folders, given);
+  const dir = withinFolders(folders, given);
   if (watch.within(dir) || watch.within(realOf(dir))) throw new Error(`${path.basename(dir)} is a Locker folder, and the picture tools read nothing there.`);
   return dir;
 }

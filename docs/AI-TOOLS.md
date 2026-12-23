@@ -102,6 +102,10 @@ and so is a path that leads out through a link. They never overwrite or delete
 a file: a file they make must have a name of its own. That leaves nothing to
 undo and nothing to confirm.
 
+A Locker folder is not theirs to use. Nothing in one is listed, read, attached,
+changed or made, whether it stands locked or open, also when it lies inside a
+folder you chose, and also when a link leads into it.
+
 ### Changing a copy
 
 The tools can change a Word document (`.docx`), a workbook (`.xlsx`) or a
