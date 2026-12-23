@@ -664,7 +664,7 @@ export function PropertiesDialog({ doc, model, onClose }) {
 
 const SHORTCUTS = [
   ['Ctrl+N', t('word.dialogs.new-document')], ['Ctrl+O', t('common.open')], ['Ctrl+S', t('common.save')], ['Ctrl+Shift+S', t('common.save-as-2')], ['Ctrl+P', t('common.print')],
-  ['Ctrl+Z / Ctrl+Y', t('common.undo-redo')], ['Ctrl+X / C / V', t('word.dialogs.cut-copy-paste')], ['Ctrl+A', t('common.select-all')], ['Ctrl+F', t('common.find-and-replace')],
+  ['Ctrl+Z / Ctrl+Y', t('common.undo-redo')], ['Ctrl+X / C / V', t('word.dialogs.cut-copy-paste')], ['Ctrl+Shift+V', t('word.paste-text-only')], ['Ctrl+A', t('common.select-all')], ['Ctrl+F', t('common.find-and-replace')],
   ['Ctrl+B / I / U', t('common.bold-italic-underline')], ['Ctrl+L / E / R / J', t('word.dialogs.align-left-centre')], ['Ctrl+K', t('common.link')], ['Ctrl+Enter', t('word.page-break')],
   ['F11', t('common.full-screen-2')], ['Esc', t('common.leave-full-screen')],
 ];

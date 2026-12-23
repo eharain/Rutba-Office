@@ -9450,6 +9450,7 @@ export default {
   "word.panes.close-navigation-pane": "Close the navigation pane",
   "word.panes.navigation": "Navigation",
   "word.panes.no-headings-yet": "No headings yet. Give the paragraphs you want listed a Heading style, and they appear here \u2014 and in a table of contents.",
+  "word.paste-text-only": "Paste Text Only",
   "word.picture-no-longer": "That picture is no longer in the document.",
   "word.picture-watermark": "Picture Watermark",
   "word.preview-results": "Preview Results is on \u2014 these are a recipient's words. Turn it off to edit the letter.",

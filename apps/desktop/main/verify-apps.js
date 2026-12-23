@@ -40,6 +40,7 @@ import { verifyMailSafety } from './verify-mail-safety.js';
 import { verifyMailPictures } from './verify-mail-pictures.js';
 import { verifyMailHeader } from './verify-mail-header.js';
 import { verifyCopy } from './verify-copy.js';
+import { verifyPaste } from './verify-paste.js';
 import { verifyTalk } from './verify-talk.js';
 import { verifyTalkSignIn } from './verify-talk-signin.js';
 import { verifyTalkInvite } from './verify-talk-invite.js';
@@ -5237,6 +5238,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('bullets')) await slideParagraphs();
     if (only.includes('clip')) await slideClipboard();
     if (only.includes('copy')) await verifyCopy({ open, check, until, wait, errorsIn }, { dir, files, press });
+    if (only.includes('paste')) await verifyPaste({ open, check, until, wait, errorsIn }, { dir, files, press });
     if (only.includes('footer')) await slideFooter();
     if (only.includes('find')) await slideFind();
     if (only.includes('deckfind')) await slideFind();
@@ -5789,6 +5791,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('word', () => wordBookmarks());
   await part('word', () => wordCrossRef());
   await part('word', () => verifyCopy({ open, check, until, wait, errorsIn }, { dir, files, press }));
+  await part('word', () => verifyPaste({ open, check, until, wait, errorsIn }, { dir, files, press }));
   await part('word', () => wordCaptions());
   await part('word', () => wordToc());
   await part('word', () => wordTextBox());
