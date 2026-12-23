@@ -67,6 +67,68 @@ function hands(win, { until, wait }) {
 
 const same = (offered, cut, copy, paste) => offered.Cut === cut && offered.Copy === copy && offered.Paste === paste;
 
+/** The size a PNG on the clipboard says it is, or null when there is no picture there. */
+async function pictureSize() {
+  for (const item of await clipboard().read()) {
+    if (!item.types.includes('image/png')) continue;
+    const bytes = Buffer.from(await (await item.getType('image/png')).arrayBuffer());
+    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  }
+  return null;
+}
+
+/** Pictures: Copy puts the picture there, and the path has an item of its own. */
+async function verifyPictures({ open, check, until, wait, errorsIn }, { dir, files, press }) {
+  const ok = (p) => p.then(() => true).catch(() => false);
+  const folder = path.join(dir, 'copy-pictures');
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, 'photo.png');
+  fs.copyFileSync(files.png, file);
+  const win = await open('pictures', file);
+  const view = hands(win, { until, wait });
+  const { js } = view;
+  await until(() => js(`(document.querySelector('.pv-image')?.naturalWidth || 0) > 0`), 'the picture', 10000);
+  await wait(500);
+  await js(GUARD);
+  const size = await js(`(() => { const n = document.querySelector('.pv-image'); return { width: n.naturalWidth, height: n.naturalHeight }; })()`);
+  const arrived = async () => {
+    const got = await pictureSize();
+    return got && got.width === size.width && got.height === size.height;
+  };
+  const copiedAfter = async (act) => {
+    await clipboard().writeText('before');
+    await act();
+    return ok(until(arrived, 'the picture on the clipboard', 6000));
+  };
+  const stage = () => view.middle(`document.querySelector('.pv-image')`);
+
+  const byKey = await copiedAfter(() => press(win.webContents, 'C', { modifiers: ['control'] }));
+  let offered;
+  let chose;
+  const byMenu = await copiedAfter(async () => {
+    offered = await view.menuAt(await stage());
+    chose = await view.choose('Copy');
+  });
+  // Pictures opens with its ribbon folded away: Home shows it.
+  await js(`[...document.querySelectorAll('.rw-tab')].find((n) => n.textContent.trim() === 'Home')?.click(), 1`);
+  const ribbonCopy = `[...document.querySelectorAll('.rw-ribbon button')].find((b) => b.textContent.trim() === 'Copy')`;
+  await until(() => js(`Boolean(${ribbonCopy})`), 'the ribbon', 4000);
+  await wait(300);
+  const byRibbon = await copiedAfter(async () => view.click(await view.middle(ribbonCopy)));
+  check('copy: Ctrl+C, the right-click and the ribbon in Pictures each put the picture on the clipboard, at its own size',
+    byKey && offered.Copy === true && chose && byMenu && byRibbon,
+    JSON.stringify({ size, byKey, offered, byMenu, byRibbon, onClipboard: await pictureSize() }));
+
+  await view.menuAt(await stage());
+  await view.choose('Copy the path');
+  const pathCopied = await ok(until(async () => (await clipboard().readText()) === file, 'the path on the clipboard', 4000));
+  check('copy: Copy the path stays an item of its own in Pictures',
+    pathCopied, JSON.stringify({ onClipboard: await clipboard().readText() }));
+
+  const complaints = await errorsIn(win);
+  check('copy: Pictures reports nothing', complaints.length === 0, complaints.join(' | ') || 'nothing reported');
+}
+
 /** The same three from the ribbon and the right-click, on the stand-in. */
 async function verifyMenus({ open, check, until, wait, errorsIn }, { dir, files, press }) {
   const ok = (p) => p.then(() => true).catch(() => false);
@@ -435,6 +497,7 @@ export async function verifyCopy(h, { dir, files, press }) {
       took && messages.length > 0 && messages.every((m) => !m.bad) && errors.length === 0,
       JSON.stringify({ took, size, messages, errors }));
     await verifyMenus(h, { dir, files, press });
+    await verifyPictures(h, { dir, files, press });
   } finally {
     refusing = false;
     useClipboard(was);

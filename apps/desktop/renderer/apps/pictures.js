@@ -731,9 +731,27 @@ export default function Pictures({ app, shell, boot }) {
       'file.reveal': { label: t('common.show-in-folder'), icon: 'folderOpen', run: (p = current) => p && shell.shell.showInFolder({ path: p }) },
       'file.text': { label: t('common.copy-text-picture'), icon: 'scanText', when: () => isStill && !showOpen, run: () => current && pictureText.read(page ? `${current}#${page}` : current, async () => pixelsOf(await loadPicture(pageUrl(fileUrl(current), page)))) },
       'file.textLanguages': { label: t('common.text-languages'), icon: 'globe', run: () => pictureText.setAsking(true) },
+      // The picture itself. Words selected over it (the text read from it) are
+      // what Copy takes while there are any; a tile's own menu names its file.
       'file.copy': {
-        label: t('pictures.copy-the-path'),
+        label: t('common.copy'),
         icon: 'copy',
+        key: 'Mod+C',
+        when: () => !showOpen && (isStill || Boolean(window.getSelection()?.toString())),
+        run: (p) => {
+          if (!p && window.getSelection()?.toString()) {
+            document.execCommand('copy');
+            return;
+          }
+          const file = p || current;
+          if (!file || !isPicture(file)) return;
+          const url = pageUrl(freshUrl(file), file === current ? page : 0);
+          copyAndSay(toast, async () => shell.clipboard.writeImage({ bytes: await pngOf(url) }), t('mail.picture-copied'), { tone: 'good', ms: 2500 });
+        },
+      },
+      'file.copyPath': {
+        label: t('pictures.copy-the-path'),
+        icon: 'link',
         run: (p = current) => p && copyAndSay(toast, () => shell.clipboard.writeText({ text: p }), t('pictures.path-copied'), {}),
       },
       'file.trash': {
@@ -780,7 +798,7 @@ export default function Pictures({ app, shell, boot }) {
     if (!file) return;
     const k = kindOf(file.path);
     const open = k === 'video' || k === 'audio' ? 'file.video' : k === 'pdf' ? 'file.pdf' : 'file.edit';
-    const ids = [open, 'file.reveal', 'file.copy', '-', 'file.trash'];
+    const ids = [open, 'file.reveal', ...(isPicture(file.path) ? ['file.copy'] : []), 'file.copyPath', '-', 'file.trash'];
     menu.open(e, menuItems(commands, ids).map((item, i) => (item === '-' ? item : { ...item, disabled: false, run: () => commands[ids[i]].run(file.path) })));
   }, [menu, commands]);
 
@@ -878,7 +896,8 @@ export default function Pictures({ app, shell, boot }) {
                 <Button tall icon="mkResize" label={t('pictures.batch-edit')} title={t('pictures.batch-edit-resize')} disabled={!files.some((f) => !f.dir && canBatch(f.path))} onClick={() => setBatching(true)} />
               </Group>
               <Group label={t('common.clipboard')}>
-                <Button icon="copy" label={t('pictures.copy-path')} disabled={!current} onClick={() => commands['file.copy'].run()} />
+                <Button icon="copy" label={t('common.copy')} disabled={!isStill} onClick={() => commands['file.copy'].run()} />
+                <Button icon="link" label={t('pictures.copy-path')} disabled={!current} onClick={() => commands['file.copyPath'].run()} />
               </Group>
               <Group label={t('common.text')}>
                 <Button tall icon="scanText" label={t('common.copy-text')} title={t('common.copy-text-words')} disabled={!isStill || pictureText.busy} onClick={() => commands['file.text'].run()} data-role="copy-text" />
@@ -1028,7 +1047,7 @@ export default function Pictures({ app, shell, boot }) {
             mediaRef={mediaRef}
             onEnded={() => playing && step(1)}
             onMediaError={() => { setFailed(current); toast(t('pictures.file-could-not'), { tone: 'bad' }); }}
-            onMenu={(e) => menu.open(e, menuItems(commands, ['nav.prev', 'nav.next', 'nav.back', '-', 'view.fit', 'view.actual', 'view.rotate', 'file.rotate', '-', 'file.text', 'file.edit', 'file.reveal', '-', 'file.trash']))}
+            onMenu={(e) => menu.open(e, menuItems(commands, ['nav.prev', 'nav.next', 'nav.back', '-', 'view.fit', 'view.actual', 'view.rotate', 'file.rotate', '-', 'file.text', 'file.edit', 'file.reveal', '-', 'file.copy', 'file.copyPath', '-', 'file.trash']))}
             text={pictureText}
           />
         )}
@@ -1357,6 +1376,20 @@ function Grid({ files, folders, current, tileSize, browse = false, busy, onOpen,
 const stamps = new Map();
 const freshUrl = (p) => fileUrl(p) + (stamps.has(p) ? `?v=${stamps.get(p)}` : '');
 const freshThumb = (p) => thumbUrl(p) + (stamps.has(p) ? `&v=${stamps.get(p)}` : '');
+
+/** Whether there is a picture in the file to copy: not a clip, a sound or a PDF. */
+const isPicture = (p) => !['video', 'audio', 'pdf'].includes(kindOf(p));
+
+/** The picture at `url` as a PNG, at its own size and upright, for the clipboard. */
+async function pngOf(url) {
+  const img = await loadPicture(url);
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth || 1024;
+  canvas.height = img.naturalHeight || 1024;
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
 
 /**
  * The source that arrived for each path in this window — the platform's
