@@ -250,6 +250,7 @@ export class LiveSound {
     this.clock = new SoundClock();
     for (;;) {
       let got;
+      const asked = performance.now();
       try {
         got = await this.reader.read();
       } catch {
@@ -273,12 +274,16 @@ export class LiveSound {
         });
         this.audio.configure({ codec: 'mp4a.40.2', sampleRate: data.sampleRate, numberOfChannels: Math.min(2, data.numberOfChannels), bitrate: AUDIO_KBPS * 1000, aac: { format: 'aac' } });
       }
-      try {
-        if (this.audio.state === 'configured') { this.clock.piece({ stamp: data.timestamp / 1000, length: (data.numberOfFrames * 1000) / data.sampleRate, now: performance.now() - this.t0 }); this.audio.encode(data); this.stats.audioFrames += 1; }
-      } finally {
-        data.close();
+      const now = performance.now();
+      for (const piece of this.clock.begin({ data, stamp: data.timestamp / 1000, length: (data.numberOfFrames * 1000) / data.sampleRate, now: now - this.t0 }, now - asked)) {
+        try {
+          if (this.audio.state === 'configured') { this.clock.piece(piece); this.audio.encode(piece.data); this.stats.audioFrames += 1; }
+        } finally {
+          piece.data.close();
+        }
       }
     }
+    for (const piece of this.clock.held.splice(0)) piece.data.close();
   }
 
   async stop() {

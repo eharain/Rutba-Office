@@ -12,6 +12,8 @@
 const LOST_MS = 40; // a step this large is samples lost, not the unevenness of the stamps
 const EASE = 0.02; // the part of a small difference taken up with each piece
 const BACK_MS = 2; // and the most of it backwards
+const WAITED_MS = 4; // a piece that took this long to come was not already waiting
+const HELD_MOST = 100; // the pieces the reader keeps (a second)
 
 export class SoundClock {
   constructor() {
@@ -22,6 +24,23 @@ export class SoundClock {
     this.marks = []; // { at, shift }: from this place in the count
     this.last = -1;
     this.lost = 0;
+    this.held = []; // the first pieces, until the clocks are known
+    this.known = false;
+  }
+
+  /**
+   * The first pieces, held until one had to be waited for. Going live is when
+   * the window is busiest: pieces wait to be read, and the first of them seems
+   * to have been heard as late as it was read. The one that was waited for says
+   * it truly. Answers the pieces that can be taken in now, in order.
+   */
+  begin(piece, waited) {
+    if (this.known) return [piece];
+    this.base = Math.min(this.base, piece.now - piece.stamp);
+    this.held.push(piece);
+    if (this.held.length < 2 || (waited < WAITED_MS && this.held.length < HELD_MOST)) return [];
+    this.known = true;
+    return this.held.splice(0);
   }
 
   /** A piece read from the track: its own stamp, its length, and the picture's clock now. */

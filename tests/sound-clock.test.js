@@ -57,6 +57,37 @@ test('a busy computer that loses a little again and again does not add it up', (
   assert.ok(rising(r.out));
 });
 
+test('pieces that waited while the window was busy going live are given the time they were heard, from the first', () => {
+  const clock = new SoundClock();
+  const START = 1641000;
+  const taken = [];
+  // Heard from 0 on; nothing read until 900 ms, then all that waited at once, then each as it comes.
+  let now = 900;
+  for (let at = 0; at < 3000; at += 10) {
+    const waited = at + 10 > now ? at + 10 - now : 0;
+    now = Math.max(now, at + 10) + 0.05;
+    taken.push(...clock.begin({ stamp: START + at, length: 10, now }, waited));
+    if (at < 880) assert.equal(taken.length, 0, 'held while they were already waiting');
+  }
+  assert.equal(taken.length, 300);
+  assert.ok(taken.every((p, i) => p.stamp === START + i * 10), 'none left out, in order');
+  for (const p of taken) clock.piece(p);
+  const off = taken.map((p, i) => clock.time(START + i * 10) - i * 10);
+  assert.ok(worst(off) < 15, `${worst(off)} ms`);
+  assert.equal(clock.lost, 0);
+});
+
+test('a window that is not busy holds the first piece until the second and no longer; one never quiet holds a second at most', () => {
+  const calm = new SoundClock();
+  assert.equal(calm.begin({ stamp: 0, now: 3 }, 10).length, 0);
+  assert.equal(calm.begin({ stamp: 10, now: 13 }, 10).length, 2);
+  assert.equal(calm.begin({ stamp: 20, now: 23 }, 0).length, 1);
+  const busy = new SoundClock();
+  let n = 0;
+  while (!busy.begin({ stamp: n * 10, now: 2000 }, 0).length) n += 1;
+  assert.equal(n, 99);
+});
+
 test('a first piece read late does not leave the sound late', () => {
   const r = run({ seconds: 30, late: (t) => (t < 500 ? 503 - t : 3) });
   assert.ok(worst(r.off.slice(-100)) < 15, `${worst(r.off.slice(-100))} ms`);
