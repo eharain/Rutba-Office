@@ -25,7 +25,8 @@ import { once } from 'node:events';
 import { createTools, TOOL_LIST } from '../apps/desktop/main/mcp/tools.js';
 import { MODE_KEY, FOLDERS_KEY, readLog } from '../apps/desktop/main/mcp/access.js';
 import { TOOL_PACK } from '../apps/desktop/main/pack-tools.js';
-import { createVideoService, planVideo, readClip, renderEnv, videoBytes, TITLE_SECONDS } from '../apps/desktop/main/video.js';
+import { createVideoService, planVideo, readClip, renderEnv, videoBytes, TITLE_SECONDS, RENDER_FLAG } from '../apps/desktop/main/video.js';
+import { RENDER_FLAG as CORE_FLAG } from '../apps/desktop/main/render-run.js';
 import { exportWords } from '../apps/desktop/main/mcp/video-tools.js';
 import { register } from '../apps/desktop/main/video-pack.js';
 import { readRvid } from '../packages/studio/src/rvid.js';
@@ -237,6 +238,7 @@ test('what the render run is started with: the packs folder and a profile of its
   const env = renderEnv({ PATH: 'p', RUTBA_PACKS_DIR: 'old', RUTBA_PACK_PUBLIC_KEY: 'key', RUTBA_OFFICE_VERIFY_APPS: 'x', RUTBA_PROFILE_PEER: '1', RUTBA_OFFICE_SMOKE: '1', rutba_language: 'ur', ELECTRON_RUN_AS_NODE: '1' }, 'D:/packs');
   assert.deepEqual(env, { PATH: 'p', RUTBA_PACKS_DIR: 'D:/packs', RUTBA_PACK_PUBLIC_KEY: 'key', RUTBA_OFFICE_TRAY: '0', RUTBA_WINDOW_DISPLAY: 'offscreen' });
   assert.equal(renderEnv({ RUTBA_PACKS_DIR: 'named' }, null).RUTBA_PACKS_DIR, 'named', 'the folder the person named is kept when the core names none');
+  assert.equal(RENDER_FLAG, CORE_FLAG, 'the service asks for a run by the word the core reads');
 
   const { dir, temp, tools, seen, started, ITEMS } = await setup();
   const r = await tools.call('make_video', { items: ITEMS, to: 'week.mp4' });

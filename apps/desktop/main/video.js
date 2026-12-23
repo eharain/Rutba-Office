@@ -18,7 +18,9 @@ import { probeMedia } from '@rutba/media/probe';
 import { emptyProject, addMedia, addTitle, trimStart, trimEnd, clipById, projectDuration } from '@rutba/studio/project';
 import { writeRvid } from '@rutba/studio/rvid';
 import { presetBytes, projectFrame } from '@rutba/studio/presets';
-import { RENDER_FLAG } from './render-run.js';
+
+/** How a render run is asked for, as docs/VIDEO-COMMAND-LINE.md gives it. The run itself is the core's (render-run.js), which a pack does not import; a test holds the two to the same word. */
+export const RENDER_FLAG = '--render=';
 
 export const VIDEO_ENDINGS = ['.mp4', '.m4v', '.mov', '.webm', '.mkv'];
 export const SHAPES = ['landscape', 'square', 'vertical'];
