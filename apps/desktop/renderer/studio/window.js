@@ -61,6 +61,7 @@ import { PROMPTER_SPEEDS } from '@rutba/studio/intro';
 import { SetupsButton, OpenSetupDialog, KeepSessionDialog, SavedSetupsBand } from './setups-menu.js';
 import { RecordPanel } from './record-panel.js';
 import { LivePanel } from './live-panel.js';
+import { onAirNow } from '@rutba/stream/bar';
 import { SetupPanel } from './setup-panel.js';
 import { clock } from './shared.js';
 import { useSpokenRun, STUDIO_SPOKEN_CSS } from './spoken-run.js';
@@ -170,6 +171,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   // Go Live: off, starting, live or ending; the destinations as the main process reports them.
   const [livePhase, setLivePhase] = useState('off');
   const [liveStatus, setLiveStatus] = useState([]);
+  // On air only from the first stream that is really live until the last one ends; Showing otherwise (B153).
+  const [wentOut, setWentOut] = useState(false);
   const [liveSince, setLiveSince] = useState(0);
   const [liveOpen, setLiveOpen] = useState(false);
   const [closeAsk, setCloseAsk] = useState(false);
@@ -829,6 +832,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   };
 
   const live = livePhase !== 'off';
+  const airNow = live && wentOut;
   const liveRef = useRef(live);
   liveRef.current = live;
 
@@ -1363,6 +1367,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const [liveRate, setLiveRate] = useState(null);
   useEffect(() => (isLive ? shell.on('live:status', ({ destinations = [], kbps, target } = {}) => {
     setLiveStatus(destinations);
+    setWentOut((was) => onAirNow(was, { status: destinations, open: true }));
     if (kbps) setLiveRate({ kbps, target });
   }) : undefined), [shell, isLive]);
   const kbps = isLive ? liveKit.liveBitrate(settings.size, settings.fps) : 0;
@@ -1370,6 +1375,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   // The bar on top of the Live panel runs the broadcast; here a copy is kept as it goes.
   const barPhase = useCallback((p, since) => {
     setLivePhase(p);
+    // Each broadcast begins with nothing out, whatever the last one ended with.
+    if (p === 'off') { setWentOut(false); setLiveStatus([]); }
     if (since) setLiveSince(since);
     if (p === 'live' && settingsRef.current.liveCopy && !copyBarred.current && phaseRef.current === 'setup') { liveRecord.current = true; setPhase('starting'); begin(); }
     if (p === 'off' && liveRecord.current) { liveRecord.current = false; stopRef.current?.(); }
@@ -1695,9 +1702,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const airName = scenes.find((sc) => sc.key === airStack.scene)?.name;
   const status = (
     <span className="st-status" data-phase={phase}>
-      {live ? `${t('common.live')} ${clock(liveFor)} · ` : ''}
+      {airNow ? `${t('common.live')} ${clock(liveFor)} · ` : ''}
       {auto === 'follow' ? `${t('studio.window.following-the')} · ` : auto === 'rotate' ? `${t('studio.window.new-shot-every', { n: stack.rotate.every })} · ` : ''}
-      {isLive && airName ? `${t('studio.window.on-air-name', { name: airName })} · ` : ''}
+      {isLive && airName ? `${airNow ? t('studio.window.on-air-name', { name: airName }) : t('studio.window.showing-name', { name: airName })} · ` : ''}
       {recording ? `${paused ? t('common.paused') : t('common.recording')} · ${clock(elapsed)}` : saved ? t('common.saved-name', { name: basename(saved.path) }) : t('common.ready')}
       {` · ${settings.size === 720 ? '1280 × 720' : '1920 × 1080'} · ${t('studio.n-frames-second', { n: settings.fps })} · ${QUALITY_WORDS[settings.quality] || ''}`}
       {camerasShown > 1 ? ` · ${t('studio.window.n-cameras', { n: camerasShown })}` : ''}
@@ -1748,7 +1755,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     holding, air, airStack, onAirKey: airStack.scene, nextKey: stack.scene, anyShown,
     phase, recording, paused, elapsed, count, busy, canRecord, recordLabel, stopTip, record, stop, togglePause,
     saved, setSaved, picture, takePicture, copyPicture, pictureKey, shotCount, overlayShared,
-    live, livePhase, liveFor, liveBarHost, setLiveOpen, frameShape, setFrameShape, noCopy,
+    live, airNow, livePhase, liveFor, liveBarHost, setLiveOpen, frameShape, setFrameShape, noCopy,
     change, changeStack, changeFrame, act, barAct, take, togglePreview, setAuto, startFollow, startRotate,
     pickScene, sceneLost, unsetScene, openSetupAt, sceneMenu, setSceneMenu, sceneMenuItems, moveSceneBy, saveAsScene,
     pickRow, setPickRow, choosePick, useMic, useCamera, toggleCamera,
@@ -1761,7 +1768,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   };
 
   return (
-    <AppFrame app={app} shell={shell} title={live ? `${t('common.live')} ${clock(liveFor)}` : recording ? `${paused ? t('common.paused') : t('common.recording')} ${clock(elapsed)}` : appName} menu={appMenu} ribbon={top} status={status}>
+    <AppFrame app={app} shell={shell} title={airNow ? `${t('common.live')} ${clock(liveFor)}` : recording ? `${paused ? t('common.paused') : t('common.recording')} ${clock(elapsed)}` : appName} menu={appMenu} ribbon={top} status={status}>
       <style>{RECORDER_CSS}</style>
       {brief?.prompter || ownPrompter ? <style>{PROMPTER_CSS}</style> : null}
       <style>{STUDIO_CSS}</style>

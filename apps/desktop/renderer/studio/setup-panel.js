@@ -36,7 +36,7 @@ export function SetupPanel({ s }) {
             <Frame canvas={s.holding ? s.canvases.next : s.canvases.air} frameRef={s.editFrameRef} className="st-air st-editing" label={t('studio.setup-panel.the-frame')} tabIndex={0} onPointerDown={s.onFramePointer} onKeyDown={s.onFrameKey}>
               {s.overlay}
               {s.overlayShared}
-              {s.live ? <div className="st-mirror"><span>{t('studio.setup-panel.on-air-now')}</span><Mirror program={s.program} label={t('studio.setup-panel.on-air-now')} /></div> : null}
+              {s.live ? <div className={`st-mirror${s.airNow ? '' : ' showing'}`}><span>{s.airNow ? t('studio.setup-panel.on-air-now') : t('studio.showing')}</span><Mirror program={s.program} label={s.airNow ? t('studio.setup-panel.on-air-now') : t('studio.showing')} /></div> : null}
             </Frame>
             )}
           </div>

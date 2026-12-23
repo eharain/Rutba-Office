@@ -87,6 +87,18 @@ export function barModel({ streams = [], on = [], status = [], open = false } = 
   return { tiles, wide: group('wide'), tall: group('tall'), onIds, count: onIds.length, liveCount, canGo: onIds.length > 0, air };
 }
 
+/**
+ * Whether the picture is on air (B153): from the first stream that is really
+ * live until the last one ends. A stream that drops and is being tried again
+ * has not ended. Before that, and while the first one connects, the picture is
+ * only showing. `was` is what this answered last.
+ */
+export function onAirNow(was, { status = [], open = false } = {}) {
+  if (!open) return false;
+  if (status.some((d) => d.state === 'live')) return true;
+  return Boolean(was) && status.some((d) => d.state !== 'error' && d.state !== 'ended');
+}
+
 /** Whether a shape has any stream on: the encoders run only for the shapes that do. */
 export function shapesOn(streams, on) {
   const ids = new Set(on);

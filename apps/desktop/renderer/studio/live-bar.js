@@ -391,7 +391,6 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
 }
 
 export const LIVE_BAR_CSS = `
-.st-panel:has(.lv-bar[data-air="offline"]) .st-live-badge { display: none; }
 .lv-bar { flex: none; display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; background: var(--surface); }
 .lv-air { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lv-air i { width: 9px; height: 9px; border-radius: 50%; background: #fff; display: block; }

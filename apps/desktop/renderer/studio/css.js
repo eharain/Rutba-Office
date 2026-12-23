@@ -112,6 +112,7 @@ export const STUDIO_CSS = `
 .st-thumb-note { position: absolute; inset: auto 6px 6px 6px; text-align: center; color: #fff; font-size: 11.5px; background: rgba(10,12,16,0.72); border-radius: 4px; padding: 2px 4px; }
 .st-tag { position: absolute; inset-block-start: 6px; inset-inline-start: 6px; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 700; color: #fff; letter-spacing: 0.03em; }
 .st-tag.air { background: #d93a40; }
+.st-tag.air.showing { background: #454b55; }
 .st-tag.next { background: #2bb673; }
 .st-lost-mark { position: absolute; inset-block-start: 6px; inset-inline-end: 6px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: #f5a524; color: #201500; }
 .st-scene-foot { display: flex; align-items: center; gap: 6px; padding: 5px 8px; min-height: 28px; min-width: 0; }
@@ -254,6 +255,8 @@ export const STUDIO_CSS = `
 .st-band-close:hover { background: var(--hover); color: var(--ink); }
 .st-mirror { position: absolute; inset-block-start: 10px; inset-inline-end: 10px; width: 200px; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 2px #d93a40, 0 8px 20px rgba(0,0,0,0.4); background: #000; pointer-events: none; }
 .st-mirror span { position: absolute; inset-block-start: 4px; inset-inline-start: 4px; padding: 1px 6px; background: #d93a40; color: #fff; border-radius: 4px; font-size: 10.5px; font-weight: 700; }
+.st-mirror.showing { box-shadow: 0 0 0 2px #454b55, 0 8px 20px rgba(0,0,0,0.4); }
+.st-mirror.showing span { background: #454b55; }
 .st-mirror-canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
 .st-guide { position: absolute; background: #ff5da2; pointer-events: none; }
 .st-guide.x { inset-block: 0; width: 1px; }
@@ -269,8 +272,13 @@ export const STUDIO_CSS = `
 .st-pane.on-air .st-pane-label { color: #d93a40; }
 .st-pane.on-air .st-pane-label i { width: 7px; height: 7px; border-radius: 50%; background: #d93a40; }
 .st-share.duo .st-pane.on-air .st-frame { box-shadow: 0 0 0 2px #d93a40, 0 12px 32px rgba(0,0,0,0.3); }
+/* Nothing is out yet: red is kept for what is really on air. */
+.st-pane.on-air.showing .st-pane-label { color: var(--ink-3); }
+.st-pane.on-air.showing .st-pane-label i { background: var(--ink-3); }
+.st-share.duo .st-pane.on-air.showing .st-frame { box-shadow: 0 0 0 2px var(--line), 0 12px 32px rgba(0,0,0,0.3); }
 /* The shots: the one on air marked red, the one picked next marked as picked; a paired microphone and the rotation on each. */
 .st-scene.air { border-color: #d93a40; box-shadow: inset 0 0 0 1px #d93a40; }
+.st-scene.air.showing { border-color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--ink-3); }
 .st-scene .st-scene-tags { display: inline-flex; gap: 2px; color: var(--ink-3); }
 .st-scene.on .st-scene-tags { color: inherit; }
 .st-switching { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; flex-wrap: wrap; }

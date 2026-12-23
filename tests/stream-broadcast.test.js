@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Broadcast } from '../packages/stream/src/broadcast.js';
 import { PLATFORMS, parseRtmpUrl } from '../packages/stream/src/endpoints.js';
-import { barModel, pressOf, groupStops, toggleStream, toggleGroup, reconcileOn, shapesOn, uploadMbps, onChanges } from '../packages/stream/src/bar.js';
+import { barModel, pressOf, groupStops, onAirNow, toggleStream, toggleGroup, reconcileOn, shapesOn, uploadMbps, onChanges } from '../packages/stream/src/bar.js';
 import { isKeyBody } from '../packages/stream/src/flv.js';
 
 class FakePublisher extends EventEmitter {
@@ -246,6 +246,18 @@ test('during a broadcast a press asks before it turns a stream or a group off; t
   assert.deepEqual(groupStops('wide', live), ['yt'], 'the ones it would stop');
   assert.deepEqual(groupStops('wide', { ...live, on: ['tk'] }), [], 'a group that is off is turned on');
   assert.deepEqual(groupStops('wide', { ...live, open: false }), []);
+});
+
+test('on air is from the first stream that is really live until the last one ends (B153)', () => {
+  const at = (...states) => ({ open: true, status: states.map((state, i) => ({ id: String(i), state })) });
+  assert.equal(onAirNow(false, at()), false, 'open with nothing going');
+  assert.equal(onAirNow(false, at('connecting', 'waiting')), false, 'connecting is not on air');
+  assert.equal(onAirNow(false, at('reconnecting')), false, 'never got there');
+  assert.equal(onAirNow(false, at('connecting', 'live')), true);
+  assert.equal(onAirNow(true, at('reconnecting')), true, 'dropped and tried again has not ended');
+  assert.equal(onAirNow(true, at('error', 'ended')), false, 'the last one ended');
+  assert.equal(onAirNow(true, at()), false, 'all turned off');
+  assert.equal(onAirNow(true, { ...at('live'), open: false }), false, 'the broadcast is over');
 });
 
 test('the bar says what each stream is doing, and only for streams on the broadcast', () => {

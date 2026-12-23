@@ -148,14 +148,30 @@ const SCENES = [
   { key: 'cam:1', name: 'Camera 1', own: true, layers: [] },
   { key: 'back-soon', name: 'Back soon', back: true, layers: [] },
 ];
-const drawStrip = async ({ editing, isLive = false, menuFor = (sc) => (sc.own ? [{ label: 'Rename' }] : []) }) => {
+const drawStrip = async ({ editing, isLive = false, onAirKey = '', airNow = false, menuFor = (sc) => (sc.own ? [{ label: 'Rename' }] : []) }) => {
   const { SceneStrip } = await screens();
   return renderToStaticMarkup(React.createElement(SceneStrip, { editing, small: editing, s: S({
     scenes: SCENES, stack: { items: [], follow: {}, rotate: { keys: [] } }, media: MEDIA, isLive,
     sceneLost: () => [], unsetScene: () => false, sceneMenuItems: menuFor, sceneMenu: null, setSceneMenu: noop,
-    pickScene: noop, openSetupAt: noop, moveSceneBy: noop, saveAsScene: noop, anyShown: true, onAirKey: '', nextKey: 'wide', holding: false,
+    pickScene: noop, openSetupAt: noop, moveSceneBy: noop, saveAsScene: noop, anyShown: true, onAirKey, airNow, nextKey: 'wide', holding: false,
   }) }));
 };
+
+test('a scene says SHOWING until a stream is live, and ON AIR only then (B153)', async () => {
+  const before = await drawStrip({ editing: false, isLive: true, onAirKey: 'wide' });
+  assert.match(before, /class="st-tag air showing">SHOWING</);
+  assert.doesNotMatch(before, /ON AIR/);
+  const during = await drawStrip({ editing: false, isLive: true, onAirKey: 'wide', airNow: true });
+  assert.match(during, /class="st-tag air">ON AIR</);
+  assert.doesNotMatch(during, /showing/i);
+  // The picture's label, its LIVE badge, Set up's small picture, the status line and the title all ask the same thing.
+  const panel = studio('live-panel.js');
+  assert.match(panel, /const onAirLabel = airNow \? t\('studio\.live-panel\.on-air'\) : t\('studio\.showing'\);/);
+  assert.match(panel, /\{airNow \? <span className="st-live-badge"/);
+  assert.match(studio('setup-panel.js'), /s\.airNow \? t\('studio\.setup-panel\.on-air-now'\) : t\('studio\.showing'\)/);
+  assert.match(studio('window.js'), /airNow \? t\('studio\.window\.on-air-name', \{ name: airName \}\) : t\('studio\.window\.showing-name'/);
+  assert.match(studio('window.js'), /const airNow = live && wentOut;/);
+});
 
 test('point 3: in Set up each scene with a menu has a button for it, not right-click alone', async () => {
   const setup = await drawStrip({ editing: true });

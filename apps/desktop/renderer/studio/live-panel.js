@@ -37,13 +37,14 @@ function LiveBarSlot({ host }) {
 /** @param {{ s: object }} p  the studio (window.js) */
 export function LivePanel({ s }) {
   const [autoMenu, setAutoMenu] = useState(null);
-  const { stack, holding, live } = s;
+  const { stack, holding, live, airNow } = s;
   const autoItems = [
     { label: t('common.off'), checked: stack.auto === 'off', run: () => s.setAuto('off') },
     { label: t('studio.follow-the-speaker'), checked: stack.auto === 'follow', run: s.startFollow },
     ...ROTATE_EVERY.map((n) => ({ label: t('studio.live-panel.rotate-every-n', { n }), checked: stack.auto === 'rotate' && stack.rotate.every === n, run: () => s.startRotate(n) })),
   ];
-  const onAirLabel = holding ? t('studio.live-panel.on-air') : live ? t('studio.live-panel.on-air') : t('studio.live-panel.picture-go-out');
+  // "On air" is said only when it is true (B153): until a stream is live, the picture is showing.
+  const onAirLabel = airNow ? t('studio.live-panel.on-air') : t('studio.showing');
   const transition = <Seg value={stack.transition} options={[['cut', t('common.cut')], ['fade', t('common.fade')]]} label={t('common.transition')} className="st-transition" onChange={(v) => s.changeStack((st) => ({ ...st, transition: v }))} />;
   return (
     <div className="st-panel" data-panel="live">
@@ -64,11 +65,11 @@ export function LivePanel({ s }) {
               </div>
             </>
           ) : null}
-          <div className="st-pane on-air">
+          <div className={`st-pane on-air${airNow ? '' : ' showing'}`}>
             <span className="st-pane-label"><i />{onAirLabel}</span>
             <div className="st-pane-frame">
-              <Frame canvas={s.canvases.air} className={`st-air${live ? ' live' : ''}`} label={onAirLabel}>
-                {live ? <span className="st-live-badge" data-phase={s.livePhase}><i />{t('studio.live')} {clock(s.liveFor)}</span> : null}
+              <Frame canvas={s.canvases.air} className={`st-air${airNow ? ' live' : ''}`} label={onAirLabel}>
+                {airNow ? <span className="st-live-badge" data-phase={s.livePhase}><i />{t('studio.live')} {clock(s.liveFor)}</span> : null}
                 {s.overlayShared}
               </Frame>
             </div>

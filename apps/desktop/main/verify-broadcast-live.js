@@ -197,6 +197,11 @@ async function liveChecks(h, { dir }) {
       turnedOn && keyAsked && ready.go === false && /Goes to 1/.test(ready.note) && ready.yt === 'nokey' && /Add key/.test(ready.word),
       JSON.stringify({ turnedOn, keyAsked, ready }));
 
+    // What the picture, its scene and the status line say of being on air: only what is true (B153).
+    const airSays = () => js(`({ label: document.querySelector('.st-pane.on-air .st-pane-label')?.textContent, tag: document.querySelector('.st-tag.air')?.textContent, badge: Boolean(document.querySelector('.st-live-badge')), status: document.querySelector('.st-status')?.textContent || '' })`);
+    const offAir = (x) => x.label === 'Showing' && x.tag === 'SHOWING' && !x.badge && /Showing: /.test(x.status) && !/On air|Live/.test(x.status);
+    const airBefore = await airSays();
+
     // Live on one of two: the ingest is given the key, the metadata, both configurations and a key frame first, then frames.
     await until(() => js(`(() => { const b = document.querySelector('.lv-go'); return Boolean(b) && !b.disabled; })()`), 'Go live ready', 8000).catch(() => {});
     await click('.lv-go');
@@ -213,11 +218,16 @@ async function liveChecks(h, { dir }) {
     const wellFormed = c1.video.every((v) => v.sound) && c1.audio.every((x) => x.sound);
     const recordingCopy = await js(`document.querySelector('.st-status')?.dataset.phase === 'recording'`);
     const badge = await js(`document.querySelector('.st-live-badge')?.textContent || ''`);
+    const airDuring = await airSays();
     const barLive = await js(`({ air: document.querySelector('.lv-air')?.textContent, end: document.querySelector('.lv-end')?.textContent, go: Boolean(document.querySelector('.lv-go')), tip: document.querySelector(${JSON.stringify(tile(a))})?.textContent })`);
     await capture('live-bar-live.png');
     check('broadcast live: live on the one stream that is on, the other left alone; the metadata, the H.264 and AAC configurations (well formed: an avcC record, AAC-LC) and a key frame first, every frame whole NAL units, frames on a rising clock, sound alongside, a copy recording, LIVE on the picture and the bar, and the one button is End broadcast',
       went && /LIVE \d+:\d\d/.test(barLive.air) && /End broadcast/.test(barLive.end) && !barLive.go && c1.key === 'check-key-7Q4z' && ingest.seen.connections.length === 1 && c1.data.length === 1 && c1.data[0][2]?.width === 1280 && c1.video[0]?.kind === 'config' && c1.video[firstFrame]?.kind === 'key' && c1.video.length > 40 && keys >= 1 && tsUp && c1.audio[0]?.kind === 'config' && c1.audio.length > 40 && wellFormed && recordingCopy && /LIVE/.test(badge),
       JSON.stringify({ went, wellFormed, key: c1.key === 'check-key-7Q4z', conns: ingest.seen.connections.length, data: c1.data.length, video: c1.video.length, first: c1.video.slice(0, 3).map((v) => v.kind), keys, tsUp, audio: c1.audio.length, recordingCopy, badge, barLive }));
+
+    check('broadcast live: the picture, its scene and the status line say Showing before a stream is live, and On air once one is',
+      offAir(airBefore) && airDuring.label === 'On air' && airDuring.tag === 'ON AIR' && airDuring.badge && /On air: /.test(airDuring.status),
+      JSON.stringify({ airBefore, airDuring }));
 
     // Take Picture while live: a PNG of the program, and the stream goes on.
     const pictures = () => fs.readdirSync(folder).filter((n) => /^Picture .*\.png$/.test(n));
@@ -364,6 +374,8 @@ async function liveChecks(h, { dir }) {
     check('broadcast live: End broadcast asks first, then unpublishes from the server and keeps the copy recorded meanwhile, picture and sound',
       askedEnd && ended && unpublished && copies.length === 1 && probe?.hasVideo && probe?.hasAudio && probe.duration > 5,
       JSON.stringify({ askedEnd, ended, unpublished, copies, probe: probe ? { v: probe.hasVideo, a: probe.hasAudio, d: probe.duration } : null }));
+    const airAfter = await airSays();
+    check('broadcast live: with the broadcast ended nothing says On air any more', offAir(airAfter), JSON.stringify(airAfter));
 
     const complaints = await errorsIn(win);
     check('broadcast live: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');

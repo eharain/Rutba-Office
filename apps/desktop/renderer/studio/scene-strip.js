@@ -51,7 +51,7 @@ export function SceneStrip({ s, editing = false, small = false }) {
         const air = s.isLive && s.onAirKey === sc.key;
         const next = s.isLive && s.holding && s.nextKey === sc.key && !air;
         const on = s.nextKey === sc.key;
-        const cls = ['st-scene', on ? 'on' : '', air ? 'air' : '', next ? 'next' : '', lost.length ? 'lost' : '', sc.back ? 'back' : '', sc.soundOnly ? 'sound' : ''].filter(Boolean).join(' ');
+        const cls = ['st-scene', on ? 'on' : '', air ? 'air' : '', air && !s.airNow ? 'showing' : '', next ? 'next' : '', lost.length ? 'lost' : '', sc.back ? 'back' : '', sc.soundOnly ? 'sound' : ''].filter(Boolean).join(' ');
         const menu = editing && s.sceneMenuItems(sc).length > 0;
         const card = (
           <button key={sc.key} type="button" className={cls} data-scene={sc.key} data-tip={sc.name} aria-pressed={on}
@@ -69,7 +69,7 @@ export function SceneStrip({ s, editing = false, small = false }) {
           >
             <span className={`st-thumb${sc.soundOnly ? ' none' : ''}`}>
               {sc.soundOnly ? <Icon name="mic" size={26} /> : <canvas data-thumb={sc.key} className="st-thumb-canvas" width={320} height={180} />}
-              {air ? <span className="st-tag air">{t('studio.scene-strip.on-air')}</span> : next ? <span className="st-tag next">{t('studio.scene-strip.next')}</span> : null}
+              {air ? <span className={`st-tag air${s.airNow ? '' : ' showing'}`}>{s.airNow ? t('studio.scene-strip.on-air') : t('studio.scene-strip.showing')}</span> : next ? <span className="st-tag next">{t('studio.scene-strip.next')}</span> : null}
               {lost.length ? <span className="st-lost-mark" data-tip={t('studio.scene-strip.name-not-found', { name: lost[0].name || t('studio.scene-strip.a-source') })}><Icon name="info" size={13} /></span> : null}
               {s.unsetScene(sc) ? <span className="st-thumb-note">{t('studio.scene-strip.choose-a-window')}</span> : null}
             </span>
