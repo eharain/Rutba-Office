@@ -13,7 +13,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import pdfWriter from '@rutba/pdf';
-import { clipboard, useClipboard, memoryClipboard } from '@rutba/office-shell/electron/clipboard';
+import { nativeImage } from 'electron';
+import { clipboard, useClipboard, memoryClipboard, writeImage } from '@rutba/office-shell/electron/clipboard';
 
 const { PdfDocument } = pdfWriter;
 
@@ -200,6 +201,34 @@ async function verifyMenus({ open, check, until, wait, errorsIn }, { dir, files,
     String(none) === 'true,true,false' && String(some) === 'false,false,false' && ribbonCopied && ribbonCut && cutHeld === third.word && ribbonPasted,
     JSON.stringify({ none, some, ribbonCopied, ribbonCut, cutHeld, ribbonPasted }));
 
+  // A picture another program put on the clipboard: the three ways to paste it.
+  await wait(400);
+  await js(SELECT);
+  await collapse();
+  await writeImage(nativeImage.createFromBuffer(fs.readFileSync(files.png)));
+  const pictures = () => js(`document.querySelectorAll('img.wd-image').length`);
+  const before = await pictures();
+  offered = await word.menuAt(await selectionAt());
+  const pictureOffered = same(offered, false, false, true);
+  await word.choose('Paste');
+  const byMenu = await ok(until(async () => (await pictures()) === before + 1, 'the picture pasted from the menu', 6000));
+  await wait(600);
+  await js(SELECT);
+  await collapse();
+  await wait(250);
+  await word.click(await word.middle(ribbon('Paste')));
+  const byRibbon = await ok(until(async () => (await pictures()) === before + 2, 'the picture pasted from the ribbon', 6000));
+  await wait(600);
+  await js(SELECT);
+  await collapse();
+  await wait(250);
+  await press(doc.webContents, 'V', { modifiers: ['control'] });
+  const byKeys = await ok(until(async () => (await pictures()) === before + 3, 'the picture pasted from the keys', 6000));
+  // No wider than the text it goes into.
+  const fits = await js(`[...document.querySelectorAll('img.wd-image')].every((n) => n.getBoundingClientRect().width <= n.closest('.wd-block').getBoundingClientRect().width + 1)`);
+  check('copy: a picture another program copied pastes into Documents from the right-click, the ribbon and Ctrl+V, no wider than the text',
+    pictureOffered && byMenu && byRibbon && byKeys && fits, JSON.stringify({ offered, before, now: await pictures(), byMenu, byRibbon, byKeys, fits }));
+
   /* ── a text box and a password box ── */
   await js(BOXES);
   await clipboard().writeText('before');
@@ -258,11 +287,27 @@ async function verifyMenus({ open, check, until, wait, errorsIn }, { dir, files,
   const had0 = await shapes();
   await deck.click(await shapeAt());
   await wait(300);
+  await clipboard().writeText('before');
   await press(slides.webContents, 'C', { modifiers: ['control'] });
-  await wait(600);
+  const asPicture = await ok(until(picture, 'the shape on the clipboard as a picture', 6000));
+  const shapeSize = await pictureSize();
+  await wait(400);
   await press(slides.webContents, 'V', { modifiers: ['control'] });
   const keyed = await ok(until(async () => (await shapes()) === had0 + 1, 'the shape pasted from the keys', 6000));
   check('copy: Ctrl+C then Ctrl+V in Presentations puts a copy of the chosen shape on the slide', keyed, JSON.stringify({ had: had0, now: await shapes() }));
+  // Twice the shape's size on the slide, and its words drawn: not one colour.
+  const inked = shapeSize && await (async () => {
+    for (const item of await clipboard().read()) {
+      if (!item.types.includes('image/png')) continue;
+      const data = nativeImage.createFromBuffer(Buffer.from(await (await item.getType('image/png')).arrayBuffer())).toBitmap();
+      const seen = new Set();
+      for (let i = 0; i + 3 < data.length; i += 4) seen.add(data.readUInt32LE(i));
+      return seen.size;
+    }
+    return 0;
+  })();
+  check('copy: a shape copied in Presentations is also on the clipboard as a picture of it, for other programs',
+    asPicture && shapeSize.width < 2560 && shapeSize.height < 1440 && inked > 8, JSON.stringify({ asPicture, shapeSize, colours: inked }));
 
   // The same on a layout in Slide Master view, whose shapes are not a slide's.
   await deck.js(`[...document.querySelectorAll('.rw-tab')].find((n) => n.textContent.trim() === 'View')?.click(), 1`);

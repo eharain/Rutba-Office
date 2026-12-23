@@ -709,6 +709,22 @@ export default function Word({ app, shell, boot }) {
     return () => document.removeEventListener('selectionchange', look);
   }, [model, view.immersive, holdsSelection, mayChange]);
 
+  // A paste's words come from the clipboard service, the one every other paste
+  // in the suite reads (the system clipboard for a person; a check run's own
+  // under the gate), not from the browser's copy of the system one on the
+  // event. With no words there, a picture another program put there goes in as
+  // Insert Picture puts one, no wider than the text.
+  const pasteFromClipboard = useCallback(async (ahead) => {
+    const text = await shell.clipboard.readText();
+    if (text) return apply(...ahead, { op: 'pasteText', text });
+    const picture = await shell.clipboard.readImage?.();
+    if (!picture) return null;
+    const section = modelRef.current?.section;
+    const room = section ? section.widthPx - section.margins.left - section.margins.right : 600;
+    const k = Math.min(1, room / picture.width);
+    return apply(...ahead, { op: 'insertImage', name: 'Picture.png', contentType: 'image/png', data: picture.bytes, widthPx: Math.max(1, Math.round(picture.width * k)), heightPx: Math.max(1, Math.round(picture.height * k)) });
+  }, [shell, apply]);
+
   const handleBeforeInput = useCallback(
     (e) => {
       // A form field's own words are typed in the field and given to the engine whole (word/forms.js).
@@ -764,11 +780,8 @@ export default function Word({ app, shell, boot }) {
           ops.push({ op: 'deleteSelection' });
           break;
         case 'insertFromPaste': {
-          // A paste's words come from the clipboard service, the one every
-          // other paste in the suite reads (the system clipboard for a person;
-          // a check run's own under the gate), not from the browser's copy of
-          // the system one on the event.
-          shell.clipboard.readText().then((clip) => clip && apply({ op: 'pasteText', text: clip }));
+          if (selection) sentCaret.current = pos;
+          pasteFromClipboard([...ops]);
           return;
         }
         case 'insertFromDrop': {
@@ -804,7 +817,7 @@ export default function Word({ app, shell, boot }) {
         apply(...ops);
       }
     },
-    [apply, currentPosition, toast, patchView]
+    [apply, currentPosition, toast, patchView, pasteFromClipboard]
   );
 
   /**
@@ -2932,7 +2945,7 @@ export default function Word({ app, shell, boot }) {
                 e.preventDefault();
                 const held = holdsSelection();
                 const typing = mayChange();
-                const words = typing && await pasteable(shell);
+                const words = typing && await pasteable(shell, { pictures: true });
                 review.contextMenu(e, [
                 ...editItems({
                   cut: held && typing ? () => commands['edit.cut'].run() : null,

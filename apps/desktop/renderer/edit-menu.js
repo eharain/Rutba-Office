@@ -21,10 +21,11 @@ export function editItems({ cut = null, copy = null, paste = null }) {
   ];
 }
 
-/** Whether there are words to paste. */
-export async function pasteable(shell) {
+/** Whether there are words to paste or, where `pictures` can be taken, a picture. */
+export async function pasteable(shell, { pictures = false } = {}) {
   try {
-    return Boolean(await shell.clipboard.readText());
+    if (await shell.clipboard.readText()) return true;
+    return pictures && Boolean(await shell.clipboard.readImage?.());
   } catch {
     return false;
   }

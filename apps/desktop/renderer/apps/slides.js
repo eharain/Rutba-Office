@@ -54,6 +54,8 @@ import { soundWav, soundFile } from './slides/sounds.js';
 import { NarrationRecorder, RecordingBar, RecordAudioDialog, RECORD_CSS } from './slides/record.js';
 import { ExportVideoDialog, EXPORT_VIDEO_CSS } from './slides/export-video.js';
 import { ZoomDialog, ZOOM_CSS, zoomKind, slidePicture } from './slides/zoom.js';
+import { withoutShapes } from './slides/svg-shapes.js';
+import { copyAndSay } from '../copy-out.js';
 import { ObjectDialog, OBJECT_CSS, objectIcon, typeOfExt, appOfProgId } from '../object-insert.js';
 import { SmartArtDialog, SMARTART_CSS } from '../smartart-dialog.js';
 import { layoutSmartArt, itemsText } from '../smartart.js';
@@ -82,6 +84,30 @@ const SPLIT_CSS = `
 .rw-panel:not(.right) { box-shadow: inset -2px 0 0 var(--accent); }
 .sl-notes, .sl-notespage { box-shadow: inset 0 2px 0 var(--accent); }
 `;
+
+/**
+ * One shape as it looks on its slide, cut out of the slide's drawing at twice
+ * the size, as PNG bytes: what other programs paste for a copied shape.
+ */
+async function shapePicture(slide, size, shape) {
+  const W = size?.width || 1280;
+  const H = size?.height || 720;
+  // Every other shape taken out; a group's own are drawn apart and say whose they are.
+  const others = [...slide.svg.matchAll(/<g data-shape="([^"]*)"(?: data-groups="([^"]*)")?/g)]
+    .filter(([, id, groups]) => id !== String(shape.id) && !(groups || '').split(' ').includes(String(shape.id)))
+    .map(([, id]) => id);
+  const g = shape.geometry || { x: 0, y: 0, w: W, h: H };
+  const turn = ((g.rot || 0) * Math.PI) / 180;
+  const w = Math.abs(g.w * Math.cos(turn)) + Math.abs(g.h * Math.sin(turn));
+  const h = Math.abs(g.w * Math.sin(turn)) + Math.abs(g.h * Math.cos(turn));
+  // A little room round it for its outline.
+  const left = Math.max(0, g.x + g.w / 2 - w / 2 - 4);
+  const top = Math.max(0, g.y + g.h / 2 - h / 2 - 4);
+  const right = Math.min(W, g.x + g.w / 2 + w / 2 + 4);
+  const bottom = Math.min(H, g.y + g.h / 2 + h / 2 + 4);
+  const crop = { x: Math.round(left * 2), y: Math.round(top * 2), w: Math.max(1, Math.round((right - left) * 2)), h: Math.max(1, Math.round((bottom - top) * 2)) };
+  return slidePicture(withoutShapes(slide.svg, others), W * 2, H * 2, { words: true, crop });
+}
 
 /** A rehearsal's time as a clock reads it: 0:07, 1:23, 1:02:05. */
 function clockOf(ms) {
@@ -2382,7 +2408,7 @@ export default function Slides({ app, shell, boot }) {
         const got = await shell.doc.shapeClip({ id: doc.id, slide: masterRef.current || index, shape: selectedShape.id });
         if (!got) return;
         setClip({ ...got, geometry: selectedShape.geometry });
-        toast(t('slides.copied-paste-puts'), { ms: 3000 });
+        await copyAndSay(toast, async () => shell.clipboard.writeImage({ bytes: await shapePicture(slide, model.size, selectedShape) }), t('slides.copied-paste-puts'), { ms: 3000 });
         return;
       }
       case 'cutShape': {
@@ -2390,6 +2416,8 @@ export default function Slides({ app, shell, boot }) {
         const got = await shell.doc.shapeClip({ id: doc.id, slide: masterRef.current || index, shape: selectedShape.id });
         if (!got) return;
         setClip({ ...got, geometry: selectedShape.geometry });
+        // Taken out only once the computer's clipboard has its picture too.
+        if (!await copyAndSay(toast, async () => shell.clipboard.writeImage({ bytes: await shapePicture(slide, model.size, selectedShape) }), '')) return;
         await apply({ op: 'removeShape', slide: index, shape: selectedShape.id });
         setSelected(null);
         return;

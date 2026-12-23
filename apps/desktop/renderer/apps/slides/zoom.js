@@ -11,10 +11,14 @@ import { Button, Dialog, t } from '@rutba/office-ui';
 /** Whether a shape is one of the zooms this inserts, and of which kind. */
 export const zoomKind = (shape) => /^(Slide|Section|Summary) Zoom\b/.exec(shape?.name || '')?.[1]?.toLowerCase() || null;
 
-/** A slide's picture, as PNG bytes, from its drawing — pictures in it carried along. */
-export async function slidePicture(svg, width, height) {
+/**
+ * A slide's picture, as PNG bytes, from its drawing, pictures in it carried
+ * along. `words` keeps the text laid out as the page has it; `crop` cuts a
+ * box out of the picture at that size.
+ */
+export async function slidePicture(svg, width, height, { words = false, crop = null } = {}) {
   const urls = [...new Set([...svg.matchAll(/(?:href|xlink:href)="(rutba:[^"]+|blob:[^"]+)"/g)].map((m) => m[1]))];
-  let own = svg.replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/g, '');
+  let own = words ? svg : svg.replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/g, '');
   for (const url of urls) {
     try {
       const blob = await (await fetch(url)).blob();
@@ -25,10 +29,11 @@ export async function slidePicture(svg, width, height) {
   const img = new Image();
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(own)}`;
   await img.decode();
+  const box = crop || { x: 0, y: 0, w: width, h: height };
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+  canvas.width = box.w;
+  canvas.height = box.h;
+  canvas.getContext('2d').drawImage(img, -box.x, -box.y, width, height);
   return new Uint8Array(await (await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))).arrayBuffer());
 }
 
