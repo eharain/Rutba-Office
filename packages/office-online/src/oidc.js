@@ -227,19 +227,26 @@ export function openIdProvider({ issuer, client, secret: shared = null, hosts = 
       const says = await read(got.id_token, { nonce });
       return { says, idToken: got.id_token, refresh: typeof got.refresh_token === 'string' ? got.refresh_token : null, access: typeof got.access_token === 'string' ? got.access_token : null };
     },
-    /** The provider asked whether the person is still signed in. `says` is null when it gives no new ID token. */
-    async renew({ refresh, subject }) {
+    /**
+     * The provider asked whether the person is still signed in. `says` is null when it gives no new ID token.
+     * `kept(refresh)` is told the new refresh token before anything else is asked: the old one may not be good a second time.
+     */
+    async renew({ refresh, subject, kept = () => {} }) {
       const got = await tokens({ grant_type: 'refresh_token', refresh_token: refresh });
+      if (typeof got.refresh_token === 'string') kept(got.refresh_token);
       const says = got.id_token ? await read(got.id_token, { nonce: null }) : null;
       if (says && says.sub !== subject) no('The provider answered about somebody else.');
       return { says, idToken: got.id_token || null, refresh: typeof got.refresh_token === 'string' ? got.refresh_token : refresh, access: typeof got.access_token === 'string' ? got.access_token : null };
     },
-    /** What the provider tells about the person when the ID token leaves it out. `{}` when it has no such address. */
+    /**
+     * What the provider tells about the person when the ID token leaves it out. `{}` when it has no such address.
+     * An error in place of an answer says nothing about the person, so it is thrown like no answer at all.
+     */
     async about({ access, subject }) {
       const meta = await discover();
       if (!meta.userinfo_endpoint || !access) return {};
       const { status, value } = await ask(meta.userinfo_endpoint, 'The provider\'s userinfo', { headers: { authorization: `Bearer ${access}` } });
-      if (status !== 200 || !value || typeof value !== 'object') return {};
+      if (status !== 200 || typeof value?.sub !== 'string') throw new SignInError(`The provider's userinfo could not be read (${status})`);
       if (value.sub !== subject) no('The provider answered about somebody else.');
       return value;
     },

@@ -1,6 +1,7 @@
 // A small OpenID Connect provider for the checks, on this computer only. It
 // signs in whoever is picked from a list, with no password, and can be told to
-// lie: `forge` changes the next ID token before or after it is signed.
+// lie: `forge` changes the next ID token before or after it is signed, and
+// `broken` answers at one address with an error: `{ '/me': [500, {}] }`.
 
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import http from 'node:http';
@@ -10,7 +11,7 @@ const rnd = () => randomBytes(18).toString('base64url');
 
 export async function startProvider({ people, client = 'office-check', secret = null, port = 0, redirects = [], refresh = true, over = {} }) {
   const p = {
-    people, asked: [], tokenAnswers: 0, keyAnswers: 0, down: false, refuseRenewal: false, forge: null, extra: {},
+    people, asked: [], tokenAnswers: 0, keyAnswers: 0, down: false, refuseRenewal: false, forge: null, extra: {}, broken: {},
     codes: new Map(), refreshes: new Map(), revoked: [], redirects, frames: [],
   };
   const newKey = (kid) => {
@@ -42,6 +43,7 @@ export async function startProvider({ people, client = 'office-check', secret = 
     if (p.down) return void req.socket.destroy();
     let body = '';
     for await (const piece of req) body += piece;
+    if (p.broken[url.pathname]) return json(p.broken[url.pathname][1], p.broken[url.pathname][0]);
     const form = new URLSearchParams(body);
     const cookie = /(?:^|; )test-provider=([\w-]+)\.([\w-]+)/.exec(req.headers.cookie || '');
 

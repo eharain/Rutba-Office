@@ -22,6 +22,8 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const TRY_MS = 10 * MINUTE;
 const RENEW_MS = 15 * MINUTE;
+/** How long a person let in by a claim stays in while the provider cannot say whether they still have it. */
+const UNSURE_MS = 4 * HOUR;
 const TRIES_MOST = 5000;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 
@@ -129,26 +131,31 @@ export async function openIdSignIn({
   }
 
   const renewing = new Map();
-  /** The provider is asked in the background whether it still knows the person. A plain no ends the session. */
+  /**
+   * The provider is asked in the background whether it still knows the person. A plain no ends the session. An error or
+   * no answer does not, and it is asked again after a minute; but who is let in by a claim is not kept in by that for ever.
+   */
   function renew({ value, row }) {
     if (renewing.has(row.hash)) return;
     const work = (async () => {
-      const { refresh, idToken } = unseal(value, row.sealed);
+      const box = unseal(value, row.sealed);
       const { provider } = byIssuer(row.issuer);
-      if (!refresh) return void people.renewed(row.hash, { checked: now() });
+      if (!box.refresh) return void people.renewed(row.hash, { checked: now() });
+      const keep = (checked, more) => people.renewed(row.hash, { checked, sealed: seal(value, Object.assign(box, more)) });
       try {
-        const got = await provider.renew({ refresh, subject: row.subject });
-        // First of all the new token is kept: the old one may not be good a second time.
-        people.renewed(row.hash, { checked: now(), sealed: seal(value, { idToken: got.idToken || idToken, refresh: got.refresh }) });
+        const got = await provider.renew({ refresh: box.refresh, subject: row.subject, kept: (refresh) => keep(row.checked, { refresh }) });
         if (rule.who === 'claim') {
-          let says = got.says && Object.hasOwn(got.says, rule.claim) ? got.says : await provider.about({ access: got.access, subject: row.subject });
-          says ||= null;
-          if (says && !hasClaim(says, rule)) await endSession(row.hash);
+          const says = got.says && Object.hasOwn(got.says, rule.claim) ? got.says : await provider.about({ access: got.access, subject: row.subject });
+          if (!hasClaim(says, rule)) return void await endSession(row.hash);
         }
+        keep(now(), { idToken: got.idToken || box.idToken, unsure: null });
       } catch (err) {
         if (err instanceof SignInError && err.refused && (err.error === 'invalid_grant' || !err.error)) return void await endSession(row.hash);
         log(`a session could not be renewed: ${err?.message || err}`);
-        people.renewed(row.hash, { checked: now() - RENEW_MS + MINUTE });
+        // `unsure` is when the first of the questions in a row went without an answer.
+        const unsure = rule.who === 'claim' ? box.unsure ?? now() : null;
+        if (unsure !== null && now() - unsure > UNSURE_MS) return void await endSession(row.hash);
+        keep(now() - RENEW_MS + MINUTE, { unsure });
       }
     })().catch((err) => log(`a renewal: ${err?.stack || err}`)).finally(() => renewing.delete(row.hash));
     renewing.set(row.hash, work);
@@ -250,7 +257,16 @@ export async function openIdSignIn({
       if (!code) return show(res, 400, { title: 'Start again', message: STALE, links: [again] });
       got = await provider.finish({ code, redirect: `${origin}/auth/callback`, verifier: mine.verifier, nonce: mine.nonce });
       says = got.says;
-      if (nameFrom(says) === 'Somebody' || (rule.who === 'claim' && !Object.hasOwn(says, rule.claim))) says = { ...await provider.about({ access: got.access, subject: says.sub }), ...says };
+      const needed = rule.who === 'claim' && !Object.hasOwn(says, rule.claim);
+      if (needed || nameFrom(says) === 'Somebody') {
+        const more = await provider.about({ access: got.access, subject: says.sub }).catch((err) => {
+          // Only a name is missing: nobody is kept out for that.
+          if (needed || err.refused) throw err;
+          log(`sign-in with ${provider.issuer}: ${err?.message || err}`);
+          return {};
+        });
+        says = { ...more, ...says };
+      }
     } catch (err) {
       log(`sign-in with ${provider.issuer}: ${err?.message || err}`);
       const refused = err instanceof SignInError && err.refused;

@@ -443,7 +443,10 @@ http.createServer(async (req, res) => {
 - **A session** ends twelve hours after it was last used and seven days after the
   sign-in, unless configured otherwise. Where the provider gives a refresh token,
   the server renews with it every quarter of an hour of use. A provider that says no
-  ends the session; one that does not answer does not.
+  ends the session. One that does not answer, or answers with an error, does not: it
+  is asked again after a minute. Where people come in by a claim, that goes on for
+  four hours at most. A session whose claim could not be confirmed for so long ends,
+  so that nobody who lost the claim stays in behind errors.
 - **Signing out** ends the session here, then `onEnd` is called if it was the
   person's last, then the browser is sent to the provider's own sign-out. A
   provider that calls `/auth/logout-frame` when a person signs out there ends the
