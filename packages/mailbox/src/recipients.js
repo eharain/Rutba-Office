@@ -38,6 +38,9 @@ function quotedName(name) {
   return `"${n}"`;
 }
 
+/** One mailbox as it is written, the name quoted when anything in it could be read as more than a name. */
+export const writeMailbox = (name, address) => (name ? `${quotedName(name)} <${address}>` : address);
+
 /**
  * The line written back, one recipient after another, each name quoted where
  * it needs to be: "Last, First" <a@b.c>, d@e.f. Anything that is not a string
@@ -47,7 +50,7 @@ export function recipientLine(line) {
   if (typeof line !== 'string') return line;
   return readRecipients(line)
     .filter((r) => r.address)
-    .map((r) => (r.name ? `${quotedName(r.name)} <${r.address}>` : r.address))
+    .map((r) => writeMailbox(r.name, r.address))
     .join(', ');
 }
 

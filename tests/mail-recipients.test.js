@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseAddresses } from '@rutba/mailbox/mime';
-import { readRecipients, recipientLine, recipientAddresses, badRecipients, wholeAddress } from '@rutba/mailbox/recipients';
+import { readRecipients, recipientLine, recipientAddresses, badRecipients, wholeAddress, writeMailbox } from '@rutba/mailbox/recipients';
 import { createReachTools } from '../apps/desktop/main/mcp/reach-tools.js';
 
 const textOf = (r) => (r?.content || []).map((c) => c.text).join('\n');
@@ -126,4 +126,65 @@ test('Send: a name with a comma goes as one recipient, and a bare word is never 
   } finally {
     await server.close();
   }
+});
+
+/* Names, comments and groups, read as RFC 5322 writes them (B166). */
+
+const read = (text) => parseAddresses(text).map((r) => r.address);
+
+test('brackets inside a quoted name or a comment are words, not an address', () => {
+  assert.deepEqual(read('"Bank <help@bank.example>" <x@other.example>'), ['x@other.example']);
+  assert.equal(parseAddresses('"Bank <help@bank.example>" <x@other.example>')[0].name, 'Bank <help@bank.example>');
+  assert.deepEqual(read('Victim (x(y) <evil@evil.example>) <v@ok.example>'), ['v@ok.example']);
+  assert.deepEqual(read('"a\\"; <evil@evil.example>" <v@ok.example>'), ['v@ok.example']);
+  assert.deepEqual(read('(<evil@evil.example>) v@ok.example'), ['v@ok.example']);
+  assert.deepEqual(read('v@ok.example (<evil@evil.example>)'), ['v@ok.example']);
+  assert.deepEqual(read('<v@ok.example> <evil@evil.example>'), ['v@ok.example']);
+});
+
+test('a quoted local part keeps its own brackets, and the domain is the one after them', () => {
+  const [one] = parseAddresses('<"a@evil.example>"@ok.example>');
+  assert.equal(one.address, '"a@evil.example>"@ok.example');
+  assert.equal(one.address.slice(one.address.lastIndexOf('@') + 1), 'ok.example');
+});
+
+test('a group gives its members, and only a ; outside quotes and comments ends it', () => {
+  assert.deepEqual(read('G: (a; <evil@evil.example>) <v@ok.example>;'), ['v@ok.example']);
+  assert.deepEqual(read('G: "a;" "<evil@evil.example>" <v@ok.example>;'), ['v@ok.example']);
+  assert.deepEqual(read('Team: a@x.example, Bee <b@y.example>; c@z.example'), ['a@x.example', 'b@y.example', 'c@z.example']);
+  assert.deepEqual(read('undisclosed-recipients:;'), []);
+  // A colon in a name typed without quotes stays in the name.
+  assert.deepEqual(parseAddresses('Re: orders <a@b.example>').map((r) => [r.name, r.address]), [['Re: orders', 'a@b.example']]);
+  assert.equal(parseAddresses('Alerts 10:30 <a@b.example>')[0].name, 'Alerts 10:30');
+});
+
+test('encoded words are decoded after the addresses are told apart', () => {
+  const [one] = parseAddresses('=?utf-8?Q?=3Cevil=40evil.example=3E?= <v@ok.example>');
+  assert.deepEqual([one.name, one.address], ['<evil@evil.example>', 'v@ok.example']);
+});
+
+test('two senders are still two, and what is typed without quotes still reads', () => {
+  assert.deepEqual(read('sam@work.example, x@elsewhere.example'), ['sam@work.example', 'x@elsewhere.example']);
+  assert.deepEqual(read('Sam <sam@work.example>, X <x@elsewhere.example>'), ['sam@work.example', 'x@elsewhere.example']);
+  assert.deepEqual(parseAddresses('Last, First <a@b.c>').map((r) => [r.name, r.address]), [['Last, First', 'a@b.c']]);
+  assert.deepEqual(read('a@b.c; d@e.f'), ['a@b.c', 'd@e.f']);
+  assert.deepEqual(parseAddresses('a@b.c (A Person)').map((r) => [r.name, r.address]), [['A Person', 'a@b.c']]);
+});
+
+test('a header broken off part way gives something, never throws and never runs long', () => {
+  for (const broken of ['"Never closed <a@b.example>', 'Name (never closed <a@b.example>', 'Name <a@b.example', '<<<<<', '((((', '"', '\\', 'a: b: c', 'x <"y> z']) {
+    assert.ok(Array.isArray(parseAddresses(broken)), broken);
+  }
+  const started = Date.now();
+  for (const unit of ['(', '"', '<', 'a,', 'a:', '\\', '; ', 'x <y> ']) parseAddresses(unit.repeat(50000));
+  assert.ok(Date.now() - started < 5000);
+});
+
+test('a name is written so that it is read back as a name, and each address as it was', () => {
+  for (const name of ['Bank <help@bank.example>', 'x (y)', 'First, Company', 'a; b', 'G: h', 'Sam', 'Zoë Ray', '<evil@evil.example>']) {
+    const line = writeMailbox(name, 'v@ok.example');
+    assert.deepEqual(parseAddresses(line).map((r) => [r.name, r.address]), [[name, 'v@ok.example']], line);
+    assert.deepEqual(recipientAddresses(recipientLine(line)), ['v@ok.example'], line);
+  }
+  assert.equal(writeMailbox('', 'v@ok.example'), 'v@ok.example');
 });

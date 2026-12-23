@@ -224,78 +224,156 @@ export function parseParameters(value) {
 }
 
 /**
- * `"A Person" <a@b.c>, other@d.e` → addresses.
+ * Read an address list: `"Name" <a@b.c>, c@d.e, team: f@g.h;`.
  *
- * A name with a comma in it, typed without quotes (`Last, First <a@b.c>`),
- * is one recipient: the comma is part of the name when no address comes
- * before it, which is how RFC 5322 reads a display name. Split there, the
- * bare word went out as a recipient of its own and a server gave it the
- * sender's own domain (B87). A semicolon still always separates.
+ * One pass that knows what RFC 5322 does: quoted strings and comments (nested,
+ * with escapes) hold anything, so only a `<` outside them opens an address,
+ * only a `>` outside a quoted local part closes it, and only a `,` or `;`
+ * outside them separates. A domain literal `[…]` holds anything too, and a
+ * group `name: a, b;` gives its members. Encoded words are decoded after the
+ * split, never before.
+ *
+ * Also forgiven, since people type it: a name with a comma in it and no quotes
+ * ("Last, First <a@b.c>") is one recipient (B87). A semicolon always
+ * separates.
+ *
+ * A quote, comment or literal never closed leaves no way to say where the
+ * address is: the angle address is taken only when the text ends in the one
+ * `<…>` it has; otherwise all of it stays as the address, which nothing
+ * accepts as one.
  */
 export function parseAddresses(value) {
   if (!value) return [];
+  const text = String(value);
   const out = [];
-  let depth = 0;
-  let quote = false;
-  let current = '';
-  const pieces = [];
-  const cut = (sep) => {
-    pieces.push({ raw: current.trim(), sep });
-    current = '';
-  };
-  const bare = (raw) => raw && !/[@<>()]/.test(raw);
-  const named = (raw) => /^[^<]*[^\s<][^<]*<[^>]*>/.test(raw);
-  const flush = (raw) => {
-    if (!raw) return;
-    const angle = /<([^>]*)>/.exec(raw);
-    let address = angle ? angle[1].trim() : raw;
-    let name = angle ? raw.slice(0, angle.index).trim() : '';
-    if (!angle) {
-      // `a@b.c (A Person)` is the other legal shape.
-      const paren = /\(([^)]*)\)/.exec(raw);
-      if (paren) {
-        name = paren[1].trim();
-        address = raw.replace(/\([^)]*\)/, '').trim();
-      }
-    }
-    name = decodeWords(name).replace(/^"(.*)"$/s, '$1').trim();
-    address = address.replace(/^mailto:/i, '').trim();
-    if (!address && !name) return;
-    out.push({ name: name || null, address, display: name ? `${name} <${address}>` : address });
-  };
-  for (const ch of String(value)) {
-    if (ch === '"') quote = !quote;
-    if (!quote) {
-      if (ch === '<' || ch === '(') depth++;
-      else if (ch === '>' || ch === ')') depth--;
-      else if ((ch === ',' || ch === ';') && depth <= 0) {
-        cut(ch);
-        continue;
-      }
-    }
-    current += ch;
-  }
-  cut(null);
-  // Bare words each followed by a comma wait for what comes next: a named
-  // <address> takes them into its name; anything else leaves them as they are.
   let held = [];
-  for (const piece of pieces) {
-    if (held.length && named(piece.raw)) {
-      flush(`${held.join(', ')}, ${piece.raw}`);
+  let group = null; // { name, first } while between `name:` and its `;`
+  let raw; let phrase; let comments; let angle; let inAngle; let before; let broken;
+
+  const start = () => { raw = ''; phrase = []; comments = []; angle = null; inAngle = false; before = null; broken = false; };
+
+  const add = (name, address) => {
+    const said = decodeWords(name).replace(/^"(.*)"$/s, '$1').trim();
+    const to = address.replace(/^mailto:/i, '').trim();
+    if (!to && !said) return;
+    out.push({ name: said || null, address: to, display: said ? `${said} <${to}>` : to });
+  };
+
+  /** The words of a name: quotes and escapes taken off, a comment kept unless it looks like an address. */
+  const nameOf = (parts) => parts.map((p) => {
+    if (p.quoted !== undefined) return p.quoted;
+    if (p.comment !== undefined) return /[@<>]/.test(p.comment) ? '' : `(${p.comment})`;
+    return p.text;
+  }).join('').trim();
+
+  const plain = (piece) => add('', piece);
+
+  const flushHeld = () => { for (const word of held) plain(word); held = []; };
+
+  const end = (sep) => {
+    const whole = raw.trim();
+    if (broken || inAngle) {
+      flushHeld();
+      const last = /^([^<]*)<([^<>\s"()]+@[^<>\s"()]+)>$/.exec(whole);
+      if (last) add(last[1], last[2]);
+      else if (whole) out.push({ name: null, address: whole, display: whole });
+    } else if (angle !== null) {
+      const words = nameOf(before);
+      if (held.length && words) add(`${held.join(', ')}, ${words}`, routeless(angle));
+      else { flushHeld(); add(words, routeless(angle)); }
       held = [];
-      continue;
+    } else if (whole && sep === ',' && !/[@<>()]/.test(whole)) {
+      held.push(nameOf(phrase));
+    } else {
+      flushHeld();
+      // `a@b.c (A Person)` is the other legal shape.
+      add(comments[0]?.trim() || '', phrase.map((p) => (p.comment !== undefined ? '' : p.raw ?? p.text)).join('').trim());
     }
-    if (bare(piece.raw) && piece.sep === ',') {
-      held.push(piece.raw);
-      continue;
+    start();
+  };
+
+  /** Where the quoted string or domain literal opening at `i` closes, or -1. */
+  const closing = (i, mark) => {
+    for (let j = i + 1; j < text.length; j++) {
+      if (text[j] === '\\') j++;
+      else if (text[j] === mark) return j;
     }
-    for (const word of held) flush(word);
-    held = [];
-    flush(piece.raw);
+    return -1;
+  };
+
+  /** The comment opening at `i`: where it closes (or -1) and the words in it. */
+  const comment = (i) => {
+    let depth = 0;
+    let words = '';
+    for (let j = i; j < text.length; j++) {
+      const c = text[j];
+      if (c === '\\') { words += text[++j] ?? ''; continue; }
+      if (c === '(') { if (depth++ === 0) continue; } else if (c === ')' && --depth === 0) return { to: j, words };
+      words += c;
+    }
+    return { to: -1, words };
+  };
+
+  /** Text of the piece being read: part of the address inside `<>`, else of the name. */
+  const push = (part) => {
+    if (inAngle) { if (part.comment === undefined) angle += part.raw ?? part.text; return; }
+    if (angle !== null) return; // after the address, nothing counts
+    const last = phrase[phrase.length - 1];
+    if (part.text !== undefined && last?.text !== undefined) last.text += part.text;
+    else phrase.push(part);
+  };
+
+  start();
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === '[') {
+      const to = closing(i, c === '"' ? '"' : ']');
+      const span = text.slice(i, to < 0 ? text.length : to + 1);
+      raw += span;
+      if (to < 0) { broken = true; break; }
+      push(c === '"' ? { raw: span, quoted: span.slice(1, -1).replace(/\\(.)/gs, '$1') } : { text: span });
+      i = to;
+    } else if (c === '(') {
+      const { to, words } = comment(i);
+      raw += text.slice(i, to < 0 ? text.length : to + 1);
+      if (to < 0) { broken = true; break; }
+      if (angle === null) comments.push(words);
+      push({ comment: words });
+      i = to;
+    } else if (inAngle) {
+      raw += c;
+      if (c === '>') inAngle = false;
+      else angle += c;
+    } else if (c === ',' || c === ';') {
+      end(c);
+      if (c === ';') group = null;
+    } else if (c === ':' && !group && angle === null && raw.trim() && !raw.includes('@')) {
+      flushHeld();
+      group = { name: nameOf(phrase), gap: /\s/.test(text[i + 1] || '') ? ' ' : '', first: out.length };
+      start();
+    } else {
+      raw += c;
+      if (c === '<' && angle === null) { before = phrase.slice(); angle = ''; inAngle = true; }
+      else push({ text: c });
+    }
   }
-  for (const word of held) flush(word);
+  const unclosedEmpty = group && out.length === group.first && !raw.trim() && !held.length;
+  end(null);
+  flushHeld();
+  // A group ends in `;`. Without one, the "group" was a colon in a name.
+  if (group) {
+    const first = out[group.first];
+    if (unclosedEmpty) out.push({ name: null, address: `${group.name}:`, display: `${group.name}:` });
+    else if (first?.name && first.display !== first.address) {
+      first.name = `${decodeWords(group.name)}:${group.gap}${first.name}`;
+      first.display = `${first.name} <${first.address}>`;
+    }
+  }
   return out;
 }
+
+/** An address without the old route some mail wrote in front of it (`<@a,@b:c@d>`). */
+const routeless = (address) => address.trim().replace(/^@[^:]*:/, '');
 
 function decodeBody(bytes, encoding) {
   const enc = (encoding || '7bit').toLowerCase().trim();

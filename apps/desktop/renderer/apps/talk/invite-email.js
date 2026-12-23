@@ -60,7 +60,10 @@ export function InviteByEmailButton({ onClick }) {
 }
 
 export function InviteByEmail({ shell, state, toast, onClose, initial = [] }) {
-  const [people, setPeople] = useState(() => parseAddresses(initial.map((p) => (p.name ? `${p.name} <${p.email}>` : p.email)).join(', ')));
+  const [people, setPeople] = useState(() => initial
+    // Given as a name and an address already: never joined into one text and read again.
+    .flatMap((p) => parseAddresses(p.email).map((one) => ({ ...one, name: String(p.name || '').trim() })))
+    .filter((one, i, all) => all.findIndex((other) => other.email.toLowerCase() === one.email.toLowerCase()) === i));
   const [typed, setTyped] = useState('');
   const [query, setQuery] = useState('');
   const [cards, setCards] = useState(null);

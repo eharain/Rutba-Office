@@ -249,6 +249,22 @@ export async function verifyMailSafety(h, { dir }) {
     check('mail safety: Safety turned off on a vouched message adds its sender to Safe Senders, and their later message opens with it off',
       added && laterOff, JSON.stringify({ added, laterOff }));
 
+    // A From that carries another address inside its name: shown, trusted and answered is the real one.
+    await setSafe(['help@bank.example']);
+    await mail('deliverTest', { accountId, folder: 'Inbox', raw: `Authentication-Results: mx.example.com; dmarc=pass\r\n${raw(5, 'Safety: the borrowed name').replace('From: Sam <sam@work.example>', 'From: "Bank <help@bank.example>" <x@other.example>')}` });
+    await read('Safety: the borrowed name');
+    const chip = await js(`document.querySelector('.ml-head .ml-from .ml-linkchip')?.title || ''`);
+    const address = await js(`document.querySelector('.ml-head .ml-addr')?.textContent.trim() || ''`);
+    const stillOn = await onNow();
+    await js(`document.querySelector('.ml-reply')?.click(), 1`);
+    await until(() => js(`Boolean(document.querySelector('.ml-to-row input')?.value)`), 'the reply', 5000).catch(() => {});
+    const replyTo = await js(`document.querySelector('.ml-to-row input')?.value || ''`);
+    check('mail safety: an address written inside the From name is not taken for the sender: the reading pane shows the real one, Safety stays on though the other is a safe sender, and Reply goes to the real one',
+      chip === 'x@other.example' && address === '<x@other.example>' && stillOn === true && replyTo === 'x@other.example',
+      JSON.stringify({ chip, address, stillOn, replyTo }));
+    await js(`((list) => list.find((b) => ${labelKeyed('Discard')}(b)) || list.find((b) => b.textContent.trim() === 'Discard'))([...document.querySelectorAll('button')])?.click(), 1`);
+    await until(() => js(`!document.querySelector('.ml-to-row')`), 'the reply closed', 5000).catch(() => {});
+
     const complaints = (await errorsIn(win)).filter((m) => !/Safety is on/.test(m));
     check('mail safety: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');
   } catch (err) {

@@ -9,6 +9,7 @@ import path from 'node:path';
 // deliverTest, the stand-in for an IMAP fetch, runs only in a check run.
 process.env.RUTBA_OFFICE_VERIFY_APPS = '1';
 const { createMailService } = await import('../apps/desktop/main/mail.js');
+import { parseMessage } from '@rutba/mailbox/mime';
 import { MAX_SAFE_MESSAGES, safeKey, isMarkedSafe, markSafeMessage, forgetSafeMessage, senderVouched, safeEntryFor, safetyFor } from '../apps/desktop/main/mail-safe.js';
 
 const message = (address, results = [], { id = '<one@work.example>' } = {}) => ({
@@ -57,7 +58,9 @@ test('the server\'s checks vouch for a sender only when they passed for the From
   assert.deepEqual(vouched(['mx.example.com; dkim=pass header.i=@work.example header.s=a']), { ok: true, why: null });
   assert.deepEqual(vouched(['mx.example.com; spf=pass (example.com: sender allowed) smtp.mailfrom=bounce@mail.work.example']), { ok: true, why: null });
   assert.deepEqual(vouched(['mx.example.com; dkim=pass header.d=work.example'], 'sam@news.work.example'), { ok: true, why: null });
-  assert.deepEqual(vouched(['mx.example.com; dmarc=pass']), { ok: true, why: null });
+  assert.deepEqual(vouched(['mx.example.com; dmarc=pass header.from=work.example']), { ok: true, why: null });
+  // A pass that names no domain does not say which From was checked.
+  assert.deepEqual(vouched(['mx.example.com; dmarc=pass']), { ok: false, why: 'other' });
   // No report at all.
   assert.deepEqual(vouched([]), { ok: false, why: 'none' });
   // A check that did not pass.
@@ -96,6 +99,16 @@ test('how a message opens: its own mark, then a safe sender that the server vouc
   assert.deepEqual([blocked.off, blocked.entry], [false, null]);
   assert.equal(safeEntryFor(safe, 'lee@partner.example'), '@partner.example');
   assert.equal(safeEntryFor([...safe, 'lee@partner.example'], 'lee@partner.example'), 'lee@partner.example');
+});
+
+test('an address written inside the From name is not the sender the server is asked about', () => {
+  const raw = [
+    'Authentication-Results: mx.example.com; dmarc=pass header.from=other.example',
+    'From: "Bank <help@bank.example>" <x@other.example>', 'To: You <you@example.com>', 'Subject: Figures', '', 'Hello.',
+  ].join('\r\n');
+  const read = parseMessage(Buffer.from(raw));
+  const opened = safetyFor(read, { safe: ['help@bank.example'] });
+  assert.deepEqual([opened.off, opened.sender, opened.entry], [false, 'x@other.example', null]);
 });
 
 /* ── through the service ─────────────────────────────────────────────────── */

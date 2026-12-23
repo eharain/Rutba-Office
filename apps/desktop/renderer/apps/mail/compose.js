@@ -18,6 +18,7 @@ import { textToHtml, htmlToText, LinkRow, selectionIn } from './richtext.js';
 import { swapSignature, signatureBlockHtml, signatureTextToHtml, SIGNATURE_ATTR } from '@rutba/mailbox/signature';
 import { pathOf } from '@rutba/office-shell/client';
 import { scheduleChoices, parseCustomSchedule } from '@rutba/mailbox/schedule';
+import { writeMailbox } from '@rutba/mailbox/recipients';
 import { SecurityRow } from './smime.js';
 import { avatarFor } from './parts.js';
 import { opensAsMessage } from './compose-place.js';
@@ -65,9 +66,8 @@ function AddressInput({ value, onChange, shell, placeholder, autoFocus }) {
   };
   const pick = (hit) => {
     const { head } = tokenOf(value);
-    // A name with a comma or a semicolon in it goes in quotes, so it stays one recipient.
-    const name = /[,;]/.test(hit.name || '') ? `"${String(hit.name).replace(/"/g, '')}"` : hit.name;
-    const piece = hit.name && hit.name !== hit.email ? `${name} <${hit.email}>` : hit.email;
+    // The name is quoted as it needs: it stays one recipient, and is never read as the address.
+    const piece = writeMailbox(hit.name !== hit.email ? hit.name : '', hit.email);
     onChange([...head, piece].join(', ') + ', ');
     setHits([]);
     setOpen(false);

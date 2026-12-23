@@ -40,7 +40,7 @@ import { RulesDialog } from './mail/rules.js';
 import { PromptDialog } from '@rutba/office-ui/proofing';
 import { attachmentExtension } from '@rutba/mailbox/mime';
 import { withSignature, withSignatureHtml, signatureTextToHtml } from '@rutba/mailbox/signature';
-import { recipientAddresses, badRecipients } from '@rutba/mailbox/recipients';
+import { recipientAddresses, badRecipients, writeMailbox } from '@rutba/mailbox/recipients';
 import { quoteMessage, replyRecipients, replyChain, replySubject } from '@rutba/mailbox/reply';
 import { loadIdentity, viewIdentity, isFiltered, createShown, keepShown } from './mail/keep-shown.js';
 import { textToHtml } from './mail/richtext.js';
@@ -1543,7 +1543,7 @@ function MailWindow({ app, shell, opened = null }) {
   leaveFormRef.current = leaveForm;
 
   const draftForm = useCallback(async (where, m) => {
-    const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => (typeof x === 'string' ? x : x?.name ? `${x.name} <${x.address}>` : x?.address || '')).filter(Boolean).join(', ');
+    const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => (typeof x === 'string' ? x : x?.name ? writeMailbox(x.name, x.address) : x?.address || '')).filter(Boolean).join(', ');
     const attachments = [];
     let html = m.html || null;
     for (const [index, a] of (m.attachments || []).entries()) {

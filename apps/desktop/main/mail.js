@@ -16,7 +16,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { MailStore, messageKey } from '@rutba/mailbox/store';
 import { parseMessage, attachmentFileName } from '@rutba/mailbox/mime';
-import { recipientLine, recipientAddresses, badRecipients } from '@rutba/mailbox/recipients';
+import { recipientLine, recipientAddresses, badRecipients, writeMailbox } from '@rutba/mailbox/recipients';
 import { replyDraft } from '@rutba/mailbox/reply';
 import { scan, read as readArchive, identify } from '@rutba/mailbox/import';
 import { writeMbox } from '@rutba/mailbox/mbox';
@@ -348,8 +348,11 @@ function withHeaders(m) {
   const clean = (v) => String(v).replace(/[\r\n]+/g, ' ');
   const word = (v) => (/[^\x20-\x7e]/.test(v) ? `=?UTF-8?B?${Buffer.from(v, 'utf8').toString('base64')}?=` : v);
   const who = (list) => (list || []).map((a) => {
-    const name = a.name ? `${word(clean(a.name))} ` : '';
-    return a.address ? `${name}<${clean(a.address)}>` : word(clean(a.display || ''));
+    if (!a.address) return word(clean(a.display || ''));
+    const name = a.name ? clean(a.name) : '';
+    // Outside ASCII the name is one encoded word; inside it, quoted as it needs.
+    if (word(name) !== name) return `${word(name)} <${clean(a.address)}>`;
+    return name ? writeMailbox(name, clean(a.address)) : `<${clean(a.address)}>`;
   }).filter(Boolean).join(', ');
   const headers = [
     ['From', who(m.from)], ['To', who(m.to)], ['Cc', who(m.cc)], ['Subject', m.subject ? word(clean(m.subject)) : ''],

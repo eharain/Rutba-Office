@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { protect, certificate, describe, pem, pemBlocks, forEncrypting, entityFromAttachment, systemAnchors, chainOf, headEnd } from '@rutba/mailbox/smime';
 import { createSmimeHost } from '@rutba/mailbox/smime-host';
+import { writeMailbox } from '@rutba/mailbox/recipients';
 
 const IDENTITIES = 'mail.smime.identities';
 const CERTIFICATES = 'mail.smime.certificates';
@@ -298,7 +299,7 @@ export function createSmimeDesk({ stores, checkRun = false, host = null }) {
     const p7m = (message?.attachments || []).find((a) => /^smime\.p7m$/i.test(a.filename || '') && a.bytes);
     const entity = p7m ? entityFromAttachment(p7m) : null;
     if (!entity) return null;
-    const who = (list) => (list || []).map((p) => (p.name ? `"${p.name}" <${p.address}>` : p.address)).join(', ');
+    const who = (list) => (list || []).map((p) => writeMailbox(p.name, p.address)).join(', ');
     const from = Array.isArray(message.from) ? message.from[0] : message.from;
     const head = [from ? `From: ${who([from])}` : null, message.to?.length ? `To: ${who(message.to)}` : null, `Subject: ${message.subject || ''}`, message.date ? `Date: ${new Date(message.date).toUTCString()}` : null].filter(Boolean).join('\r\n');
     return Buffer.concat([Buffer.from(`${head}\r\n`, 'utf8'), entity]);

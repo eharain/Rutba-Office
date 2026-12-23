@@ -333,7 +333,8 @@ export function senderVouched(message) {
     };
     if (method === 'dmarc') {
       const header = property('header.from');
-      if (!header || header === from) return { ok: true, why: null };
+      // Unnamed, it says nothing of which From was checked: a second From, or one read two ways.
+      if (header === from) return { ok: true, why: null };
       continue;
     }
     const checked = method === 'dkim' ? [property('header.d'), property('header.i')] : [property('smtp.mailfrom')];

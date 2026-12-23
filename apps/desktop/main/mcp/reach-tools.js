@@ -30,12 +30,13 @@
 
 import path from 'node:path';
 import { readCalendar, dateTimeAt } from '@rutba/calendar';
+import { writeMailbox } from '@rutba/mailbox/recipients';
 import { STEPS, STEP_WORDS, LOCAL_BOOK, DATABASES_KEY, FOLDERS_KEY, RECORDER_KEY, stepOf, allows, refuse, folderEntries, databaseSetting } from './reach.js';
 
 const MAX_CHARS = 60000;
 const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
 const trimTo = (s, max) => (s.length > max ? `${s.slice(0, max)}\n\n[… cut at ${max} characters of ${s.length}]` : s);
-const addressList = (list) => (Array.isArray(list) ? list : list ? [list] : []).map((a) => (a?.name ? `${a.name} <${a.address}>` : a?.address || String(a || ''))).filter(Boolean).join(', ');
+const addressList = (list) => (Array.isArray(list) ? list : list ? [list] : []).map((a) => (a?.name ? writeMailbox(a.name, a.address) : a?.address || String(a || ''))).filter(Boolean).join(', ');
 const words = (v) => String(v ?? '').trim();
 const same = (a, b) => words(a).toLowerCase() === words(b).toLowerCase();
 /** What a person is asked about is shown whole, or it is not asked. */
