@@ -93,6 +93,8 @@
 //                 ones to run at the end"). The gate passes only if every
 //                 check that failed is seen passing here, by its name; one
 //                 that fails again closes it. The record names each one.
+//                 An app whose lane hung or crashed runs again whole and takes
+//                 that run's count: no app passes on a count of 0.
 //   smoke         every window paints without logging anything.
 //   then          the app packs added and removed; the rich fixtures saved,
 //                 edited and saved as Strict, opened in Word, Excel and
@@ -1014,6 +1016,41 @@ export function rerunCleared(ids, first, again) {
   return out;
 }
 
+/**
+ * What one window lane's process came to: { ok, sum, parts }. `file` is its
+ * parts file, null when it wrote none or was ended as hung. A lane that
+ * counted nothing is a pass only where the gate asked for parts that may be
+ * none of its own (`mayBeEmpty`), and then only if it wrote that down.
+ */
+export function laneVerdict({ code, file, mayBeEmpty = false }) {
+  const parts = file?.apps || null;
+  const sum = parts ? Object.values(parts).reduce((t, p) => ({ passed: t.passed + p.passed, of: t.of + p.of, failed: [...t.failed, ...p.failed] }), { passed: 0, of: 0, failed: [] }) : null;
+  return { ok: code === 0 && Boolean(sum) && sum.failed.length === 0 && (mayBeEmpty || sum.of > 0), sum, parts };
+}
+
+/** Whether an app's kept record is a pass that counted something: one that says it passed with no check counted is run again (B125). */
+export const appPassed = (v) => Boolean(v?.ok) && v.of > 0;
+
+/**
+ * An app's record once its run again cleared it. An app run again whole
+ * (`<app>#*`: its lane hung, or crashed, or a check outside its parts failed)
+ * takes that run's counts, since they are what its pass rests on: a lane that
+ * hung had counted nothing, and the 2.29.0 gate then read "ok 0/0" for it
+ * (B125). An app of which some parts ran again keeps the first run's counts.
+ * With nothing counted in either it is not a pass.
+ */
+export function clearedApp(app, v, again, ids, seen = []) {
+  const out = { ...v, reran: v.failed, failed: [] };
+  const now = again?.[app];
+  if (ids.includes(`${app}#*`)) {
+    Object.assign(out, { passed: now?.passed || 0, of: now?.of || 0, passedNames: now?.passedNames || [], realFailed: [], failedParts: [], parts: now?.parts || {} });
+    // A lane that hung never said which of the app's parts it left to the machine lane; the run again does.
+    out.toMachine = [...new Set([...(v.toMachine || []), ...leftToMachine(seen)])];
+  }
+  out.ok = out.of > 0;
+  return out;
+}
+
 /** What the run again found, in a line. */
 export function againSaid(r) {
   if (r.ok) return 'each passed alone';
@@ -1325,10 +1362,8 @@ async function main() {
     // A lane ended as hung is read as one that crashed, whatever parts file it left: its app runs again whole, and the checks
     // it said failed before the hang keep their names (review of 11 Nov: a parts file written, then a window that never quit, failed unnamed).
     const file = out.hung ? null : readJson(partsFile);
-    const parts = file?.apps || null;
-    const sum = parts ? Object.values(parts).reduce((t, p) => ({ passed: t.passed + p.passed, of: t.of + p.of, failed: [...t.failed, ...p.failed] }), { passed: 0, of: 0, failed: [] }) : null;
     // A chunk that ran no check tested nothing: it is not a pass.
-    const ok = out.code === 0 && Boolean(sum) && sum.failed.length === 0 && (mayBeEmpty || sum.of > 0);
+    const { ok, sum, parts } = laneVerdict({ code: out.code, file, mayBeEmpty });
     say(`  [${label}] ${ok ? 'ok  ' : 'FAIL'} ${sum ? `${sum.passed}/${sum.of}` : 'ended without its count'} in ${seconds.toFixed(0)} s${ok ? '' : ` (${path.relative(ROOT, log)})`}`);
     if (sum && !ok) for (const f of sum.failed.slice(0, 8)) say(`         FAIL ${f}`);
     return { ok, seconds, sum: sum || { passed: 0, of: 0, failed: ['the run ended before it counted', ...(out.hung?.failed || [])] }, parts, seen: file?.seen || [], hung: out.hung || null };
@@ -1547,7 +1582,7 @@ async function main() {
     if (want('test')) await runLocalTests();
     if (want('verify:edit') && !failed) await pass('verify:edit', 'typing reaches the document', 'node', [path.join('apps', 'desktop', 'build', 'verify-edit-run.js')]);
     if (want('verify:apps') && !failed) {
-      const left = wanted.filter((a) => !(resume && state.apps[a]?.ok));
+      const left = wanted.filter((a) => !(resume && appPassed(state.apps[a])));
       const r = await windowRun('serial', left.length < VERIFY_APPS.length ? { RUTBA_VERIFY_APPS: left.join(',') } : {});
       for (const [a, p] of Object.entries(r.parts || {})) state.apps[a] = { ok: p.failed.length === 0, passed: p.passed, of: p.of, failed: p.failed, seconds: p.seconds };
       state.machine = { ok: true, passed: 0, of: 0, failed: [], serial: true, scope: [] };
@@ -1559,7 +1594,7 @@ async function main() {
     // 3. Side by side: the engine tests, the editing checks and a check
     // process a chunk, each with a clipboard and shortcuts of its own.
     // Chunks by the seconds measured before (tools/gate-plan.js): a long app in pieces of its parts; a run of named parts is not cut.
-    const left = wanted.filter((a) => !(resume && state.apps[a]?.ok));
+    const left = wanted.filter((a) => !(resume && appPassed(state.apps[a])));
     let current = null;
     try { current = sourceIds(fs.readFileSync(path.join(ROOT, 'apps', 'desktop', 'main', 'verify-apps.js'), 'utf8')); } catch { /* no piece is named, every app runs whole */ }
     const plan = partIds.length ? left.map((a) => ({ label: a, app: a, ids: null, skip: null, seconds: timing[a] ?? null })) : planChunks(left, { timing, seconds: measured, jobs, current: current || new Set() });
@@ -1634,7 +1669,11 @@ async function main() {
           // A machine lane that wrote no parts file crashed: that is said as itself, not as every machine part unrun.
           const unrun = r.parts ? machinePartsUnrun(wanted.flatMap((a) => state.apps[a]?.toMachine || []), r.seen) : [];
           if (!r.parts) say('  the machine lane ended without writing its parts file: its window process crashed or was stopped');
-          if (unrun.length) gateFault(`parts marked for the machine lane that no lane ran (a part inside a section is never reached there): ${unrun.join(', ')}`);
+          if (unrun.length) {
+            gateFault(`parts marked for the machine lane that no lane ran (a part inside a section is never reached there): ${unrun.join(', ')}`);
+            // Not a pass for --resume to keep either.
+            Object.assign(state.machine, { ok: false, unrun });
+          }
         } else state.machine = { ok: false, passed: 0, of: 0, failed: [], scope: [], notMeasured: true };
         save();
       }
@@ -1686,14 +1725,19 @@ async function main() {
         if (verdict.missing.length) gateFault(`the run again found none of these parts: ${verdict.missing.join(', ')}`);
         if (!cleared) continue;
         if (laneName === 'machine') {
-          state.machine = { ...state.machine, ok: true, reran: set.names, failed: [] };
+          state.machine = { ...state.machine, ok: !state.machine.unrun?.length, reran: set.names, failed: [] };
         } else {
           for (const a of set.apps) {
             // Only an app the run again ran some part of: the verdict says nothing of another.
             if (!set.ids.some((id) => id.startsWith(`${a}#`))) continue;
-            const v = state.apps[a];
-            state.apps[a] = { ...v, ok: true, reran: v.failed, failed: [] };
-            clearedApps.add(a);
+            state.apps[a] = clearedApp(a, state.apps[a], r.parts, set.ids, r.seen);
+            if (state.apps[a].ok) clearedApps.add(a);
+          }
+          // The parts a hung or crashed lane never said it left to the machine lane: known now, and held to the same rule.
+          const unrun = state.machine?.byApp ? machinePartsUnrun(set.whole.flatMap((a) => state.apps[a]?.toMachine || []), state.machine.seen) : [];
+          if (unrun.length) {
+            gateFault(`parts marked for the machine lane that no lane ran: ${unrun.join(', ')}`);
+            state.machine = { ...state.machine, ok: false, unrun };
           }
         }
         save();
@@ -1859,7 +1903,7 @@ async function main() {
   const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
   const scoped = changed && !only.length && !appsArg && isPatch(version) && wanted.length < VERIFY_APPS.length;
   const whole = (!partial || scoped) && ['test', 'test:perf', 'test:removal', 'verify:edit', 'smoke', 'verify:packs', 'office:reopen', ...FUZZERS.map(([name]) => name), 'corpus'].every((name) => state.passes[name]?.ok)
-    && (scoped ? wanted : VERIFY_APPS).every((a) => state.apps[a]?.ok) && (!wanted.length || machineCovers(state.machine, scoped ? wanted : VERIFY_APPS));
+    && (scoped ? wanted : VERIFY_APPS).every((a) => appPassed(state.apps[a])) && (!wanted.length || machineCovers(state.machine, scoped ? wanted : VERIFY_APPS));
   if (record) {
     const dirty = dirtyForRecord(porcelain(), version);
     // What this run itself added to the failure list (a check that failed and then passed alone) keeps it off the record too.

@@ -99,6 +99,8 @@ export function carry(old, { head, files, appsForPath, apps }) {
   for (const app of apps) {
     const entry = old.apps?.[app];
     if (!entry?.ok) continue;
+    // A pass that counted no check is no pass (B125: a hung app once read "ok 0/0").
+    if (!(entry.of > 0)) { again.push(app); continue; }
     if (!everyApp && !touched.has(app)) { state.apps[app] = { ...entry, at: ranOn(entry) }; kept.push(app); } else again.push(app);
   }
   // The machine lane ran the apps together: it stands only while no app's files changed.

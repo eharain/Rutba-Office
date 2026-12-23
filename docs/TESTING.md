@@ -27,6 +27,13 @@ over `.corpus`. A corpus run over a larger folder takes an hour per thousand fil
 and stays separate; it is run before a release and its report is read, and
 the failures it names are fixed or listed in the release notes as known.
 
+What counts as a pass of the window checks, whatever code a process ended
+with: a lane that hung, or that ended without writing its count, or that
+counted nothing, has failed. When its app then runs again alone and passes,
+the app's line shows the count of that run, never `0/0`, and is held to the
+count of the release before; a kept pass with a count of 0 is not kept by
+`--resume`.
+
 The gate proves the commit on this machine. Two workflows prove the
 installer built from it, each on a clean Windows runner:
 
