@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { unseenIn, refuseUnseen } from '../apps/desktop/main/mcp/unseen.js';
 import { createConfirmations } from '../apps/desktop/main/mcp/confirm.js';
+import { createReachTools } from '../apps/desktop/main/mcp/reach-tools.js';
 
 const at = (code) => String.fromCodePoint(code);
 const tags = (word) => [...word].map((c) => at(0xe0000 + c.charCodeAt(0))).join('');
@@ -64,4 +65,81 @@ test('a question is put only with the words it was given, all of them seen', asy
   const [asked] = confirm.pending();
   assert.equal('given' in asked, false, 'the windows are sent the question, not the list');
   confirm.clear();
+});
+
+// A draft the tools make or change is read by the person before they send
+// it: what an AI app gives for one is held to the same rule. The message a
+// reply answers is another person's, and is quoted as it came.
+function draftWorld() {
+  const store = { accounts: [{ id: 'a1', email: 'me@home.example', name: 'Me', ai: 'prepare' }] };
+  const settings = { get: (k, f) => (k === 'mail.accounts' ? store.accounts : f), set: () => {}, all: () => ({}) };
+  const kept = [];
+  const edits = [];
+  const asked = [];
+  const hidden = `Their${at(0x200b)} words`;
+  const mail = {
+    accounts: () => store.accounts,
+    archives: () => [],
+    readRecipients: ({ lines }) => ({ bad: [], lines }),
+    saveDraft: async (args) => { kept.push(args); return { id: 'd1' }; },
+    replyTo: async (args) => { asked.push(args); return { to: `Them${at(0x200b)} <them@there.example>`, cc: '', subject: `Re: Sale${at(0x202e)}`, text: `${args.text}\n\n> ${hidden}`, inReplyTo: '<m1@there.example>', references: [] }; },
+    editDraft: async (args) => { edits.push(args); return { id: 'd2', folder: 'Drafts' }; },
+  };
+  const tools = createReachTools({ settings, mail, confirm: {}, files: { readable: (given) => given }, readers: {} });
+  return { tools, kept, edits, asked, hidden };
+}
+const said = (r) => r.result.content.map((c) => c.text).join('\n');
+const HIDDEN = [['a zero width space', at(0x200b)], ['a mark that turns words round', at(0x202e)], ['a tag character', tags('x')]];
+
+test('a draft is not kept with characters that do not show, in any of what the AI app gives', async () => {
+  const fine = { account: 'me@home.example', to: 'them@there.example', cc: 'cc@there.example', bcc: 'bcc@there.example', subject: 'Sale', text: 'Words', attachments: ['C:\\work\\list.txt'] };
+  for (const [what, ch] of HIDDEN) {
+    for (const field of ['to', 'cc', 'bcc', 'subject', 'text', 'attachments']) {
+      const w = draftWorld();
+      const args = { ...fine, [field]: field === 'attachments' ? [`C:\\work\\li${ch}st.txt`] : `${fine[field].slice(0, 2)}${ch}${fine[field].slice(2)}` };
+      const r = await w.tools.call('create_draft', args);
+      assert.equal(r.result.isError, true, `${field} with ${what}`);
+      assert.match(said(r), /characters that do not show/, `${field} with ${what}`);
+      assert.equal(w.kept.length, 0, `${field} with ${what}: nothing was kept`);
+    }
+  }
+  const w = draftWorld();
+  assert.equal((await w.tools.call('create_draft', { ...fine, subject: 'فروخت', text: `سلام${at(0x200c)}علیکم 👨‍👩‍👧` })).result.isError, undefined, 'Urdu and emoji are kept as written');
+  assert.equal(w.kept.length, 1);
+});
+
+test('a reply is not kept with characters that do not show in the AI app\'s own words, and the message it answers is quoted as it came', async () => {
+  const fine = { account: 'me@home.example', folder: 'INBOX', id: 'm1', text: 'My answer', cc: 'cc@there.example', bcc: 'bcc@there.example', attachments: ['C:\\work\\list.txt'] };
+  for (const [what, ch] of HIDDEN) {
+    for (const field of ['text', 'cc', 'bcc', 'attachments']) {
+      const w = draftWorld();
+      const args = { ...fine, [field]: field === 'attachments' ? [`C:\\work\\li${ch}st.txt`] : `${fine[field].slice(0, 2)}${ch}${fine[field].slice(2)}` };
+      const r = await w.tools.call('create_reply', args);
+      assert.equal(r.result.isError, true, `${field} with ${what}`);
+      assert.match(said(r), /characters that do not show/, `${field} with ${what}`);
+      assert.equal(w.kept.length, 0, `${field} with ${what}: nothing was kept`);
+      assert.equal(w.asked.length, 0, `${field} with ${what}: the message was not read for it`);
+    }
+  }
+  // The sender's name, the subject and the words quoted hold such characters: they are the other person's, and the reply is kept.
+  const w = draftWorld();
+  const r = await w.tools.call('create_reply', fine);
+  assert.equal(r.result.isError, undefined, said(r));
+  assert.equal(w.kept.length, 1);
+  assert.ok(w.kept[0].draft.text.includes(w.hidden), 'the quoted words are as they came');
+});
+
+test('a draft is not changed to hold characters that do not show', async () => {
+  for (const [what, ch] of HIDDEN) {
+    for (const field of ['to', 'cc', 'bcc', 'subject', 'text']) {
+      const w = draftWorld();
+      const r = await w.tools.call('edit_draft', { account: 'me@home.example', folder: 'Drafts', id: 'd1', [field]: `them${ch}@there.example` });
+      assert.equal(r.result.isError, true, `${field} with ${what}`);
+      assert.match(said(r), /characters that do not show/, `${field} with ${what}`);
+      assert.equal(w.edits.length, 0, `${field} with ${what}: nothing was changed`);
+    }
+  }
+  const w = draftWorld();
+  assert.equal((await w.tools.call('edit_draft', { account: 'me@home.example', folder: 'Drafts', id: 'd1', subject: 'Sale, again', text: 'New words' })).result.isError, undefined);
+  assert.equal(w.edits.length, 1);
 });

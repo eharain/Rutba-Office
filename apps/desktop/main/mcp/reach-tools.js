@@ -38,6 +38,7 @@
 import path from 'node:path';
 import { readCalendar, dateTimeAt } from '@rutba/calendar';
 import { STEPS, STEP_WORDS, LOCAL_BOOK, DATABASES_KEY, FOLDERS_KEY, RECORDER_KEY, LIVE_KEY, TALK_KEY, stepOf, allows, refuse, folderEntries, databaseSetting } from './reach.js';
+import { refuseUnseen } from './unseen.js';
 import { createLiveTools, LIVE_TOOL_LIST } from './live-tools.js';
 import { createTalkTools, TALK_TOOL_LIST } from './talk-tools.js';
 
@@ -392,6 +393,16 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
     };
   };
 
+  /** The file names of what is to be attached, as they are given. */
+  const namesOf = (attachments) => (Array.isArray(attachments) ? attachments : []).map((a) => path.basename(String(a ?? '')));
+
+  /**
+   * What an AI app gives for a draft is held to the rule for what it gives
+   * to be sent (unseen.js): a draft is read by the person before they send
+   * it, and what they read has to be all that is there.
+   */
+  const seenInDraft = (...given) => refuseUnseen(given);
+
   /** The answer for a request shown to the person: what they chose, or that it waits. */
   const answered = (r, waitingWords) => {
     if (r.waiting) return text(`${waitingWords} It is waiting in Rutba Office for the person to choose. Ask confirmation_answer with id ${r.id} later.`);
@@ -551,7 +562,9 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
     create_draft: async (args) => {
       const thing = mailOf(args.account, 'prepare');
       if (thing.kind !== 'mail') throw refuse(thing.kind, thing.name, thing.step, 'prepare');
+      seenInDraft(args.to, args.cc, args.bcc, args.subject, args.text, namesOf(args.attachments));
       const draft = await draftOf(args);
+      seenInDraft(draft.to, draft.cc, draft.bcc, draft.subject);
       await mail.saveDraft({ accountId: thing.id, draft });
       return { result: text(`Kept a draft in ${thing.name}'s Drafts, on this computer, for the person to look at. Nothing was sent.`), log: thing };
     },
@@ -560,6 +573,8 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
     create_reply: async (args) => {
       const thing = mailOf(args.account, 'prepare');
       if (thing.kind !== 'mail') throw refuse(thing.kind, thing.name, thing.step, 'prepare');
+      // The AI app's own words. The message answered is another person's, and is quoted as it came.
+      seenInDraft(args.cc, args.bcc, args.text, namesOf(args.attachments));
       const r = await mail.replyTo({ accountId: thing.id, folder: args.folder, id: args.id, all: Boolean(args.all), me: thing.name, text: String(args.text ?? '') });
       if (!r) throw notThere('message', args.id);
       if (!r.to) throw Object.assign(new Error('That message has no sender to reply to, so nothing was made.'), { refusal: true });
@@ -578,11 +593,13 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       if (!fields.length) throw Object.assign(new Error('Nothing to change was given: name one or more of to, cc, bcc, subject and text.'), { refusal: true });
       const patch = {};
       for (const k of fields) patch[k] = args[k];
+      seenInDraft(patch);
       for (const k of ['to', 'cc', 'bcc'].filter((x) => x in patch)) {
         [patch[k]] = await checkRecipients(mail, words(patch[k]));
       }
       if ('to' in patch && !patch.to) throw Object.assign(new Error('A draft needs someone to go to, so it was not changed.'), { refusal: true });
       if ('subject' in patch) patch.subject = words(patch.subject);
+      seenInDraft(patch);
       let saved;
       try {
         saved = await mail.editDraft({ accountId: thing.id, folder: args.folder, id: args.id, patch });
