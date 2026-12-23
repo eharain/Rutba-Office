@@ -16,7 +16,7 @@
 
 import { seedSetup, restoreSetup, readSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
-import { measureStudioRoom } from './verify-studio-room.js';
+import { measureStudioRoom, setupSceneFaults } from './verify-studio-room.js';
 
 const START_STACK = {
   version: 2,
@@ -168,6 +168,20 @@ export async function verifyBroadcastShots(h, { dir }) {
     const room = await measureStudioRoom({ win, js, wait, setNext });
     check('broadcast shots: the picture on air keeps at least half the width of the window at 1056 x 648, 1366 x 728, 1440 x 900 and the smallest size, with Next on and off, left to right and right to left; the scenes give way, named, and nothing lies on anything else',
       room.lines.length === 16 && room.faults.length === 0, room.faults.concat(room.lines).join(' | '));
+
+    // In Set up a scene's menu lies on neither of its labels, and Save as scene is read whole (B154).
+    await setNext(true);
+    await js(PANEL('setup'));
+    await until(() => js(`Boolean(document.querySelector('.st-scene-save'))`), 'the scenes in Set up', 5000);
+    // The scene that is not on air goes to Next, so that both labels are on the cards.
+    await js(`[...document.querySelectorAll('.st-scene-wrap .st-scene')].find((n) => !n.querySelector('.st-tag'))?.click(), 1`);
+    await until(() => js(`Boolean(document.querySelector('.st-scenes .st-tag.next') && document.querySelector('.st-scenes .st-tag.air'))`), 'both labels', 4000).catch(() => {});
+    const dirWas = await js(`document.documentElement.dir || ''`);
+    const cards = [];
+    for (const dir of ['ltr', 'rtl']) { await js(`document.documentElement.dir = '${dir}', 1`); await wait(200); cards.push(await setupSceneFaults(js)); }
+    await js(`document.documentElement.dir = ${JSON.stringify(dirWas)}, 1`);
+    check('broadcast shots: in Set up the menu of a scene covers neither its label for on air nor the one for Next, and Save as scene is read whole, left to right and right to left',
+      cards.every((c) => c.faults.length === 0 && c.tags.length === 2), JSON.stringify(cards));
 
     const complaints = await errorsIn(win);
     check('broadcast shots: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');

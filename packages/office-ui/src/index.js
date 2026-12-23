@@ -4,7 +4,7 @@
 
 import React, { createContext, useContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './icons.js';
-import { useControlNames, splitTip, labelFirstControl, modality, focusDocument, nameControl } from './a11y.js';
+import { useControlNames, splitTip, labelFirstControl, modality, focusDocument, giveFocus, nameControl } from './a11y.js';
 export { labelFirstControl, nameControls, splitTip, cycleRegions, focusDocument } from './a11y.js';
 import { useRibbonKeys } from './keytips.js';
 import { t, tFilled, versionsOf, labelOf, labelOfCall, endDraw, awaitCall, callWaiting } from './messages.js';
@@ -1487,7 +1487,7 @@ export function Dialog({ title, children, actions, onClose, width, className = n
       openDialogs.splice(openDialogs.indexOf(self), 1);
       const focus = document.activeElement;
       if (!focus || focus === document.body || box?.contains(focus)) {
-        if (before?.isConnected && before !== document.body) before.focus?.({ preventScroll: true });
+        if (before?.isConnected && before !== document.body) giveFocus(before);
         else setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) focusDocument(); }, 0);
       }
     };
@@ -1555,7 +1555,7 @@ export function Menu({ x, y, rtl = false, items, onClose, keyboard = false, nest
     if (nested) return undefined;
     const box = ref.current;
     return () => {
-      if (box?.contains(document.activeElement) && from && from.isConnected && from !== document.body) from.focus({ preventScroll: true });
+      if (box?.contains(document.activeElement) && from && from.isConnected && from !== document.body) giveFocus(from);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -1565,7 +1565,7 @@ export function Menu({ x, y, rtl = false, items, onClose, keyboard = false, nest
     return () => {
       const now = document.activeElement;
       if (!now || now === document.body || box?.contains(now)) {
-        if (from && from.isConnected && from !== document.body) from.focus({ preventScroll: true });
+        if (from && from.isConnected && from !== document.body) giveFocus(from);
         else focusDocument();
       }
     };

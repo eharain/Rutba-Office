@@ -43,6 +43,27 @@ export async function verifyDialogFocus({ open, check, until, wait, press }, { d
     const closed = await until(() => js(`!document.querySelector('.rw-dialog')`), 'the dialog closed', 3000).then(() => true).catch(() => false);
     const back = await js(`document.activeElement?.textContent?.trim() === 'Insert Caption'`);
     check('dialogs: Escape closes the dialog and focus goes back to what opened it', closed && back, JSON.stringify({ closed, back, at: await js(`document.activeElement?.tagName + '.' + document.activeElement?.className + ' tabindex=' + document.activeElement?.getAttribute('tabindex')`) }));
+
+    // To one at the keyboard the button shows its ring; to one with the mouse a ring on a control nobody touched
+    // looks like a fault (B154): the focus is there all the same, and the ring comes with the next key.
+    const ringed = () => js(`(() => { const el = document.activeElement; return { on: el?.textContent?.trim() === 'Insert Caption', ring: Boolean(el?.matches(':focus-visible')) }; })()`);
+    const byKey = await ringed();
+    await js(`(() => { document.activeElement.click(); return 1; })()`);
+    await until(() => js(`Boolean(document.querySelector('.rw-dialog'))`), 'the dialog again', 5000).catch(() => {});
+    // Its text field pressed with the mouse; then the dialog closes with the field still holding the focus, as one
+    // that closes when its work is done does.
+    const at = await js(`(() => { const b = document.querySelector('.rw-dialog input:not([type="checkbox"]):not([type="radio"])'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    if (at) for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 });
+    await wait(150);
+    const inField = await js(`document.activeElement?.matches('.rw-dialog input')`);
+    await js(`[...document.querySelectorAll('.rw-dialog button')].find((n) => n.textContent.trim() === 'Cancel')?.click(), 1`);
+    const gone = await until(() => js(`!document.querySelector('.rw-dialog')`), 'the dialog closed again', 3000).then(() => true).catch(() => false);
+    const byMouse = await ringed();
+    await press(wc, 'Tab');
+    await press(wc, 'Tab', { modifiers: ['shift'] });
+    const again = await ringed();
+    check('dialogs: closed from the keyboard the button it was opened from shows its ring, closed with the mouse it has the focus without one, and the next key shows it',
+      byKey.on && byKey.ring && inField && gone && byMouse.on && !byMouse.ring && again.on && again.ring, JSON.stringify({ byKey, at, inField, gone, byMouse, again }));
   } catch (err) {
     check('dialogs: the focus checks ran', false, err?.message || String(err));
   }

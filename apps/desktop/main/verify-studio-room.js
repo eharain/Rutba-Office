@@ -31,6 +31,28 @@ export function roomFaults(m) {
   return faults;
 }
 
+/** What is wrong with the scenes of the Set up panel (B154): a label or a mark under a card's menu, or the words of Save as scene cut off. */
+export const setupSceneFaults = (js, { menus = true } = {}) => js(`(() => {
+  const faults = [];
+  const over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const wraps = [...document.querySelectorAll('.st-scene-wrap')];
+  if (${menus} && !wraps.length) faults.push('no scenes with a menu');
+  for (const wrap of wraps) {
+    const more = wrap.querySelector('.st-scene-more').getBoundingClientRect();
+    for (const n of wrap.querySelectorAll('.st-tag, .st-lost-mark')) if (over(more, n.getBoundingClientRect())) faults.push('the menu covers ' + (n.textContent || 'the mark'));
+  }
+  const save = document.querySelector('.st-scene-save');
+  const words = document.createRange();
+  if (!save) faults.push('no Save as scene');
+  else {
+    words.selectNodeContents(save);
+    const w = words.getBoundingClientRect();
+    const b = save.getBoundingClientRect();
+    if (w.left < b.left || w.right > b.right || w.top < b.top || w.bottom > b.bottom || save.scrollWidth > save.clientWidth || save.scrollHeight > save.clientHeight) faults.push('Save as scene is cut off');
+  }
+  return { faults, tags: [...document.querySelectorAll('.st-scene-wrap .st-tag')].map((n) => n.textContent) };
+})()`);
+
 /**
  * Measure a studio window at the two sizes people have and the smallest one.
  * @param {{ win: import('electron').BrowserWindow, js: (code: string) => Promise<any>, wait: (ms: number) => Promise<void>, setNext?: (on: boolean) => Promise<any> }} p

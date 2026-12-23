@@ -173,6 +173,18 @@ test('a scene says SHOWING until a stream is live, and ON AIR only then (B153)',
   assert.match(studio('window.js'), /const airNow = live && wentOut;/);
 });
 
+test('the speaker of a sound is coloured only while it is on and heard (B154)', async () => {
+  const { SourcesColumn } = await screens();
+  const draw = (sound, state) => renderToStaticMarkup(React.createElement(SourcesColumn, { thumbs: {}, s: S({
+    named: { items: [], sounds: [{ id: 's1', kind: 'system', name: 'Computer sound', ...sound }] }, media: { ...MEDIA, soundState: () => state }, selected: null, setSelected: noop, missing: [], onAirIds: [], sources: [],
+    act: { live: noop, show: noop, move: noop, copyOf: noop, removeItem: noop, rename: noop, addItems: () => [], sound: noop, cameraDetails: noop },
+  }) }));
+  assert.match(draw({ live: true, muted: false }, 'live'), /st-mute on"/);
+  assert.match(draw({ live: false, muted: false }, 'idle'), /st-mute"/, 'off');
+  assert.match(draw({ live: true, muted: true }, 'live'), /st-mute"/, 'muted');
+  assert.match(draw({ live: true, muted: false }, 'held'), /st-mute"/, 'held back while guests are in');
+});
+
 test('the number of people watching is not shown until a platform says one', async () => {
   const { watchingNow } = await screens();
   assert.equal(watchingNow([]), null);

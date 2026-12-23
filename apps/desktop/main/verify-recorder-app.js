@@ -28,7 +28,7 @@ import { buildDocx } from '@rutba/ooxml/build';
 import { probeMedia } from '@rutba/media/probe';
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { withScreenStandIn } from './verify-recorder.js';
-import { measureStudioRoom } from './verify-studio-room.js';
+import { measureStudioRoom, setupSceneFaults } from './verify-studio-room.js';
 import { seedSetup, restoreSetup, readSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { labelKeyed } from './verify-keys.js';
@@ -93,6 +93,8 @@ async function appChecks(h, { dir }) {
 
     // The fixture window and the camera, listed in Set up, put on the frame with their eyes.
     await go('setup');
+    const saveScene = await setupSceneFaults(js, { menus: false });
+    check('recorder app: Save as scene is read whole at the window\'s own size', saveScene.faults.length === 0, JSON.stringify(saveScene));
     const listed = await ok(until(() => js(`Boolean(document.querySelector('.st-list .st-card[data-kind="window"][data-on="0"]'))`), 'the fixture window in the list', 10000));
     await js(`document.querySelector('.st-list .st-card[data-kind="window"] .st-eye')?.click(), 1`);
     await until(() => js(`Boolean(document.querySelector('.st-list .st-card[data-kind="window"][data-on="1"]'))`), 'the window on the share', 6000).catch(() => {});

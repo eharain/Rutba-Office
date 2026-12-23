@@ -100,7 +100,8 @@ export const STUDIO_CSS = `
 .st-scene { flex: none; width: 172px; display: flex; flex-direction: column; gap: 0; padding: 0; border-radius: var(--r-2); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; cursor: pointer; overflow: hidden; text-align: start; }
 .st-scenes.small .st-scene { width: 128px; }
 .st-scene-wrap { position: relative; flex: none; display: flex; }
-.st-scene-more { position: absolute; inset-block-start: 4px; inset-inline-start: 4px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: rgba(10,12,16,0.72); color: #fff; cursor: pointer; }
+/* The labels (On air, Next) keep the card's start corner, and the menu its end. */
+.st-scene-more { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: rgba(10,12,16,0.72); color: #fff; cursor: pointer; }
 .st-scene-more:hover, .st-scene-more:focus-visible { background: rgba(10,12,16,0.92); }
 .st-scene:hover { border-color: var(--accent-line); }
 .st-scene:focus-visible { outline: 2px solid var(--ink-3); outline-offset: 2px; }
@@ -115,10 +116,12 @@ export const STUDIO_CSS = `
 .st-tag.air.showing { background: #454b55; }
 .st-tag.next { background: #2bb673; }
 .st-lost-mark { position: absolute; inset-block-start: 6px; inset-inline-end: 6px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: #f5a524; color: #201500; }
+/* Beside the menu's button, not under it. */
+.st-scene-wrap .st-lost-mark { inset-inline-end: 32px; }
 .st-scene-foot { display: flex; align-items: center; gap: 6px; padding: 5px 8px; min-height: 28px; min-width: 0; }
 .st-scene-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-scene kbd { font: inherit; font-size: 11px; font-weight: 600; color: var(--ink-3); background: var(--sunken); border-radius: 4px; padding: 0 5px; }
-.st-scene-save { align-items: center; justify-content: center; gap: 6px; flex-direction: row; color: var(--ink-2); border-style: dashed; min-height: 80px; }
+.st-scene-save { box-sizing: border-box; padding: 4px 8px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; align-items: center; justify-content: center; gap: 6px; flex-direction: row; color: var(--ink-2); border-style: dashed; min-height: 80px; }
 .st-scene-save:disabled { opacity: 0.5; cursor: default; }
 .st-pick { display: flex; align-items: stretch; gap: 8px; overflow-x: auto; padding: 6px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r-2); }
 .st-pick-label { align-self: center; color: var(--ink-2); font-size: 12.5px; white-space: nowrap; padding-inline: 6px; }

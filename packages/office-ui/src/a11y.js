@@ -156,6 +156,16 @@ function regionOf(list, el) {
   return list.findIndex((r) => r.inPane && r.el.contains(el) && !r.inPane(el));
 }
 
+/**
+ * Give the keyboard to something the person did not choose just now: back to
+ * what opened a dialog or a menu that closed, or to the document. The ring is
+ * drawn only for one who is at the keyboard; to one with the mouse it looks like
+ * a fault on a control nobody touched (B154). It comes with their next key.
+ */
+export function giveFocus(el, { preventScroll = true } = {}) {
+  el.focus(modality.last === 'key' || el.matches?.('input, textarea, select, [contenteditable]') ? { preventScroll } : { preventScroll, focusVisible: false });
+}
+
 /** Put the keyboard in a part of the window: back where it was there, or at the part's own start. */
 export function enterRegion(r) {
   const kept = lastIn.get(r.el);
@@ -169,7 +179,7 @@ export function enterRegion(r) {
     if (!r.el.hasAttribute('tabindex')) r.el.setAttribute('tabindex', '-1');
     to = r.el;
   }
-  to.focus({ preventScroll: r.kind === 'ribbon' });
+  giveFocus(to, { preventScroll: r.kind === 'ribbon' });
   return to;
 }
 

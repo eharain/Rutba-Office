@@ -29,6 +29,7 @@ import { ChunkReader, chunkMessage, encodeAmf0, decodeAmf0 } from '@rutba/stream
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { withScreenStandIn } from './verify-recorder.js';
 import { seedSetup, restoreSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { drawnAs } from './verify-keys.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 
 /** A local ingest: answers a publisher as YouTube's does, and keeps what each connection sent. */
@@ -199,7 +200,7 @@ async function liveChecks(h, { dir }) {
 
     // What the picture, its scene and the status line say of being on air: only what is true (B153).
     const airSays = () => js(`({ label: document.querySelector('.st-pane.on-air .st-pane-label')?.textContent, tag: document.querySelector('.st-tag.air')?.textContent, badge: Boolean(document.querySelector('.st-live-badge')), status: document.querySelector('.st-status')?.textContent || '' })`);
-    const offAir = (x) => x.label === 'Showing' && x.tag === 'SHOWING' && !x.badge && /Showing: /.test(x.status) && !/On air|Live/.test(x.status);
+    const offAir = (x) => x.label === drawnAs('Showing') && x.tag === drawnAs('SHOWING') && !x.badge && x.status.startsWith(drawnAs('Showing: {name}', { name: '' }).trim()) && !/On air|Live/.test(x.status);
     const airBefore = await airSays();
     // What this check run holds instead of the computer's own power (machine-fakes.js), and whether an update's notice waits.
     const awakeNow = async () => ({ held: globalThis.__rutbaPower.types(), waits: await js(`window.rutbaOffice.update.state().then((u) => u.waits)`) });
@@ -224,7 +225,7 @@ async function liveChecks(h, { dir }) {
     const airDuring = await airSays();
     const awakeDuring = await awakeNow();
     globalThis.__rutbaPower.unplug();
-    const saidBattery = await ok(until(() => js(`/on its battery/.test(document.body.textContent)`), 'the battery said', 4000));
+    const saidBattery = await ok(until(() => js(`document.body.textContent.includes(${JSON.stringify(drawnAs('This computer is on its battery. Plug it in if this will take long.'))})`), 'the battery said', 4000));
     globalThis.__rutbaPower.plug();
     const barLive = await js(`({ air: document.querySelector('.lv-air')?.textContent, end: document.querySelector('.lv-end')?.textContent, go: Boolean(document.querySelector('.lv-go')), tip: document.querySelector(${JSON.stringify(tile(a))})?.textContent })`);
     await capture('live-bar-live.png');
@@ -317,7 +318,7 @@ async function liveChecks(h, { dir }) {
     await until(async () => !(await pressed()), 'the question gone', 5000).catch(() => {});
     const bothOn = (await tileState(a)) === 'live' && (await tileState(b)) === 'live';
     check('broadcast live: a stream that is going out is asked about before it is turned off, and so is the whole of Wide, by name; Keep going leaves them going',
-      /Stream A/.test(asks?.text || '') && asks.off && !asks.retry && keptGoing && /Stream A/.test(asksGroup?.text || '') && /Stream B/.test(asksGroup?.text || '') && bothOn,
+      asks?.text.includes(drawnAs('Turn off {name}?', { name: 'Stream A' })) && asks.off && !asks.retry && keptGoing && asksGroup?.text.includes(drawnAs('Turn off the wide streams?')) && asksGroup.text.includes(drawnAs('{names} will stop. The broadcast stays open.', { names: 'Stream A, Stream B' })) && bothOn,
       JSON.stringify({ asks, keptGoing, asksGroup, bothOn }));
     await turnOff(a);
     const aOff = await ok(until(async () => (await tileState(a)) === 'off', 'the first off', 8000));
@@ -382,6 +383,8 @@ async function liveChecks(h, { dir }) {
       askedEnd && ended && unpublished && copies.length === 1 && probe?.hasVideo && probe?.hasAudio && probe.duration > 5,
       JSON.stringify({ askedEnd, ended, unpublished, copies, probe: probe ? { v: probe.hasVideo, a: probe.hasAudio, d: probe.duration } : null }));
     const airAfter = await airSays();
+    const ring = await js(`(() => { const el = document.activeElement; return { at: el?.className || el?.tagName, ring: Boolean(el?.matches(':focus-visible') && !el.matches('input, textarea, select')) }; })()`);
+    check('broadcast live: with the broadcast ended no control nobody chose has a ring round it', !ring.ring, JSON.stringify(ring));
     check('broadcast live: with the broadcast ended nothing says On air any more', offAir(airAfter), JSON.stringify(airAfter));
 
     const awakeAfter = await awakeNow();

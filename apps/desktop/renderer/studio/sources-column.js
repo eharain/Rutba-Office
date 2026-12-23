@@ -120,7 +120,7 @@ export function SourcesColumn({ s, thumbs }) {
         <span className="st-snd-name" data-tip={x.name}>{x.name}</span>
         <Meter media={media} id={x.id} live={x.live && state === 'live' && !x.muted} />
         <span className="st-snd-btns">
-          <button type="button" className={`st-pv-btn st-mute${x.muted ? '' : ' on'}`} data-tip={x.muted ? t('common.unmute') : t('common.mute')} aria-label={x.muted ? t('common.unmute') : t('common.mute')} aria-pressed={x.muted} onClick={(e) => { e.stopPropagation(); act.sound(x.id, { muted: !x.muted }); }}><Icon name={x.muted ? 'micOff' : 'volume'} size={13} /></button>
+          <button type="button" className={`st-pv-btn st-mute${x.live && state !== 'held' && !x.muted ? ' on' : ''}`} data-tip={x.muted ? t('common.unmute') : t('common.mute')} aria-label={x.muted ? t('common.unmute') : t('common.mute')} aria-pressed={x.muted} onClick={(e) => { e.stopPropagation(); act.sound(x.id, { muted: !x.muted }); }}><Icon name={x.muted ? 'micOff' : 'volume'} size={13} /></button>
           <button type="button" className={`st-pv-btn st-run${x.live ? ' stop' : ''}`} data-tip={x.live ? t('common.stop') : t('common.start')} aria-label={x.live ? t('common.stop') : t('common.start')} onClick={(e) => { e.stopPropagation(); act.sound(x.id, { live: !x.live }); }}><Icon name={x.live ? 'stop' : 'play'} size={13} /></button>
         </span>
         {err ? <div className="st-err" style={{ gridColumn: '1 / -1', padding: 0 }}>{err}</div> : null}
