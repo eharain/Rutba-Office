@@ -254,6 +254,19 @@ test('the scene on the frame takes what the frame shows, and a box snaps to the 
   assert.deepEqual(snapPoint(0.995, 0.5, []).guides.length, 2);
 });
 
+test('a web page, a guest and what else is not a device of this computer are never looked for among its cameras (B190)', () => {
+  const s = setupWith();
+  const own = ['web', 'guest', 'netcam', 'picture', 'title'].map((kind) => ({ ...s.stack.items[0], id: `${kind}-1`, kind, ref: `own-${kind}`, name: `The ${kind}` }));
+  s.stack.items = own;
+  const cam = { id: 'cam-a', name: 'HD webcam' };
+  for (const devices of [{ cameras: [cam], mics: [] }, { cameras: [], mics: [] }, null]) {
+    const r = rematch(s, [], devices);
+    assert.deepEqual(r.missing.filter((m) => m.scope === 'item'), []);
+    assert.deepEqual(r.found.filter((m) => m.scope === 'item'), []);
+    assert.deepEqual(r.setup.stack.items, own, 'and each is left as it was');
+  }
+});
+
 test('a scene knows which of its sources are not found', () => {
   const st = setupWith().stack;
   const sc = st.scenes.find((x) => x.key === 'screen-camera');

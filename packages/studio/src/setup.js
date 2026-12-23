@@ -305,6 +305,8 @@ function matchDevice(ref, name, list, used) {
     return named ? { how: 'name', source: named } : { how: 'missing' };
 }
 
+const SOUGHT = new Set(['screen', 'window', 'camera']);
+
 /**
  * A setup's sources found again by what they are, on this computer as it is
  * now. Answers { setup, found, missing }: `setup` with the refs and names
@@ -328,8 +330,10 @@ export function rematch(setup, sources, devices) {
     const note = (rec, ok) => (ok ? found : missing).push(rec);
 
     const items = setup.stack.items.map((it) => {
-        // A network camera is named by an id this computer keeps; whether it answers is said where it is shown.
-        if (it.kind === 'title' || it.kind === 'picture' || it.kind === 'netcam') return it;
+        // Only a screen, a window and a camera plugged in are looked for by what this computer has. Anything else is
+        // named by an address, a file or an id of its own (a web page, a guest, a network camera, a picture, a title):
+        // whether it answers is said where it is shown.
+        if (!SOUGHT.has(it.kind)) return it;
         // A window yet to be chosen, in a new setup, is not a window lost.
         if (it.kind === 'window' && !it.ref && !it.name) return it;
         if (it.kind === 'screen' && !it.ref && !it.name && !screens.length) return it;

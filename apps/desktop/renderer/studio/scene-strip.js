@@ -70,12 +70,12 @@ export function SceneStrip({ s, editing = false, small = false }) {
             <span className={`st-thumb${sc.soundOnly ? ' none' : ''}`}>
               {sc.soundOnly ? <Icon name="mic" size={26} /> : <canvas data-thumb={sc.key} className="st-thumb-canvas" width={320} height={180} />}
               {air ? <span className={`st-tag air${s.airNow ? '' : ' showing'}`}>{s.airNow ? t('studio.scene-strip.on-air') : t('studio.scene-strip.showing')}</span> : next ? <span className="st-tag next">{t('studio.scene-strip.next')}</span> : null}
-              {lost.length ? <span className="st-lost-mark" data-tip={t('studio.scene-strip.name-not-found', { name: lost[0].name || t('studio.scene-strip.a-source') })}><Icon name="info" size={13} /></span> : null}
+              {lost.length ? <span className="st-lost-mark" role="img" aria-label={t('studio.scene-strip.name-not-found', { name: lost[0].name || t('studio.scene-strip.a-source') })} data-tip={t('studio.scene-strip.name-not-found', { name: lost[0].name || t('studio.scene-strip.a-source') })}><Icon name="info" size={13} /></span> : null}
               {s.unsetScene(sc) ? <span className="st-thumb-note">{t('studio.scene-strip.choose-a-window')}</span> : null}
             </span>
             <span className="st-scene-foot">
               {n >= 0 && n < 9 ? <kbd>{n + 1}</kbd> : sc.back ? <kbd>B</kbd> : null}
-              <span className="st-scene-name">{lost.length ? t('studio.scene-strip.name-not-found', { name: lost[0].name || sc.name }) : sc.name}</span>
+              <span className="st-scene-name">{sc.name}</span>
               {s.isLive && (stack.follow[sc.key] || stack.rotate.keys.includes(sc.key)) ? (
                 <span className="st-scene-tags">
                   {stack.follow[sc.key] ? <Icon name="mic" size={11} /> : null}

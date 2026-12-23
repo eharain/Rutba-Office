@@ -148,14 +148,24 @@ const SCENES = [
   { key: 'cam:1', name: 'Camera 1', own: true, layers: [] },
   { key: 'back-soon', name: 'Back soon', back: true, layers: [] },
 ];
-const drawStrip = async ({ editing, isLive = false, onAirKey = '', airNow = false, menuFor = (sc) => (sc.own ? [{ label: 'Rename' }] : []) }) => {
+const drawStrip = async ({ editing, isLive = false, onAirKey = '', airNow = false, menuFor = (sc) => (sc.own ? [{ label: 'Rename' }] : []), lost = {} }) => {
   const { SceneStrip } = await screens();
   return renderToStaticMarkup(React.createElement(SceneStrip, { editing, small: editing, s: S({
     scenes: SCENES, stack: { items: [], follow: {}, rotate: { keys: [] } }, media: MEDIA, isLive,
-    sceneLost: () => [], unsetScene: () => false, sceneMenuItems: menuFor, sceneMenu: null, setSceneMenu: noop,
+    sceneLost: (sc) => lost[sc.key] || [], unsetScene: () => false, sceneMenuItems: menuFor, sceneMenu: null, setSceneMenu: noop,
     pickScene: noop, openSetupAt: noop, moveSceneBy: noop, saveAsScene: noop, anyShown: true, onAirKey, airNow, nextKey: 'wide', holding: false,
   }) }));
 };
+
+test('a scene with a source not found keeps its own name; the mark and its tip say what is lost (B190)', async () => {
+  const named = (html) => [...html.matchAll(/class="st-scene-name">([^<]*)</g)].map((m) => m[1]);
+  const well = named(await drawStrip({ editing: false }));
+  const html = await drawStrip({ editing: false, lost: { wide: [{ id: 'c', scope: 'item', name: 'HD webcam' }] } });
+  assert.deepEqual(named(html), well);
+  assert.equal([...html.matchAll(/st-lost-mark/g)].length, 1);
+  const mark = /<span class="st-lost-mark"[^>]*>/.exec(html)[0];
+  for (const attr of ['aria-label', 'data-tip']) assert.match(mark, new RegExp(`${attr}="[^"]*HD webcam[^"]*"`));
+});
 
 test('a scene says SHOWING until a stream is live, and ON AIR only then (B153)', async () => {
   const before = await drawStrip({ editing: false, isLive: true, onAirKey: 'wide' });
