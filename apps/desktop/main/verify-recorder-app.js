@@ -133,14 +133,31 @@ async function appChecks(h, { dir }) {
     const camCrop = await clipOf('camera');
     const winBar = await js(`(() => { const b = document.querySelector('.st-bar'); return ['.st-clip', '.st-place', '.st-mirror-btn', '.st-shapes [data-value="circle"]'].every((s) => b.querySelector(s)); })()`);
     const near = (c) => c && Math.abs(c.x - 0.2) < 0.06 && Math.abs(c.y - 0.2) < 0.06 && Math.abs(c.w - 0.5) < 0.08 && Math.abs(c.h - 0.6) < 0.08;
-    // The camera is a circle in that scene, not mirrored, filled by the middle of its picture: the part
-    // dragged over is as tall as on the window, narrower, and to the left of its middle, as drawn.
-    const nearCircle = (c) => c && Math.abs(c.y - 0.2) < 0.06 && Math.abs(c.h - 0.6) < 0.08 && c.w > 0.2 && c.w < 0.45 && c.x + c.w / 2 < 0.49;
+    // The camera is a circle in that scene, so it is filled by the middle 9/16 of its picture across: the part
+    // dragged over, 0.2 to 0.7 of the box, is that much of the middle. A new camera is not mirrored, so it lies
+    // to the left as drawn; mirrored, the same drag keeps the same part of the picture seen, on the other side.
+    const MIDDLE = 9 / 16;
+    const nearCircle = (c, mirrored) => {
+      const x = (1 - MIDDLE) / 2 + 0.2 * MIDDLE;
+      const w = 0.5 * MIDDLE;
+      return Boolean(c) && Math.abs(c.x - (mirrored ? 1 - x - w : x)) < 0.02 && Math.abs(c.w - w) < 0.02 && Math.abs(c.y - 0.2) < 0.02 && Math.abs(c.h - 0.6) < 0.02;
+    };
+    const camPlain = (await itemOf('camera'))?.mirror === false;
+    const mirrorTo = async (on) => {
+      await js(`document.querySelector('.st-bar .st-mirror-btn')?.click(), 1`);
+      return ok(until(async () => (await itemOf('camera'))?.mirror === on, on ? 'the camera mirrored' : 'the camera as it was', 4000));
+    };
+    await js(`document.querySelector('.st-bar .st-whole')?.click(), 1`);
+    const camWhole = await ok(until(async () => !(await itemOf('camera'))?.crop, 'the camera whole', 4000));
+    const turned = await mirrorTo(true);
+    const camCropMirrored = await clipOf('camera');
+    const turnedBack = await mirrorTo(false);
     await select('window');
     await js(`document.querySelector('.st-bar .st-whole')?.click(), 1`);
     const whole = await ok(until(async () => !(await itemOf('window'))?.crop, 'the window whole', 4000));
-    check('recorder app: the window and the camera are cropped the same way, Crop on the bar and a drag over the part to keep, and Remove crop shows all of it again',
-      near(winCrop) && nearCircle(camCrop) && winBar && whole, JSON.stringify({ winCrop, camCrop, winBar, whole }));
+    check('recorder app: the window and the camera are cropped the same way, the camera mirrored or not, Crop on the bar and a drag over the part to keep, and Remove crop shows all of it again',
+      near(winCrop) && camPlain && nearCircle(camCrop, false) && camWhole && turned && nearCircle(camCropMirrored, true) && turnedBack && winBar && whole,
+      JSON.stringify({ winCrop, camPlain, camCrop, camWhole, turned, camCropMirrored, turnedBack, winBar, whole }));
 
     // Shape and mirror the camera, and reorder: the window brought over it from the list.
     await select('camera');
