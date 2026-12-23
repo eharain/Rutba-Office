@@ -79,9 +79,9 @@ export function videoHandlers({ video, dataDir = null }) {
         throw new Error(`Item ${i + 1} is neither a clip (a "path") nor a title (a "title").`);
       });
       // What would be made, read and checked, before a place is asked for: a clip that is wrong is said first.
-      svc.plan({ items, shape: args.shape || 'landscape', quality: args.quality || 'high', fit: args.fit || 'fill' });
+      const { known } = svc.plan({ items, shape: args.shape || 'landscape', quality: args.quality || 'high', fit: args.fit || 'fill' });
       const to = made(args.to, ['.mp4']);
-      const v = await svc.start({ items, to, shape: args.shape || 'landscape', quality: args.quality || 'high', fit: args.fit || 'fill', dataDir });
+      const v = await svc.start({ items, to, shape: args.shape || 'landscape', quality: args.quality || 'high', fit: args.fit || 'fill', dataDir, known });
       if (v.state === 'failed' || v.state === 'cancelled') return refusal(exportWords(v, 'start'));
       return text(exportWords(v, 'start'));
     },

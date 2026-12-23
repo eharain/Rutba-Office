@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as spawnChild, execFile, execFileSync } from 'node:child_process';
+import { pipeline } from 'node:stream/promises';
 import { probeMedia } from '@rutba/media/probe';
 import { emptyProject, addMedia, addTitle, trimStart, trimEnd, clipById, projectDuration } from '@rutba/studio/project';
 import { writeRvid } from '@rutba/studio/rvid';
@@ -35,6 +36,8 @@ const MARGIN = 64 * 1024 * 1024;
 const FOLDER_PREFIX = 'rutba-video-';
 const LOCK_NAME = 'video-export.lock';
 const EPS = 0.0005;
+/** How much of a video is copied at a time, for a video that goes to another disk. */
+const COPY_PIECE = 4 * 1024 * 1024;
 
 /** Something asked for that cannot be done, in words for the person: nothing was written. */
 function refuse(message, extra = {}) {
@@ -116,10 +119,12 @@ export function readClip(file, { whole = WHOLE_READ } = {}) {
  * `items`: `{ file, from?, to? }` for a clip (a whole path the caller has
  * checked; seconds into the clip) or `{ title, seconds? }` for a card.
  * Throws a refusal that names the item; reads the clips and writes nothing.
+ * `known` holds what each clip turned out to be, by its path, so a clip used
+ * many times is read once; a caller that plans twice hands the same one over.
  *
  * @returns {{ doc: object, seconds: number, clips: number, titles: number, sound: boolean }}
  */
-export function planVideo({ items, shape = 'landscape', quality = 'high', fit = 'fill' } = {}, { read = readClip } = {}) {
+export function planVideo({ items, shape = 'landscape', quality = 'high', fit = 'fill' } = {}, { read = readClip, known: clipsRead = new Map() } = {}) {
   if (!Array.isArray(items) || !items.length) throw refuse('A video needs at least one clip or title.');
   if (items.length > MOST_ITEMS) throw refuse(`A video made here holds at most ${MOST_ITEMS} clips and titles; ${items.length} were given.`);
   if (!SHAPES.includes(shape)) throw refuse(`The shape is one of ${SHAPES.join(', ')}.`);
@@ -136,7 +141,8 @@ export function planVideo({ items, shape = 'landscape', quality = 'high', fit = 
     if (item && typeof item.file === 'string' && item.file) {
       const name = path.basename(item.file);
       const what = `Item ${nth} (${name})`;
-      const known = read(item.file);
+      if (!clipsRead.has(item.file)) clipsRead.set(item.file, read(item.file));
+      const known = clipsRead.get(item.file);
       const from = item.from === undefined || item.from === null ? 0 : Number(item.from);
       let to = item.to === undefined || item.to === null ? known.duration : Number(item.to);
       if (!Number.isFinite(from) || from < 0) throw refuse(`${what}: its start is not a number of seconds from 0.`);
@@ -209,10 +215,11 @@ function alive(pid) {
 /**
  * A render run and everything it started, stopped: on Windows the whole tree,
  * with no window. `wait`: this program is ending, so the stop is waited for
- * (nothing started here would outlive it otherwise).
+ * (nothing started here would outlive it otherwise). Once the run has ended
+ * its number may be another program's, so nothing is done.
  */
 function stopTree(child, wait = false) {
-  if (!child?.pid) return;
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
   if (process.platform === 'win32') {
     try {
       const args = ['/pid', String(child.pid), '/T', '/F'];
@@ -239,6 +246,52 @@ function removeFolder(folder, tries = 3) {
   } catch (err) {
     return err?.code === 'ENOENT';
   }
+}
+
+/**
+ * The hidden copy that a run was writing beside the video's place, when it had
+ * one: its folder names it in `part`. Only ever a name this service gives, with
+ * the number of the program that made the run in it.
+ */
+function partOf(folder) {
+  try {
+    const owner = fs.readFileSync(path.join(folder, 'owner'), 'utf8').trim();
+    const part = fs.readFileSync(path.join(folder, 'part'), 'utf8');
+    const name = path.basename(part);
+    return /^\d+$/.test(owner) && path.isAbsolute(part) && name.startsWith('.') && name.endsWith(`.${owner}.part`) ? part : null;
+  } catch {
+    return null;
+  }
+}
+
+/** All that a run left: the half copy beside the video's place, then its folder, which names that copy until it has gone. */
+function removeRun(folder, tries) {
+  const part = partOf(folder);
+  if (part) {
+    try {
+      fs.unlinkSync(part);
+    } catch (err) {
+      if (err?.code !== 'ENOENT') return false;
+    }
+  }
+  return removeFolder(folder, tries);
+}
+
+/** A copy that can be stopped part way, to a name no file has. Over once the new file is let go, whole or not. */
+async function copyNew(from, to, signal) {
+  const out = fs.createWriteStream(to, { flags: 'wx', highWaterMark: COPY_PIECE });
+  try {
+    await pipeline(fs.createReadStream(from, { highWaterMark: COPY_PIECE }), out, { signal });
+  } finally {
+    if (!out.closed) await new Promise((resolve) => { out.once('close', resolve); });
+  }
+}
+
+/** A name taken for a video that never got it: the empty file goes, and only an empty one. */
+function dropEmpty(file) {
+  try {
+    if (fs.statSync(file).size === 0) fs.unlinkSync(file);
+  } catch { /* not there */ }
 }
 
 /**
@@ -303,7 +356,7 @@ export function createVideoService({
    */
   const left = new Set();
   const clearRun = (folder, tries = 3, after = [1000, 4000, 15000]) => {
-    if (removeFolder(folder, tries)) return left.delete(folder);
+    if (removeRun(folder, tries)) return left.delete(folder);
     left.add(folder);
     if (after.length) setTimeout(() => clearRun(folder, tries, after.slice(1)), after[0]).unref?.();
     return false;
@@ -313,7 +366,7 @@ export function createVideoService({
   const clearFolder = (folder) => {
     if (typeof folder !== 'string' || !path.basename(folder).startsWith(FOLDER_PREFIX)) return;
     if (path.resolve(path.dirname(folder)).toLowerCase() !== path.resolve(tempRoot).toLowerCase()) return;
-    removeFolder(folder);
+    removeRun(folder);
   };
 
   /** Folders left by a program that ended before it could clear its own: each says whose it is. */
@@ -329,7 +382,7 @@ export function createVideoService({
       try {
         owner = Number(fs.readFileSync(path.join(folder, 'owner'), 'utf8'));
       } catch { /* not one of ours, or not yet marked */ }
-      if (Number.isInteger(owner) && owner > 0 && (owner === process.pid || !pidAlive(owner))) removeFolder(folder);
+      if (Number.isInteger(owner) && owner > 0 && (owner === process.pid || !pidAlive(owner))) removeRun(folder);
     }
   };
 
@@ -379,21 +432,62 @@ export function createVideoService({
     r.reason = reason;
     r.result = result;
     r.took = Math.round((Date.now() - r.started) / 100) / 10;
-    stop(r.child, wait);
+    if (!r.exited) stop(r.child, wait);
+    r.halt.abort();
     // What the run held open is free once it has gone: its folder is tried again then.
     r.child?.once?.('close', () => clearRun(r.folder));
-    if (r.part) {
-      try {
-        fs.unlinkSync(r.part);
-      } catch { /* not made, or moved into place */ }
-      r.part = null;
+    if (r.placing && !wait) {
+      // The video was being put in place: what was copied goes as soon as the copy lets go of it.
+      left.add(r.folder);
+      r.placing.finally(() => clearRun(r.folder)).catch(() => {});
+    } else {
+      if (r.held) dropEmpty(r.held);
+      clearRun(r.folder, wait ? 8 : 3);
     }
-    clearRun(r.folder, wait ? 8 : 3);
     dropLock();
     r.settle();
   };
 
-  /** The whole video put where it was asked for: by a link, which never goes over a file, after a copy when the disks differ. */
+  /** The whole video copied beside where it is to go, under a hidden name that the run's folder keeps. */
+  const copyBeside = async (r, made, target) => {
+    const part = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.part`);
+    fs.writeFileSync(path.join(r.folder, 'part'), part);
+    await copyNew(made, part, r.halt.signal);
+    return part;
+  };
+
+  /**
+   * The copy given its name, where links cannot be made. A rename goes over a
+   * file, so the name is taken first with an empty file, which fails when there
+   * is one, and the rename goes over that. Another program may look into the
+   * new file for a moment, so a refused rename is tried again.
+   */
+  const giveName = async (r, part, target) => {
+    fs.closeSync(fs.openSync(target, 'wx'));
+    r.held = target;
+    try {
+      for (let tries = 0; ; tries++) {
+        try {
+          fs.renameSync(part, target);
+          return;
+        } catch (err) {
+          if (tries >= 5) throw err;
+          await new Promise((resolve) => { setTimeout(resolve, 100); });
+          if (r.over) throw err;
+        }
+      }
+    } finally {
+      r.held = null;
+      dropEmpty(target);
+    }
+  };
+
+  /**
+   * The whole video put where it was asked for, and never over a file: by a
+   * link, after a copy when the disks differ; and where a link is refused (a
+   * disk or a folder that has none), by a copy beside it that takes the name.
+   * Null when the run was stopped meanwhile.
+   */
   const place = async (r) => {
     const made = r.wrote || r.film;
     const size = fs.statSync(made).size;
@@ -403,24 +497,21 @@ export function createVideoService({
       : r.to;
     let from = made;
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    if (!same(path.dirname(made), path.dirname(target))) {
-      r.part = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.part`);
-      await fs.promises.copyFile(made, r.part, fs.constants.COPYFILE_EXCL);
+    if (!same(path.dirname(made), path.dirname(target))) from = await copyBeside(r, made, target);
+    let links = true;
+    for (let taken = 0; ;) {
       if (r.over) return null;
-      from = r.part;
-    }
-    for (let tries = 0; ; tries++) {
       try {
-        fs.linkSync(from, target);
+        if (links) fs.linkSync(from, target);
+        else await giveName(r, from, target);
         break;
       } catch (err) {
-        if (err?.code === 'EEXIST' && tries < 5) {
+        if (err?.code === 'EEXIST' && taken < 5) {
+          taken += 1;
           target = freeName(target);
-        } else if (err?.code !== 'EEXIST' && from === r.part && !fs.existsSync(target)) {
-          // A disk with no links: the copy beside it takes the name, which nothing has.
-          fs.renameSync(from, target);
-          r.part = null;
-          break;
+        } else if (err?.code !== 'EEXIST' && links) {
+          links = false;
+          if (from === made) from = await copyBeside(r, made, target);
         } else {
           throw err;
         }
@@ -460,9 +551,12 @@ export function createVideoService({
     }
     r.step = 'placing';
     try {
-      const result = await place(r);
+      r.placing = place(r);
+      const result = await r.placing;
+      r.placing = null;
       if (result) finish(r, 'done', { result });
     } catch (err) {
+      r.placing = null;
       finish(r, 'failed', { reason: `The video was made but could not be put in ${path.dirname(r.to)}: ${err.message}` });
     }
   };
@@ -485,10 +579,11 @@ export function createVideoService({
   });
 
   return {
-    /** What a list of clips and titles would make, read and checked; nothing is written. */
+    /** What a list of clips and titles would make, read and checked; nothing is written. `known`, handed on to start, saves reading the clips again. */
     plan: (asked) => {
-      const { seconds, clips, titles, sound } = planVideo(asked, { read });
-      return { seconds, clips, titles, sound };
+      const known = new Map();
+      const { seconds, clips, titles, sound } = planVideo(asked, { read, known });
+      return { seconds, clips, titles, sound, known };
     },
 
     /**
@@ -496,7 +591,7 @@ export function createVideoService({
      * where no file is. Answers once the run has said how it will write the
      * video (or has ended, or after a short wait): the state so far.
      */
-    async start({ items, to, shape = 'landscape', quality = 'high', fit = 'fill', dataDir: dir = null } = {}) {
+    async start({ items, to, shape = 'landscape', quality = 'high', fit = 'fill', dataDir: dir = null, known = new Map() } = {}) {
       inProfile(dir);
       const how = launch ? launch() : null;
       if (!how?.exe) throw refuse('This copy of Rutba Office cannot export a video for the AI tools.');
@@ -504,7 +599,7 @@ export function createVideoService({
       const other = heldElsewhere();
       if (other) throw refuse(`Another video is being exported${other.name ? ` (${other.name})` : ''}, started from another connection. One is made at a time.`, { busy: true });
       if (typeof to !== 'string' || !path.isAbsolute(to)) throw refuse('The video has no place to go.');
-      const made = planVideo({ items, shape, quality, fit }, { read });
+      const made = planVideo({ items, shape, quality, fit }, { read, known });
       sweep();
 
       // Room for it, before anything starts: where it is written, and where it is to go.
@@ -525,7 +620,9 @@ export function createVideoService({
       const r = {
         to, folder, film: path.join(folder, 'out', 'film.mp4'), child: null, state: 'running', step: 'starting', done: 0,
         seconds: made.seconds, clips: made.clips, titles: made.titles, started: Date.now(), format: null, reason: null, result: null,
-        wrote: null, end: null, part: null, over: false, missing: 0,
+        wrote: null, end: null, over: false, missing: 0,
+        // The render run has ended; the video is being put in place; a name taken for it; what stops a copy part way.
+        exited: false, placing: null, held: null, halt: new AbortController(),
       };
       r.ended = new Promise((resolve) => { r.settle = resolve; });
       r.formatKnown = new Promise((resolve) => { r.known = resolve; });
@@ -563,6 +660,7 @@ export function createVideoService({
         rest = lines.pop();
         for (const line of lines) onLine(r, line);
       });
+      r.child.on('exit', () => { r.exited = true; });
       r.child.on('error', (err) => {
         r.left();
         finish(r, 'failed', { reason: `The export could not be started: ${err.message}` });
@@ -596,9 +694,10 @@ export function createVideoService({
       }
       const r = run;
       finish(r, 'cancelled', { reason: 'Cancelled.' });
-      // The answer says that nothing is left running, so it waits for the run to have gone, and its folder with it.
+      // The answer says that nothing is left, so it waits for the run to have gone, its folder with it, and a copy to have let go.
       let timer;
-      await Promise.race([r.gone, new Promise((resolve) => { timer = setTimeout(resolve, goneWait); })]);
+      const letGo = Promise.all([r.gone, r.placing?.catch(() => {})]);
+      await Promise.race([letGo, new Promise((resolve) => { timer = setTimeout(resolve, goneWait); })]);
       clearTimeout(timer);
       clearRun(r.folder);
       return view(r);

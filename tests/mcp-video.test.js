@@ -69,7 +69,8 @@ async function clipBytes({ seconds = 4, sound = true, fps = 10 } = {}) {
 // names: `done` writes the film and ends; `hang` writes half of it and stays;
 // `die` writes half and is gone without a word; `none` has no encoder; `slow`
 // and `webm` say how the film is written; `wait` writes the film when a file
-// named `go` appears beside this program.
+// named `go` appears beside this program; `big` writes a film that takes a
+// while to copy.
 const STAND_IN = `
 import fs from 'node:fs';
 import path from 'node:path';
@@ -83,7 +84,7 @@ fs.writeFileSync(path.join(here, 'seen.json'), JSON.stringify(seen));
 fs.writeFileSync(path.join(seen.profile, 'Preferences'), '{}');
 // 'hold': it stands in its profile, which Windows then will not remove while it lives.
 if (mode === 'hold') process.chdir(seen.profile);
-const film = Buffer.alloc(5000, 7);
+const film = Buffer.alloc(mode === 'big' ? 300e6 : 5000, 7);
 const finish = () => {
   fs.writeFileSync(job.export.to, film);
   say({ event: 'wrote', kind: 'film', file: job.export.to, bytes: film.length });
@@ -95,7 +96,7 @@ if (mode === 'none') { say({ event: 'end', code: 'NO_ENCODER', exit: 4, reason: 
 say({ event: 'format', ext: mode === 'webm' ? 'webm' : 'mp4', fast: mode !== 'slow' && mode !== 'webm', hardware: false });
 say({ event: 'step', step: 'frames' });
 say({ event: 'progress', step: 'frames', done: 0.4 });
-if (mode === 'done' || mode === 'slow' || mode === 'webm') finish();
+if (mode === 'done' || mode === 'slow' || mode === 'webm' || mode === 'big') finish();
 fs.writeFileSync(job.export.to, film.subarray(0, 2500));
 if (mode === 'die') process.exit(1);
 if (mode === 'wait') setInterval(() => { if (fs.existsSync(path.join(here, 'go'))) finish(); }, 40);
@@ -330,6 +331,96 @@ test('a video for another disk is copied beside its place first, and no half cop
   assert.equal(svc.state().state, 'done', svc.state().reason || '');
   assert.deepEqual(below(work), ['one.mp4', 'week.mp4']);
   assert.equal(fs.readFileSync(path.join(work, 'week.mp4')).length, 5000);
+});
+
+/** Set up with a film that is being copied to another disk now. */
+async function copying(service = {}) {
+  const s = await setup({ mode: 'big', service: { same: () => false, ...service } });
+  const before = below(s.work);
+  assert.equal((await s.tools.call('make_video', { items: s.ITEMS, to: 'week.mp4' })).isError, undefined);
+  while (below(s.work).length === before.length && s.svc.state().state === 'running') await new Promise((r) => setTimeout(r, 2));
+  assert.deepEqual(below(s.work).filter((n) => !before.includes(n)), [`.week.mp4.${process.pid}.part`], 'the copy is being made');
+  assert.equal(s.svc.state().state, 'running');
+  return { ...s, before };
+}
+
+test('cancelling while the video is copied to another disk leaves no copy, and the answer comes once it has gone', async () => {
+  const stops = [];
+  const { work, temp, tools, before } = await copying({ stop: (c) => stops.push(c.pid) });
+  assert.match(textOf(await tools.call('video_export_cancel', {})), /was stopped\. Nothing was put in the folder/);
+  assert.deepEqual(below(work), before);
+  assert.deepEqual(stops, [], 'the run had ended: its number may be another program\'s by now');
+  assert.ok(await until(() => fs.readdirSync(temp).length === 0));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(below(work), before, 'and none comes back');
+});
+
+test('the program ending while the video is copied to another disk leaves no copy', async () => {
+  const { work, temp, exits, before } = await copying();
+  exits[0]();
+  assert.deepEqual(below(work), before);
+  assert.ok(await until(() => fs.readdirSync(temp).length === 0));
+  assert.deepEqual(below(work), before);
+});
+
+test('a copy left by a program that ended goes at the next export, and nothing else that its folder may name', async () => {
+  const { work, temp, tools, svc, put, ITEMS } = await setup();
+  const gonePid = 999999999;
+  const half = put(`.film.mp4.${gonePid}.part`, 'half');
+  const other = put('.film.mp4.12.part', 'of another');
+  for (const [name, part] of [['a', half], ['b', path.join(work, 'one.mp4')], ['c', other]]) {
+    fs.mkdirSync(path.join(temp, `rutba-video-${name}`));
+    fs.writeFileSync(path.join(temp, `rutba-video-${name}`, 'owner'), String(gonePid));
+    fs.writeFileSync(path.join(temp, `rutba-video-${name}`, 'part'), part);
+  }
+  assert.equal((await tools.call('make_video', { items: ITEMS, to: 'week.mp4' })).isError, undefined);
+  await svc.settled();
+  assert.deepEqual(below(work), ['.film.mp4.12.part', 'one.mp4', 'week.mp4']);
+  assert.ok(await until(() => fs.readdirSync(temp).length === 0));
+});
+
+for (const other of [false, true]) {
+  test(`where a link is refused the video still gets its name, and never over a file: ${other ? 'another disk' : 'the same disk'}`, async (t) => {
+    t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error('operation not permitted, link'), { code: 'EPERM' }); });
+    const { dir, work, temp, tools, svc, put, ITEMS } = await setup({ mode: 'wait', service: { same: () => !other } });
+    assert.equal((await tools.call('make_video', { items: ITEMS, to: 'week.mp4' })).isError, undefined);
+    put('week.mp4', 'came meanwhile');
+    fs.writeFileSync(path.join(dir, 'bin', 'go'), '');
+    await svc.settled();
+    assert.equal(svc.state().state, 'done', svc.state().reason || '');
+    assert.deepEqual(below(work), ['one.mp4', 'week (2).mp4', 'week.mp4']);
+    assert.equal(fs.readFileSync(path.join(work, 'week.mp4'), 'utf8'), 'came meanwhile');
+    assert.deepEqual(fs.readFileSync(path.join(work, 'week (2).mp4')), Buffer.alloc(5000, 7));
+    assert.ok(await until(() => fs.readdirSync(temp).length === 0));
+  });
+}
+
+test('where neither a link nor a rename can be made the export fails and nothing is left in the folder', async (t) => {
+  const no = () => { throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' }); };
+  t.mock.method(fs, 'linkSync', no);
+  t.mock.method(fs, 'renameSync', no);
+  const { work, tools, svc, ITEMS } = await setup();
+  await tools.call('make_video', { items: ITEMS, to: 'week.mp4' });
+  await svc.settled();
+  assert.match(svc.state().reason, /could not be put in/);
+  assert.deepEqual(below(work), ['one.mp4']);
+});
+
+test('a clip used many times is read once in a call, and a run that has ended is not stopped', async () => {
+  const reads = [];
+  const stops = [];
+  const { tools, svc, started } = await setup({ service: { read: (f) => { reads.push(path.basename(f)); return readClip(f); }, stop: (c) => stops.push(c.pid) } });
+  const items = Array.from({ length: 20 }, (_, i) => ({ path: 'one.mp4', from: i / 10, to: i / 10 + 1 }));
+  assert.equal((await tools.call('make_video', { items, to: 'week.mp4' })).isError, undefined);
+  assert.deepEqual(reads, ['one.mp4']);
+  await svc.settled();
+  assert.equal(svc.state().state, 'done');
+  assert.equal(gone(started[0]), true);
+  assert.deepEqual(stops, []);
+  // The next call reads it anew: the file may have changed.
+  assert.equal((await tools.call('make_video', { items, to: 'again.mp4' })).isError, undefined);
+  assert.equal(reads.length, 2);
+  await svc.settled();
 });
 
 test('cancelling leaves no half file, no folder of the run and nothing running', async () => {
