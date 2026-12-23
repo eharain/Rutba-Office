@@ -309,7 +309,9 @@ export async function readConnections(dir, { isAlive = alive, describe = describ
 /**
  * The list as Rutba Office keeps it between readings. `read()` reads it, asking
  * the system what it must. `atOnce()` never waits for that: it answers what
- * `read` gives when nothing has to be asked, else the list as last read.
+ * `read` gives when nothing has to be asked, else the list as last read,
+ * without any entry whose process has plainly gone since (that is quick to
+ * tell, and the system can take seconds to answer on a busy computer).
  * `drop(pids)` takes ended entries off, also from a reading begun before they
  * ended. `options` are readConnections' own.
  */
@@ -318,6 +320,9 @@ export function connectionList(dir, options = {}) {
   let reading = null;
   let dropped = 0;
   const seen = new Map(); // what was checked, so a list read again does not ask the system again
+  const isAlive = options.isAlive || alive;
+  const held = options.held || (() => false);
+  const present = () => last.filter((c) => held(Number(c.pid)) || isAlive(Number(c.pid)));
   const read = () => {
     if (reading) return reading;
     const at = dropped;
@@ -330,7 +335,7 @@ export function connectionList(dir, options = {}) {
   };
   return {
     read,
-    atOnce: () => Promise.race([read(), new Promise((resolve) => setImmediate(() => resolve(last)))]),
+    atOnce: () => Promise.race([read(), new Promise((resolve) => setImmediate(() => resolve(present())))]),
     drop(pids) {
       const gone = new Set(pids.map(Number));
       last = last.filter((c) => !gone.has(Number(c.pid)));

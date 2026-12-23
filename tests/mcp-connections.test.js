@@ -342,6 +342,39 @@ test('the list is answered at once while the system is slow to say, and an ended
   assert.deepEqual(pids(await list.atOnce()), [12, 13]);
 });
 
+test('while the system is slow to say, the list answered at once leaves out an app whose process has gone', async () => {
+  const dir = temp();
+  const made = { started: 1_800_000_000_000 };
+  writeConnection(dir, 21, entry(made));
+  writeConnection(dir, 22, entry(made));
+  const asked = [];
+  const running = new Set([21, 22]);
+  let clock = 1_800_000_100_000;
+  const list = connectionList(dir, { isAlive: (pid) => running.has(pid), describe: () => new Promise((resolve) => asked.push(resolve)), now: () => clock });
+  const pids = (l) => l.map((c) => c.pid).sort();
+
+  const first = list.read();
+  asked.shift()(new Map([[21, made], [22, made]]));
+  assert.deepEqual(pids(await first), [21, 22]);
+
+  // Long enough after that the system is asked again, and this time it takes its time.
+  clock += 60 * 60 * 1000;
+  assert.deepEqual(pids(await list.atOnce()), [21, 22]);
+  assert.equal(asked.length, 1, 'the system is being asked');
+
+  // One of the two ends before the system has answered: it is off the list at once, and the other stays.
+  running.delete(21);
+  assert.deepEqual(pids(await list.atOnce()), [22]);
+  assert.deepEqual(pids(await list.atOnce()), [22]);
+  assert.equal(asked.length, 1, 'and the system is not asked a second time meanwhile');
+
+  // The late answer still names it, as it was when asked. It does not come back.
+  asked.shift()(new Map([[21, made], [22, made]]));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(pids(await list.atOnce()), [22]);
+  assert.deepEqual(pids(await list.read()), [22]);
+});
+
 test('an answer asked for before a press, or before it was answered, is not shown', async () => {
   const answers = createAnswers();
   const held = () => { let done; const got = new Promise((r) => { done = r; }); return { fn: () => got, done }; };
