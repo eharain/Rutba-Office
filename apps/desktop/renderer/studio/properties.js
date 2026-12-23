@@ -127,11 +127,11 @@ function LiveExtras({ s }) {
           <Button label={t('studio.properties.music')} onClick={chooseMusic} />
         </div>
       </section>
-      <section className="st-col-section">
+      {s.showControl ? <section className="st-col-section">
         <h3>{t('common.auto')}</h3>
         <Seg value={stack.auto} options={[['off', t('common.off')], ['follow', t('studio.follow-the-speaker')], ['rotate', t('common.rotate')]]} label={t('common.auto')} className="st-auto-seg" onChange={(v) => { if (v === 'follow') s.startFollow(); else if (v === 'rotate') s.startRotate(stack.rotate.every); else s.setAuto('off'); }} />
-        <p className="st-col-note">{t('studio.properties.sound-levels-mute')}</p>
-      </section>
+      </section> : null}
+      <p className="st-col-note">{t('studio.properties.sound-levels-mute')}</p>
     </>
   );
 }
@@ -139,17 +139,19 @@ function LiveExtras({ s }) {
 /** @param {{ s: object }} p  the studio (window.js) */
 export function PropertiesColumn({ s }) {
   const { selItem, selSound, isLive } = s;
+  // What Live has here with nothing selected, as its heading and as the button that goes there: Auto is part of Show control (S59).
+  const extras = s.showControl ? t('studio.properties.back-soon-auto') : t('studio.back-soon');
   const name = selItem ? (selItem.label || itemName(selItem)) : selSound ? selSound.name : '';
   const kind = selItem?.kind || selSound?.kind;
   // Opened once, the percent boxes stay open from source to source.
   const [exact, setExact] = useState(false);
   return (
     <aside className="st-col st-props" aria-label={t('common.properties')}>
-      <div className="st-col-head"><span>{isLive && !kind ? t('studio.properties.back-soon-auto') : t('common.properties')}</span>{kind ? <span className="st-col-name" data-tip={name}><Icon name={KIND_ICON[kind]} size={13} />{name}</span> : null}</div>
+      <div className="st-col-head"><span>{isLive && !kind ? extras : t('common.properties')}</span>{kind ? <span className="st-col-name" data-tip={name}><Icon name={KIND_ICON[kind]} size={13} />{name}</span> : null}</div>
       <div className="st-col-body">
         {selSound ? <SoundProps s={s} sound={selSound} /> : selItem ? <ItemProps s={s} item={selItem} exact={exact} setExact={setExact} /> : isLive ? <LiveExtras s={s} /> : <p className="st-col-note">{t('studio.properties.select-source-list')}</p>}
         {/* Back soon and Auto are set with nothing selected; from a source, one click goes there (S18 point 25). */}
-        {isLive && (selItem || selSound) ? <Button icon="picture" label={t('studio.properties.back-soon-auto')} className="st-to-extras" onClick={() => s.setSelected(null)} /> : null}
+        {isLive && (selItem || selSound) ? <Button icon="picture" label={extras} className="st-to-extras" onClick={() => s.setSelected(null)} /> : null}
       </div>
     </aside>
   );

@@ -172,7 +172,7 @@ test('the rest is behind More, each with its name and a line on what it does', a
   const more = (s) => draw(MorePanel, { s: { ...studioState(), guests: { enabled: true, show() {} }, setups: { items: [], locked: false, saved: false, name: 'x' }, ...s }, onClose() {} });
   const names = (html) => [...html.matchAll(/class="st-more-text"><b[^>]*>([^<]+)<\/b><small>([^<]+)<\/small>/g)].map((m) => m[1]);
   assert.deepEqual(names(more({ isLive: false })), ['Take a picture', 'Text to speech', 'Teleprompter', 'Guests', 'Keep sources apart', 'Recordings', 'Saved setups', 'Settings', 'Keyboard keys']);
-  assert.deepEqual(names(more({ isLive: true })), ['Take a picture', 'Text to speech', 'Guests', 'Keep a copy', 'Saved setups', 'Settings', 'Keyboard keys']);
+  assert.deepEqual(names(more({ isLive: true })), ['Take a picture', 'Text to speech', 'Guests', 'Keep a copy', 'Show control', 'Saved setups', 'Settings', 'Keyboard keys']);
   // Where to go live is asked first: only what can be used then.
   assert.deepEqual(names(more({ isLive: true, whereTo: {} })), ['Saved setups', 'Settings', 'Keyboard keys']);
   const first = draw(RecordPanel, { s: studioState() });
@@ -193,6 +193,21 @@ test("Recorder's first screen: what to record, the picture, the sound and camera
   assert.ok(words.length + 2 <= 14, `${words.length + 2} controls`);
   const recording = draw(RecordPanel, { s: studioState({ phase: 'recording', recording: true, elapsed: 1000 }) });
   assert.match(textOf(recording), /Pause/);
+});
+
+test('Show control: Next, Take, Cut and Fade, and Auto are on the Live screen when it is on, and not when it is off', async () => {
+  const { LivePanel } = await screens();
+  const live = (more) => draw(LivePanel, { s: studioState({ isLive: true, stack: { follow: {}, rotate: { keys: [], every: 20 }, auto: 'off', transition: 'cut' }, ...more }) });
+  const off = live({ showControl: false });
+  assert.doesNotMatch(off, /st-preview-btn|st-transition|st-auto|st-take/);
+  assert.match(off, /st-scenes-area/, 'the scenes are there');
+  const on = live({ showControl: true });
+  for (const name of ['st-preview-btn', 'st-transition', 'st-auto']) assert.match(on, new RegExp(name), name);
+  assert.match(live({ showControl: true, holding: true }), /st-take-btn/);
+  // In use, it is in view whatever was chosen; put away, what it was doing stops.
+  const win = studio('window.js');
+  assert.match(win, /const showControl = settings\.showControl \|\| controlInUse;/);
+  assert.match(win, /if \(!on\) \{\s+if \(stackRef\.current\.previewFirst\) togglePreview\(\);\s+if \(stackRef\.current\.auto !== 'off'\) setAuto\('off'\);/);
 });
 
 test('the end is one card over the picture, with the scenes still under it', async () => {

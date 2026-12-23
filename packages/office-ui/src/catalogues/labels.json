@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10389,
+"count": 10391,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -7500,8 +7500,10 @@
   "studio.more-panel.each-key-does": {"english":"What each key does here","space":{"short":21,"medium":42,"complete":63},"source":"cccf049f8b53"},
   "studio.more-panel.keep-arrangement-under": {"english":"Keep this arrangement under a name, or open one you kept","space":{"short":48,"medium":96,"complete":144},"source":"03b9b7c2c113"},
   "studio.more-panel.name-open-open": {"english":"{name} is open. Open another, or change this one.","space":{"short":48,"medium":87,"complete":131},"source":"db011425b857"},
+  "studio.more-panel.next-take-cut": {"english":"Next, Take, Cut or Fade, and Auto: see a scene before it goes on air","space":{"short":58,"medium":116,"complete":174},"source":"3e303ef79617"},
   "studio.more-panel.save-goes-out": {"english":"Save what goes out as a recording on this computer","space":{"short":40,"medium":80,"complete":120},"source":"7c078df09381"},
   "studio.more-panel.saved-setups": {"english":"Saved setups","space":{"short":12,"medium":24,"complete":36},"source":"e56037f234d1"},
+  "studio.more-panel.show-control": {"english":"Show control","space":{"short":12,"medium":24,"complete":36},"source":"2d90f07f7f32"},
   "studio.more-panel.size-quality-folder": {"english":"Size, quality, folder and countdown","space":{"short":28,"medium":56,"complete":84},"source":"1ef626dc6e82"},
   "studio.more-panel.still-picture-kept": {"english":"A still of the picture, kept with your recordings","space":{"short":40,"medium":79,"complete":119},"source":"688a602cf940"},
   "studio.more-panel.type-words-shown": {"english":"Type words, and have them shown, read aloud, or both","space":{"short":45,"medium":89,"complete":134},"source":"9e53baf76278"},

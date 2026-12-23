@@ -32,7 +32,7 @@ export const SETUP_APPS = ['recorder', 'broadcast'];
 
 /** The settings kept with each setup; the rest are the same whichever setup is open (A4, A6). */
 export const SETUP_KEYS = ['size', 'fps', 'quality', 'folder', 'liveCopy', 'liveCopyShape', 'isolated'];
-export const GLOBAL_KEYS = ['countdown', 'minimise', 'shot', 'shotTimer'];
+export const GLOBAL_KEYS = ['countdown', 'minimise', 'shot', 'shotTimer', 'showControl'];
 
 /** Where the store keeps them: the list, one key for each setup, and the settings that are the same in all. */
 export const STORE = Object.freeze({ index: 'studio.setups', setup: (id) => `studio.setup.${id}`, global: 'studio.global' });
@@ -424,7 +424,8 @@ const oldSetup = ({ id, name, app, rawStack, rawStudio, screen, names, now }) =>
  * become "My recording setup"; Live Broadcast's, when they differ, "My live
  * setup"; with nothing kept, "My setup" with the four quick scenes. Nothing
  * here writes: the old keys stay as they are, so a step back to 2.22 still
- * has them. Answers { setups, index, global }.
+ * has them. Someone new starts without Show control; someone with anything
+ * kept has it, as it was always there for them. Answers { setups, index, global }.
  */
 export function migrate({ recorderStack = null, recorderStudio = null, broadcastStack = null, broadcastStudio = null, screen = null, hasCamera = true, names = {}, now = 0, label = {} } = {}) {
     const setups = [];
@@ -453,7 +454,7 @@ export function migrate({ recorderStack = null, recorderStudio = null, broadcast
     let index = normaliseIndex({});
     for (const s of setups) index = withSetup(index, s);
     index = { ...index, current: { recorder: recId, broadcast: liveId } };
-    return { setups, index, global: globalSettings(recorderStudio || broadcastStudio || {}) };
+    return { setups, index, global: globalSettings({ ...(recorderStudio || broadcastStudio || {}), showControl: hasRecorder || hasBroadcast }) };
 }
 
 /* ── the file ──────────────────────────────────────────────────────────── */

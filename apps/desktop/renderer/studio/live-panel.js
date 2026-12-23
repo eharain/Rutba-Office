@@ -54,7 +54,7 @@ function LiveBarSlot({ host }) {
 
 function LiveRoom({ s }) {
   const [autoMenu, setAutoMenu] = useState(null);
-  const { stack, holding, airNow } = s;
+  const { stack, holding, airNow, showControl } = s;
   // The pictures have their labels, 23 px with the gap, only side by side.
   const { stage, area, room } = useSceneRoom({ label: holding ? 23 : 0, head: true });
   const autoItems = [
@@ -103,17 +103,17 @@ function LiveRoom({ s }) {
           <div ref={area} className="st-scenes-area">
             <div className="st-scenes-head">
               <span className="st-scenes-label">{t('common.scenes')}</span>
-              <span className="st-click-to">
+              {showControl ? <span className="st-click-to">
                 <span className="st-click-label">{t('studio.live-panel.click-puts')}</span>
                 {/* A click on the group itself, as the window checks give, turns it the other way. */}
                 <span className="st-preview-btn" data-on={stack.previewFirst ? '1' : '0'} onClick={(e) => { if (e.target === e.currentTarget) s.togglePreview(); }}>
                   <Seg value={stack.previewFirst ? 'next' : 'air'} options={[['air', t('studio.live-panel.on-air')], ['next', t('studio.live-panel.in-next')]]} label={t('studio.live-panel.click-scene-puts')} className="st-click-seg" onChange={(v) => { if ((v === 'next') !== Boolean(stack.previewFirst)) s.togglePreview(); }} />
                 </span>
                 <span className="st-scenes-hint">{t('studio.live-panel.keys-1-9')}</span>
-              </span>
+              </span> : null}
               <span className="st-dock-gap" />
-              {!holding ? transition : null}
-              <Button label={AUTO_LABEL(stack.auto, stack.rotate.every)} dropdown className={`st-auto${stack.auto !== 'off' ? ' on' : ''}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAutoMenu({ x: r.left, y: r.top - 8 - autoItems.length * 32 }); }} />
+              {showControl && !holding ? transition : null}
+              {showControl ? <Button label={AUTO_LABEL(stack.auto, stack.rotate.every)} dropdown className={`st-auto${stack.auto !== 'off' ? ' on' : ''}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAutoMenu({ x: r.left, y: r.top - 8 - autoItems.length * 32 }); }} /> : null}
             </div>
             <SceneStrip s={s} />
           </div>

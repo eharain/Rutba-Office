@@ -864,6 +864,20 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     changeStack((s) => ({ ...s, previewFirst: true }), true, { record: false });
   };
 
+  // Next, Take, Cut and Fade, and Auto (S59): in view when they are asked for in More, and whenever one of them is in use, so nothing works unseen.
+  const controlInUse = Boolean(stack.previewFirst) || stack.auto !== 'off';
+  const showControl = settings.showControl || controlInUse;
+  // Used once, it stays in view when Auto or Next is turned off again.
+  useEffect(() => { if (loaded && isLive && controlInUse && !settings.showControl && !setup?.tools) change({ showControl: true }); }, [loaded, isLive, controlInUse, settings.showControl, setup?.tools]);
+  /** Put away, what it was doing stops: the picture on air stays on air. */
+  const setShowControl = (on) => {
+    if (!on) {
+      if (stackRef.current.previewFirst) togglePreview();
+      if (stackRef.current.auto !== 'off') setAuto('off');
+    }
+    change({ showControl: on });
+  };
+
   const live = livePhase !== 'off';
   const airNow = live && wentOut;
   const liveRef = useRef(live);
@@ -1822,7 +1836,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     phase, recording, paused, elapsed, count, busy, canRecord, recordLabel, recordTip, stopTip, record, stop, togglePause,
     ending: phase === 'setup' && !live && Boolean(saved || ended), saved, ended, clearEnd, askRename: () => setRenaming(true), picture, takePicture, copyPicture, pictureKey, shotCount, overlayShared,
     live, airNow, livePhase, liveFor, liveBarHost, setLiveOpen, frameShape, setFrameShape: (v) => { setClipping(false); setFrameShape(v); }, noCopy,
-    change, changeStack, changeFrame, act, barAct, take, togglePreview, setAuto, startFollow, startRotate,
+    change, changeStack, changeFrame, act, barAct, take, togglePreview, showControl, setShowControl, setAuto, startFollow, startRotate,
     pickScene, sceneLost, unsetScene, openSetupAt, sceneMenu, setSceneMenu, sceneMenuItems, moveSceneBy, saveAsScene,
     pickRow, setPickRow, choosePick, useMic, useCamera, toggleCamera,
     selected, setSelected, selItem, selSound, thumbs, chooseSource, withItem, inFrame, tallOpts, drawing, setClipping, setDrawing,
