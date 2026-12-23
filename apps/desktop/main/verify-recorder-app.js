@@ -28,6 +28,7 @@ import { buildDocx } from '@rutba/ooxml/build';
 import { probeMedia } from '@rutba/media/probe';
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { withScreenStandIn } from './verify-recorder.js';
+import { measureStudioRoom } from './verify-studio-room.js';
 import { seedSetup, restoreSetup, readSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { labelKeyed } from './verify-keys.js';
@@ -84,6 +85,11 @@ async function appChecks(h, { dir }) {
     const noLive = await js(`!document.querySelector('.lv-go') && !document.querySelector('.st-auto') && Boolean(document.querySelector('.st-dock .st-shoot')) && Boolean(document.querySelector('.st-top .st-setup-btn'))`);
     check('recorder app: two panels, Set up and Record, with the setup at the top and Picture and Record on the bar at the foot, no Go Live and no switching',
       line === 'Set up | Record' && /Record/.test(recordSays) && noLive, JSON.stringify({ line, recordSays, noLive }));
+
+    // The picture keeps half the width of the window at every size, in both directions (B151).
+    const room = await measureStudioRoom({ win, js, wait });
+    check('recorder app: the picture keeps at least half the width of the window at 1056 x 648, 1366 x 728, 1440 x 900 and the smallest size, left to right and right to left; the scenes give way, named, and nothing lies on anything else',
+      room.lines.length === 8 && room.faults.length === 0, room.faults.concat(room.lines).join(' | '));
 
     // The fixture window and the camera, listed in Set up, put on the frame with their eyes.
     await go('setup');

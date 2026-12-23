@@ -51,6 +51,7 @@ import { StudioMedia, sourceKey } from './media.js';
 import { itemName } from './list.js';
 import { StudioSettings } from './settings-dialog.js';
 import { STUDIO_CSS } from './css.js';
+import { SCENE_ROOM_CSS } from './scene-room.js';
 import { createSetupStore, openSetupFile, saveSetupFile, SETUP_FILTERS } from './setups-store.js';
 import { PanelSwitch, NameDialog, ConfirmDialog } from './parts.js';
 import { KeysDialog } from './keys-list.js';
@@ -61,7 +62,6 @@ import { PROMPTER_SPEEDS } from '@rutba/studio/intro';
 import { SetupsButton, OpenSetupDialog, KeepSessionDialog, SavedSetupsBand } from './setups-menu.js';
 import { RecordPanel } from './record-panel.js';
 import { LivePanel } from './live-panel.js';
-import { onAirNow } from '@rutba/stream/bar';
 import { SetupPanel } from './setup-panel.js';
 import { clock } from './shared.js';
 import { useSpokenRun, STUDIO_SPOKEN_CSS } from './spoken-run.js';
@@ -116,7 +116,7 @@ function stillOf(canvas) {
 /**
  * @param {object} p
  * @param {'recorder'|'broadcast'} p.kind  which app this window is
- * @param {object} [p.live]  Live Broadcast's going live: { LiveBar, LiveDialog, LIVE_CSS, liveBitrate }
+ * @param {object} [p.live]  Live Broadcast's going live: { LiveBar, LiveDialog, LIVE_CSS, liveBitrate, onAirNow }
  */
 export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live: liveKit = null }) {
   const isLive = kind === 'broadcast' && Boolean(liveKit);
@@ -1367,7 +1367,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const [liveRate, setLiveRate] = useState(null);
   useEffect(() => (isLive ? shell.on('live:status', ({ destinations = [], kbps, target } = {}) => {
     setLiveStatus(destinations);
-    setWentOut((was) => onAirNow(was, { status: destinations, open: true }));
+    setWentOut((was) => liveKit.onAirNow(was, { status: destinations, open: true }));
     if (kbps) setLiveRate({ kbps, target });
   }) : undefined), [shell, isLive]);
   const kbps = isLive ? liveKit.liveBitrate(settings.size, settings.fps) : 0;
@@ -1677,7 +1677,6 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const liveRateText = live && liveRate?.kbps && liveRate.kbps < liveRate.target ? `${t('studio.window.n-kb-s', { n: liveRate.kbps })} ${t('studio.window.lowered-keep-upload')}` : '';
   const recordLabel = recKind === 'sound' ? t('studio.window.record-sound') : t('common.record');
   const stopTip = keys?.stop ? `${t('common.stop')} (${keys.stop})` : t('common.stop');
-  const QUALITY_WORDS = { small: t('studio.smaller-files'), standard: t('studio.standard'), high: t('studio.sharper') };
   const mainLabel = isLive ? t('common.live') : t('common.record');
 
   const top = (
@@ -1700,16 +1699,15 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   );
 
   const airName = scenes.find((sc) => sc.key === airStack.scene)?.name;
+  // What happens now and the time left on the disk; the size, frames, quality and folder are said once, in Settings.
   const status = (
     <span className="st-status" data-phase={phase}>
       {airNow ? `${t('common.live')} ${clock(liveFor)} · ` : ''}
       {auto === 'follow' ? `${t('studio.window.following-the')} · ` : auto === 'rotate' ? `${t('studio.window.new-shot-every', { n: stack.rotate.every })} · ` : ''}
       {isLive && airName ? `${airNow ? t('studio.window.on-air-name', { name: airName }) : t('studio.window.showing-name', { name: airName })} · ` : ''}
       {recording ? `${paused ? t('common.paused') : t('common.recording')} · ${clock(elapsed)}` : saved ? t('common.saved-name', { name: basename(saved.path) }) : t('common.ready')}
-      {` · ${settings.size === 720 ? '1280 × 720' : '1920 × 1080'} · ${t('studio.n-frames-second', { n: settings.fps })} · ${QUALITY_WORDS[settings.quality] || ''}`}
       {camerasShown > 1 ? ` · ${t('studio.window.n-cameras', { n: camerasShown })}` : ''}
       {diskNote && !recording ? ` · ${diskNote}` : ''}
-      {settings.folder ? ` · ${t('studio.window.saves-to-place', { place: settings.folder.split(/[\\/]/).slice(-2).join('\\') })}` : ''}
     </span>
   );
 
@@ -1762,7 +1760,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     selected, setSelected, selItem, selSound, thumbs, chooseSource, withItem, withBox, onAirIds: live ? airStack.items.filter((it) => it.on).map((it) => it.id) : [], clipping, overlay, editFrameRef, onFramePointer, onFrameKey, setGuides,
     fileOpening, setFileOpening, addOpenedFile, chooseFolder, choosePlaceholder, chooseMusic,
     spoken, toast, guests,
-    openSettings: () => setSettingsOpen(true), recent,
+    recent,
     // Only where the pointer is written down: a recording for another window that keeps its sources (begin, above).
     pointerRisk: into && into.into !== 'slide' ? pointerAtRisk(airStack) : null, useScreenFor, canUseScreen: (sources || []).some((x) => x.kind === 'screen'),
   };
@@ -1772,6 +1770,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       <style>{RECORDER_CSS}</style>
       {brief?.prompter || ownPrompter ? <style>{PROMPTER_CSS}</style> : null}
       <style>{STUDIO_CSS}</style>
+      <style>{SCENE_ROOM_CSS}</style>
       <style>{SPOKEN_CSS + STUDIO_SPOKEN_CSS}</style>
       {isLive ? <style>{liveKit.LIVE_CSS}</style> : null}
       {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} />, liveBarHost) : null}

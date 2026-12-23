@@ -16,6 +16,7 @@
 
 import { seedSetup, restoreSetup, readSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
+import { measureStudioRoom } from './verify-studio-room.js';
 
 const START_STACK = {
   version: 2,
@@ -157,6 +158,16 @@ export async function verifyBroadcastShots(h, { dir }) {
     const handOff = await ok(until(async () => /Auto: Off/.test(await autoSays()), 'Follow the speaker off', 3000));
     check('broadcast shots: Follow the speaker cuts on its own (to the paired shot, or wide in the quiet) and says so, and a shot picked by hand turns it off',
       following && followed && /Following the speaker/.test(status) && handOff, JSON.stringify({ following, followed, followedTo, status: status.slice(0, 160), handOff }));
+
+    // The picture keeps half the width of the window at every size, with Next on and off, in both directions (B151).
+    const nextIs = () => js(`Boolean(document.querySelector('.st-next-pane'))`);
+    const setNext = async (on) => {
+      if ((await nextIs()) !== on) await js(`document.querySelector('.st-preview-btn').click(), 1`);
+      await until(async () => (await nextIs()) === on, `Next ${on ? 'on' : 'off'}`, 3000);
+    };
+    const room = await measureStudioRoom({ win, js, wait, setNext });
+    check('broadcast shots: the picture on air keeps at least half the width of the window at 1056 x 648, 1366 x 728, 1440 x 900 and the smallest size, with Next on and off, left to right and right to left; the scenes give way, named, and nothing lies on anything else',
+      room.lines.length === 16 && room.faults.length === 0, room.faults.concat(room.lines).join(' | '));
 
     const complaints = await errorsIn(win);
     check('broadcast shots: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');

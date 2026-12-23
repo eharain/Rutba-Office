@@ -30,7 +30,7 @@ function screens() {
           "export { StudioSettings } from './apps/desktop/renderer/studio/settings-dialog.js';",
           "export { SetupsButton } from './apps/desktop/renderer/studio/setups-menu.js';",
           "export { PictureButton, pictureChoices } from './apps/desktop/renderer/studio/shared.js';",
-          "export { MadeRow, madeSummary, recordingsMenu, pointerAtRisk, PointerNote } from './apps/desktop/renderer/studio/record-extras.js';",
+          "export { MadeRow, recordingsMenu, pointerAtRisk, PointerNote } from './apps/desktop/renderer/studio/record-extras.js';",
           "export { Prompter, PrompterDialog, prompterOf } from './apps/desktop/renderer/studio/prompter.js';",
           "export { normaliseStudio } from '@rutba/studio/compositor';",
           "export { StreamForm } from './apps/desktop/renderer/apps/broadcast/live-dialog.js';",
@@ -309,18 +309,19 @@ test('point 12: what Take Picture takes, and when, are chosen beside its button'
 
 const drawMade = async (more = {}) => {
   const { MadeRow } = await screens();
-  return renderToStaticMarkup(React.createElement(MadeRow, { s: { settings: SETTINGS, busy: false, into: null, recent: [], shell: {}, change: noop, openSettings: noop, ...more } }));
+  return renderToStaticMarkup(React.createElement(MadeRow, { s: { settings: SETTINGS, busy: false, into: null, recent: [], shell: {}, change: noop, ...more } }));
 };
 
-test('point 13: what will be made, and where, is a button on the Record panel that opens Settings', async () => {
-  const { madeSummary } = await screens();
-  assert.equal(madeSummary(SETTINGS), '1920 × 1080 · 30 frames a second · Standard · Saves to Videos\\Recordings');
-  assert.equal(madeSummary({ ...SETTINGS, size: 720, fps: 60, quality: 'high', folder: '' }), '1280 × 720 · 60 frames a second · Sharper');
+test('point 13: the size, the frames, the quality and the folder are said once, in Settings; the status line has the time left on the disk', async () => {
   const html = await drawMade();
-  assert.match(html, /class="st-made"[^>]*data-tip="What will be made, and where\. Change it in Settings\."/);
-  assert.match(textOf(html), /1920 × 1080 · 30 frames a second · Standard/);
+  assert.doesNotMatch(textOf(html), /1920|frames a second|Standard|Saves to/);
   assert.match(studio('record-panel.js'), /<div className="st-under-frame">\s*<MadeRow s=\{s\} \/>/);
-  assert.match(studio('window.js'), /openSettings: \(\) => setSettingsOpen\(true\), recent,/);
+  const main = studio('window.js');
+  const status = main.slice(main.indexOf('<span className="st-status"'), main.indexOf('const overlayShared'));
+  assert.match(status, /\{diskNote && !recording \?/);
+  assert.doesNotMatch(status, /settings\.(size|fps|quality|folder)/);
+  const dialog = studio('settings-dialog.js');
+  for (const one of ['size', 'fps', 'quality', 'folder']) assert.match(dialog, new RegExp(`settings\\.${one}\\b`));
 });
 
 test('point 14: the recent recordings, each with Play, Edit in Video and Show in folder, from the Record panel', async () => {

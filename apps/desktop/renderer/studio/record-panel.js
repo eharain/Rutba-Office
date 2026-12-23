@@ -12,6 +12,7 @@ import { Prompter } from './prompter.js';
 import { FlipStrip } from './flip-strip.js';
 import { SpokenStrip, TypedSpeech } from './spoken-run.js';
 import { MadeRow, PointerNote } from './record-extras.js';
+import { useSceneRoom } from './scene-room.js';
 
 /** Length as a person says it: 12 min 34 s. */
 const spoken = (seconds) => {
@@ -47,12 +48,13 @@ function SavedCard({ s }) {
 /** @param {{ s: object }} p  the studio (window.js) */
 export function RecordPanel({ s }) {
   const { phase, recording, paused, elapsed, count } = s;
+  const { stage, area, room } = useSceneRoom();
   const counting = phase === 'countdown';
   const canStop = recording || counting;
   return (
     <div className="st-panel" data-panel="record">
       {s.savedBand}
-      <div className="st-stage">
+      <div ref={stage} className="st-stage" data-room={room.level} data-tight={room.tight ? '1' : undefined}>
         <Prompter s={s} />
         <div className="st-share">
           <Frame canvas={s.canvases.air} className={`st-air${recording ? ' live' : ''}${paused ? ' held' : ''}`} label={t('studio.record-panel.picture-recorded')}>
@@ -69,7 +71,7 @@ export function RecordPanel({ s }) {
             <>
               <SpokenStrip s={s} />
               <TypedSpeech s={s} />
-              <SceneStrip s={s} />
+              <div ref={area} className="st-scenes-area"><SceneStrip s={s} /></div>
               <PickRow s={s} />
             </>
           )}
