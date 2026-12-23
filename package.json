@@ -41,7 +41,7 @@
   },
   "devDependencies": {
     "axe-core": "4.14.0",
-    "electron": "44.7.2",
+    "electron": "44.12.2",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.28.2"
   }
