@@ -77,11 +77,23 @@ test('pieces that waited while the window was busy going live are given the time
   assert.equal(clock.lost, 0);
 });
 
-test('a window that is not busy holds the first piece until the second and no longer; one never quiet holds a second at most', () => {
+test('on a computer so busy that the first pieces come late themselves, the ones after say when they were heard', () => {
+  const clock = new SoundClock();
+  const START = 1641000;
+  const taken = [];
+  // Each of the first 30 is waited for, and still comes 190 ms after it was heard.
+  for (let at = 0; at < 3000; at += 10) taken.push(...clock.begin({ stamp: START + at, length: 10, now: at + (at < 300 ? 190 : 3) }, 10));
+  for (const p of taken) clock.piece(p);
+  const off = taken.map((p, i) => clock.time(START + i * 10) - i * 10);
+  assert.equal(taken.length, 300);
+  assert.ok(worst(off) < 15, `${worst(off)} ms`);
+});
+
+test('a window that is not busy holds half a second of the first pieces and no more; one never quiet holds a second at most', () => {
   const calm = new SoundClock();
-  assert.equal(calm.begin({ stamp: 0, now: 3 }, 10).length, 0);
-  assert.equal(calm.begin({ stamp: 10, now: 13 }, 10).length, 2);
-  assert.equal(calm.begin({ stamp: 20, now: 23 }, 0).length, 1);
+  for (let i = 0; i < 49; i += 1) assert.equal(calm.begin({ stamp: i * 10, now: i * 10 + 3 }, 10).length, 0);
+  assert.equal(calm.begin({ stamp: 490, now: 493 }, 10).length, 50);
+  assert.equal(calm.begin({ stamp: 500, now: 503 }, 0).length, 1);
   const busy = new SoundClock();
   let n = 0;
   while (!busy.begin({ stamp: n * 10, now: 2000 }, 0).length) n += 1;
