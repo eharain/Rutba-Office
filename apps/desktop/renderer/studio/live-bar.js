@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dialog, Icon, t } from '@rutba/office-ui';
 import { barModel, groupStops, pressedSince, pressOf, reconcileOn, toggleGroup, toggleStream, uploadMbps } from '@rutba/stream/bar';
+import { LiveNotices } from '@rutba/stream/notices';
 import { LiveDialog, Logo, platformName } from '../apps/broadcast/live-dialog.js';
 import { LiveSession } from '../apps/broadcast/live-session.js';
 import { makeTallProgram } from './tall-program.js';
@@ -24,6 +25,8 @@ const clock = (ms) => {
   const ss = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 };
+
+const NO_NOTICES = { line: null, computer: false, sound: null };
 
 const mbps = (kbps) => (kbps / 1000).toFixed(1);
 
@@ -215,6 +218,29 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     return () => clearInterval(timer);
   }, [open]);
 
+  // What is said in plain words of the line, this computer and the sound (B196): while live, and of the
+  // sound before Go live as well. It stops nothing. The sounds are looked at once the setup is open.
+  const [says, setSays] = useState(NO_NOTICES);
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const canGoRef = useRef(model.canGo);
+  canGoRef.current = model.canGo;
+  useEffect(() => {
+    const notices = new LiveNotices();
+    const timer = setInterval(() => {
+      const live = phaseRef.current === 'live';
+      const next = notices.look({
+        now: performance.now(), open: live, fps,
+        destinations: statusRef.current.destinations,
+        encoders: [...(session.current?.encoders || [])].map(([shape, e]) => ({ shape, frames: e.stats?.frames || 0 })),
+        // With no stream on, nothing is about to go out: nothing is said of its sound.
+        ...(live || canGoRef.current ? { heard: media.heard(), level: media.sentLevel() } : { heard: true }),
+      });
+      setSays((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [media, fps]);
+
   /** Change which streams are on, and if the broadcast is open, send or stop them now. */
   const choose = useCallback(async (ids, why) => {
     const held = onRef.current;
@@ -341,7 +367,17 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   const elapsed = open && since ? clock(Date.now() - since) : '';
   const airWord = { ready: t('common.ready'), live: `${t('studio.live')} ${elapsed}`, offline: `${t('studio.live-bar.offline')} ${elapsed}`, connecting: t('common.connecting') }[model.air];
 
+  const names = says.line ? says.line.ids.map((id) => streams.find((d) => d.id === id)?.name).filter(Boolean).join(', ') : '';
+  const words = [
+    says.line?.how === 'stopped' && { of: 'line', text: t('studio.live-bar.nothing-reaching-names', { names }) },
+    says.line?.how === 'behind' && { of: 'line', text: t('studio.live-bar.internet-line-too', { names }) },
+    says.computer && { of: 'computer', text: t('studio.live-bar.computer-cannot-keep') },
+    says.sound === 'none' && { of: 'sound', text: t('studio.live-bar.broadcast-no-sound') },
+    says.sound === 'quiet' && { of: 'sound', text: t('studio.live-bar.nothing-heard-broadcast') },
+  ].filter(Boolean);
+
   return (
+    <>
     <div className="lv-bar" role="group" aria-label={t('studio.live-bar.where-it-goes')} data-air={model.air}>
       <span className={`lv-air ${model.air}`}>{model.air === 'live' ? <i /> : null}{airWord}</span>
       <div className="lv-bar-streams">
@@ -391,11 +427,16 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
         </Dialog>
       ) : null}
     </div>
+    <div className="lv-says" role="status">{words.map((w) => <span key={w.of} data-of={w.of}><Icon name="info" size={14} />{w.text}</span>)}</div>
+    </>
   );
 }
 
 export const LIVE_BAR_CSS = `
 .lv-bar { flex: none; display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; background: var(--surface); }
+.lv-says { flex: none; display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 0 16px 8px; background: var(--surface); font-size: 13px; color: #8a4b05; }
+.lv-says:empty { padding: 0; }
+.lv-says span { display: inline-flex; align-items: center; gap: 6px; }
 .lv-air { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lv-air i { width: 9px; height: 9px; border-radius: 50%; background: #fff; display: block; }
 .lv-air.ready { background: var(--n-10, #eceef1); color: var(--ink-2); }

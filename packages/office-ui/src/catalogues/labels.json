@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10354,
+"count": 10359,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -7413,6 +7413,8 @@
   "studio.list.network-camera": {"english":"Network camera","space":{"short":14,"medium":28,"complete":42},"source":"6e3492ed4b9b"},
   "studio.list.web-page": {"english":"Web page","space":{"short":12,"medium":24,"complete":36},"source":"fae9f11dea03","was":"studio.list.web-page"},
   "studio.live": {"english":"LIVE","space":{"short":6,"medium":12,"complete":18},"source":"35e0d0360a0a","was":"studio.live"},
+  "studio.live-bar.broadcast-no-sound": {"english":"The broadcast has no sound.","space":{"short":25,"medium":49,"complete":74},"source":"15e8f181ac19"},
+  "studio.live-bar.computer-cannot-keep": {"english":"This computer cannot keep up. Some of the picture is left out.","space":{"short":53,"medium":106,"complete":159},"source":"50c5d35d29c4"},
   "studio.live-bar.computer-stays-awake": {"english":"This computer stays awake until you stop. Closing the lid or a flat battery still ends the broadcast.","space":{"short":66,"medium":132,"complete":198},"source":"fd8f4c02d6ad"},
   "studio.live-bar.end": {"english":"End broadcast","space":{"short":12,"medium":24,"complete":48},"source":"72f3b77ffa89","was":"studio.live-bar.end-broadcast"},
   "studio.live-bar.end-broadcast": {"english":"End broadcast…","space":{"short":14,"medium":28,"complete":42},"source":"5fc633610b76","was":"studio.live-bar.end-broadcast-2"},
@@ -7420,6 +7422,7 @@
   "studio.live-bar.ending": {"english":"Ending…","space":{"short":11,"medium":21,"complete":32},"source":"3677a36e467e","was":"studio.live-bar.ending"},
   "studio.live-bar.every-stream-stops": {"english":"Every stream stops, whatever the icons say.","space":{"short":35,"medium":69,"complete":104},"source":"336bd2b0c2ed","was":"studio.live-bar.every-stream-stops-whatever-the-icons"},
   "studio.live-bar.goes-count-about": {"english":"Goes to {count} · about {mbps} Mb/s upload","space":{"short":44,"medium":72,"complete":108},"source":"25ba387c1d0d","was":"studio.live-bar.goes-to-count-about-mbps-mb"},
+  "studio.live-bar.internet-line-too": {"english":"The internet line is too slow for {names}. Some of the picture may be left out.","space":{"short":56,"medium":104,"complete":156},"source":"c0f7d1de6849"},
   "studio.live-bar.keep-going": {"english":"Keep going","space":{"short":12,"medium":24,"complete":48},"source":"9d7fd0e0bd0a","was":"studio.live-bar.keep-going"},
   "studio.live-bar.keeping-a-copy": {"english":"keeping a copy","space":{"short":14,"medium":28,"complete":42},"source":"ae92d414348c","was":"studio.live-bar.keeping-a-copy"},
   "studio.live-bar.live-in-count": {"english":"Live in {count}","space":{"short":20,"medium":32,"complete":48},"source":"112674549176"},
@@ -7431,6 +7434,8 @@
   "studio.live-bar.new-key": {"english":"New key","space":{"short":11,"medium":21,"complete":32},"source":"eda5496b306f"},
   "studio.live-bar.not-streamed-names": {"english":"Not streamed to {names}: no stream key.","space":{"short":36,"medium":64,"complete":96},"source":"48ab65bc5e45","was":"studio.live-bar.not-streamed-to-names-no-stream"},
   "studio.live-bar.nothing-going-out": {"english":"Nothing is going out","space":{"short":20,"medium":40,"complete":60},"source":"7b9a80d38fdd","was":"studio.live-bar.nothing-is-going-out"},
+  "studio.live-bar.nothing-heard-broadcast": {"english":"Nothing has been heard in the broadcast for a while.","space":{"short":45,"medium":89,"complete":134},"source":"312ef399627e"},
+  "studio.live-bar.nothing-reaching-names": {"english":"Nothing is reaching {names}. The internet line has stopped, and is tried again by itself.","space":{"short":63,"medium":117,"complete":176},"source":"b18ab40c3d6c"},
   "studio.live-bar.offline": {"english":"OFFLINE","space":{"short":11,"medium":21,"complete":32},"source":"5c3ce8d496e2","was":"studio.live-bar.offline"},
   "studio.live-bar.paste-new-key": {"english":"Paste a new key","space":{"short":15,"medium":30,"complete":45},"source":"73e7440f7d75"},
   "studio.live-bar.retrying": {"english":"Retrying","space":{"short":12,"medium":24,"complete":36},"source":"f8fe6f863109","was":"studio.live-bar.retrying"},

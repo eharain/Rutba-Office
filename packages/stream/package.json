@@ -13,7 +13,8 @@
     "./endpoints": "./src/endpoints.js",
     "./adapt": "./src/adapt.js",
     "./broadcast": "./src/broadcast.js",
-    "./bar": "./src/bar.js"
+    "./bar": "./src/bar.js",
+    "./notices": "./src/notices.js"
   },
   "sideEffects": false
 }

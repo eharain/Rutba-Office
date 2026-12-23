@@ -437,6 +437,17 @@ export class StudioMedia {
   /** A meter's reading, 0 to 1: a sound's id, or 'out' for what is recorded. */
   level(id) { return levelOf(this.sounds.get(id)?.analyser, this.bins); }
 
+  /** How loud what is sent is just now, guests and all, 0 to 1: nothing at all is a sound that gives nothing. */
+  sentLevel() {
+    if (!this.ctx) return 0;
+    if (!this.sentMeter) {
+      this.sentMeter = this.ctx.createAnalyser();
+      this.sentMeter.fftSize = 2048;
+      this.ctx.createMediaStreamSource(this.sent.stream).connect(this.sentMeter);
+    }
+    return levelOf(this.sentMeter, this.bins);
+  }
+
   /**
    * Music while Sound is on Music: the person's own file, played round, or a
    * quiet chord made here when there is none.

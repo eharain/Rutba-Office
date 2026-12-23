@@ -200,6 +200,20 @@ async function liveChecks(h, { dir }) {
       turnedOn && keyAsked && ready.go === false && /Goes to 1/.test(ready.note) && ready.yt === 'nokey' && /Add key/.test(ready.word),
       JSON.stringify({ turnedOn, keyAsked, ready }));
 
+    // What the window says in words of the line, this computer and the sound (B196), beside no other: which it says it of.
+    const says = () => js(`[...document.querySelectorAll('.lv-says [data-of]')].map((n) => ({ of: n.dataset.of, text: n.textContent }))`);
+    const saysOf = (of, there = true, ms = 20000) => ok(until(async () => (await says()).some((x) => x.of === of) === there, `${of} ${there ? 'said' : 'no longer said'}`, ms));
+    const NO_SOUND = drawnAs('The broadcast has no sound.');
+    const quietBefore = !(await says()).some((x) => x.of === 'sound');
+    await click('.st-mic-mute');
+    const silentSaid = await saysOf('sound');
+    const silentBefore = { quietBefore, silentSaid, words: await says(), canGo: await js(`document.querySelector('.lv-go')?.disabled === false`) };
+    await capture('live-no-sound.png');
+    await click('.st-mic-mute');
+    const soundBefore = await saysOf('sound', false);
+    check('broadcast live: with a stream on and every sound off, the window says before Go live that the broadcast has no sound, Go live can still be pressed, and the words go when a sound is on',
+      quietBefore && silentSaid && silentBefore.words.some((x) => x.text === NO_SOUND) && silentBefore.canGo && soundBefore, JSON.stringify({ ...silentBefore, soundBefore }));
+
     // What the picture, its scene and the status line say of being on air: only what is true (B153).
     const airSays = () => js(`({ label: document.querySelector('.st-pane.on-air .st-pane-label')?.textContent, tag: document.querySelector('.st-tag.air')?.textContent, badge: Boolean(document.querySelector('.st-live-badge')), status: document.querySelector('.st-status')?.textContent || '' })`);
     const offAir = (x) => x.label === drawnAs('Showing') && x.tag === drawnAs('SHOWING') && !x.badge && x.status.startsWith(drawnAs('Showing: {name}', { name: '' }).trim()) && !/On air|Live/.test(x.status);
@@ -295,9 +309,25 @@ async function liveChecks(h, { dir }) {
     for (const sock of ingest.seen.sockets) sock.pause();
     const lowered = await ok(until(() => js(`/lowered to keep up/.test(document.querySelector('.st-live-rate')?.textContent || '')`), 'the bitrate lowered', 30000));
     const rateText = await js(`document.querySelector('.st-live-rate')?.textContent || ''`);
+    const lineSaid = await saysOf('line');
+    const lineWords = (await says()).find((x) => x.of === 'line')?.text || '';
+    await capture('live-line-behind.png');
     for (const sock of ingest.seen.sockets) sock.resume();
     check('broadcast live: when the line cannot keep up, the picture\'s bitrate comes down and the bar says so',
       lowered && /\d+ kb\/s/.test(rateText), rateText.slice(0, 160));
+    const lineWell = await saysOf('line', false, 40000);
+    // The sound turned off while on air, and this window held up again and again so that it makes too few pictures.
+    await click('.st-mic-mute');
+    const silentLive = await saysOf('sound');
+    await click('.st-mic-mute');
+    const soundLive = await saysOf('sound', false);
+    await js(`(window.__busy = setInterval(() => { const end = performance.now() + 400; while (performance.now() < end) { /* busy */ } }, 420)), 1`);
+    const busySaid = await saysOf('computer', true, 40000);
+    await js(`clearInterval(window.__busy), 1`);
+    const busyOver = await saysOf('computer', false, 60000);
+    check('broadcast live: while live the window says in words, by the stream\'s name, that the line has trouble, that the broadcast has no sound, and that this computer cannot keep up, each only while it is so',
+      lineSaid && [drawnAs('Nothing is reaching {names}. The internet line has stopped, and is tried again by itself.', { names: 'Stream A' }), drawnAs('The internet line is too slow for {names}. Some of the picture may be left out.', { names: 'Stream A' })].includes(lineWords) && lineWell && silentLive && soundLive && busySaid && busyOver,
+      JSON.stringify({ lineSaid, lineWords, lineWell, silentLive, soundLive, busySaid, busyOver }));
     await wait(1500);
 
     // The second stream started mid-broadcast: a clean picture from its first frame, and soon.
