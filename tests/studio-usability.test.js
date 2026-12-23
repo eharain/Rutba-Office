@@ -35,7 +35,7 @@ function screens() {
           "export { normaliseStudio } from '@rutba/studio/compositor';",
           "export { StreamForm } from './apps/desktop/renderer/apps/broadcast/live-dialog.js';",
           "export { FollowPairDialog, pairChoices } from './apps/desktop/renderer/studio/follow-pair.js';",
-          "export { streamTrouble } from './apps/desktop/renderer/studio/live-bar.js';",
+          "export { streamTrouble, PressedDialog, LIVE_BAR_CSS } from './apps/desktop/renderer/studio/live-bar.js';",
           "export { t } from '@rutba/office-ui';",
         ].join('\n'),
         resolveDir: root,
@@ -500,6 +500,31 @@ test('point 24: the tall picture says plainly whether it follows the wide, with 
   assert.equal(t('studio.tall-frame.follows-wide-picture'), 'Follows the wide picture. Drag a picture here to set the tall one apart.');
   assert.equal(t('studio.tall-frame.follow-wide-again'), 'Follow the wide again');
   assert.match(src, /<Button primary icon="refresh" label=\{t\('studio\.tall-frame\.follow-wide-again'\)\} className="st-tall-reset"/);
+});
+
+test('a stream pressed on air: in trouble it says why with Try again and Turn off, well it asks, and a group asks by name (B152)', async () => {
+  const { PressedDialog, LIVE_BAR_CSS } = await screens();
+  const none = () => {};
+  const tile = (id, name, state) => ({ id, state, on: true, stream: { id, name, platform: 'youtube' } });
+  const draw = (p) => renderToStaticMarkup(React.createElement(PressedDialog, { said: new Map([['k', { refused: true }]]), platforms: { youtube: { name: 'YouTube' } }, onRetry: none, onMend: none, onOff: none, onClose: none, ...p }));
+  const trouble = draw({ tiles: [tile('a', 'Church', 'retrying')] });
+  assert.match(textOf(trouble), /Church, YouTube: the server is not answering\. Trying again\./);
+  assert.match(trouble, /lv-retry/);
+  assert.match(trouble, /lv-off-now/);
+  assert.doesNotMatch(trouble, /lv-mend/, 'nothing to mend here');
+  const refused = draw({ tiles: [tile('k', 'Church', 'refused')] });
+  assert.match(textOf(refused), /Paste a new key/);
+  assert.match(refused, /lv-retry/);
+  const well = draw({ tiles: [tile('a', 'Church', 'live')] });
+  assert.match(textOf(well), /Turn off Church\?/);
+  assert.match(well, /lv-keep/);
+  assert.doesNotMatch(well, /lv-retry/);
+  const group = draw({ tiles: [tile('a', 'Church', 'live'), tile('b', 'School', 'live')], shape: 'wide' });
+  assert.match(textOf(group), /Turn off the wide streams\?/);
+  assert.match(textOf(group), /Church, School will stop/);
+  // Each icon carries its stream's name, so two streams on one platform are told apart.
+  assert.match(studio('live-bar.js'), /<span className="lv-name" dir="auto">\{d\.name\}<\/span>/);
+  assert.match(LIVE_BAR_CSS, /\.lv-name \{[^}]*text-overflow: ellipsis/);
 });
 
 test('point 26: a stream that fails says which way, and offers Paste a new key', async () => {

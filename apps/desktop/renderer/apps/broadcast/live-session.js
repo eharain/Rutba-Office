@@ -135,10 +135,19 @@ export class LiveSession {
     for (const id of start) await this.shell.live.startOne({ id });
   }
 
-  /** A stream's key changed while it was on: it starts again with the new one. */
-  async restart(id) {
-    await this.shell.live.stopOne({ id });
-    await this.shell.live.startOne({ id });
+  /**
+   * A stream started again: its key changed, or Try again was pressed. After any
+   * change still being made, and not at all when that change turned it off.
+   */
+  restart(id) {
+    const run = this.queue.then(async () => {
+      if (this.ended || !this.on.includes(id)) return;
+      await this.shell.live.stopOne({ id });
+      if (this.ended) return;
+      await this.shell.live.startOne({ id });
+    });
+    this.queue = run.catch(() => {});
+    return run;
   }
 
   /** What the broadcast said: the bitrates to follow, and any shape a late joiner is waiting on. */

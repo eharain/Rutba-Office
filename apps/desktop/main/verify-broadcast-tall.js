@@ -149,6 +149,8 @@ async function tallChecks(h, { dir }) {
     const tile = (d) => `.lv-tile[data-id="${d.id}"]`;
     const tileState = (d) => js(`document.querySelector(${JSON.stringify(tile(d))})?.dataset.state || ''`);
     const go = (d) => click(`${tile(d)} .lv-tile-go`);
+    // Turned off during the broadcast, which asks first.
+    const stop = async (d) => { await go(d); await until(() => js(`Boolean(document.querySelector('.lv-pressed .lv-off-now'))`), 'the question', 8000); await click('.lv-pressed .lv-off-now'); };
     await until(() => js(`Boolean(document.querySelector(${JSON.stringify(tile(tall))}))`), 'the icons', 8000);
     const grouped = await js(`({ wide: document.querySelector('.lv-grp[aria-label="Wide streams"]')?.textContent, tall: document.querySelector('.lv-grp[aria-label="Tall streams"]')?.textContent })`);
     await go(wide);
@@ -215,7 +217,7 @@ async function tallChecks(h, { dir }) {
       JSON.stringify({ cutTall, cutWide, tRetry, wKept, tBack, wRetry, tKept, wBack, firstT: firstIs(cT2), firstW: firstIs(cW2) }));
 
     // Tall off during the broadcast, and on: its encoder stops and starts, the wide stream unmoved.
-    await go(tall);
+    await stop(tall);
     const tOff = await ok(until(async () => (await tileState(tall)) === 'off', 'tall off', 8000));
     const tClosed = await ok(until(() => cT2.closedAt > 0, 'tall closed', 8000));
     await wait(300);
@@ -231,7 +233,7 @@ async function tallChecks(h, { dir }) {
       JSON.stringify({ tOff, tClosed, onlyWide, wStill, tOn, sT3, first: firstIs(cT3) }));
 
     // Wide off: the tall stream alone.
-    await go(wide);
+    await stop(wide);
     const wOff = await ok(until(async () => (await tileState(wide)) === 'off', 'wide off', 8000));
     await wait(500);
     const tAlone = (await tileState(tall)) === 'live' && await carries(cT3);

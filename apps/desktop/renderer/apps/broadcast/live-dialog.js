@@ -179,6 +179,7 @@ export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, sta
   const [platforms, setPlatforms] = useState(null);
   const [screen, setScreen] = useState(start?.add ? { add: true } : null);
   const [menu, setMenu] = useState(null);
+  const [removing, setRemoving] = useState(null); // the stream asked about, when removing it would stop it on air
   const started = useRef(false);
 
   const reload = useCallback(async () => {
@@ -204,6 +205,24 @@ export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, sta
     setList(next);
     onChanged?.(next);
   };
+  // A stream that is going out now is asked about first (B152): removing it stops it.
+  const askRemove = async (d) => {
+    const s = await shell.live.status().catch(() => null);
+    if (s?.live && s.destinations?.some((x) => x.id === d.id)) setRemoving(d); else remove(d.id);
+  };
+
+  if (removing) {
+    return (
+      <Dialog title={t('profiles.remove-name', { name: removing.name })} className="lv-ask lv-removing" onClose={() => setRemoving(null)} actions={(
+        <>
+          <Button label={t('studio.live-bar.keep-going')} className="lv-keep" onClick={() => setRemoving(null)} />
+          <Button primary label={t('common.remove')} className="lv-remove-now" onClick={() => { const { id } = removing; setRemoving(null); remove(id); }} />
+        </>
+      )}>
+        <p className="lv-lead">{t('broadcast.live-dialog.stream-part-broadcast')}</p>
+      </Dialog>
+    );
+  }
 
   if (screen) {
     return (
@@ -242,7 +261,7 @@ export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, sta
       {menu ? (
         <Menu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
           { label: t('common.change'), icon: 'settings', run: () => setScreen({ editing: menu.d }) },
-          { label: t('common.remove'), icon: 'trash', run: () => remove(menu.d.id) },
+          { label: t('common.remove'), icon: 'trash', run: () => askRemove(menu.d) },
         ]} />
       ) : null}
     </Dialog>

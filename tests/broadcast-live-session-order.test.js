@@ -140,3 +140,20 @@ test('while live, a click is worked out from what the broadcast was last asked t
   assert.deepEqual(shell.calls, [['startOne', 'b'], ['stopOne', 'b']]);
   assert.deepEqual(s.on, ['a'], 'the first is still on');
 });
+
+test('Try again waits for the change before it, and does nothing for a stream that change turned off or once the broadcast has ended', async () => {
+  const { LiveSession } = await loadSession();
+  const shell = fakeShell();
+  const s = new LiveSession({ shell, media: {}, program, fps: 30, kbps: 4500 });
+  await s.open({ ids: ['a', 'b'], streams: STREAMS });
+  shell.calls.length = 0;
+  await Promise.all([s.setOn(['a', 'b', 'c'], STREAMS), s.restart('a')]);
+  assert.deepEqual(shell.calls, [['startOne', 'c'], ['stopOne', 'a'], ['startOne', 'a']], 'in order');
+  shell.calls.length = 0;
+  await Promise.all([s.setOn(['b', 'c'], STREAMS), s.restart('a')]);
+  assert.deepEqual(shell.calls, [['stopOne', 'a']], 'turned off, it is not started again');
+  await s.end();
+  shell.calls.length = 0;
+  await s.restart('b');
+  assert.deepEqual(shell.calls, [], 'nothing starts after the end');
+});

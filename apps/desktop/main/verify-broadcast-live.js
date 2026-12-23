@@ -33,8 +33,9 @@ import { letGoOfStudioWindows } from './verify-let-go.js';
 
 /** A local ingest: answers a publisher as YouTube's does, and keeps what each connection sent. */
 export function startIngest() {
-  const seen = { connections: [], sockets: new Set() };
+  const seen = { connections: [], sockets: new Set(), shut: false }; // shut: hangs up on whoever calls
   const server = net.createServer((sock) => {
+    if (seen.shut) { sock.on('error', () => {}); sock.destroy(); return; }
     const conn = { key: null, data: [], video: [], audio: [], commands: [], closedAt: 0, sock };
     seen.connections.push(conn);
     seen.sockets.add(sock);
@@ -178,6 +179,8 @@ async function liveChecks(h, { dir }) {
 
     const tile = (d) => `.lv-tile[data-id="${d.id}"]`;
     const tileState = (d) => js(`document.querySelector(${JSON.stringify(tile(d))})?.dataset.state || ''`);
+    // Turned off during the broadcast: the question is answered.
+    const turnOff = async (d) => { await click(`${tile(d)} .lv-tile-go`); await seen('.lv-pressed', 'the question'); await click('.lv-pressed .lv-off-now'); };
     const youtube = listed.find((d) => d.platform === 'youtube');
     await seen(tile(a), 'the icon');
     await click(`${tile(a)} .lv-tile-go`);
@@ -234,6 +237,26 @@ async function liveChecks(h, { dir }) {
       dropped && back && c2.data.length === 1 && c2.video[0]?.kind === 'config' && c2.video[again]?.kind === 'key' && c2.audio[0]?.kind === 'config' && c2.video.length > 20,
       JSON.stringify({ dropped, back, data: c2.data.length, first: c2.video.slice(0, 3).map((v) => v.kind), video: c2.video.length, audio: c2.audio.length }));
 
+    // A stream in trouble says what is wrong when it is pressed, with Try again and Turn off, and is not turned off by the
+    // press (B152). The server hangs up on every try until Try again, so the stream stays in trouble while it is read.
+    const pressed = () => js(`(() => { const d = document.querySelector('.lv-pressed'); return d ? { text: d.textContent, retry: Boolean(d.querySelector('.lv-retry')), off: Boolean(d.querySelector('.lv-off-now')), keep: Boolean(d.querySelector('.lv-keep')) } : null; })()`);
+    ingest.seen.shut = true;
+    ingest.cut();
+    await until(async () => (await tileState(a)) === 'retrying', 'retrying again', 15000).catch(() => {});
+    await click(`${tile(a)} .lv-tile-go`);
+    await seen('.lv-pressed', 'what is wrong');
+    const wrong = await pressed();
+    await capture('live-stream-trouble.png');
+    const leftOn = await js(`document.querySelector(${JSON.stringify(tile(a))})?.dataset.on === '1'`);
+    const triesBefore = ingest.seen.connections.length;
+    ingest.seen.shut = false;
+    await click('.lv-pressed .lv-retry');
+    const mended = await ok(until(async () => (await tileState(a)) === 'live', 'live after Try again', 20000));
+    await until(() => sent(ingest.seen.connections[triesBefore], 5, 0), 'the frames after Try again', 60000).catch(() => {});
+    check('broadcast live: a stream in trouble, pressed, says by name what is wrong with Try again and Turn off, and stays on; Try again brings it back',
+      /Stream A/.test(wrong?.text || '') && /not answering/.test(wrong?.text || '') && wrong.retry && wrong.off && leftOn && mended && !(await pressed()),
+      JSON.stringify({ wrong, leftOn, mended }));
+
     // A slow line: the server stops reading, the queue fills, and the picture's bitrate comes down
     // (owner, 2026-10-20: "lower the quality to keep it upto speed"); the sound is not touched.
     for (const sock of ingest.seen.sockets) sock.pause();
@@ -263,6 +286,23 @@ async function liveChecks(h, { dir }) {
     // The first stopped while the second keeps going.
     const cA = named('check-key-7Q4z').at(-1);
     await click(`${tile(a)} .lv-tile-go`);
+    await seen('.lv-pressed', 'the question');
+    const asks = await pressed();
+    await click('.lv-pressed .lv-keep');
+    await until(async () => !(await pressed()), 'the question gone', 5000).catch(() => {});
+    await wait(500);
+    const keptGoing = (await tileState(a)) === 'live' && !cA.closedAt;
+    // Wide asks for the whole group, by name.
+    await click('.lv-shape[data-shape="wide"]');
+    await seen('.lv-pressed', 'the question for the group');
+    const asksGroup = await pressed();
+    await click('.lv-pressed .lv-keep');
+    await until(async () => !(await pressed()), 'the question gone', 5000).catch(() => {});
+    const bothOn = (await tileState(a)) === 'live' && (await tileState(b)) === 'live';
+    check('broadcast live: a stream that is going out is asked about before it is turned off, and so is the whole of Wide, by name; Keep going leaves them going',
+      /Stream A/.test(asks?.text || '') && asks.off && !asks.retry && keptGoing && /Stream A/.test(asksGroup?.text || '') && /Stream B/.test(asksGroup?.text || '') && bothOn,
+      JSON.stringify({ asks, keptGoing, asksGroup, bothOn }));
+    await turnOff(a);
     const aOff = await ok(until(async () => (await tileState(a)) === 'off', 'the first off', 8000));
     const aGone = await ok(until(() => cA.closedAt > 0, 'the first closed', 8000));
     const aUnpublished = cA.commands.includes('FCUnpublish');
@@ -274,7 +314,7 @@ async function liveChecks(h, { dir }) {
       JSON.stringify({ aOff, aGone, aUnpublished, bCarries, conns: ingest.seen.connections.length }));
 
     // Every icon off: offline, the broadcast still open, the copy still recording; one back on goes out again.
-    await click(`${tile(b)} .lv-tile-go`);
+    await turnOff(b);
     const offline = await ok(until(() => js(`document.querySelector('.lv-bar')?.dataset.air === 'offline'`), 'offline', 8000));
     await ok(until(() => cB.closedAt > 0, 'the second closed', 8000));
     const held = await js(`({ air: document.querySelector('.lv-air')?.textContent, end: Boolean(document.querySelector('.lv-end')), note: document.querySelector('.lv-note')?.textContent, rec: document.querySelector('.st-status')?.dataset.phase === 'recording' })`);

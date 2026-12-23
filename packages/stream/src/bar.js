@@ -25,6 +25,23 @@ export function toggleStream(on, streams, id) {
 }
 
 /**
+ * What pressing a stream's icon does (B152): 'key' asks for the key it has not
+ * got, 'switch' turns it on or off at once, and 'ask' asks first. It asks for
+ * a stream that is on while a broadcast is open, whatever its state: one press
+ * never stops a stream that people are watching.
+ */
+export function pressOf(id, { streams = [], on = [], open = false } = {}) {
+  if (!streams.find((d) => d.id === id)?.hasKey) return 'key';
+  return open && on.includes(id) ? 'ask' : 'switch';
+}
+
+/** The streams a press of Wide or Tall would stop during a broadcast, which it asks about first. None: it asks nothing. */
+export function groupStops(shape, { streams = [], on = [], open = false } = {}) {
+  if (!open) return [];
+  return streams.filter((d) => shapeOf(d) === shape && on.includes(d.id)).map((d) => d.id);
+}
+
+/**
  * Wide or Tall clicked: the whole group off, remembering which were on, and
  * clicked again they come back. `memory` is what the last call answered.
  */

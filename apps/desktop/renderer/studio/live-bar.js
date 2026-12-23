@@ -2,7 +2,9 @@
 // let user enable the streaming destinations ... the live go or no go should
 // be simple"). An icon for each stream, grouped under Wide and Tall, its state
 // in a word beneath it; click to turn it on or off at any time; click Wide or
-// Tall for the whole group. One button holds the final say: Go live, which
+// Tall for the whole group. During a broadcast nothing is turned off without a
+// question, and a stream in trouble says what is wrong in the same place, with
+// Try again (B152). One button holds the final say: Go live, which
 // sends to whatever is on, and End broadcast, which stops everything whatever
 // the icons say. Every icon off is offline with the broadcast still open.
 //
@@ -10,7 +12,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dialog, Icon, t } from '@rutba/office-ui';
-import { barModel, reconcileOn, toggleGroup, toggleStream, uploadMbps } from '@rutba/stream/bar';
+import { barModel, groupStops, pressOf, reconcileOn, toggleGroup, toggleStream, uploadMbps } from '@rutba/stream/bar';
 import { LiveDialog, Logo, platformName } from '../apps/broadcast/live-dialog.js';
 import { LiveSession } from '../apps/broadcast/live-session.js';
 import { makeTallProgram } from './tall-program.js';
@@ -45,6 +47,40 @@ export function streamTrouble(name, tile, said) {
   return '';
 }
 
+/**
+ * The question a press opens during a broadcast (B152): what is wrong with the
+ * stream, in words, with Try again, or that turning it off stops it. Wide and
+ * Tall ask for the whole group, by name.
+ *
+ * @param {object} p
+ * @param {object[]} p.tiles  the streams it would turn off, from barModel
+ * @param {'wide'|'tall'} [p.shape]  the group pressed, when it was a group
+ */
+export function PressedDialog({ tiles, shape = null, said, platforms, onRetry, onMend, onOff, onClose }) {
+  const tile = tiles[0];
+  const trouble = shape ? '' : streamTrouble(`${tile.stream.name}, ${platformName(tile.stream.platform, platforms)}`, tile, said?.get(tile.id));
+  const title = trouble ? tile.stream.name : !shape ? t('studio.live-bar.turn-off-name', { name: tile.stream.name }) : shape === 'wide' ? t('studio.live-bar.turn-off-wide') : t('studio.live-bar.turn-off-tall');
+  const keyWrong = tile.state === 'refused' && said?.get(tile.id)?.refused;
+  return (
+    <Dialog title={title} className="lv-ask lv-pressed" onClose={onClose} actions={trouble ? (
+      <>
+        <Button label={t('common.turn-off')} className="lv-off-now" onClick={onOff} />
+        {tile.state === 'refused' ? <Button label={keyWrong ? t('studio.live-bar.paste-new-key') : t('common.my-streams')} className="lv-mend" onClick={onMend} /> : null}
+        <Button primary label={t('voices-dialog.try-again')} className="lv-retry" onClick={onRetry} />
+      </>
+    ) : (
+      <>
+        <Button label={t('studio.live-bar.keep-going')} className="lv-keep" onClick={onClose} />
+        <Button primary label={t('common.turn-off')} className="lv-off-now" onClick={onOff} />
+      </>
+    )}>
+      <p className="lv-lead" role={trouble ? 'alert' : undefined}>{trouble || (shape
+        ? t('studio.live-bar.names-stop-broadcast', { names: tiles.map((x) => x.stream.name).join(', ') })
+        : t('studio.live-bar.turning-off-stops'))}</p>
+    </Dialog>
+  );
+}
+
 function Tile({ tile, said, platforms, onToggle, onAddKey }) {
   const d = tile.stream;
   const word = { off: t('common.off'), on: t('common.on'), live: t('common.live'), retrying: t('studio.live-bar.retrying'), nokey: t('common.add-key'), refused: said?.refused ? t('studio.live-bar.new-key') : t('common.check') }[tile.state];
@@ -56,7 +92,8 @@ function Tile({ tile, said, platforms, onToggle, onAddKey }) {
   return (
     <div className={`lv-tile${tile.on ? ' on' : ''}`} data-id={d.id} data-state={tile.state} data-on={tile.on ? '1' : '0'}>
       <button type="button" className="lv-tile-go" aria-pressed={noKey ? undefined : tile.on} aria-label={label} title={tip} onClick={() => (noKey ? onAddKey(d.id) : onToggle(d.id))}>
-        <Logo platform={d.platform} platforms={platforms} size={26} muted={!tile.on} />
+        <Logo platform={d.platform} platforms={platforms} size={20} muted={!tile.on} />
+        <span className="lv-name" dir="auto">{d.name}</span>
         {tile.state === 'refused' ? null : <span className={`lv-word${tone}`}>{word}</span>}
       </button>
       {tile.state === 'refused' ? <button type="button" className="lv-word wn lv-tile-key" title={tip} onClick={() => onAddKey(d.id)}>{word}</button> : null}
@@ -106,6 +143,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   const [since, setSince] = useState(0);
   const [dialog, setDialog] = useState(null); // null, or { start } for My streams
   const [asking, setAsking] = useState(false);
+  const [pressed, setPressed] = useState(null); // null, or { ids, shape } for the question a press opened
   const [count, setCount] = useState(null); // seconds left before going live, while counting down
   const [, setTick] = useState(0);
   const session = useRef(null);
@@ -198,12 +236,29 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   // While live, a click is worked out from what the broadcast was last asked to send (B6), so a
   // list here that fell behind or was put back cannot turn another stream off.
   const onNow = () => session.current?.wanted || onRef.current;
-  const onToggle = useCallback((id) => choose(toggleStream(onNow(), streamsRef.current, id)), [choose]);
-  const onToggleGroup = useCallback((shape) => {
+  const turn = useCallback((id) => choose(toggleStream(onNow(), streamsRef.current, id)), [choose]);
+  const turnGroup = useCallback((shape) => {
     const next = toggleGroup(onNow(), streamsRef.current, shape, memory.current);
     memory.current = next.memory;
     choose(next.on);
   }, [choose]);
+  const now = () => ({ streams: streamsRef.current, on: onNow(), open: phaseRef.current !== 'off' });
+  const onToggle = useCallback((id) => { if (pressOf(id, now()) === 'ask') setPressed({ ids: [id], shape: null }); else turn(id); }, [turn]);
+  const onToggleGroup = useCallback((shape) => {
+    const ids = groupStops(shape, now());
+    if (ids.length) setPressed({ ids, shape }); else turnGroup(shape);
+  }, [turnGroup]);
+  // The question is about streams that are on: with the broadcast ended, or all of them off, it goes.
+  const pressedTiles = pressed && open ? model.tiles.filter((x) => pressed.ids.includes(x.id) && x.on) : [];
+  useEffect(() => { if (pressed && !pressedTiles.length) setPressed(null); }, [pressed, pressedTiles.length]);
+  const retry = useCallback((id) => { session.current?.restart(id).catch((err) => toast(err?.message || String(err), { tone: 'bad', ms: 7000 })); }, [toast]);
+  const turnOff = () => {
+    const { ids, shape } = pressed;
+    setPressed(null);
+    // Answered once: one that went off while the question was open is not turned back on.
+    const on = onNow();
+    if (shape) { if (groupStops(shape, now()).length) turnGroup(shape); } else if (on.includes(ids[0])) turn(ids[0]);
+  };
 
   const goLive = useCallback(async () => {
     if (phase !== 'off' || !model.canGo || !program.current) return;
@@ -219,6 +274,9 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
       const at = Date.now();
       setSince(at);
       setPhase('live', at);
+      // Turned on or off while it was starting: sent now, as it was last asked.
+      const asked = reconcileOn(onRef.current, streamsRef.current);
+      if (asked.join() !== s.wanted.join()) await s.setOn(asked, streamsRef.current).catch((err) => toast(err?.message || String(err), { tone: 'bad', ms: 7000 }));
     } catch (err) {
       if (starting.current === s) starting.current = null;
       await s.end().catch(() => {});
@@ -312,6 +370,12 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
         <LiveDialog shell={shell} toast={toast} start={dialog.start} onChanged={setList} onClose={() => setDialog(null)}
           onKeyChanged={(id) => { if (session.current && on.includes(id)) session.current.restart(id).catch(() => {}); }} />
       ) : null}
+      {pressedTiles.length ? (
+        <PressedDialog tiles={pressedTiles} shape={pressed.shape} said={said} platforms={platforms}
+          onRetry={() => { const id = pressedTiles[0].id; setPressed(null); retry(id); }}
+          onMend={() => { const id = pressedTiles[0].id; setPressed(null); setDialog({ start: { id } }); }}
+          onOff={turnOff} onClose={() => setPressed(null)} />
+      ) : null}
       {asking ? (
         <Dialog title={t('studio.live-bar.end-the-broadcast')} className="lv-ask" onClose={() => setAsking(false)} actions={(
           <>
@@ -341,9 +405,10 @@ export const LIVE_BAR_CSS = `
 .lv-shape { flex: none; width: 48px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-3); font: inherit; font-size: 11.5px; cursor: pointer; padding: 0; }
 .lv-shape:hover { background: var(--hover, rgba(0,0,0,.05)); }
 .lv-shape.on { color: var(--ink); font-weight: 700; }
-.lv-tile { flex: none; width: 60px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--surface); box-sizing: border-box; }
+.lv-tile { flex: none; width: 84px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--surface); box-sizing: border-box; }
 .lv-tile.on { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
-.lv-tile-go { width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; background: transparent; padding: 0; cursor: pointer; font: inherit; color: inherit; }
+.lv-tile-go { width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 0; background: transparent; padding: 0; cursor: pointer; font: inherit; color: inherit; }
+.lv-name { max-width: 100%; padding: 0 5px; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; color: var(--ink); }
 .lv-word { font-size: 11px; color: var(--ink-2); line-height: 1.2; white-space: nowrap; }
 .lv-word.ok { color: #0b7a44; font-weight: 600; }
 .lv-word.wn { color: #8a4b05; font-weight: 600; }

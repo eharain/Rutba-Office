@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Broadcast } from '../packages/stream/src/broadcast.js';
 import { PLATFORMS, parseRtmpUrl } from '../packages/stream/src/endpoints.js';
-import { barModel, toggleStream, toggleGroup, reconcileOn, shapesOn, uploadMbps, onChanges } from '../packages/stream/src/bar.js';
+import { barModel, pressOf, groupStops, toggleStream, toggleGroup, reconcileOn, shapesOn, uploadMbps, onChanges } from '../packages/stream/src/bar.js';
 import { isKeyBody } from '../packages/stream/src/flv.js';
 
 class FakePublisher extends EventEmitter {
@@ -235,6 +235,17 @@ test('Wide or Tall turns its whole group off, and again brings back the ones tha
   assert.deepEqual(back.memory.wide, []);
   assert.deepEqual(toggleGroup([], streams, 'tall').on, [], 'nothing to bring back');
   assert.deepEqual(toggleGroup(first.on, streams, 'tall', first.memory).on, [], 'the other group has its own');
+});
+
+test('during a broadcast a press asks before it turns a stream or a group off; turning on, and any press off air, is at once', () => {
+  const live = { streams, on: ['yt', 'tk'], open: true };
+  assert.equal(pressOf('yt', live), 'ask');
+  assert.equal(pressOf('fb', live), 'switch', 'turning one on asks nothing');
+  assert.equal(pressOf('tw', live), 'key', 'no key: the key is asked for');
+  assert.equal(pressOf('yt', { ...live, open: false }), 'switch', 'off air as before');
+  assert.deepEqual(groupStops('wide', live), ['yt'], 'the ones it would stop');
+  assert.deepEqual(groupStops('wide', { ...live, on: ['tk'] }), [], 'a group that is off is turned on');
+  assert.deepEqual(groupStops('wide', { ...live, open: false }), []);
 });
 
 test('the bar says what each stream is doing, and only for streams on the broadcast', () => {
