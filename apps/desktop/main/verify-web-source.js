@@ -58,6 +58,10 @@ window.addEventListener('keydown', (e) => {
 });
 </script></body></html>`;
 
+// A page that draws a mark in each corner, for how much of it is painted.
+const cornersPage = `<!doctype html><html><head><style>body{margin:0;height:100vh;background:${css(COLOURS[2])}}i{position:fixed;width:40px;height:40px;background:${css(COLOURS[0])}}</style></head><body>
+<i style="left:0;top:0"></i><i style="right:0;top:0"></i><i style="left:0;bottom:0"></i><i style="right:0;bottom:0"></i></body></html>`;
+
 const lockedPage = `<!doctype html><html><body style="margin:0;background:#333"><script>
 (async () => {
   let mic = 'allowed';
@@ -80,6 +84,7 @@ function startStore() {
     const page = (code, body) => { res.writeHead(code, { 'content-type': 'text/html' }); res.end(body); };
     if (u.pathname === '/show/products/deck') page(200, deckPage);
     else if (u.pathname === '/plain') page(200, plainPage);
+    else if (u.pathname === '/corners') page(200, cornersPage);
     else if (u.pathname === '/locked') page(200, lockedPage);
     else if (u.pathname === '/flaky') page(store.flaky, store.flaky === 200 ? deckPage : '<h1>The store is down</h1>');
     else if (u.pathname === '/missing') page(404, '<h1>No such group</h1>');
@@ -247,6 +252,35 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
     await addPage(`${base}/missing`);
     const gone = await ok(until(async () => (await strip())?.status === 'unavailable', '404 Not available', 15000));
     check('web source: an address the store does not know (404) shows Not available', gone, JSON.stringify(await strip()));
+
+    // A page is painted whole at the size it is asked for, whatever the screen is (B187): wide, tall, and larger than a
+    // screen of a laptop. Its frames are put together here as the window puts them, and the four corners are read back.
+    const whole = await js(`(async () => {
+      const out = {};
+      for (const [name, width, height] of [['wide', 1920, 1080], ['tall', 1080, 1920], ['large', 3840, 2400]]) {
+        const c = document.createElement('canvas');
+        c.width = width + 8; c.height = height + 8;
+        const cx = c.getContext('2d', { willReadFrequently: true });
+        let outside = 0;
+        const off = window.rutbaOffice.on('web:frame', (f) => {
+          if (f.id !== 'check-' + name) return;
+          if (f.x + f.w > width || f.y + f.h > height) outside += 1;
+          const px = new Uint8ClampedArray(f.bytes);
+          for (let i = 0; i < px.length; i += 4) { const b = px[i]; px[i] = px[i + 2]; px[i + 2] = b; }
+          cx.putImageData(new ImageData(px, f.w, f.h), f.x, f.y);
+        });
+        await window.rutbaOffice.capture.webOpen({ id: 'check-' + name, url: ${JSON.stringify(`${base}/corners`)}, width, height });
+        const red = (x, y) => { const d = cx.getImageData(x, y, 1, 1).data; return d[0] === ${COLOURS[0][0]} && d[2] === ${COLOURS[0][2]}; };
+        const corners = () => [red(10, 10), red(width - 10, 10), red(10, height - 10), red(width - 10, height - 10)];
+        for (let i = 0; i < 80 && !corners().every(Boolean); i++) await new Promise((r) => setTimeout(r, 100));
+        out[name] = { corners: corners(), outside };
+        off();
+        await window.rutbaOffice.capture.webClose({ id: 'check-' + name });
+      }
+      return out;
+    })()`);
+    check('web source: a page is painted whole at the size it is asked for, 1920 x 1080, 1080 x 1920 and 3840 x 2400, however small the screen, and nothing outside that size is sent',
+      Object.values(whole).length === 3 && Object.values(whole).every((x) => x.corners.every(Boolean) && x.outside === 0), JSON.stringify(whole));
 
     // What a page can reach.
     await clearStack();

@@ -124,6 +124,10 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
       },
     });
     win.setMenu?.(null);
+    // Windows holds a new window to the size of the screen, a hidden one too, and
+    // a tall page was then painted only down to there (B187). A size set after the
+    // window is made is not held.
+    win.setContentSize(width, height);
     const wc = win.webContents;
     wc.setAudioMuted(!sound);
     wc.setFrameRate(frameRate);
@@ -168,14 +172,16 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
     // Only the rectangle that changed; while the page is an error page, nothing.
     wc.on('paint', (_e, dirty, image) => {
       if (page.closed || page.status === 'unavailable' || page.badResponse) return;
-      if (!dirty.width || !dirty.height) return;
+      // At some display scales the window comes out a pixel larger than it was asked for: that pixel is left out.
+      const area = { x: dirty.x, y: dirty.y, width: Math.min(dirty.width, page.width - dirty.x), height: Math.min(dirty.height, page.height - dirty.y) };
+      if (area.width <= 0 || area.height <= 0) return;
       // A rectangle can come with no picture in it, while the page is being resized or closed.
-      const piece = image.crop(dirty);
+      const piece = image.crop(area);
       const bytes = piece.toBitmap();
       if (!bytes.length) return;
       const { width: w, height: h } = piece.getSize();
       page.painted = true;
-      tell(page, 'web:frame', { x: dirty.x, y: dirty.y, w, h, width: page.width, height: page.height, bytes: new Uint8Array(bytes) });
+      tell(page, 'web:frame', { x: area.x, y: area.y, w, h, width: page.width, height: page.height, bytes: new Uint8Array(bytes) });
     });
 
     wc.loadURL(url).catch(() => {});
