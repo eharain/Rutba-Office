@@ -81,6 +81,7 @@ const verifySources = () => Object.fromEntries(fs.readdirSync(MAIN).filter((f) =
  */
 const NOT_THE_WINDOWS_LANGUAGE = {
   'verify-apps.js': 'names the verifyWordRtl run (RUTBA_VERIFY_ONLY=rtl), no window in another language',
+  'verify-broadcast-shots.js': 'the page set right to left by the check itself, to lay the Set up cards out both ways',
   'verify-deck-rtl.js': "a slide's own right to left text",
   'verify-image-text-edit.js': 'Urdu typed into a picture as its text',
   'verify-mail-header.js': 'the page set right to left by the check itself, to lay the message header out both ways',
@@ -93,6 +94,7 @@ const NOT_THE_WINDOWS_LANGUAGE = {
   'verify-rotate-frame-image.js': 'the page set right to left by the check itself, to turn a frame both ways',
   'verify-rotate-frame-word.js': 'the page set right to left by the check itself, to turn a frame both ways',
   'verify-sheet-rtl.js': "a worksheet's own right to left cells",
+  'verify-studio-room.js': 'the page set right to left by the check itself, to measure the picture both ways',
   'verify-word-rtl.js': "a document's own right to left paragraphs and table",
   'verify-word-table-tools.js': "a table's own direction, to click its last cell",
   'verify-word-table.js': "a table turned right to left in the document",
