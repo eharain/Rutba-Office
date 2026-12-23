@@ -22,6 +22,7 @@ import { openDocx } from '@rutba/doc-view/backends/ooxml';
 import { gradientPng } from './sample-picture.js';
 import { pointer, worstGap, emptyCorner, shoot, centreOf, frameCorners } from './verify-rotate-frame.js';
 import { labelKeyed } from './verify-keys.js';
+import { releaseWatch, releasesHeard, strayReleases } from './verify-steady.js';
 
 const lorem = 'The northern region grew fastest in absolute terms, and the margin it opened in the spring held through the autumn. ';
 
@@ -193,7 +194,11 @@ export async function verifyRotateFrameWord(h, { dir }) {
     const a30 = Math.PI / 6;
     // Word keeps a picture's proportions from a corner: 56 along its width is 16 along its height.
     const along = { x: 56 * Math.cos(a30) - 16 * Math.sin(a30), y: 56 * Math.sin(a30) + 16 * Math.cos(a30) };
-    if (se) await mouse.drag(se, { x: se.x + along.x, y: se.y + along.y }, { steps: 8 });
+    const to = se && { x: se.x + along.x, y: se.y + along.y };
+    await releaseWatch(js);
+    if (se) await mouse.drag(se, to, { steps: 8 });
+    const heard = await releasesHeard(js);
+    const stray = se ? strayReleases(heard, to) : [];
     const resized = await until(() => Math.abs((drawing('Banner')?.widthPx || 0) - (d0.w + 56)) <= 3, 'the picture resized', 5000).then(() => true).catch(() => false);
     let moved = Infinity;
     await until(async () => {
@@ -207,7 +212,7 @@ export async function verifyRotateFrameWord(h, { dir }) {
     await shoot(win, wait, 'rotate-frame-word-resized.png');
     check('rotate-frame-word: a corner drag on the turned picture resizes it along its own sides, its proportions kept and the opposite corner staying put on the page, and the frame follows',
       resized && moved <= 3 && drawing('Banner')?.rot === 30 && reframed.ok,
-      JSON.stringify({ before: d0, after: { w: drawing('Banner')?.widthPx, h: drawing('Banner')?.heightPx }, moved, reframed }));
+      JSON.stringify({ before: d0, after: { w: drawing('Banner')?.widthPx, h: drawing('Banner')?.heightPx }, moved, reframed, releases: heard.length, stray }));
 
     // 90, by More Rotation Options…
     await select('Banner');
