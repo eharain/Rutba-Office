@@ -154,6 +154,12 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
     /** () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, since, reconnects }], kbps, target, rates } */
     status: () => statusNow(),
 
+    /**
+     * The stream keys kept, for the AI tools to take out of anything they
+     * answer (mcp/live-tools.js). Not in the contract: no window can ask for it.
+     */
+    keys: () => read().map((d) => secrets.get(keyName(d.id))).filter(Boolean),
+
     /** () -> status: every stream closed, nothing tried again. */
     stop: () => (broadcast ? broadcast.close() : empty()),
   };

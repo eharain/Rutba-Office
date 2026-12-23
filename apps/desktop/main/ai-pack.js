@@ -11,7 +11,7 @@
 
 /** The services the tools reach, as they stand when asked: those of the apps installed. */
 export function servicesFor(packs) {
-  return () => ({ mail: packs.service('mail'), calendar: packs.service('calendar'), contacts: packs.service('contacts'), base: packs.service('base'), ocr: packs.service('ocr') });
+  return () => ({ mail: packs.service('mail'), calendar: packs.service('calendar'), contacts: packs.service('contacts'), base: packs.service('base'), ocr: packs.service('ocr'), live: packs.service('live') });
 }
 
 export async function register({ stores, broadcast, packs, onRecentRenamed, unicodeFont }) {

@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10322,
+"count": 10324,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -19,6 +19,7 @@
   "ai-tools-dialog.each-mail-account": {"english":"Each mail account, calendar, address book, database and folder has its own setting, also shown in its own app, and so does the Recorder. Everything is Off until you choose. Nothing is ever deleted or moved, and anything sent waits for your press here first.","space":{"short":168,"medium":335,"complete":503},"source":"0fd0a5b12aaa","was":"ai-tools-dialog.each-mail-account-calendar-address-book"},
   "ai-tools-dialog.end-connection-app": {"english":"End this connection. The app may connect again while the tools are on.","space":{"short":60,"medium":119,"complete":179},"source":"c77ddb9acf7f"},
   "ai-tools-dialog.from-where": {"english":"from {where}","space":{"short":17,"medium":26,"complete":39},"source":"9c612ad0dfad","was":"ai-tools-dialog.from-where"},
+  "ai-tools-dialog.going-live-stays": {"english":"going live stays yours","space":{"short":20,"medium":40,"complete":60},"source":"ad3fb0d4d78f"},
   "ai-tools-dialog.last-tool-when": {"english":"Last: {tool}, {when}","space":{"short":28,"medium":40,"complete":80},"source":"555c3b837526","was":"ai-tools-dialog.last-tool-when"},
   "ai-tools-dialog.let-ai-app": {"english":"Let an AI app on this computer make and read documents, workbooks, presentations and PDFs with Rutba Office, in the folders you choose, and use the mail, calendars, contacts and databases you allow. It never overwrites or deletes a file.","space":{"short":155,"medium":309,"complete":464},"source":"dd076bb8f87e","was":"ai-tools-dialog.let-an-ai-app-on-this"},
   "ai-tools-dialog.lines-copied-rutba": {"english":"Lines copied from Rutba Office before this version name a file the AI app cannot find. Copy these and put them in its settings in place of the old ones. They open the tools in this profile.","space":{"short":123,"medium":246,"complete":369},"source":"5a1572daf2c0","was":"ai-tools-dialog.lines-copied-from-rutba-office-before"},
@@ -54,6 +55,7 @@
   "ai-tools.ai-tools-cannot": {"english":"The AI tools cannot see it.","space":{"short":25,"medium":49,"complete":74},"source":"e5e83c184146","was":"ai-tools.the-ai-tools-cannot-see-it"},
   "ai-tools.ai-tools-may": {"english":"The AI tools may read it, and change nothing.","space":{"short":36,"medium":72,"complete":108},"source":"678e4cdb8a57","was":"ai-tools.the-ai-tools-may-read-it-2"},
   "ai-tools.ai-tools-may-also": {"english":"The AI tools may also ask to send, or to write to a server. Each one is shown to you in Rutba Office first and done only when you press its button.","space":{"short":96,"medium":192,"complete":288},"source":"1cc5468a2cc5","was":"ai-tools.the-ai-tools-may-also-ask"},
+  "ai-tools.ai-tools-may-also-set": {"english":"The AI tools may also set it up while it is not on air: scenes, sources and which streams are ticked. Going live and ending a broadcast stay yours.","space":{"short":96,"medium":192,"complete":288},"source":"98986f056491"},
   "ai-tools.ai-tools-may-do": {"english":"What the AI tools may do with each. Everything is Off until you choose. The same settings are in AI Tools.","space":{"short":69,"medium":138,"complete":207},"source":"14310670b45f","was":"ai-tools.what-the-ai-tools-may-do"},
   "ai-tools.ai-tools-may-read": {"english":"The AI tools may read it and prepare new things kept on this computer: drafts, events, contacts, files and records. Nothing is sent.","space":{"short":86,"medium":172,"complete":258},"source":"de15e3d4ac4e","was":"ai-tools.the-ai-tools-may-read-it"},
   "ai-tools.ai-tools-may-record": {"english":"The AI tools may record a window or a screen into a folder they may make files in. Going live stays yours.","space":{"short":69,"medium":138,"complete":207},"source":"33452fc4e7b7","was":"ai-tools.the-ai-tools-may-record-a"},

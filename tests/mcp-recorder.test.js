@@ -66,7 +66,8 @@ test('the Recorder is Off, or records, and nothing else', () => {
   assert.equal(stepOf('recorder', undefined), 'off');
   const names = REACH_TOOL_LIST.map((t) => t.name);
   for (const n of ['recorder_windows', 'recorder_start', 'recorder_stop', 'recorder_state']) assert.ok(names.includes(n), n);
-  assert.ok(!names.some((n) => /live|stream|broadcast/i.test(n)), 'going live is never a tool');
+  // Live Broadcast's tools read and prepare it (mcp-live.test.js); none goes live or ends a broadcast.
+  assert.ok(!names.some((n) => /go_?live|live_(start|stop|end|go)|broadcast/i.test(n)), 'going live is never a tool');
 });
 
 test('Off, every Recorder tool is refused, naming where its setting is, and nothing is asked of the window', async () => {

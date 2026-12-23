@@ -20,7 +20,15 @@
 //   the Recorder         settings ai.tools.recorder: Off, or Read and prepare,
 //                        which lets the tools record a window or a screen
 //                        into a folder they may make files in (2.22,
-//                        D-2026-10-30-06); Go Live is never theirs
+//                        D-2026-10-30-06)
+//   Live Broadcast       settings ai.tools.live: Off, Read only (whether it is
+//                        open and on air, its scenes, sources, sound and
+//                        where it streams), or Read and prepare, which also
+//                        lets the tools set up scenes, add sources and tick
+//                        streams while it is not on air
+// Go Live, ending a broadcast and anything else an audience would see are
+// never theirs, whatever a setting says: there is no tool for them, and they
+// stay a person's press.
 // The same four steps everywhere, and Off until the person chooses:
 //   off      nothing
 //   read     read and search
@@ -37,10 +45,11 @@
 // (ai-tools.js) hands in what it reads, and the tools ask these rules.
 
 export const STEPS = ['off', 'read', 'prepare', 'act'];
-export const KINDS = ['mail', 'archive', 'calendar', 'book', 'database', 'folder', 'recorder'];
+export const KINDS = ['mail', 'archive', 'calendar', 'book', 'database', 'folder', 'recorder', 'live'];
 export const FOLDERS_KEY = 'ai.tools.folders';
 export const DATABASES_KEY = 'ai.tools.databases';
 export const RECORDER_KEY = 'ai.tools.recorder';
+export const LIVE_KEY = 'ai.tools.live';
 /** The address book of the cards kept on this computer only, which has no record of its own. */
 export const LOCAL_BOOK = 'local';
 
@@ -51,12 +60,14 @@ export const STEP_WORDS = { off: 'Off', read: 'Read only', prepare: 'Read and pr
  * The steps a thing may be given: an archive opened in place is read only;
  * a mailbox brought in from a file has no server to send through, and a
  * folder nothing to send, so neither goes past prepare; the Recorder is Off
- * or records, a file kept on this computer.
+ * or records, a file kept on this computer; Live Broadcast is read or
+ * prepared, never put on air.
  */
 export function stepsFor(kind, thing = null) {
   if (kind === 'archive') return ['off', 'read'];
   if (kind === 'folder') return ['off', 'read', 'prepare'];
   if (kind === 'recorder') return ['off', 'prepare'];
+  if (kind === 'live') return ['off', 'read', 'prepare'];
   if (kind === 'mail' && thing?.local) return ['off', 'read', 'prepare'];
   return STEPS;
 }
@@ -78,8 +89,9 @@ const WHERE = {
   database: 'in Data Files (the database\'s AI tools, in its side panel), or in AI Tools',
   folder: 'in AI Tools, under Folders',
   recorder: 'in AI Tools, under Recorder',
+  live: 'in AI Tools, under Live Broadcast',
 };
-const NOUN = { mail: 'the mail account', archive: 'the archive', calendar: 'the calendar', book: 'the address book', database: 'the database', folder: 'the folder', recorder: 'the' };
+const NOUN = { mail: 'the mail account', archive: 'the archive', calendar: 'the calendar', book: 'the address book', database: 'the database', folder: 'the folder', recorder: 'the', live: 'the' };
 const NEED = {
   read: 'Read only',
   prepare: 'Read and prepare',

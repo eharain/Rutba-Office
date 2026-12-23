@@ -187,6 +187,7 @@ export function AiToolsDialog({ shell, onClose }) {
                       {x.kind === 'database' && x.role ? <small>{` ${t('ai-tools-dialog.works-as-role', { role: x.role })}`}</small> : null}
                       {x.kind === 'database' && x.missing ? <small>{` ${t('ai-tools-dialog.not-found')}`}</small> : null}
                       {x.kind === 'recorder' ? <small>{` ${t('ai-tools-dialog.records-folder-below')}`}</small> : null}
+                      {x.kind === 'live' ? <small>{` ${t('ai-tools-dialog.going-live-stays')}`}</small> : null}
                     </span>
                     <StepSelect thing={x} onSet={(step) => act(async () => { await shell.ai.setStep({ kind: x.kind, id: x.id, step }); return shell.ai.state(); })} />
                     {x.kind === 'folder' ? <Button label={t('common.remove')} onClick={() => act(() => shell.ai.removeFolder({ path: x.id }))} /> : null}

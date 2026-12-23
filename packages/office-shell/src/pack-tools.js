@@ -27,7 +27,8 @@ export const TOOL_PACK = {
  * The apps an AI Tools tool reaches into (mcp/reach-tools.js): AI Tools'
  * own, offered only while every app it reaches is installed too. An
  * invitation is mailed from the person's own account and kept in a calendar;
- * a recording is the Recorder's.
+ * a recording is the Recorder's, and Live Broadcast's state and setting up are
+ * its pack's.
  */
 export const TOOL_NEEDS = {
   search_mail: ['mail'],
@@ -55,6 +56,13 @@ export const TOOL_NEEDS = {
   recorder_start: ['recorder'],
   recorder_stop: ['recorder'],
   recorder_state: ['recorder'],
+  live_state: ['broadcast'],
+  live_sources: ['broadcast'],
+  live_make_scene: ['broadcast'],
+  live_rename_scene: ['broadcast'],
+  live_order_scene: ['broadcast'],
+  live_add_source: ['broadcast'],
+  live_choose_streams: ['broadcast'],
 };
 
 /** Where the core writes the packs it loaded. */

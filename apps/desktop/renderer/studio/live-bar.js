@@ -95,7 +95,7 @@ function Group({ group, label, said, platforms, onToggleGroup, onToggle, onAddKe
  * @param {(() => object|null)} [p.makeTall]  a tall picture's Program, in place of the one made here
  * @param {string} [p.rateText]  said when the picture's bitrate has been lowered
  * @param {number|null} [p.viewers]  how many are watching, when a platform says
- * @param {{ current: object }} [p.control]  filled with { end, setList }: the window ends the broadcast when it closes, and tells the bar of a change made in My streams from the settings
+ * @param {{ current: object }} [p.control]  filled with { end, setList, phase, dropped }: the window ends the broadcast when it closes, and tells the bar of a change made in My streams from the settings
  */
 export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null }) {
   const [streams, setStreams] = useState([]);
@@ -111,6 +111,10 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   const session = useRef(null);
   const memory = useRef({});
   const loaded = useRef(false);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const countRef = useRef(count);
+  countRef.current = count;
 
   const tallFor = useCallback(() => (makeTall ? makeTall() : makeTallProgram({ wide: program.current, media, size })), [makeTall, program, media, size]);
   const on = onProp === undefined ? onKept : onProp;
@@ -250,7 +254,14 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
 
   useEffect(() => {
     if (!control) return undefined;
-    control.current = { end: endBroadcast, setList };
+    // phase and dropped are for the AI tools: a countdown is as good as on air, and pictures are
+    // dropped here before sending when the encoder cannot keep up.
+    control.current = {
+      end: endBroadcast,
+      setList,
+      phase: () => (countRef.current != null ? 'counting' : phaseRef.current),
+      dropped: () => [...(session.current?.encoders.values() || [])].reduce((n, e) => n + (e.stats?.dropped || 0), 0),
+    };
     return () => { control.current = null; };
   }, [control, endBroadcast, setList]);
 

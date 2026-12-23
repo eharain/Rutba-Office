@@ -34,6 +34,7 @@
     "./electron/notify-electron": "./src/electron/notify-electron.js",
     "./addons-contract.json": "./src/addons-contract.json",
     "./electron/windows-codec": "./src/electron/windows-codec.js",
+    "./electron/live-remote": "./src/electron/live-remote.js",
     "./electron/recorder-remote": "./src/electron/recorder-remote.js",
     "./electron/preload": "./src/electron/preload.cjs",
     "./client": "./src/client.js",

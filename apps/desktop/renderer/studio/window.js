@@ -41,6 +41,7 @@ import { closeHeld, lateCloseAllowed, sessionUnkept, arranged, offersSaved } fro
 import { makeTakes } from './takes.js';
 import { Program } from './program.js';
 import { whileStopping } from './stopping.js';
+import { answerLive, spareOf, spareSoundsOf } from './live-remote.js';
 import { WebPageDialog, FLIP_CSS } from './flip-strip.js';
 import { useNetCamera } from './net-camera-dialog.js';
 import { TALL_FRAME_CSS } from './tall-frame.js';
@@ -523,15 +524,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const thumbs = useMemo(() => Object.fromEntries((sources || []).map((s) => [s.id, s.thumbnail])), [sources]);
   const firstCamera = devices.cameras[0]?.id || '';
   const firstMic = devices.mics[0]?.id || '';
-  const spare = useMemo(() => {
-    const has = (kind2, ref) => stack.items.some((it) => (kind2 === 'camera' ? it.kind === 'camera' && (it.ref || firstCamera) === ref : it.ref === ref));
-    const out = [];
-    for (const s of sources || []) if ((s.kind === 'screen' || s.kind === 'window') && !has(s.kind, s.id)) out.push({ kind: s.kind, ref: s.id, name: s.name, thumb: s.thumbnail, aspect: s.display?.width && s.display?.height ? s.display.width / s.display.height : 16 / 9 });
-    for (const c of devices.cameras) if (!has('camera', c.id)) out.push({ kind: 'camera', ref: c.id, name: c.name, thumb: null, aspect: 16 / 9 });
-    // The cameras first: there are few of them, and many windows.
-    return [...out.filter((x) => x.kind === 'camera'), ...out.filter((x) => x.kind === 'screen'), ...out.filter((x) => x.kind === 'window')];
-  }, [sources, devices, stack.items, firstCamera]);
-  const spareSounds = useMemo(() => devices.mics.filter((m) => !stack.sounds.some((s) => s.kind === 'mic' && (s.ref || firstMic) === m.id)).map((m) => ({ kind: 'mic', ref: m.id, name: m.name })), [devices, stack.sounds, firstMic]);
+  const spare = useMemo(() => spareOf(stack, sources, devices), [sources, devices, stack]);
+  const spareSounds = useMemo(() => spareSoundsOf(stack, devices), [devices, stack]);
   // The sounds' names, from the devices.
   const named = useMemo(() => ({
     ...stack,
@@ -1472,12 +1466,12 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   // Record pressed, without the countdown. It runs in a setup of its own, never saved and never
   // in the menu; the person's own setup, stack and settings come back when it ends.
   // What it answers goes to the AI app, in English as every tool's answer is, not the window's words.
-  // Only the Recorder takes them.
+  // The Recorder takes its own, and Live Broadcast its own (below).
   const answer = useCallback((reply, result, error = null) => {
     shell.capture.remoteReply({ reply, result, error: error ? String(error) : null }).catch(() => {});
   }, [shell]);
   useEffect(() => {
-    if (kind !== 'recorder' || into) return undefined;
+    if ((kind !== 'recorder' && kind !== 'broadcast') || into) return undefined;
     shell.capture.remoteListen({ on: true }).catch(() => {});
     return () => { shell.capture.remoteListen({ on: false }).catch(() => {}); };
   }, [shell, kind]);
@@ -1542,6 +1536,41 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       stopRef.current?.();
     }
   };
+  /* ── Live Broadcast read and prepared by the AI tools (live_*, live-remote.js) ── */
+
+  const livePhaseRef = useRef(livePhase);
+  livePhaseRef.current = livePhase;
+  const airRef = useRef(airStack);
+  airRef.current = airStack;
+  // The window's own side of a request. Read from the refs: a request may take a moment.
+  const liveView = () => ({
+    loaded: () => loadedRef.current && Boolean(liveControl.current),
+    phase: () => { const bar = liveControl.current?.phase?.() || 'off'; return bar !== 'off' ? bar : livePhaseRef.current; },
+    recording: () => phaseRef.current !== 'setup',
+    stack: () => stackRef.current,
+    air: () => airRef.current,
+    fixed: () => scenesRef.current.filter((sc) => !sc.own),
+    itemName: (it) => it.label || (it.kind === 'guest' && guests.nameOf(it)) || itemName(it.kind === 'camera' && !it.name ? { ...it, name: devicesRef.current.cameras.find((c) => c.id === (it.ref || devicesRef.current.cameras[0]?.id))?.name || '' } : it),
+    soundName: (s) => s.name || (s.kind === 'system' ? t('studio.computer-sound') : devicesRef.current.mics.find((m) => m.id === (s.ref || devicesRef.current.mics[0]?.id))?.name || t('common.microphone')),
+    level: (id) => media.level(id),
+    ticked: () => setupRef.current?.liveOn || [],
+    dropped: () => liveControl.current?.dropped?.() || 0,
+    fresh: async () => { const { list, devs } = await loadSources(); return { sources: list, devices: devs }; },
+    changeStack: (fn) => changeStack(fn),
+    addSpare: (sp) => act.addSpare(sp),
+    addSound: (sp) => act.addSound(sp),
+    choose: (ids) => changeLiveOn(ids),
+  });
+  if (kind === 'broadcast' && !into) {
+    remoteRef.current = async ({ op, args = {}, reply } = {}) => {
+      try {
+        answer(reply, await answerLive(op, args, liveView()));
+      } catch (err) {
+        answer(reply, null, err?.message || err);
+      }
+    };
+  }
+
   // Record pressed once the asked-for source gives its picture and the settings are in place.
   const remoteItem = remote.current ? stack.items.find((it) => it.id === remote.current.item) : null;
   const remoteReady = Boolean(remoteItem && media.stateOf(remoteItem) === 'live');

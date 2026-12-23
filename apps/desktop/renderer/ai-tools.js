@@ -49,16 +49,21 @@ export const GROUPS = () => [
   [['book'], t('common.address-books'), 'contacts'],
   [['database'], t('common.databases'), 'grid'],
   [['recorder'], t('common.recorder'), 'record'],
+  [['live'], t('studio.live-broadcast'), 'broadcast'],
   [['folder'], t('common.folders'), 'open'],
 ];
 
 /** A thing's name as its row shows it. */
-export const thingName = (x) => (x.kind === 'book' && !x.name ? t('ai-tools.on-this-computer') : x.kind === 'recorder' ? t('common.recorder') : x.name);
+export const thingName = (x) => (x.kind === 'book' && !x.name ? t('ai-tools.on-this-computer') : x.kind === 'recorder' ? t('common.recorder') : x.kind === 'live' ? t('studio.live-broadcast') : x.name);
 
 /** The step chosen for one thing, from its steps; a change goes to the one setting. */
 export function StepSelect({ thing, onSet, label = t('common.ai-tools-2') }) {
   // The Recorder is Off, or records: a file kept on this computer, never a live stream.
   const names = thing.kind === 'recorder' ? { ...STEP_NAMES(), prepare: t('ai-tools.record-windows-screens') } : STEP_NAMES();
+  // What Prepare means is said for the two that are not stores of things.
+  const note = thing.step === 'prepare' && thing.kind === 'recorder' ? t('ai-tools.ai-tools-may-record')
+    : thing.step === 'prepare' && thing.kind === 'live' ? t('ai-tools.ai-tools-may-also-set')
+      : STEP_NOTES()[thing.step];
   return (
     <Select
       className="ai-step-select"
@@ -66,7 +71,7 @@ export function StepSelect({ thing, onSet, label = t('common.ai-tools-2') }) {
       data-ai-kind={thing.kind}
       data-ai-id={thing.id}
       value={thing.step}
-      title={thing.kind === 'recorder' && thing.step === 'prepare' ? t('ai-tools.ai-tools-may-record') : STEP_NOTES()[thing.step]}
+      title={note}
       onChange={(e) => onSet(e.target.value)}
     >
       {thing.steps.map((k) => <option key={k} value={k}>{names[k]}</option>)}

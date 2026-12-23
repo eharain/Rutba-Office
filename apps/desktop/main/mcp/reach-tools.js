@@ -18,7 +18,9 @@
 //              protected; a change written to a linked engine confirmed
 //   recorder   a window or a screen recorded into a folder the tools may
 //              make files in, as the Recorder window records it; stopped,
-//              its file's path, length and size (2.22, D-2026-10-30-06).
+//              its file's path, length and size (2.22, D-2026-10-30-06)
+//   live       Live Broadcast read (on air or not, scenes, sources, sound,
+//              streams) and, while it is not on air, prepared (live-tools.js).
 //              Go Live is never a tool: it publishes, so it stays a
 //              person's press
 // Attachments go only from folders the tools may read, invitations only from
@@ -30,7 +32,8 @@
 
 import path from 'node:path';
 import { readCalendar, dateTimeAt } from '@rutba/calendar';
-import { STEPS, STEP_WORDS, LOCAL_BOOK, DATABASES_KEY, FOLDERS_KEY, RECORDER_KEY, stepOf, allows, refuse, folderEntries, databaseSetting } from './reach.js';
+import { STEPS, STEP_WORDS, LOCAL_BOOK, DATABASES_KEY, FOLDERS_KEY, RECORDER_KEY, LIVE_KEY, stepOf, allows, refuse, folderEntries, databaseSetting } from './reach.js';
+import { createLiveTools, LIVE_TOOL_LIST } from './live-tools.js';
 
 const MAX_CHARS = 60000;
 const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
@@ -77,7 +80,7 @@ const DATABASE = { type: 'string', description: 'The database\'s path, or its na
 export const REACH_TOOL_LIST = [
   {
     name: 'list_allowed',
-    description: 'Everything the person has let the Rutba Office AI tools use, beyond files: each mail account, archive, calendar, address book, Data Files database and folder that is not Off, with what each allows (Read; Read and prepare; Read, prepare and act). Anything that leaves this computer or tells another person is shown to the person in Rutba Office first and happens only when they press it.',
+    description: 'Everything the person has let the Rutba Office AI tools use, beyond files: each mail account, archive, calendar, address book, Data Files database, folder, the Recorder and Live Broadcast, whichever are not Off, with what each allows (Record; Read; Read and prepare; Read, prepare and act). Anything that leaves this computer or tells another person is shown to the person in Rutba Office first and happens only when they press it.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -291,6 +294,7 @@ export const REACH_TOOL_LIST = [
     description: 'What the Recorder is doing: closed, setup (not recording), countdown, starting, recording or stopping; the seconds recorded; and the disk\'s warning when it is filling.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  ...LIVE_TOOL_LIST,
 ];
 
 export const REACH_TOOLS = new Set(REACH_TOOL_LIST.map((t) => t.name));
@@ -312,9 +316,10 @@ function whenOf(given, name) {
  * document's bytes into its words; `attachmentBytes(args)` an attachment's
  * bytes; `recorder.ask(op, args)` the Recorder window's answer
  * (office-shell recorder-remote.js), and `files.writable(given)` a folder
- * the tools may make files in, or throws why not.
+ * the tools may make files in, or throws why not; `live` is Live Broadcast's
+ * service and its window (live-remote.js), or null without it.
  */
-export function createReachTools({ settings, mail = null, calendar = null, contacts = null, base = null, recorder = null, confirm, files, readers = {}, attachmentBytes = null }) {
+export function createReachTools({ settings, mail = null, calendar = null, contacts = null, base = null, recorder = null, live = null, confirm, files, readers = {}, attachmentBytes = null }) {
   /* ── what there is, each with its step ─────────────────────────────── */
 
   const mailThings = () => [
@@ -329,7 +334,8 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
   });
   const folderThings = () => folderEntries(settings.get(FOLDERS_KEY, [])).map((f) => ({ kind: 'folder', id: f.path, name: f.path, step: f.step }));
   const recorderThings = () => (recorder ? [{ kind: 'recorder', id: 'recorder', name: 'Recorder', step: stepOf('recorder', settings.get(RECORDER_KEY, 'off')) }] : []);
-  const allThings = () => [...mailThings(), ...calendarThings(), ...bookThings(), ...databaseThings(), ...folderThings(), ...recorderThings()];
+  const liveThings = () => (live ? [{ kind: 'live', id: 'live', name: 'Live Broadcast', step: stepOf('live', settings.get(LIVE_KEY, 'off')) }] : []);
+  const allThings = () => [...mailThings(), ...calendarThings(), ...bookThings(), ...databaseThings(), ...folderThings(), ...recorderThings(), ...liveThings()];
 
   const need = (thing, want) => {
     if (!allows(thing.step, want)) throw refuse(thing.kind, thing.name, thing.step, want);
@@ -347,6 +353,13 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
     if (!recorder) throw Object.assign(new Error('This Rutba Office has no Recorder.'), { refusal: true });
     return need(recorderThings()[0], 'prepare');
   };
+  const liveTools = createLiveTools({
+    live,
+    need: (want) => {
+      if (!live) throw Object.assign(new Error('This Rutba Office has no Live Broadcast.'), { refusal: true });
+      return need(liveThings()[0], want);
+    },
+  });
   const calendarOf = (id) => calendarThings().find((c) => c.id === id) || null;
   const bookOf = (id) => bookThings().find((b) => b.id === (id || LOCAL_BOOK)) || null;
 
@@ -444,7 +457,7 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
     list_allowed: async () => {
       const all = allThings();
       const on = all.filter((x) => x.step !== 'off');
-      const kindWords = { mail: 'mail account', archive: 'mail archive', calendar: 'calendar', book: 'address book', database: 'database', folder: 'folder', recorder: 'recorder' };
+      const kindWords = { mail: 'mail account', archive: 'mail archive', calendar: 'calendar', book: 'address book', database: 'database', folder: 'folder', recorder: 'recorder', live: 'live broadcast' };
       const lines = on.map((x) => `${kindWords[x.kind]}\t${x.name}\t${x.kind === 'recorder' ? 'Records windows and screens' : STEP_WORDS[x.step]}${x.kind === 'calendar' || x.kind === 'book' ? (x.server ? '\tkept in step with a server' : '\ton this computer') : ''}${x.kind === 'database' && x.role ? `\tas the role ${x.role}` : ''}`);
       const off = all.length - on.length;
       return text([
@@ -825,6 +838,10 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       if (r.saved?.path && r.phase === 'setup') lines.push(`last kept\t${r.saved.path}`);
       return { result: text(lines.join('\n')), log: thing };
     },
+
+    /* ── Live Broadcast ───────────────────────────────────────────────── */
+
+    ...liveTools.handlers,
   };
 
   return {

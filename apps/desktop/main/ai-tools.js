@@ -30,8 +30,9 @@ import { MODE_KEY, SESSION_KEY, FOLDERS_KEY, MODES, foldersOf, readLog, readConn
 import { mcpCommand as commandFor } from './mcp/command.js';
 import { createRemote, REACH_KEY, REACHES, REMOTE_KEY, REMOTE_PORT_KEY, DEFAULT_PORT, newKey, addresses } from './mcp/remote.js';
 import { LOADED_KEY } from '@rutba/office-shell/pack-tools';
-import { KINDS, STEPS, DATABASES_KEY, RECORDER_KEY, LOCAL_BOOK, stepsFor, stepOf, folderEntries, withFolderStep, databaseSetting } from './mcp/reach.js';
+import { KINDS, STEPS, DATABASES_KEY, RECORDER_KEY, LIVE_KEY, LOCAL_BOOK, stepsFor, stepOf, folderEntries, withFolderStep, databaseSetting } from './mcp/reach.js';
 import { recorderRemote } from '@rutba/office-shell/electron/recorder-remote';
+import { liveRemote } from '@rutba/office-shell/electron/live-remote';
 import { createConfirmations } from './mcp/confirm.js';
 import { createChannelServer } from './mcp/channel.js';
 
@@ -60,11 +61,13 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
     return MODES.includes(mode) ? mode : 'off';
   };
   const folders = () => foldersOf({ [FOLDERS_KEY]: settings.get(FOLDERS_KEY, []) });
-  // The Recorder is among the apps loaded (no list: a copy from before packs has them all).
-  const hasRecorder = () => {
+  // The app is among those loaded (no list: a copy from before packs has them all).
+  const hasApp = (app) => {
     const loaded = settings.get(LOADED_KEY, null);
-    return !Array.isArray(loaded) || loaded.includes('recorder');
+    return !Array.isArray(loaded) || loaded.includes(app);
   };
+  const hasRecorder = () => hasApp('recorder');
+  const hasLive = () => hasApp('broadcast') && Boolean((services() || {}).live);
   const addon = () => {
     const choice = settings.get('apps.choice', null);
     return !choice || (Array.isArray(choice.addons) && choice.addons.includes('ai'));
@@ -108,6 +111,8 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
       contacts: s().contacts,
       base: s().base,
       recorder: hasRecorder() ? recorderRemote : null,
+      // Live Broadcast's service and its window: the tools ask them, and load no engine.
+      live: hasLive() ? { service: s().live, remote: liveRemote } : null,
       confirm,
       files: {
         readable: (given) => resolveIn(folders(), given),
@@ -272,6 +277,7 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
     }
     for (const f of folderEntries(settings.get(FOLDERS_KEY, []))) list.push({ kind: 'folder', id: f.path, name: f.path, step: f.step, steps: stepsFor('folder') });
     if (hasRecorder()) list.push({ kind: 'recorder', id: 'recorder', name: 'Recorder', step: stepOf('recorder', settings.get(RECORDER_KEY, 'off')), steps: stepsFor('recorder') });
+    if (hasLive()) list.push({ kind: 'live', id: 'live', name: 'Live Broadcast', step: stepOf('live', settings.get(LIVE_KEY, 'off')), steps: stepsFor('live') });
     return list;
   };
 
@@ -322,6 +328,9 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
     } else if (kind === 'recorder') {
       if (!stepsFor('recorder').includes(step)) throw new Error('The Recorder is Off, or records for the AI tools.');
       settings.set(RECORDER_KEY, step);
+    } else if (kind === 'live') {
+      if (!stepsFor('live').includes(step)) throw new Error('Going live and ending a broadcast are yours to press: the AI tools only read Live Broadcast and set it up.');
+      settings.set(LIVE_KEY, step);
     }
     const now = await stepOfThing({ kind, id });
     broadcast('ai:changed', { kind, id, step: now.step });

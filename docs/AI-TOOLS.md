@@ -95,10 +95,10 @@ undo and nothing to confirm.
 
 ## What the tools may reach
 
-Beyond the folders, the tools can work with mail, calendars, contacts and
-Data Files databases. Each mail account, archive, calendar, address book,
-database and folder has its own setting, and everything is **Off** until you
-choose. The setting is kept with the thing itself and shown in two places:
+Beyond the folders, the tools can work with mail, calendars, contacts, Data
+Files databases and Live Broadcast. Each mail account, archive, calendar,
+address book, database and folder has its own setting, as does Live Broadcast,
+and everything is **Off** until you choose. The setting is kept with the thing itself and shown in two places:
 in its own app's settings, and in AI Tools under **What the tools may reach**.
 A change in either place shows in the other at once.
 
@@ -119,6 +119,7 @@ Where each setting is:
 | Address book | Contacts, **Accounts** | All four. |
 | Data Files database | Data Files, **AI tools** in the side panel | All four, and for a protected database the role the tools work as. The setting is kept on this computer, not in the file. |
 | Folder | AI Tools, under Folders | Off, Read only, or Read and prepare. Folders chosen before this version keep what they allowed: Read and prepare. |
+| Live Broadcast | AI Tools, under Live Broadcast | Off, Read only, or Read and prepare. There is no step that goes live. |
 
 Nothing the tools do deletes or moves anything, at any step. A refusal names
 the thing and says where its setting is, for example: "The AI tools may not
@@ -147,10 +148,32 @@ Tools."
 | `list_tables`, `read_records` | Read |
 | `add_record`, `change_record`: never the design | Read and prepare |
 | `add_record`, `change_record` in a table linked to a database engine, shown first | Read, prepare and act |
+| `live_state`: whether Live Broadcast is open and on air, its scenes, sources, sound levels and streams | Read |
+| `live_sources`: the windows, screens, cameras and microphones that can still be added | Read |
+| `live_make_scene`, `live_rename_scene`, `live_order_scene`, `live_add_source`, `live_choose_streams`: only while not on air | Read and prepare |
 
 An attachment the tools add to a message comes only from a folder they may
 read. A protected database is reached only as a role an Admin chose for the
 tools in Data Files, and never as one that may change the design.
+
+### Live Broadcast
+
+The tools can tell an AI app how Live Broadcast stands: whether it is open and
+on air, which scene is on, the sources, the sounds and how loud they are, the
+saved streams by name with their state, and on air the speed and the pictures
+dropped.
+
+While it is not on air, at Read and prepare, they can make a scene from what
+the frame shows, rename a scene and put the scenes in order, add a window, a
+screen, a camera or a microphone, and tick the streams the next broadcast goes
+to. A window or a camera is offered only once Live Broadcast can name it, so
+one you have not allowed is not offered. Live Broadcast keeps no title or
+description of a broadcast, so the tools have none to read or set.
+
+No tool goes live or ends a broadcast: both stay your press. While it is on
+air, or counting down, the tools only read, and each change is refused with why.
+A stream key and a server address are never in an answer or in the log, and
+the tools take neither: streams are added in Live Broadcast.
 
 ### Shown to you first
 
@@ -195,8 +218,8 @@ included, unless that profile is open and unlocked in Rutba Office. With
   version it gave, that it is on this computer, when it connected, and its
   last call.
 - **Log.** AI Tools also lists what the tools have done: the tool, the files
-  it named or the account, calendar, address book or database it used and the
-  step that allowed it, and whether it worked. The log never holds what was
+  it named or the account, calendar, address book, database or Live Broadcast it
+  used and the step that allowed it, and whether it worked. The log never holds what was
   read: no file's contents, no message, event, contact or record. It
   is kept in `ai-tools-log.jsonl` in Rutba Office's profile folder, and only
   the last 500 calls are kept.
