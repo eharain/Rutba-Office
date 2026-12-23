@@ -185,9 +185,16 @@ export async function verifyMailSafety(h, { dir }) {
       }
     };
     await clipboard().writeText('before');
-    if (word) await doubleClick(word.x + 60, word.y + 305);
-    await wait(300);
-    const onWords = await offering(305, 'Copy');
+    // With nothing selected a right-click on plain words opens no menu, and a
+    // double-click made while the source dialogue is still going away selects
+    // nothing: the words are double-clicked again until Copy is offered.
+    await until(() => js(`!document.querySelector('.ml-source')`), 'the source dialogue gone', 5000).catch(() => {});
+    let onWords = [];
+    for (let n = 0; n < 3 && !item(onWords, 'Copy'); n++) {
+      if (word) await doubleClick(word.x + 60, word.y + 305);
+      await wait(300);
+      onWords = await menuFor(305);
+    }
     await choose('Copy');
     const wordCopied = await ok(until(async () => (await clipboard().readText()) !== 'before', 'the selected word on the clipboard', 3000));
     const copiedWord = (await clipboard().readText()).trim();
