@@ -49,8 +49,12 @@ export const setupSceneFaults = (js, { menus = true } = {}) => js(`(() => {
     const w = words.getBoundingClientRect();
     const b = save.getBoundingClientRect();
     if (w.left < b.left || w.right > b.right || w.top < b.top || w.bottom > b.bottom || save.scrollWidth > save.clientWidth || save.scrollHeight > save.clientHeight) faults.push('Save as scene is cut off');
+    // The row scrolls when the scenes are many: the card may not be cut by the row's edge, nor lie under a scene.
+    const row = save.closest('.st-scenes').getBoundingClientRect();
+    if (b.left < row.left - 1 || b.right > row.right + 1 || b.left < 0 || b.right > innerWidth + 1) faults.push('Save as scene runs out of its row: ' + Math.round(b.left) + ' to ' + Math.round(b.right) + ' in ' + Math.round(row.left) + ' to ' + Math.round(row.right));
+    for (const x of [w.left + 2, w.right - 2]) if (!save.contains(document.elementFromPoint(x, (w.top + w.bottom) / 2))) faults.push('something lies on Save as scene');
   }
-  return { faults, tags: [...document.querySelectorAll('.st-scene-wrap .st-tag')].map((n) => n.textContent) };
+  return { faults, window: [innerWidth, innerHeight], tags: [...document.querySelectorAll('.st-scene-wrap .st-tag')].map((n) => n.textContent) };
 })()`);
 
 /**

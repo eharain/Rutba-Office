@@ -121,8 +121,9 @@ export const STUDIO_CSS = `
 .st-scene-foot { display: flex; align-items: center; gap: 6px; padding: 5px 8px; min-height: 28px; min-width: 0; }
 .st-scene-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-scene kbd { font: inherit; font-size: 11px; font-weight: 600; color: var(--ink-3); background: var(--sunken); border-radius: 4px; padding: 0 5px; }
-.st-scene-save { box-sizing: border-box; padding: 4px 8px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; align-items: center; justify-content: center; gap: 6px; flex-direction: row; color: var(--ink-2); border-style: dashed; min-height: 80px; }
-.st-scene-save:disabled { opacity: 0.5; cursor: default; }
+/* It stays whole at the row's end; when the scenes are more than the row holds, they scroll under it. */
+.st-scene-save { position: sticky; inset-inline-end: 0; z-index: 1; box-sizing: border-box; padding: 4px 8px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; align-items: center; justify-content: center; gap: 6px; flex-direction: row; color: var(--ink-2); border-style: dashed; min-height: 80px; }
+.st-scene-save:disabled { color: var(--ink-3); cursor: default; }
 .st-pick { display: flex; align-items: stretch; gap: 8px; overflow-x: auto; padding: 6px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r-2); }
 .st-pick-label { align-self: center; color: var(--ink-2); font-size: 12.5px; white-space: nowrap; padding-inline: 6px; }
 .st-pick-item { flex: none; width: 120px; display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 1px solid var(--line-soft); border-radius: var(--r-2); background: transparent; color: var(--ink); font: inherit; font-size: 11.5px; cursor: pointer; }
