@@ -446,8 +446,8 @@ blocking and unsubscribe are built. What it is missing is not inside mail:
   sign-in, are not;
 - **search** is indexed per account — an inverted index, with `from:`,
   `subject:`, `has:attachment`, `is:unread` and quoted phrases, an
-  imported archive being an account of its own — but there is no one search
-  across every account and archive at once;
+  imported archive being an account of its own. Since 1.46.0 All mail
+  searches every account and every open archive at once;
 - **what you call safe** is remembered since 2.30.0, for 5,000 messages at
   most, the longest kept forgotten first. Such a message opens with Safety
   off and shows its pictures. A later message from the same sender does so
