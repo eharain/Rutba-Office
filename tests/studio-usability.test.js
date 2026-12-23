@@ -129,10 +129,10 @@ test('point 1, S59 point 3: each source is one line with an eye that says what i
   const camStopped = { ...cam, id: 'c2', live: false };
   const hidden = { ...cam, id: 'c3', on: false };
   const html = await drawSources([cam, camStopped, hidden]);
-  assert.match(rowOf(html, 'c1'), /st-eye on" aria-pressed="true" data-tip="Take off the frame" aria-label="Take off the frame"/);
+  assert.match(rowOf(html, 'c1'), /st-eye on" data-tip="Take off the frame" aria-label="Take off the frame"/);
   const stoppedRow = textOf(rowOf(html, 'c2'));
   assert.match(stoppedRow, /Stopped: no picture coming in\./);
-  assert.match(rowOf(html, 'c3'), /st-eye" aria-pressed="false" data-tip="Show on the frame" aria-label="Show on the frame"/);
+  assert.match(rowOf(html, 'c3'), /st-eye" data-tip="Show on the frame" aria-label="Show on the frame"/);
   assert.match(textOf(html), /Not shown/, 'the hidden row sits under Not shown');
   // One line each: the eye and the menu, nothing else to press.
   assert.doesNotMatch(html, /st-run|st-src-acts/);
