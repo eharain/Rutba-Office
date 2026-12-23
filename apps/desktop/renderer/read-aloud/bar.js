@@ -14,11 +14,13 @@ import { SPEEDS } from './reader.js';
 export function ReadAloudBar({ reader, state, onClose, className = '' }) {
   const language = state?.item?.language || null;
   const [voices, setVoices] = useState([]);
+  // The system lists its voices a moment after the first window asks: the list here is asked for again when they come.
+  const listed = state?.listed || 0;
   useEffect(() => {
     let live = true;
     reader.voicesFor(language).then((v) => live && setVoices(v)).catch(() => live && setVoices([]));
     return () => { live = false; };
-  }, [reader, language]);
+  }, [reader, language, listed]);
 
   const current = state?.voice;
   // The system's own voice, chosen or by default, is the first option; a system voice by name is its own.

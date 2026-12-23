@@ -46,6 +46,8 @@ function kit({ wait }, dir) {
       fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, name), (await wc.capturePage()).toPNG());
     };
     // From here on what this window hands the system's voice is said without a sound, and written down as it goes.
+    // An added voice's sound goes to the speakers through a gain of nothing, so it plays its length and is not heard.
+    // Muting the page instead would not do: a muted page's system voice ends at once, and the reading with it.
     const quiet = () => js(`(() => {
       if (window.__said) return true;
       window.__said = [];
@@ -56,6 +58,17 @@ function kit({ wait }, dir) {
         window.__said.push(row);
         for (const kind of ['start', 'boundary', 'end']) u.addEventListener(kind, (e) => row.marks.push([kind, Math.round(performance.now()), e.charIndex]));
         return speak.call(this, u);
+      };
+      const connect = AudioNode.prototype.connect;
+      window.__hushed = 0;
+      AudioNode.prototype.connect = function (to, ...rest) {
+        if (!(to instanceof AudioDestinationNode)) return connect.call(this, to, ...rest);
+        const none = this.context.createGain();
+        none.gain.value = 0;
+        connect.call(none, to);
+        connect.call(this, none);
+        window.__hushed += 1;
+        return to;
       };
       return true;
     })()`);
@@ -289,9 +302,11 @@ export async function verifyReadAloudVoice({ open, check, until, wait, errorsIn 
     await settings(`window.rutbaOffice.store.set({ key: 'readAloud.work', value: { [${JSON.stringify(GATE_VOICE)}]: 4 } })`);
     js = settings;
     const win = await open('word', file);
+    // Muted until the window's own silence is in place.
     win.webContents.setAudioMuted(true);
     const w = tools(win.webContents);
-    await w.quiet();
+    if ((await w.quiet()) !== true) throw new Error('the window could not be made silent');
+    win.webContents.setAudioMuted(false);
     await until(() => w.js(`Boolean(document.querySelector('.wd-page [data-block="3"]'))`), 'the paragraphs for the slow voice', 8000);
     await w.tab('Review');
     await until(async () => (await w.ribbon('Read Aloud')) === 'clicked', 'the Read Aloud button for the slow voice', 5000).catch(() => {});
@@ -299,7 +314,7 @@ export async function verifyReadAloudVoice({ open, check, until, wait, errorsIn 
     const PICK = `[...document.querySelectorAll('.read-aloud-bar select')].find((s) => [...s.options].some((o) => o.value === ${JSON.stringify(option)}))`;
     const offered = await until(() => w.js(`Boolean(${PICK})`), 'the added voice in the bar', 30000).then(() => true).catch(() => false);
     if (offered) await w.js(`(() => { const s = ${PICK}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(option)}); s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
-    const look = () => w.js(`({ slow: document.querySelector('.read-aloud-slow')?.textContent || null, button: document.querySelector('.read-aloud-use-system')?.textContent.trim() || null, voice: (${PICK})?.value ?? null, said: window.__said.length })`);
+    const look = () => w.js(`({ slow: document.querySelector('.read-aloud-slow')?.textContent || null, button: document.querySelector('.read-aloud-use-system')?.textContent.trim() || null, voice: (${PICK})?.value ?? null, said: window.__said.length, hushed: window.__hushed, bar: document.querySelector('.read-aloud-bar')?.textContent.slice(-160) ?? null })`);
     const told = await until(async () => { const l = await look(); return Boolean(l.slow && l.button); }, 'the bar to say the voice is slow here', 8000).then(() => true).catch(() => false);
     const slow = await look();
     await wait(1500);

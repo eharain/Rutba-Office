@@ -233,7 +233,8 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
   const state = () => {
     const item = items[index] || null;
     const voice = voiceFor(item?.language);
-    return { playing, paused, preparing, slow: slow && voice?.kind === 'added', index, count: items.length, item, voice, speed, said, unread: unread({ language: item?.language, voice, system: systemVoices() }) };
+    const system = systemVoices();
+    return { playing, paused, preparing, slow: slow && voice?.kind === 'added', index, count: items.length, item, voice, speed, said, listed: system.length, unread: unread({ language: item?.language, voice, system }) };
   };
   const tell = () => onState(state());
   // The system lists its voices a moment after they are first asked for: asked for now, and told when they come.
