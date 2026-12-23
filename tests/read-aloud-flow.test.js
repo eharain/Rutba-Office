@@ -1,9 +1,11 @@
 // Read Aloud with an added voice (B96): sound is made a few pieces ahead of
 // the one playing, one after another and no more than the set amount; the
 // quiet at both ends is trimmed and the pause after each piece is set and
-// never longer than MAX_PAUSE; Stop, a jump, a new speed and a new voice drop
-// what was made ahead; while sound is not ready the state says it is being
-// prepared. The engine and the audio output are fakes: nothing is played.
+// never longer than MAX_PAUSE; Stop, a new speed and a new voice drop what was
+// made ahead, a jump plays what is there; while sound is not ready the state
+// says it is being prepared. Lines with nothing to say, wrapped lines, a voice
+// made slower than it plays, text still being fetched and the engine warmed
+// (B181) are in read-aloud-pace.test.js. The engine and the audio output are fakes: nothing is played.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -48,7 +50,8 @@ function fakeEngine() {
     asked,
     answer,
     answerAll() { asked.forEach((a, i) => { if (!a.done) { a.done = true; answer(i); } }); },
-    say(req) { return new Promise((resolve) => { asked.push({ ...req, resolve }); }); },
+    // An empty text (the reader asking for the voice to be loaded, B181) is answered at once, as the engine does.
+    say(req) { return req.text ? new Promise((resolve) => { asked.push({ ...req, resolve }); }) : Promise.resolve({ samples: new Float32Array(0), rate: RATE }); },
   };
 }
 
@@ -113,9 +116,11 @@ test('quiet at both ends is trimmed to the set length and the pause after is hel
   assert.deepEqual(soundEdges(s), { start: RATE, end: 2 * RATE });
   const keep = Math.round(EDGE_QUIET * RATE);
   const t = trimmedWithPause(s, RATE, { pause: 0.3 });
-  assert.equal(t.length, RATE + 2 * keep + 0.3 * RATE);
-  assert.equal(trimmedWithPause(s, RATE, { pause: 5 }).length, RATE + 2 * keep + MAX_PAUSE * RATE);
-  assert.equal(trimmedWithPause(new Float32Array(RATE), RATE, { pause: 0.2 }).length, 0.2 * RATE, 'no sound at all is the pause alone');
+  // The pause is the quiet heard: the quiet kept at this sound's end and the next one's start are part of it (B181).
+  assert.equal(t.length, RATE + 0.3 * RATE);
+  assert.equal(trimmedWithPause(s, RATE, { pause: 5 }).length, RATE + MAX_PAUSE * RATE);
+  assert.equal(trimmedWithPause(s, RATE).length, RATE + 2 * keep, 'nothing added after the last');
+  assert.equal(trimmedWithPause(new Float32Array(RATE), RATE, { pause: 0.2 }).length, 0, 'no sound at all adds no pause of its own (B181)');
   const parts = [{ item: 0, piece: 0 }, { item: 0, piece: 0 }, { item: 1, piece: 0 }, { item: 2, piece: 1 }];
   assert.deepEqual([0, 1, 2, 3].map((p) => pauseAfter(parts, p)), [CLAUSE_PAUSE, SENTENCE_PAUSE, PARAGRAPH_PAUSE, 0]);
   assert.ok([CLAUSE_PAUSE, SENTENCE_PAUSE, PARAGRAPH_PAUSE].every((p) => p <= MAX_PAUSE));
@@ -146,12 +151,12 @@ test('the sound played is trimmed and carries the set pause after it', async () 
   engine.answerAll();
   await until(() => audio.sounds.length === 1);
   const keep = Math.round(EDGE_QUIET * RATE);
-  assert.equal(audio.sounds[0].buffer.length, RATE + 2 * keep + SENTENCE_PAUSE * RATE);
+  assert.equal(audio.sounds[0].buffer.length, RATE + SENTENCE_PAUSE * RATE);
   engine.answerAll();
   audio.end(0);
   await until(() => audio.sounds.length === 2);
   engine.answerAll();
-  assert.equal(audio.sounds[1].buffer.length, RATE + 2 * keep + PARAGRAPH_PAUSE * RATE);
+  assert.equal(audio.sounds[1].buffer.length, RATE + PARAGRAPH_PAUSE * RATE);
   audio.end(1);
   await until(() => audio.sounds.length === 3);
   assert.equal(audio.sounds[2].buffer.length, RATE + 2 * keep, 'nothing after the last');
@@ -168,8 +173,8 @@ test('while the sound is not ready the state says it is being prepared, and stop
   assert.equal(states[states.length - 1].preparing, false);
 });
 
-test('Stop, a jump, a new speed and a new voice drop the sound made ahead', async () => {
-  for (const act of ['stop', 'forward', 'back', 'speed', 'voice']) {
+test('Stop, a new speed and a new voice drop the sound made ahead', async () => {
+  for (const act of ['stop', 'speed', 'voice']) {
     const { engine, audio, reader } = setUp();
     reader.read(pieces(8));
     for (let k = 0; k < 6; k++) { await until(() => engine.asked.length > k || audio.sounds.length > 0); engine.answerAll(); await tick(); }
@@ -186,7 +191,7 @@ test('Stop, a jump, a new speed and a new voice drop the sound made ahead', asyn
       assert.equal(engine.asked.length, before, 'stop: nothing more is asked for');
       continue;
     }
-    // After the jump the sentence is asked for again: what was made ahead is not played.
+    // The sentence is asked for again: what was made ahead is not played.
     await until(() => engine.asked.length > before);
     const again = engine.asked[before];
     if (act === 'speed') assert.equal(again.speed, 1.5);

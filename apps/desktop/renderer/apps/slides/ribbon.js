@@ -963,11 +963,11 @@ export default function SlidesRibbon({
             <Button icon="textbox" label={t('common.alt-text')} disabled={selected == null} title={selected == null ? t('slides.ribbon.alt-text-select') : t('slides.ribbon.alt-text-describe')} onClick={() => selected != null && review?.openAltText({ slide: index, shape: selected })} />
           </Group>
           <Group label={t('word.ribbon.speech')}>
-            <Button tall dropdown icon="volume" label={t('word.ribbon.read-aloud')} pressed={Boolean(view.readingAloud)} title={t('slides.ribbon.read-aloud-words')} onClick={(e) => (view.readingAloud ? act('readAloud', 'stop') : menu.open(e, [
+            <Button tall dropdown icon="volume" label={t('word.ribbon.read-aloud')} pressed={Boolean(view.readingAloud)} title={t('slides.ribbon.read-aloud-words')} onClick={(e) => (view.readingAloud ? act('readAloud', 'stop') : (act('readAloud', 'open'), menu.open(e, [
               { label: t('slides.ribbon.this-slide'), icon: 'slides', run: () => act('readAloud', 'slide') },
               { label: t('slides.ribbon.its-notes'), icon: 'word', run: () => act('readAloud', 'notes') },
               { label: t('slides.ribbon.slide-notes'), icon: 'volume', run: () => act('readAloud', 'both') },
-            ]))} />
+            ])))} />
           </Group>
           <Group label={t('common.language')}>
             <Button tall icon="globe" label={t('common.language')} title={t('slides.ribbon.language-mark-selected')} onClick={() => act('language')} />

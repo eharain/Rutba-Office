@@ -70,6 +70,24 @@ test('an engine is handed only the contract\'s context and serves exactly the co
   assert.equal(globalThis.__stopped, true);
 });
 
+test('a voice is loaded ahead of a reading only off the battery; a reading loads it either way (B181)', async () => {
+  const source = `export function register() { globalThis.__said = []; return { speech: { voices: async () => [], cancel: async () => ({}), status: async () => ({}),
+    say: async (a) => { globalThis.__said.push(a.warm); return { samples: new Float32Array(0), rate: 24000, warmed: true }; } } }; }`;
+  let battery = true;
+  const electron = { utilityProcess: { fork: () => null }, powerMonitor: { isOnBatteryPower: () => { if (battery === null) throw new Error('not known'); return battery; } } };
+  const { say } = (await loadEngine({ registry: withEngine(source), contract, electron })).namespaces.speech;
+  const ahead = { text: '', voice: 'voice-a', warm: 'ahead' };
+  const kept = await say(ahead);
+  assert.deepEqual([kept.samples.length, kept.warmed, globalThis.__said], [0, undefined, []], 'on the battery the engine is not asked');
+  await say({ ...ahead, warm: true });
+  assert.deepEqual(globalThis.__said, [true], 'a reading asks for it on the battery too');
+  battery = false;
+  assert.equal((await say(ahead)).warmed, true);
+  battery = null;
+  await say(ahead);
+  assert.deepEqual(globalThis.__said, [true, 'ahead', 'ahead'], 'off the battery, or where it cannot be known');
+});
+
 test('the context is frozen and holds nothing the contract does not list', () => {
   const ctx = engineContext({ registry: { list: () => [], find: () => null }, electron: { utilityProcess: 1, app: 2 }, names: ['addons.list', 'electron.utilityProcess', 'electron.app2', 'fs.readFile'] });
   assert.deepEqual(Object.keys(ctx).sort(), ['addons', 'electron']);

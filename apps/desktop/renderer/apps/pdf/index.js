@@ -46,6 +46,7 @@ import { RecentFiles } from '../../start-page.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createReader } from '../../read-aloud/reader.js';
 import { offsetOfSelected } from '../../read-aloud/start.js';
+import { hasWords, unwrapped } from '@rutba/office-shell/speech-text';
 import { selectionStart, textOf, upTo } from '../../read-aloud/selection.js';
 import { editItems } from '../../edit-menu.js';
 import { ReadAloudBar } from '../../read-aloud/bar.js';
@@ -1239,8 +1240,10 @@ export default function PdfApp({ app, shell, boot }) {
   const [readState, setReadState] = useState(null);
   const [readingAloud, setReadingAloud] = useState(false);
   const reader = () => (readerRef.current ||= createReader({ shell, onState: setReadState }));
-  useEffect(() => () => readerRef.current?.stop(), []);
+  const readRun = useRef(0); // which reading: pages fetched for one that was stopped are dropped
+  useEffect(() => () => { readRun.current += 1; readerRef.current?.stop(); }, []);
   const readAloud = useCallback(async () => {
+    const mine = (readRun.current += 1);
     if (readingAloud) {
       reader().stop();
       setReadingAloud(false);
@@ -1252,29 +1255,37 @@ export default function PdfApp({ app, shell, boot }) {
     const pickedKey = picked ? upTo(picked.element, (el) => el.classList?.contains('pdf-page') && el.dataset?.key)?.dataset.key : null;
     const pickedAt = pickedKey ? list.findIndex((p) => p.key === pickedKey) : -1;
     const from = pickedAt >= 0 ? pickedAt : Math.max(0, list.findIndex((p) => p.key === currentRef.current));
-    const spoken = (text) => text.replace(/-\n(?=\p{Ll})/gu, '').replace(/\s*\n\s*/g, ' ');
-    const pieces = [];
-    let start = null;
-    for (const p of list.slice(from)) {
-      const source = sourcesRef.current[p.source];
-      if (!source) continue;
-      let text = '';
-      try { text = await pageText(source.doc, p.page); } catch { text = ''; }
-      if (!text.trim()) continue;
-      if (pickedAt >= 0 && p.key === pickedKey && !start) {
-        // The text layer holds the page's text as pageText does: the offset there, moved as the line ends are, then the selected words looked for near it.
-        const near = spoken(textOf(picked.element).slice(0, picked.offset)).length;
-        const at = offsetOfSelected(spoken(text), picked.selected, near);
-        start = { piece: pieces.length, offset: at >= 0 ? at : near };
+    // The line ends a page's width made are spaces; a list's lines stay lines of their own (B181). One character each, so an offset stays true.
+    const spoken = (text) => unwrapped(text.replace(/-\n(?=\p{Ll})/gu, '').replace(/\s*\n\s*/g, '\n'), { short: 0 });
+    // The pages one after another, each with its words read as it is reached: the reading begins with the first page that has any, and the rest are read from the file behind it (B181).
+    async function* pages() {
+      for (const p of list.slice(from)) {
+        const source = sourcesRef.current[p.source];
+        if (!source) continue;
+        let text = '';
+        try { text = await pageText(source.doc, p.page); } catch { text = ''; }
+        if (mine !== readRun.current) return;
+        if (hasWords(text)) yield { text: spoken(text), source: { key: p.key }, language: null, short: 0 };
       }
-      pieces.push({ text: spoken(text), source: { key: p.key }, language: null });
     }
-    if (!pieces.length) {
+    const rest = pages();
+    setReadingAloud(true);
+    const first = (await rest.next()).value;
+    if (mine !== readRun.current) return;
+    if (!first) {
+      setReadingAloud(false);
       toast(t('pdf.no-words-read'), { ms: 5000 });
       return;
     }
-    setReadingAloud(true);
-    reader().read(pieces, {
+    let start = null;
+    if (pickedAt >= 0 && first.source.key === pickedKey) {
+      // The text layer holds the page's text as pageText does: the offset there, moved as the line ends are, then the selected words looked for near it.
+      const near = spoken(textOf(picked.element).slice(0, picked.offset)).length;
+      const at = offsetOfSelected(first.text, picked.selected, near);
+      start = { piece: 0, offset: at >= 0 ? at : near };
+    }
+    reader().read([first], {
+      rest: (async function* () { for await (const page of rest) yield [page]; })(),
       from: start,
       onSentence: (it) => { if (it.source.key !== currentRef.current) goTo(it.source.key); },
       onEnd: () => setReadingAloud(false),

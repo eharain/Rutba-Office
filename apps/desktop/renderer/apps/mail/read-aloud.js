@@ -14,6 +14,7 @@
 // to its end (the PM, on review 1); one skipped or stopped stays as it was.
 
 import { t } from '@rutba/office-ui/messages';
+import { unwrapped } from '@rutba/office-shell/speech-text';
 import { stripTags, displayName } from './parts.js';
 
 /* ── the words of a page ─────────────────────────────────────────────────── */
@@ -311,7 +312,8 @@ export function wordsToRead(message) {
     .replace(/<?\bhttps?:\/\/[^\s<>()"]+>?/gi, (url) => siteOf(url.replace(/^<|>$/g, '')))
     .replace(/\u00a0/g, ' ')
     .split(/\n[ \t\r\f\v]*\n/)
-    .map((p) => p.split('\n').map((line) => line.trim()).filter(Boolean).join(' ').replace(/[ \t]{2,}/g, ' ').trim())
+    // A line end in a paragraph is a space; a list's lines stay lines of their own (B181).
+    .map((p) => unwrapped(p.split('\n').map((line) => line.trim()).filter(Boolean).join('\n'), { short: 0 }).replace(/[ \t]{2,}/g, ' ').trim())
     .filter((p) => /[\p{L}\p{N}]/u.test(p));
 }
 

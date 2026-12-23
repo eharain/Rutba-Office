@@ -79,6 +79,7 @@ import { loadModelFile, modelDrawer, pngOf, MODEL_PICTURE, DEFAULT_MODEL_VIEW } 
 import { RotationDialog } from '../rotation-dialog.js';
 import { createReader } from '../read-aloud/reader.js';
 import { fromSource } from '../read-aloud/start.js';
+import { hasWords } from '@rutba/office-shell/speech-text';
 import { ReadAloudBar } from '../read-aloud/bar.js';
 import { inputWhileReading, movesCaret } from '../read-aloud/keys.js';
 
@@ -1903,7 +1904,7 @@ export default function Word({ app, shell, boot }) {
             text: b.text || (b.runs || []).map((r) => r.text).join(''),
             source: { block: first + i },
             language: (b.runs || []).find((r) => r.lang)?.lang || null,
-          })).filter((p) => p.text && p.text.trim());
+          })).filter((p) => hasWords(p.text));
           if (!pieces.length) return toast(t('word.nothing-read'));
           patchView({ reading: true });
           reader().read(pieces, {
