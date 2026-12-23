@@ -26,7 +26,7 @@ import path from 'node:path';
 import { app, BrowserWindow } from 'electron';
 import { settledProfile } from '@rutba/office-shell/electron/profile-choice';
 import { heldBlob, releaseBlob } from '@rutba/office-shell/electron/main';
-import { MODE_KEY, SESSION_KEY, FOLDERS_KEY, MODES, foldersOf, readLog, readConnections, openNow, logCall, writeConnection } from './mcp/access.js';
+import { MODE_KEY, SESSION_KEY, FOLDERS_KEY, MODES, foldersOf, readLog, readConnections, openNow, logCall, connectionKeeper, endConnection } from './mcp/access.js';
 import { mcpCommand as commandFor } from './mcp/command.js';
 import { createRemote, REACH_KEY, REACHES, REMOTE_KEY, REMOTE_PORT_KEY, DEFAULT_PORT, newKey, addresses } from './mcp/remote.js';
 import { LOADED_KEY } from '@rutba/office-shell/pack-tools';
@@ -135,9 +135,13 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
   // Their settings, their log and who is connected go through it too, not the profile's files: an AI
   // app run as a Windows app package may see a private copy of those (mcp/private-copy.js), and what
   // the AI Tools window shows is then what this copy keeps.
+  // A tools' process connected over the channel is running; when its connection closes the AI app
+  // has gone, however it was stopped (access.js connectionKeeper).
+  const keeper = connectionKeeper(dataDir);
   const channel = createChannelServer({
     folder: dataDir,
-    handle: async (method, params) => {
+    onClose: (client, stopping) => keeper.closed(client, stopping),
+    handle: async (method, params, client) => {
       if (method === 'settings') return snapshot();
       if (method === 'log') {
         const entry = params.entry && typeof params.entry === 'object' ? params.entry : null;
@@ -145,11 +149,7 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
         return null;
       }
       if (method === 'connection') {
-        const at = Number(params.pid);
-        if (!Number.isInteger(at) || at <= 0) throw new Error('A connection needs its process.');
-        const e = params.entry && typeof params.entry === 'object' ? params.entry : null;
-        const str = (v, n) => (v == null ? undefined : String(v).slice(0, n));
-        writeConnection(dataDir, at, e && Object.fromEntries(Object.entries({ client: str(e.client, 80), clientVersion: str(e.clientVersion, 40), where: str(e.where, 64), since: str(e.since, 40), last: e.last === null ? null : str(e.last, 40), lastTool: str(e.lastTool, 60) }).filter(([, v]) => v !== undefined)));
+        keeper.said(params, client);
         return null;
       }
       if (modeNow() === 'off') throw new Error('Rutba Office’s AI tools are off.');
@@ -229,7 +229,16 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
       remoteError = err?.message || String(err);
     }
   };
-  app.whenReady().then(() => sync());
+  // Who is connected from this computer. The entries of processes that have gone are taken out of
+  // the file as the list is read, and once when Office starts.
+  const seen = new Map();
+  let listing = null;
+  const connected = () => (listing ||= readConnections(dataDir, { held: keeper.held, seen }).finally(() => { listing = null; }));
+
+  app.whenReady().then(() => {
+    connected().catch(() => {});
+    return sync();
+  });
   app.on('will-quit', () => { remote?.stop(); channel.stop(); });
 
   /* ── each thing's own setting ───────────────────────────────────────── */
@@ -324,7 +333,7 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
     folders: folders(),
     connect: mcpCommand(),
     log: readLog(dataDir, 60),
-    connections: [...readConnections(dataDir), ...remoteSessions.values()],
+    connections: [...await connected(), ...remoteSessions.values()],
     reach: reachOf(),
     remote: reachOf() === 'remote'
       ? { port: remote?.listening()?.port ?? port(), key: key(), addresses: addresses(), listening: Boolean(remote?.listening()), error: remoteError }
@@ -388,6 +397,36 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
     removeFolder: ({ path: folder }) => {
       const full = path.resolve(String(folder || ''));
       settings.set(FOLDERS_KEY, (settings.get(FOLDERS_KEY, []) || []).filter((f) => !sameFile(typeof f === 'string' ? f : f?.path || '', full)));
+      return state();
+    },
+
+    /**
+     * ({ id }) -> state: an entry of the list disconnected, by its `pid`. A
+     * session over the network is ended; on this computer the AI tools'
+     * process is stopped, never another program. The app may connect again
+     * while the tools are on.
+     */
+    disconnect: async ({ id } = {}) => {
+      const network = /^net-(.+)$/.exec(String(id || ''));
+      if (network) remote?.end(network[1]);
+      else await endConnection(dataDir, Number(id));
+      listing = null;
+      return state();
+    },
+
+    /** () -> state: every entry of the list disconnected, as disconnect does one. */
+    clearConnections: async () => {
+      for (const s of remote?.sessions() || []) remote.end(s.id);
+      let failed = null;
+      for (const c of await connected()) {
+        try {
+          await endConnection(dataDir, c.pid);
+        } catch (err) {
+          failed ||= err;
+        }
+      }
+      listing = null;
+      if (failed) throw failed;
       return state();
     },
 

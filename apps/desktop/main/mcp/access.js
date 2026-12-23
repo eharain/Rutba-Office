@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { folderEntries, allows, refusalFor, FOLDERS_KEY } from './reach.js';
+import { describeProcesses, isToolsCommand } from './processes.js';
 
 export const MODE_KEY = 'ai.tools.mode';
 export const SESSION_KEY = 'ai.tools.sessionPid';
@@ -131,39 +132,213 @@ export function logCall(dir, entry) {
 
 export const CONNECTIONS_FILE = 'ai-tools-connections.json';
 
+/** How long a process found to be the entry's own is not asked about again while it still runs. */
+const CHECKED_FOR = 60_000;
+
+/** When this process started: with its number, the two name one process. */
+export const startedAt = () => Math.round(Date.now() - process.uptime() * 1000);
+
 /**
- * Who is connected: one entry per AI app that has started the tools and not
- * yet gone, with what it said it is (its name and version), where it connects
- * from, when it connected and when it last asked for something. Kept by the
- * tools' process (node.js), read by the AI Tools window, which leaves out an
- * entry whose process has gone (alive).
+ * Whether what holds an entry's number now (processes.js) is the process that
+ * made the entry: started no later than the start the entry kept, and not
+ * long before it. A process given the number afterwards started later.
  */
-export function writeConnection(dir, pid, entry) {
-  const file = path.join(dir, CONNECTIONS_FILE);
-  let all = {};
+export function sameProcess(entry, found) {
+  const kept = Number(entry?.started);
+  return Boolean(found) && kept > 0 && found.started <= kept + 2000 && found.started >= kept - 60_000;
+}
+
+const readAll = (dir) => {
   try {
-    all = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const all = JSON.parse(fs.readFileSync(path.join(dir, CONNECTIONS_FILE), 'utf8'));
+    return all && typeof all === 'object' ? all : {};
   } catch {
-    all = {};
+    return {};
   }
-  if (entry) all[pid] = { ...(all[pid] || {}), ...entry, pid };
-  else delete all[pid];
+};
+
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * The connections file changed by one process at a time: several tools
+ * processes and Rutba Office write it, and two starting together must not
+ * lose each other's entry. A lock file marks who is writing, one left by a
+ * process stopped in the middle is taken away after five seconds, and the
+ * file is written whole beside itself and then put in place, so nobody reads
+ * half of it. `change(all)` answers false when there is nothing to write.
+ */
+function rewrite(dir, change) {
+  const file = path.join(dir, CONNECTIONS_FILE);
+  const lock = `${file}.lock`;
+  const tmp = `${file}.${process.pid}.tmp`;
+  let held = false;
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(all, null, 2));
+    const until = Date.now() + 3000;
+    while (!held && Date.now() < until) {
+      try {
+        fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
+        held = true;
+      } catch {
+        try {
+          if (Date.now() - fs.statSync(lock).mtimeMs > 5000) fs.rmSync(lock, { force: true });
+        } catch {
+          /* let go since */
+        }
+        sleep(5 + Math.random() * 15);
+      }
+    }
+    const all = readAll(dir);
+    if (change(all) === false) return;
+    fs.writeFileSync(tmp, JSON.stringify(all, null, 2));
+    // Windows refuses for a moment while somebody reads the file.
+    for (let tries = 0; ; tries++) {
+      try {
+        fs.renameSync(tmp, file);
+        break;
+      } catch (err) {
+        if (tries >= 50) throw err;
+        sleep(10);
+      }
+    }
   } catch {
     // Who is connected is shown, not needed: the work goes on.
+    try { fs.rmSync(tmp, { force: true }); } catch { /* none there */ }
+  } finally {
+    if (held) try { fs.rmSync(lock, { force: true }); } catch { /* taken for stale */ }
   }
 }
 
-/** The AI apps connected now, the newest first. */
-export function readConnections(dir, { isAlive = alive } = {}) {
-  try {
-    const all = JSON.parse(fs.readFileSync(path.join(dir, CONNECTIONS_FILE), 'utf8'));
-    return Object.values(all).filter((c) => isAlive(Number(c.pid))).sort((a, b) => String(b.since).localeCompare(String(a.since)));
-  } catch {
-    return [];
+/**
+ * Who is connected: one entry per AI app that has started the tools and not
+ * yet gone, with what it said it is (its name and version), where it connects
+ * from, when it connected, when it last asked for something, and when the
+ * tools' process started. Kept by the tools' process (node.js) and by Rutba
+ * Office, which hears from it over the channel; read by the AI Tools window.
+ */
+export function writeConnection(dir, pid, entry) {
+  rewrite(dir, (all) => {
+    if (!entry) {
+      if (!(pid in all)) return false;
+      delete all[pid];
+    } else {
+      // Nothing of an earlier process that had the number is carried into this one's entry.
+      all[pid] = { ...(all[pid]?.started === entry.started ? all[pid] : {}), ...entry, pid };
+    }
+    return true;
+  });
+}
+
+/**
+ * The AI apps connected now, the newest first. An entry counts only while the
+ * very process that made it runs: one whose number is `held` (its channel to
+ * Rutba Office is open), or whose number and start time both match what the
+ * system says. The others, those from before entries kept a start time among
+ * them, are taken out of the file. When the system cannot be asked, none is
+ * taken for gone. `seen` keeps what was checked, so a list read every few
+ * seconds does not ask each time.
+ */
+export async function readConnections(dir, { isAlive = alive, describe = describeProcesses, held = () => false, seen = new Map(), now = Date.now } = {}) {
+  const live = [];
+  const stale = [];
+  const ask = [];
+  for (const [key, c] of Object.entries(readAll(dir))) {
+    const pid = Number(key);
+    if (held(pid)) live.push(c);
+    else if (!(Number(c?.started) > 0) || !isAlive(pid)) stale.push([key, c]);
+    else if (now() - (seen.get(`${pid}:${c.started}`) ?? -Infinity) < CHECKED_FOR) live.push(c);
+    else ask.push([key, c]);
   }
+  if (ask.length) {
+    try {
+      const found = await describe(ask.map(([key]) => Number(key)));
+      for (const [key, c] of ask) {
+        if (sameProcess(c, found.get(Number(key)))) {
+          seen.set(`${key}:${c.started}`, now());
+          live.push(c);
+        } else stale.push([key, c]);
+      }
+    } catch {
+      live.push(...ask.map(([, c]) => c));
+    }
+  }
+  if (stale.length) {
+    rewrite(dir, (all) => {
+      let changed = false;
+      for (const [key, c] of stale) {
+        // Only what was judged: an entry written for the number since stays.
+        if (key in all && all[key]?.started === c?.started) {
+          delete all[key];
+          changed = true;
+        }
+      }
+      return changed;
+    });
+  }
+  return live.sort((a, b) => String(b.since).localeCompare(String(a.since)));
+}
+
+/**
+ * Rutba Office's side of the list, for its channel (channel.js): `said` takes
+ * a tools' process's `connection` request, keeping only what an entry holds;
+ * `closed` takes that connection's end, which ends the entry at once, also when
+ * the process was stopped by force. `held(pid)` says a process is connected
+ * now. Closing the channel from this side ends no entry.
+ */
+export function connectionKeeper(dir) {
+  const open = new Set();
+  const held = (pid) => [...open].some((c) => c.pid === pid);
+  const str = (v, n) => (v == null ? undefined : String(v).slice(0, n));
+  return {
+    held,
+    said(params, client) {
+      const at = Number(params.pid);
+      if (!Number.isInteger(at) || at <= 0) throw new Error('A connection needs its process.');
+      const e = params.entry && typeof params.entry === 'object' ? params.entry : null;
+      if (e) open.add(Object.assign(client, { pid: at }));
+      else open.delete(client);
+      writeConnection(dir, at, e && Object.fromEntries(Object.entries({ client: str(e.client, 80), clientVersion: str(e.clientVersion, 40), where: str(e.where, 64), since: str(e.since, 40), last: e.last === null ? null : str(e.last, 40), lastTool: str(e.lastTool, 60), started: Number(e.started) > 0 ? Number(e.started) : undefined }).filter(([, v]) => v !== undefined)));
+    },
+    closed(client, stopping) {
+      if (open.delete(client) && !stopping && !held(client.pid)) writeConnection(dir, client.pid, null);
+    },
+  };
+}
+
+/**
+ * The person's Disconnect for an AI app on this computer: the tools' process
+ * that made the entry is stopped, and only that one. Its number and start
+ * time must both match and its command be the AI tools' own, so no other
+ * program is ever stopped. The entry goes; it stays, with a reason, when the
+ * system could not say what holds the number. Answers whether a process was
+ * stopped.
+ */
+export async function endConnection(dir, pid, { isAlive = alive, describe = describeProcesses, kill = (p) => process.kill(p), own = process.pid } = {}) {
+  const at = Number(pid);
+  const entry = readAll(dir)[at];
+  if (!entry) return false;
+  let stopped = false;
+  if (at !== own && isAlive(at)) {
+    const unchecked = 'Rutba Office could not check which program that is, so nothing was stopped.';
+    let found = null;
+    try {
+      found = (await describe([at])).get(at) || null;
+    } catch {
+      throw new Error(unchecked);
+    }
+    const theirs = sameProcess(entry, found);
+    if (theirs && !found.command) throw new Error(unchecked);
+    if (theirs && isToolsCommand(found.command)) {
+      try {
+        kill(at);
+        stopped = true;
+      } catch (err) {
+        if (err.code !== 'ESRCH') throw new Error(`Rutba Office could not stop it: ${err.message}`);
+      }
+    }
+  }
+  writeConnection(dir, at, null);
+  return stopped;
 }
 
 /** The log, newest first. */

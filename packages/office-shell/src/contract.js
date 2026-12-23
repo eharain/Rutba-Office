@@ -615,6 +615,8 @@ export const METHODS = {
     'removeFolder', // ({ path }) -> state
     'setReach',     // ({ reach: 'local' | 'remote', port? }) -> state   this computer only, or other machines too, with a key
     'renewKey',     // () -> state   a new key; the old one stops working at once
+    'disconnect',   // ({ id }) -> state   one entry of `connections`, by its `pid`: its session ended, or its tools' process stopped
+    'clearConnections', // () -> state   every entry, as disconnect does one
     // What each mail account, archive, calendar, address book, database and folder allows (D-2026-10-26-06):
     // one setting, kept with the thing, shown in its own app's settings and in AI Tools.
     'things',       // () -> { addon, things: [{ kind, id, name, step, steps, server?, local?, role?, protected? }] }

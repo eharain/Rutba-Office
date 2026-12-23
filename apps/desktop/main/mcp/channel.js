@@ -29,11 +29,13 @@ export function channelPath(folder) {
 }
 
 /**
- * The running copy's side. `handle(method, params)` answers a request.
- * start() listens and writes the channel file; stop() closes it and takes
- * the file away.
+ * The running copy's side. `handle(method, params, client)` answers a request;
+ * `client` is an object of this one connection's own. `onClose(client, stopping)`
+ * says that connection has ended, `stopping` when it was this side that closed
+ * the channel. start() listens and writes the channel file; stop() closes it
+ * and takes the file away.
  */
-export function createChannelServer({ folder, handle, pid = process.pid }) {
+export function createChannelServer({ folder, handle, onClose = () => {}, pid = process.pid }) {
   const where = channelPath(folder);
   const file = path.join(folder, CHANNEL_FILE);
   let server = null;
@@ -47,8 +49,12 @@ export function createChannelServer({ folder, handle, pid = process.pid }) {
   };
 
   const onConnection = (socket) => {
+    const client = {};
     sockets.add(socket);
-    socket.on('close', () => sockets.delete(socket));
+    socket.on('close', () => {
+      sockets.delete(socket);
+      onClose(client, !server);
+    });
     socket.setEncoding('utf8');
     let buffered = '';
     const reply = (obj) => { if (!socket.destroyed) socket.write(`${JSON.stringify(obj)}\n`); };
@@ -73,7 +79,7 @@ export function createChannelServer({ folder, handle, pid = process.pid }) {
           continue;
         }
         Promise.resolve()
-          .then(() => handle(String(msg.method || ''), msg.params || {}))
+          .then(() => handle(String(msg.method || ''), msg.params || {}, client))
           .then((result) => reply({ id: msg.id, result: result ?? null }), (err) => reply({ id: msg.id, error: err?.message || String(err) }));
       }
     });

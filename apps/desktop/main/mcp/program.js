@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer, serve } from './protocol.js';
-import { writeConnection, logCall, alive } from './access.js';
+import { writeConnection, logCall, alive, startedAt } from './access.js';
 import { profileDir, profileEntryOf } from './profile-dir.js';
 import { createChannelClient } from './channel.js';
 import { setAsidePrivateCopy, privateCopyNotice } from './private-copy.js';
@@ -27,7 +27,10 @@ import { makeTools, INSTRUCTIONS } from './make-tools.js';
  * is listed as connected: the running Rutba Office of the profile, asked over
  * its channel, or the profile's own files when none answers.
  */
-export function throughChannel({ channel, dataDir, pid = process.pid }) {
+export function throughChannel({ channel, dataDir, pid = process.pid, started = startedAt() }) {
+  // The whole entry goes each time: Rutba Office drops it when the channel closes, and may be a new one since.
+  let mine = {};
+  const told = (entry) => (entry ? (mine = { ...mine, ...entry, started }) : null);
   const settingsFile = path.join(dataDir, 'settings.json');
   const onDisk = () => {
     try {
@@ -47,7 +50,10 @@ export function throughChannel({ channel, dataDir, pid = process.pid }) {
       return onDisk();
     },
     log: (entry) => channel.request('log', { entry }).catch(() => logCall(dataDir, entry)),
-    connection: (entry) => channel.request('connection', { pid, entry }).catch(() => writeConnection(dataDir, pid, entry)),
+    connection: (entry) => {
+      const all = told(entry);
+      return channel.request('connection', { pid, entry: all }).catch(() => writeConnection(dataDir, pid, all));
+    },
   };
 }
 

@@ -104,7 +104,7 @@ test('with Rutba Office running, the tools obey its settings and keep their log 
     assert.match(listed.content[0].text, /work/);
     assert.equal(readLog(kept, 5)[0]?.tool, 'list_folders', 'logged where the running copy keeps it');
     assert.equal(readLog(seen, 5).length, 0, 'nothing in the files the tools see');
-    assert.equal(readConnections(kept)[0]?.client, 'An AI app');
+    assert.equal((await readConnections(kept))[0]?.client, 'An AI app');
   } finally {
     channel.close();
     await server.stop();
