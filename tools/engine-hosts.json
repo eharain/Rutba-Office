@@ -17,6 +17,7 @@
   "tests/gate-priority.test.js": "raises a real process's priority, as the gate does on Windows, and asks what the platform is",
   "tests/gate-record.test.js": "touches what the platform is",
   "tests/gate-second-review.test.js": "touches what the platform is",
+  "tests/gate-start.test.js": "reads the battery and holds the computer awake through PowerShell, and touches what the platform is",
   "tests/hostile-input.test.js": "touches Windows paths and what the platform is",
   "tests/imaging-batch.test.js": "touches Windows paths",
   "tests/install-keeps-work.test.js": "touches the registry",
