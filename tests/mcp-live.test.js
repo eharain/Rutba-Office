@@ -167,6 +167,17 @@ test('a stream that is not saved, or has no key yet, is not ticked, and nothing 
   assert.equal(live.asked.length, 0);
 });
 
+test('a name two saved streams share ticks neither: the ids are given, and an id ticks the one', async () => {
+  const streams = [...STREAMS, { ...STREAMS[1], id: 'd4', name: 'main Channel', platform: 'custom' }];
+  const { live, call } = setup('prepare', { streams });
+  const got = await call('live_choose_streams', { streams: ['Own server', 'Main channel'] });
+  assert.equal(got.refused, true);
+  assert.match(got.text, /More than one saved stream is called "Main channel"\. Give the id of the one meant: d1 \(youtube, wide\), d4 \(custom, tall\)\. Nothing was changed/);
+  assert.equal(live.asked.length, 0);
+  assert.equal((await call('live_choose_streams', { streams: ['d4'] })).refused, false);
+  assert.deepEqual(live.asked.at(-1).args, { ids: ['d4'] });
+});
+
 test('on air the tools only read: every change is refused with why, and the window is not asked', async () => {
   const status = { live: true, destinations: [{ id: 'd1', name: 'Main channel', shape: 'wide', state: 'live', dropped: 2, refused: false }], rates: { wide: { kbps: 3900, target: 4000 }, tall: { kbps: 0, target: 4000 } } };
   const { live, call } = setup('prepare', { status, view: { ...VIEW, phase: 'live' } });
@@ -297,6 +308,15 @@ test('a scene is moved to the number asked, up or down, and renamed by name or n
   await assert.rejects(answerLive('renameScene', { scene: 'Back soon', name: 'Mine' }, view), /Office's own scene/);
   await assert.rejects(answerLive('moveScene', { scene: 'One', position: 9 }, view), /give a number from 1 to 4/);
   await assert.rejects(answerLive('moveScene', { scene: 'Nine', position: 1 }, view), /no scene of that name/);
+});
+
+test('a scene name that two share, or that is another scene\'s number, changes nothing', async () => {
+  const view = fakeView();
+  view.now.stack = { ...view.now.stack, scenes: view.now.stack.scenes.map((s, i) => ({ ...s, name: ['3', 'Two', 'Two'][i] })) };
+  await assert.rejects(answerLive('renameScene', { scene: 'two', name: 'Desk' }, view), /More than one scene has that name: give its number/);
+  await assert.rejects(answerLive('moveScene', { scene: '3', position: 2 }, view), /"3" is the number of the scene "Two" and the name of scene 1: give "Two" or 1/);
+  assert.deepEqual(names(view), ['3', 'Two', 'Two']);
+  assert.deepEqual(await answerLive('renameScene', { scene: '1', name: 'Desk' }, view), { was: '3', name: 'Desk' });
 });
 
 test('only what is not in the frame is listed to add; one is added by its id or its name', async () => {

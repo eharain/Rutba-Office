@@ -64,7 +64,7 @@ export const LIVE_TOOL_LIST = [
   {
     name: 'live_choose_streams',
     description: 'Tick the saved streams the next broadcast goes to: those named are ticked, every other one is not. Only while not on air, and it starts nothing: going live stays a person\'s press.',
-    inputSchema: object({ streams: { type: 'array', items: { type: 'string' }, description: 'The streams by name, as live_state lists them. An empty list ticks none.' } }, ['streams']),
+    inputSchema: object({ streams: { type: 'array', items: { type: 'string' }, description: 'The streams by name, as live_state lists them, or by id where two share a name (the refusal gives the ids). An empty list ticks none.' } }, ['streams']),
   },
 ];
 
@@ -192,12 +192,14 @@ export function createLiveTools({ live, need }) {
       const ids = [];
       for (const asked of args.streams) {
         const want = String(asked ?? '').trim();
-        const found = saved.filter((d) => d.id === want || clean(d.name).toLowerCase() === want.toLowerCase());
+        const byId = saved.filter((d) => d.id === want);
+        const found = byId.length ? byId : saved.filter((d) => clean(d.name).toLowerCase() === want.toLowerCase());
         if (!found.length) throw refusal(`There is no saved stream of that name. The saved ones are: ${saved.map((d) => clean(d.name)).join(', ') || 'none'}. Nothing was changed.`, 'prepare');
-        for (const d of found) {
-          if (!d.hasKey) throw refusal(`"${clean(d.name)}" has no stream key yet, so it cannot be ticked: the key is added in Live Broadcast. Nothing was changed.`, 'prepare');
-          if (!ids.includes(d.id)) ids.push(d.id);
-        }
+        // A name two streams share would tick both, one of them perhaps not meant.
+        if (found.length > 1) throw refusal(`More than one saved stream is called "${clean(found[0].name)}". Give the id of the one meant: ${found.map((d) => `${d.id} (${clean(d.platform)}, ${d.shape})`).join(', ')}. Nothing was changed.`, 'prepare');
+        const [d] = found;
+        if (!d.hasKey) throw refusal(`"${clean(d.name)}" has no stream key yet, so it cannot be ticked: the key is added in Live Broadcast. Nothing was changed.`, 'prepare');
+        if (!ids.includes(d.id)) ids.push(d.id);
       }
       await change('chooseStreams', { ids });
       const named = saved.filter((d) => ids.includes(d.id)).map((d) => clean(d.name));

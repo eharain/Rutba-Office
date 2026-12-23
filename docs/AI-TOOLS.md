@@ -167,8 +167,10 @@ While it is not on air, at Read and prepare, they can make a scene from what
 the frame shows, rename a scene and put the scenes in order, add a window, a
 screen, a camera or a microphone, and tick the streams the next broadcast goes
 to. A window or a camera is offered only once Live Broadcast can name it, so
-one you have not allowed is not offered. Live Broadcast keeps no title or
-description of a broadcast, so the tools have none to read or set.
+one you have not allowed is not offered. Where two saved streams, sources or
+scenes share a name, nothing changes: the id or the scene's number is asked
+for. Live Broadcast keeps no title or description of a broadcast, so the tools
+have none to read or set.
 
 No tool goes live or ends a broadcast: both stay your press. While it is on
 air, or counting down, the tools only read, and each change is refused with why.

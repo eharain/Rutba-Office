@@ -52,7 +52,11 @@ const scenesOf = (view) => [
 function findScene(view, asked) {
   const list = scenesOf(view);
   const want = String(asked).trim();
-  const found = /^\d+$/.test(want) && list[Number(want) - 1] ? [list[Number(want) - 1]] : list.filter((s) => s.name.toLowerCase() === want.toLowerCase());
+  const named = list.filter((s) => s.name.toLowerCase() === want.toLowerCase());
+  const numbered = /^\d+$/.test(want) ? list[Number(want) - 1] : undefined;
+  const other = numbered && named.find((s) => s.key !== numbered.key);
+  if (other) throw new Error(`"${want}" is the number of the scene "${numbered.name}" and the name of scene ${list.indexOf(other) + 1}: give "${numbered.name}" or ${list.indexOf(other) + 1}. Nothing was changed.`);
+  const found = numbered ? [numbered] : named;
   if (!found.length) throw new Error(`There is no scene of that name or number. The scenes are: ${list.map((s, i) => `${i + 1} ${s.name}`).join(', ')}. Nothing was changed.`);
   if (found.length > 1) throw new Error('More than one scene has that name: give its number. Nothing was changed.');
   return found[0];
