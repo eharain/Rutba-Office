@@ -462,3 +462,11 @@ itself (its windows are asked after 5 seconds, what is left is ended after
 10), must end with 0 and not hang, and must leave one copy, of the newer
 version. Both need a newer
 installer with the retry in `resources/installer.nsh`.
+
+The verdict (`--out`) holds every line the run said, with its time; in a
+race, also each Rutba Office program, installer and uninstaller as it came
+and went. A run that fails, or stops before its judgement, leaves a folder
+beside it, `<the verdict's name>-left`: the lines, what each copy it started
+printed and the code it ended with, the registry entries and folders as they
+were, and the profile's logs (`tools/upgrade-evidence.js`). On GitHub both are
+in the job's artifact: read them before the job is run again.

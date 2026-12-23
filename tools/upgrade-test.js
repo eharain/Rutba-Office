@@ -92,7 +92,9 @@
 //
 // Exit codes: 0 proven; 1 failed (what failed is printed); 2 could not run.
 // The verdict, with the evidence, is also written to --out (default
-// <temp>/rutba-upgrade-result.json).
+// <temp>/rutba-upgrade-result.json), and with it every line the run said, with
+// its time. A run that fails, or stops before its judgement, also leaves a
+// folder beside it, <the verdict's name>-left (tools/upgrade-evidence.js).
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -101,6 +103,7 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseVersion, previousRelease, newestRelease, assetName, seedProfile, olderHasRun, judgeUpgrade, profileFiles, goneFromProfile, judgeInstallRace, judgeRegistration, judgeLayout } from './upgrade-check.js';
+import { createEvidence, evidenceFolder, watchPrograms } from './upgrade-evidence.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OWNER = 'eharain';
@@ -121,7 +124,8 @@ const keep = flag('keep');
 const out = path.resolve(option('out') || path.join(os.tmpdir(), 'rutba-upgrade-result.json'));
 const cache = path.join(os.tmpdir(), 'rutba-upgrade-cache');
 const kind = install ? 'installer' : 'portable';
-const say = (s) => console.log(`[upgrade] ${s}`);
+const evidence = createEvidence();
+const { say } = evidence;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function github(url, { raw = false } = {}) {
@@ -206,8 +210,7 @@ function launch(exe, argv, env = {}, base = process.env) {
     detached: process.platform !== 'win32',
     env: { ...base, RUTBA_WINDOW_DISPLAY: 'offscreen', ELECTRON_DISABLE_SECURITY_WARNINGS: '1', ...env },
   });
-  child.stdout.on('data', () => {});
-  child.stderr.on('data', () => {});
+  evidence.program(child, exe, argv);
   child.done = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
   return child;
 }
@@ -605,6 +608,9 @@ async function installWhileRunning({ race: how, from, to, profile, verdict }) {
     await close(running);
     throw new Error(`${from.version} did not open a window within two minutes`);
   }
+  // Which copy, installer or uninstaller was running when, for a race that is lost.
+  const watch = watchPrograms(evidence.note);
+  await Promise.race([watch.ready, wait(60000)]);
   say(`running ${path.basename(to.file)} /S --updated while ${from.version} is open`);
   const startedAt = Date.now();
   const installer = spawn(to.file, ['/S', '--updated'], { stdio: 'ignore' });
@@ -623,6 +629,12 @@ async function installWhileRunning({ race: how, from, to, profile, verdict }) {
   const seconds = (Date.now() - startedAt) / 1000;
   if (exit === 'timeout') stopTree(installer.pid, true);
   say(`the installer ${exit === 'timeout' ? 'was stopped' : `ended with ${exit}`} after ${Math.round(seconds)} s`);
+  if (exit !== 0) {
+    // As the installer left it, before anything below closes or changes more.
+    verdict.afterInstaller = { entries: entries(), folders: [folderFacts(MACHINE_DIR(), 'machine'), folderFacts(USER_DIR(), 'user')] };
+    await wait(1500);
+  }
+  watch.stop();
   // Whether the installer ended the copy left open, asked before this closes it anyway.
   const appEnded = how === 'never-close' ? await Promise.race([running.done.then(() => true), wait(50).then(() => false)]) : null;
   if (how === 'never-close') await close(running);
@@ -768,18 +780,33 @@ async function main() {
     verdict.failures.push(...judged.failures);
     verdict.evidence.push(...judged.evidence);
     verdict.report = report;
+  } catch (err) {
+    // A run that stopped has proved nothing: the file says so, and why.
+    verdict.failures.push(`could not run: ${err?.message || err}`);
+    throw err;
   } finally {
     if (pinTest) dropArranged(made);
-    verdict.ok = verdict.failures.length === 0;
-    fs.writeFileSync(out, JSON.stringify(verdict, null, 2));
+    writeVerdict(verdict);
     if (!keep) fs.rmSync(work, { recursive: true, force: true });
   }
   return finish(verdict, from, to);
 }
 
-function finish(verdict, from, to) {
+/** The verdict written to --out, with every line said so far; a failed one leaves its folder too, filled by the first writing, while the profile is still there. */
+function writeVerdict(verdict) {
   verdict.ok = verdict.failures.length === 0;
-  fs.writeFileSync(out, JSON.stringify(verdict, null, 2));
+  fs.writeFileSync(out, JSON.stringify({ ...verdict, log: evidence.lines }, null, 2));
+  if (!verdict.ok && !fs.existsSync(evidenceFolder(out))) {
+    try {
+      evidence.write(evidenceFolder(out), { profile: verdict.profile, facts: install ? { entries: entries(), folders: [folderFacts(MACHINE_DIR(), 'machine'), folderFacts(USER_DIR(), 'user')] } : null });
+    } catch (err) {
+      console.error(`[upgrade] what the run left could not be kept: ${err?.message || err}`);
+    }
+  }
+}
+
+function finish(verdict, from, to) {
+  writeVerdict(verdict);
   for (const line of verdict.evidence) say(`ok    ${line}`);
   for (const line of verdict.failures) say(`FAIL  ${line}`);
   say(verdict.ok ? `proven: ${from.version} to ${to.version}, ${verdict.mode}` : `failed: ${verdict.failures.length} of ${verdict.failures.length + verdict.evidence.length}`);
@@ -787,10 +814,16 @@ function finish(verdict, from, to) {
   return verdict.ok ? 0 : 1;
 }
 
+// An earlier run's answer is not this one's.
+fs.rmSync(out, { force: true });
+fs.rmSync(evidenceFolder(out), { recursive: true, force: true });
+
 main().then(
   (code) => process.exit(code),
   (err) => {
     console.error(`[upgrade] could not run: ${err?.message || err}`);
+    // Stopped before there was a verdict (a file not fetched, say): the file says that much.
+    if (!fs.existsSync(out)) writeVerdict({ ok: false, failures: [`could not run: ${err?.message || err}`], evidence: [] });
     process.exit(2);
   }
 );

@@ -75,6 +75,7 @@
   "tests/studio-setup.test.js": "touches Windows paths",
   "tests/update-signature.test.js": "touches what the platform is",
   "tests/upgrade-check.test.js": "touches Windows paths",
+  "tests/upgrade-evidence.test.js": "runs the upgrade test with a Windows program in a release's place, and watches programs through PowerShell",
   "tests/windows-codec.test.js": "touches what the platform is",
   "tests/word-mailmerge.test.js": "touches Windows paths",
   "packages/pdf/test/unicode.test.js": "touches Windows paths"
