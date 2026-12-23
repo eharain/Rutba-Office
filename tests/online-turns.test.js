@@ -7,6 +7,15 @@ import { pack } from '../packages/office-online/src/wire.js';
 
 const code = (c) => (err) => err.code === c;
 
+/** Once it is so, however long this computer takes over it; and an end to the waiting when it never is. */
+const until = async (what, said) => {
+  const end = Date.now() + 20_000;
+  while (!what()) {
+    if (Date.now() > end) assert.fail(`it did not happen: ${said}`);
+    await new Promise((r) => { setTimeout(r, 5); });
+  }
+};
+
 test('calls that arrive out of order are begun in order, and a long one holds nobody up', async () => {
   const turns = new Turns();
   const begun = [];
@@ -72,24 +81,24 @@ test('the page hands answers on in the order the work was finished, whichever co
   t.mock.method(globalThis, 'fetch', (at, { headers }) => new Promise((resolve) => { waiting.push({ turn: parseInt(headers['X-Office-Turn'], 10), resolve }); }));
   const line = new Line({ id: 'w', limits: { call: 1e6 }, said() {}, state() {} });
   const got = [];
-  const calls = ['a', 'b', 'c', 'd'].map((name) => line.call('doc', name, {}).then((v) => got.push(v), (err) => got.push(err.code)));
+  const calls = ['a', 'b', 'c', 'd', 'e'].map((name) => line.call('doc', name, {}).then((v) => got.push(v), (err) => got.push(err.code)));
   const say = (turn, after, answer) => waiting.find((w) => w.turn === turn).resolve(answer
     ? new Response(pack(answer), { headers: { 'x-office-after': after } })
     : Response.json({ error: { code: 'forbidden', message: 'No.' } }, { status: 403, headers: { 'x-office-after': after } }));
-  const settle = () => new Promise((r) => { setTimeout(r, 20); });
   // The third was finished after the second and the first; the fourth, a refusal, after the second only.
   say(3, '2 4 1', 'third');
   say(4, '2');
-  await settle();
-  assert.deepEqual([got, line.heard], [[], 0]);
+  // The fifth comes after those two and waits for nobody: once it is handed on, the page has read them and held them back.
+  say(5, '', 'fifth');
+  await until(() => got.length, 'an answer is handed on');
+  assert.deepEqual([got, line.heard], [['fifth'], 0]);
   say(2, '', 'second');
-  await settle();
-  assert.deepEqual(got, ['second', 'forbidden']);
+  await until(() => got.length >= 3, 'the second is handed on, and the refusal that waited for it');
+  assert.deepEqual(got, ['fifth', 'second', 'forbidden']);
   say(1, '2 4', 'first');
   await Promise.all(calls);
-  assert.deepEqual([got, line.heard], [['second', 'forbidden', 'first', 'third'], 4]);
-  await settle();
-  assert.equal(line.out.size, 0);
+  assert.deepEqual([got, line.heard], [['fifth', 'second', 'forbidden', 'first', 'third'], 5]);
+  await until(() => line.out.size === 0, 'nothing is waited for any more');
 });
 
 test('after a dropped line the calls are sent again in their order, and new ones wait behind them', async (t) => {
@@ -105,13 +114,12 @@ test('after a dropped line the calls are sent again in their order, and new ones
     return new Response(pack('done'));
   });
   const line = new Line({ id: 'w', limits: { call: 1e6 }, said() {}, state() {} });
-  const settle = (ms) => new Promise((r) => { setTimeout(r, ms); });
   // The first is tried a second time after the others were asked, and rests again.
   const calls = [line.call('doc', 'apply', {})];
-  await settle(250);
+  await until(() => line.resting.has(1), 'the first rests');
   calls.push(line.call('doc', 'apply', {}), line.call('doc', 'apply', {}));
   assert.deepEqual(sent, [1]);
-  await settle(150);
+  await until(() => sent.filter((turn) => turn === 1).length === 2 && line.resting.has(1), 'the first is tried again, and rests');
   down = false;
   sent = [];
   page.dispatchEvent(new Event('online'));
