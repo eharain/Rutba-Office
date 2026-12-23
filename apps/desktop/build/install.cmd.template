@@ -15,7 +15,7 @@ rem      it stops there, before anything is downloaded, if that version is
 rem      older than the release this script came with (FLOOR below), so an
 rem      answer that names an old release, however validly signed, installs
 rem      nothing;
-rem   2. downloads that installer, the one https://office.rutba.io/download
+rem   2. downloads that installer, the one https://rutba.tech/download
 rem      links to, from the project's release on GitHub, into your temporary
 rem      folder, with the checksum the makers of Rutba Office signed for it;
 rem   3. checks the file against that SHA-256 and stops if they differ;
@@ -168,12 +168,12 @@ exit /b 1
 
 :no_curl
 echo This needs curl, which comes with Windows 10 version 1803 and later.
-echo Use the download button at https://office.rutba.io/download
+echo Use the download button at https://rutba.tech/download
 exit /b 1
 
 :no_tools
 echo This needs certutil, findstr and Windows PowerShell, which come with Windows.
-echo Use the download button at https://office.rutba.io/download
+echo Use the download button at https://rutba.tech/download
 exit /b 1
 
 :no_folder
@@ -183,25 +183,25 @@ exit /b 1
 :no_answer
 echo GitHub did not answer. Check the connection and run this again.
 echo GitHub also limits how often one address may ask; if so, wait an hour.
-echo Or use the download button at https://office.rutba.io/download
+echo Or use the download button at https://rutba.tech/download
 call :tidy
 exit /b 1
 
 :odd_answer
 echo GitHub's answer was not what this script expects, so nothing was downloaded.
-echo Use the download button at https://office.rutba.io/download
+echo Use the download button at https://rutba.tech/download
 call :tidy
 exit /b 1
 
 :too_old
 echo GitHub named a release older than %FLOOR%, the one this script came with,
-echo so nothing was downloaded. Use the download button at https://office.rutba.io/download
+echo so nothing was downloaded. Use the download button at https://rutba.tech/download
 call :tidy
 exit /b 1
 
 :no_checksum
 echo The signed checksum of %FILE% could not be downloaded, so nothing was.
-echo Check the connection and run this again, or use https://office.rutba.io/download
+echo Check the connection and run this again, or use https://rutba.tech/download
 call :tidy
 exit /b 1
 
@@ -215,7 +215,7 @@ echo The file does not match the SHA-256 GitHub lists for it, so it was not run.
 echo Expected %SHA256%
 echo Got      %GOT%
 call :tidy
-echo Nothing was installed. Try again, or use https://office.rutba.io/download
+echo Nothing was installed. Try again, or use https://rutba.tech/download
 exit /b 1
 
 :not_whole
@@ -223,14 +223,14 @@ echo This copy of the script is not whole: the part at its end that checks the
 echo signature is missing or cut short, so the file was not run.
 call :tidy
 echo Nothing was installed. Use the zip of the script, which holds it whole,
-echo or the download button at https://office.rutba.io/download
+echo or the download button at https://rutba.tech/download
 exit /b 1
 
 :not_signed
 echo The checksum of %FILE% is not signed by the makers of Rutba Office,
 echo or it does not name this file, so the file was not run.
 call :tidy
-echo Nothing was installed. Use https://office.rutba.io/download
+echo Nothing was installed. Use https://rutba.tech/download
 exit /b 1
 
 rem Every way through the script ends at an exit /b above this line, so cmd
