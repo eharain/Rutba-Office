@@ -685,6 +685,8 @@ ${link}
     ...conversations.api,
     // A conversation read, or the missed calls looked at: the counts every window shows change.
     read: (args) => { const r = conversations.api.read(args); tell(); return r; },
+    draftPut: (args) => { const r = conversations.api.draftPut(args); if (r.put) tell(); return r; },
+    draftClear: (args) => { const r = conversations.api.draftClear(args); if (r.cleared) tell(); return r; },
     calls: (args) => { const r = conversations.api.calls(args); if (args?.seen) tell(); return r; },
 
     // Small meetings: set up, looked at, joined, left, locked, ended (talk-meetings.js).

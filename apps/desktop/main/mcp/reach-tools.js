@@ -23,6 +23,11 @@
 //              streams) and, while it is not on air, prepared (live-tools.js).
 //              Go Live is never a tool: it publishes, so it stays a
 //              person's press
+//   talk       Talk read (conversations, messages, who is in them, meetings)
+//              with nothing marked read, words left in a message box as a
+//              draft, and a message or a meeting link on the person's press
+//              (talk-tools.js). No call is joined or started, nobody invited
+//              or removed
 // Attachments go only from folders the tools may read, invitations only from
 // calendars they may read, and an attachment is read only from mail they
 // may read. Nothing is ever deleted or moved: there is no tool for it.
@@ -32,8 +37,9 @@
 
 import path from 'node:path';
 import { readCalendar, dateTimeAt } from '@rutba/calendar';
-import { STEPS, STEP_WORDS, LOCAL_BOOK, DATABASES_KEY, FOLDERS_KEY, RECORDER_KEY, LIVE_KEY, stepOf, allows, refuse, folderEntries, databaseSetting } from './reach.js';
+import { STEPS, STEP_WORDS, LOCAL_BOOK, DATABASES_KEY, FOLDERS_KEY, RECORDER_KEY, LIVE_KEY, TALK_KEY, stepOf, allows, refuse, folderEntries, databaseSetting } from './reach.js';
 import { createLiveTools, LIVE_TOOL_LIST } from './live-tools.js';
+import { createTalkTools, TALK_TOOL_LIST } from './talk-tools.js';
 
 const MAX_CHARS = 60000;
 const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
@@ -80,7 +86,7 @@ const DATABASE = { type: 'string', description: 'The database\'s path, or its na
 export const REACH_TOOL_LIST = [
   {
     name: 'list_allowed',
-    description: 'Everything the person has let the Rutba Office AI tools use, beyond files: each mail account, archive, calendar, address book, Data Files database, folder, the Recorder and Live Broadcast, whichever are not Off, with what each allows (Record; Read; Read and prepare; Read, prepare and act). Anything that leaves this computer or tells another person is shown to the person in Rutba Office first and happens only when they press it.',
+    description: 'Everything the person has let the Rutba Office AI tools use, beyond files: each mail account, archive, calendar, address book, Data Files database, folder, the Recorder, Live Broadcast and Talk, whichever are not Off, with what each allows (Record; Read; Read and prepare; Read, prepare and act). Anything that leaves this computer or tells another person is shown to the person in Rutba Office first and happens only when they press it.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -295,6 +301,7 @@ export const REACH_TOOL_LIST = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   ...LIVE_TOOL_LIST,
+  ...TALK_TOOL_LIST,
 ];
 
 export const REACH_TOOLS = new Set(REACH_TOOL_LIST.map((t) => t.name));
@@ -319,7 +326,7 @@ function whenOf(given, name) {
  * the tools may make files in, or throws why not; `live` is Live Broadcast's
  * service and its window (live-remote.js), or null without it.
  */
-export function createReachTools({ settings, mail = null, calendar = null, contacts = null, base = null, recorder = null, live = null, confirm, files, readers = {}, attachmentBytes = null }) {
+export function createReachTools({ settings, mail = null, calendar = null, contacts = null, base = null, recorder = null, live = null, talk = null, confirm, files, readers = {}, attachmentBytes = null }) {
   /* ── what there is, each with its step ─────────────────────────────── */
 
   const mailThings = () => [
@@ -335,7 +342,8 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
   const folderThings = () => folderEntries(settings.get(FOLDERS_KEY, [])).map((f) => ({ kind: 'folder', id: f.path, name: f.path, step: f.step }));
   const recorderThings = () => (recorder ? [{ kind: 'recorder', id: 'recorder', name: 'Recorder', step: stepOf('recorder', settings.get(RECORDER_KEY, 'off')) }] : []);
   const liveThings = () => (live ? [{ kind: 'live', id: 'live', name: 'Live Broadcast', step: stepOf('live', settings.get(LIVE_KEY, 'off')) }] : []);
-  const allThings = () => [...mailThings(), ...calendarThings(), ...bookThings(), ...databaseThings(), ...folderThings(), ...recorderThings(), ...liveThings()];
+  const talkThings = () => (talk ? [{ kind: 'talk', id: 'talk', name: 'Talk', step: stepOf('talk', settings.get(TALK_KEY, 'off')) }] : []);
+  const allThings = () => [...mailThings(), ...calendarThings(), ...bookThings(), ...databaseThings(), ...folderThings(), ...recorderThings(), ...liveThings(), ...talkThings()];
 
   const need = (thing, want) => {
     if (!allows(thing.step, want)) throw refuse(thing.kind, thing.name, thing.step, want);
@@ -405,6 +413,18 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
     if (!t) throw Object.assign(new Error(`${summary.name} has no table called ${table} that the AI tools may see.`), { refusal: true });
     return t;
   };
+  const talkTools = createTalkTools({
+    talk,
+    need: (want) => {
+      if (!talk) throw Object.assign(new Error('This Rutba Office has no Talk.'), { refusal: true });
+      return need(talkThings()[0], want);
+    },
+    confirm,
+    answered,
+    trimTo,
+    most: MAX_CHARS,
+  });
+
   /** A record change: in the file at prepare; to a linked engine (live, or a copy caught up later) at act, confirmed. */
   async function writeRecord(args, kind) {
     const want = 'prepare';
@@ -457,7 +477,7 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
     list_allowed: async () => {
       const all = allThings();
       const on = all.filter((x) => x.step !== 'off');
-      const kindWords = { mail: 'mail account', archive: 'mail archive', calendar: 'calendar', book: 'address book', database: 'database', folder: 'folder', recorder: 'recorder', live: 'live broadcast' };
+      const kindWords = { mail: 'mail account', archive: 'mail archive', calendar: 'calendar', book: 'address book', database: 'database', folder: 'folder', recorder: 'recorder', live: 'live broadcast', talk: 'Talk' };
       const lines = on.map((x) => `${kindWords[x.kind]}\t${x.name}\t${x.kind === 'recorder' ? 'Records windows and screens' : STEP_WORDS[x.step]}${x.kind === 'calendar' || x.kind === 'book' ? (x.server ? '\tkept in step with a server' : '\ton this computer') : ''}${x.kind === 'database' && x.role ? `\tas the role ${x.role}` : ''}`);
       const off = all.length - on.length;
       return text([
@@ -842,6 +862,10 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
     /* ── Live Broadcast ───────────────────────────────────────────────── */
 
     ...liveTools.handlers,
+
+    /* ── Talk ───────────────────────────────────────────────────────── */
+
+    ...talkTools.handlers,
   };
 
   return {
@@ -868,8 +892,8 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
 
 /** The step a call used, for the log: what it needed of the thing. */
 function stepNeeded(name, thing) {
-  if (['send_message', 'send_invitation', 'answer_invitation'].includes(name)) return 'act';
-  if (['create_draft', 'create_reply', 'edit_draft', 'add_record', 'change_record'].includes(name) || thing.kind === 'recorder') return 'prepare';
+  if (['send_message', 'send_invitation', 'answer_invitation', 'talk_send', 'talk_meeting_link'].includes(name)) return 'act';
+  if (['create_draft', 'create_reply', 'edit_draft', 'add_record', 'change_record', 'talk_draft'].includes(name) || thing.kind === 'recorder') return 'prepare';
   if (['create_event', 'create_contact'].includes(name)) return thing.server ? 'act' : 'prepare';
   return 'read';
 }

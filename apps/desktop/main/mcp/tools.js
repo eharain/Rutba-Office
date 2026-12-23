@@ -335,7 +335,7 @@ export const READERS = { docx: documentText, xlsx: workbookText, pptx: presentat
 /** What an AI app is told when a tool needs the running Rutba Office and there is none. */
 const NOT_OPEN = 'Rutba Office is not open in this profile. The AI tools reach mail, calendars, address books and Data Files databases through it: open Rutba Office, then ask again.';
 const NOT_OPEN_TO_CONFIRM = 'This needs the person to see it and press a button in Rutba Office, which is not open in this profile, so nothing was done and nothing waits. Open Rutba Office, then ask again.';
-const CONFIRMED = new Set(['send_message', 'send_invitation', 'answer_invitation', 'confirmation_answer']);
+const CONFIRMED = new Set(['send_message', 'send_invitation', 'answer_invitation', 'talk_send', 'talk_meeting_link', 'confirmation_answer']);
 
 /**
  * The tools, answering for real: `settings()` reads the settings as saved,

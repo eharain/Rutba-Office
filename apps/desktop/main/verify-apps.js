@@ -79,6 +79,7 @@ import { verifyVideoSound } from './verify-video-sound.js';
 import { verifyVideoLibrary, verifyVideoStarters } from './verify-video-library.js';
 import { verifyBroadcastLive } from './verify-broadcast-live.js';
 import { verifyLiveTools } from './verify-live-tools.js';
+import { verifyTalkTools } from './verify-talk-tools.js';
 import { verifyWebSource } from './verify-web-source.js';
 import { verifyBroadcastTall } from './verify-broadcast-tall.js';
 import { verifyBroadcastGuests } from './verify-broadcast-guests.js';
@@ -5473,6 +5474,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('video-starters')) await verifyVideoStarters({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('broadcast-live')) await verifyBroadcastLive({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('live-tools')) await verifyLiveTools({ open, check, until, wait, errorsIn }, { dir });
+    if (only.includes('talk-tools')) await verifyTalkTools({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('web-source')) await verifyWebSource({ open, check, until, wait, errorsIn });
     if (only.includes('broadcast-tall')) await verifyBroadcastTall({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('broadcast-guests')) await verifyBroadcastGuests({ open, check, until, wait, errorsIn }, { dir });
@@ -5939,6 +5941,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('talk', () => verifyTalkNotify({ open, check, until, wait, errorsIn }));
   await part('talk', () => verifyTalkGroups({ open, check, until, wait, errorsIn }));
   await part('talk', () => verifyTalkSettings({ open, check, until, wait, errorsIn }));
+  await part('talk', () => verifyTalkTools({ open, check, until, wait, errorsIn }, { dir }));
   await part('base', () => verifyBase({ open, check, until, wait, errorsIn }, { dir }));
   await part('base', () => verifyBaseQueriesForms({ open, check, until, wait }, { dir }));
   await part('base', () => verifyBaseFilter({ open, check, until, wait }, { dir }));

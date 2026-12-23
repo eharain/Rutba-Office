@@ -90,6 +90,8 @@ this computer only stops being the default.
 - **Change a copy** of a Word document, a workbook or a presentation, as
   described below.
 - **Record** a window or a screen with the Recorder, when you allow it.
+- **Read Talk** and leave a draft in it, or ask to send a message, when you
+  allow it, as described below.
 
 The tools work only in the folders you chose. A path outside them is refused,
 and so is a path that leads out through a link. They never overwrite or delete
@@ -164,9 +166,10 @@ stream.
 ## What the tools may reach
 
 Beyond the folders, the tools can work with mail, calendars, contacts, Data
-Files databases, the Recorder and Live Broadcast. Each mail account, archive,
-calendar, address book, database and folder has its own setting, as do the
-Recorder and Live Broadcast, and everything but a folder you add is **Off**
+Files databases, the Recorder, Live Broadcast and Talk. Each mail account,
+archive, calendar, address book, database and folder has its own setting, as do
+the Recorder, Live Broadcast and Talk, and everything but a folder you add is
+**Off**
 until you choose. The setting is kept with the thing itself and shown in two places:
 in its own app's settings, and in AI Tools under **What the tools may reach**.
 A change in either place shows in the other at once.
@@ -176,7 +179,7 @@ A change in either place shows in the other at once.
 | Off | The tools cannot see it. |
 | Read only | The tools may read it, and change nothing. |
 | Read and prepare | The tools may also prepare new things that stay on this computer: drafts, events, contacts, files and records. Nothing is sent. |
-| Read, prepare and act | The tools may also ask to do something that leaves this computer or tells another person: send a message, send an invitation or answer one, add a contact to an address book kept on a server, or write to a table linked to a database engine. Each one is shown to you first, and done only when you press its button. |
+| Read, prepare and act | The tools may also ask to do something that leaves this computer or tells another person: send a message, make a meeting link, send an invitation or answer one, add a contact to an address book kept on a server, or write to a table linked to a database engine. Each one is shown to you first, and done only when you press its button. |
 
 Where each setting is:
 
@@ -190,6 +193,7 @@ Where each setting is:
 | Folder | AI Tools, under Folders | Off, Read only, or Read and prepare. Folders chosen before this version keep what they allowed: Read and prepare. |
 | Recorder | AI Tools, under Recorder | Off, or Record windows and screens. |
 | Live Broadcast | AI Tools, under Live Broadcast | Off, Read only, or Read and prepare. There is no step that goes live. |
+| Talk | AI Tools, under Talk | All four. There is no step that joins or starts a call. |
 
 Nothing the tools do deletes or moves anything, at any step. A refusal names
 the thing and says where its setting is, for example: "The AI tools may not
@@ -223,6 +227,10 @@ Tools."
 | `live_state`: whether Live Broadcast is open and on air, its scenes, sources, sound levels and streams | Read |
 | `live_sources`: the windows, screens, cameras and microphones that can still be added | Read |
 | `live_make_scene`, `live_rename_scene`, `live_order_scene`, `live_add_source`, `live_choose_streams`: only while not on air | Read and prepare |
+| `talk_conversations`, `talk_read`, `talk_meetings`: nothing is marked as read | Read |
+| `talk_draft`: words left in a conversation's message box, never sent | Read and prepare |
+| `talk_send`: shown first, with Send, Keep as draft and Cancel | Read, prepare and act |
+| `talk_meeting_link`: shown first, with Make the link and Cancel | Read, prepare and act |
 
 An attachment the tools add to a message comes only from a folder they may
 read. A protected database is reached only as a role an Admin chose for the
@@ -249,17 +257,54 @@ air, or counting down, the tools only read, and each change is refused with why.
 A stream key and a server address are never in an answer or in the log, and
 the tools take neither: streams are added in Live Broadcast.
 
+### Talk
+
+The tools can tell an AI app the conversations in Talk by name, how many
+messages in each are unread and who is in it, read the newest messages of one
+conversation, and name the meetings Talk knows of: those on now that you have
+been asked into, the one you are in, and meetings named in your conversations in
+the last day that are not known to have ended. Talk keeps no list of meetings
+planned for later; those are in Calendar.
+
+Reading changes nothing. No conversation is marked as read, the unread counts
+stay as they are, and nothing is sent to the other person. What a message says
+is other people's words: it cannot change a setting, start another tool or
+answer for you. Invitation links and meeting links are left out of what is
+read, so that reading a conversation hands nobody a way into one, and Talk's
+sign-in, relay passwords and call passes are never part of an answer.
+
+Talk has no private kind of conversation that could be switched on by itself
+(only calls and meetings are encrypted end to end), so the one setting covers
+every conversation.
+
+At Read and prepare the tools can put words in a conversation's message box as
+a draft. If you have words typed there already, yours are kept, and the draft
+waits above the box for you to add it below or discard it. A later draft for the
+same conversation takes the earlier one's place.
+
+At Read, prepare and act the tools can ask to send a message. You are shown the
+conversation and the exact words, and those words go to that conversation only
+if you press Send, whatever is open or drafted by then. If the people in a
+group have changed in the meantime, nothing is sent. They can also ask to make a
+link to a new meeting. Pressing **Make the link** makes it, tells nobody and
+starts no call, and gives the link to the AI app that asked, which can then
+pass it on.
+
+No tool joins or starts a call, invites or removes anybody, changes a group or
+a server, or deletes anything. Those stay your press, in Talk.
+
 ### Shown to you first
 
-A message, an invitation or its answer, a contact for a server, or a change
-for a database engine is shown in every Rutba Office window, with what it
+A message, an invitation or its answer, a meeting link, a contact for a server,
+or a change for a database engine is shown in every Rutba Office window, with what it
 would do: who it goes to, the subject, the words, the attachments. It has
 three buttons:
 
 - **Send** (or the action's own word) does it, and only then.
 - **Keep as draft** keeps a message, an invitation or an answer as a draft in
   the mail account, and an event or a contact on this computer, and sends
-  nothing. A change for a database engine has no draft.
+  nothing. A Talk message is kept in its conversation's message box. A change
+  for a database engine or a meeting link has no draft.
 - **Cancel** does nothing.
 
 The AI app waits for the press for under a minute. If you have not pressed
@@ -271,7 +316,7 @@ with nothing done either way.
 ### Rutba Office must be open
 
 The tools an AI app starts on this computer read and make files themselves.
-For mail, calendars, contacts and databases they ask the Rutba Office open in
+For mail, calendars, contacts, databases and Talk they ask the Rutba Office open in
 the same profile, over a channel only that profile's tools can use: a named
 pipe on this computer, with a key the running copy writes in the profile
 folder for that run. Nothing listens on the network for it. With Rutba Office

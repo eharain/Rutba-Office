@@ -50,11 +50,12 @@ export const GROUPS = () => [
   [['database'], t('common.databases'), 'grid'],
   [['recorder'], t('common.recorder'), 'record'],
   [['live'], t('studio.live-broadcast'), 'broadcast'],
+  [['talk'], t('common.talk'), 'talk'],
   [['folder'], t('common.folders'), 'open'],
 ];
 
 /** A thing's name as its row shows it. */
-export const thingName = (x) => (x.kind === 'book' && !x.name ? t('ai-tools.on-this-computer') : x.kind === 'recorder' ? t('common.recorder') : x.kind === 'live' ? t('studio.live-broadcast') : x.name);
+export const thingName = (x) => (x.kind === 'book' && !x.name ? t('ai-tools.on-this-computer') : x.kind === 'recorder' ? t('common.recorder') : x.kind === 'live' ? t('studio.live-broadcast') : x.kind === 'talk' ? t('common.talk') : x.name);
 
 /** The step chosen for one thing, from its steps; a change goes to the one setting. */
 export function StepSelect({ thing, onSet, label = t('common.ai-tools-2') }) {
@@ -63,7 +64,9 @@ export function StepSelect({ thing, onSet, label = t('common.ai-tools-2') }) {
   // What Prepare means is said for the two that are not stores of things.
   const note = thing.step === 'prepare' && thing.kind === 'recorder' ? t('ai-tools.ai-tools-may-record')
     : thing.step === 'prepare' && thing.kind === 'live' ? t('ai-tools.ai-tools-may-also-set')
-      : STEP_NOTES()[thing.step];
+      : thing.step === 'prepare' && thing.kind === 'talk' ? t('ai-tools.ai-tools-may-also-put')
+        : thing.step === 'act' && thing.kind === 'talk' ? t('ai-tools.ai-tools-may-also-ask')
+          : STEP_NOTES()[thing.step];
   return (
     <Select
       className="ai-step-select"
@@ -156,6 +159,8 @@ const ASKS = () => ({
   event: [t('ai-tools.ai-app-wants-add'), t('ai-tools.add-event')],
   contact: [t('ai-tools.ai-app-wants-add-contact'), t('ai-tools.add-contact')],
   database: [t('ai-tools.ai-app-wants-write'), t('ai-tools.write-it')],
+  talk: [t('ai-tools.ai-app-wants-send-message'), t('common.send')],
+  'talk-link': [t('ai-tools.ai-app-wants-make'), t('ai-tools.make-the-link')],
 });
 
 /** The words for each line a request shows. */
@@ -163,6 +168,7 @@ const FIELD_NAMES = () => ({
   from: t('common.from'), to: t('common.to'), cc: t('common.cc'), bcc: t('common.bcc'), subject: t('common.subject'), attachments: t('common.attachments'),
   calendar: t('common.calendar'), summary: t('ai-tools.event'), start: t('common.starts'), end: t('common.ends'), location: t('common.location'), answer: t('common.answer'),
   book: t('ai-tools.address-book'), name: t('common.name'), emails: t('common.email'), phones: t('common.phone'),
+  people: t('common.people'), told: t('ai-tools.who-is-told'),
   database: t('common.database'), table: t('common.table'), record: t('common.record'), values: t('common.values'),
 });
 const ANSWERS = () => ({ accept: t('common.accept'), tentative: t('common.tentative'), decline: t('common.decline') });

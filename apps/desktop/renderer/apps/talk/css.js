@@ -32,8 +32,10 @@ export const TALK_CSS = `
 .tk-bubble.mine { align-self: flex-end; background: var(--accent-fill); color: #fff; }
 .tk-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tk-compose { display: flex; align-items: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line-soft); }
-.tk-input { flex: 1; resize: none; min-height: 38px; max-height: 140px; padding: 9px 12px; border-radius: 19px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
+.tk-input { flex: 1; resize: none; field-sizing: content; min-height: 38px; max-height: 140px; padding: 9px 12px; border-radius: 19px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
 .tk-input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.tk-draft-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 18px; border-top: 1px solid var(--line-soft); font-size: 12px; color: var(--ink-3); }
+.tk-draft-note span { flex: 1; min-width: 0; }
 .tk-empty { height: 100%; display: grid; place-items: center; }
 .tk-count { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-fill); color: #fff; font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .tk-glyph { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--sunken); color: var(--ink-2); }

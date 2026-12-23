@@ -30,7 +30,7 @@ import { MODE_KEY, SESSION_KEY, FOLDERS_KEY, MODES, foldersOf, readLog, openNow,
 import { mcpCommand as commandFor } from './mcp/command.js';
 import { createRemote, REACH_KEY, REACHES, REMOTE_KEY, REMOTE_PORT_KEY, DEFAULT_PORT, newKey, addresses } from './mcp/remote.js';
 import { LOADED_KEY } from '@rutba/office-shell/pack-tools';
-import { KINDS, STEPS, DATABASES_KEY, RECORDER_KEY, LIVE_KEY, LOCAL_BOOK, stepsFor, stepOf, folderEntries, withFolderStep, databaseSetting } from './mcp/reach.js';
+import { KINDS, STEPS, DATABASES_KEY, RECORDER_KEY, LIVE_KEY, TALK_KEY, LOCAL_BOOK, stepsFor, stepOf, folderEntries, withFolderStep, databaseSetting } from './mcp/reach.js';
 import { recorderRemote } from '@rutba/office-shell/electron/recorder-remote';
 import { liveRemote } from '@rutba/office-shell/electron/live-remote';
 import { createConfirmations } from './mcp/confirm.js';
@@ -68,6 +68,7 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
   };
   const hasRecorder = () => hasApp('recorder');
   const hasLive = () => hasApp('broadcast') && Boolean((services() || {}).live);
+  const hasTalk = () => hasApp('talk') && Boolean((services() || {}).talk);
   const addon = () => {
     const choice = settings.get('apps.choice', null);
     return !choice || (Array.isArray(choice.addons) && choice.addons.includes('ai'));
@@ -113,6 +114,7 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
       recorder: hasRecorder() ? recorderRemote : null,
       // Live Broadcast's service and its window: the tools ask them, and load no engine.
       live: hasLive() ? { service: s().live, remote: liveRemote } : null,
+      talk: hasTalk() ? s().talk : null,
       confirm,
       files: {
         readable: (given) => resolveIn(folders(), given),
@@ -276,6 +278,7 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
     for (const f of folderEntries(settings.get(FOLDERS_KEY, []))) list.push({ kind: 'folder', id: f.path, name: f.path, step: f.step, steps: stepsFor('folder') });
     if (hasRecorder()) list.push({ kind: 'recorder', id: 'recorder', name: 'Recorder', step: stepOf('recorder', settings.get(RECORDER_KEY, 'off')), steps: stepsFor('recorder') });
     if (hasLive()) list.push({ kind: 'live', id: 'live', name: 'Live Broadcast', step: stepOf('live', settings.get(LIVE_KEY, 'off')), steps: stepsFor('live') });
+    if (hasTalk()) list.push({ kind: 'talk', id: 'talk', name: 'Talk', step: stepOf('talk', settings.get(TALK_KEY, 'off')), steps: stepsFor('talk') });
     return list;
   };
 
@@ -329,6 +332,8 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
     } else if (kind === 'live') {
       if (!stepsFor('live').includes(step)) throw new Error('Going live and ending a broadcast are yours to press: the AI tools only read Live Broadcast and set it up.');
       settings.set(LIVE_KEY, step);
+    } else if (kind === 'talk') {
+      settings.set(TALK_KEY, step);
     }
     const now = await stepOfThing({ kind, id });
     broadcast('ai:changed', { kind, id, step: now.step });

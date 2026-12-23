@@ -234,8 +234,9 @@ function Entry({ m, me, group, online = true, onJoinMeeting, onAgain, onForget }
   );
 }
 
-function Conversation({ shell, contact, group, me, history, online = true, onCall, onMore, onPeople, onMeet, onJoinMeeting, onChanged, toast }) {
-  const [text, setText] = useState('');
+// The words in the box are kept by the window, each conversation its own (`text`, `setText`): switching to another
+// conversation neither carries them there nor loses them. `waiting` is a draft an AI app left while words were typed.
+function Conversation({ shell, contact, group, me, history, text, setText, fromAi = false, waiting = null, onAddDraft, onDropDraft, online = true, onCall, onMore, onPeople, onMeet, onJoinMeeting, onChanged, toast }) {
   const conversation = group ? groupKey(group.id) : contact.id;
   // A message that was not sent: sent again under its own id, or taken out of the conversation here.
   const again = async (m) => {
@@ -287,6 +288,15 @@ function Conversation({ shell, contact, group, me, history, online = true, onCal
           : <p className="tk-none">{group ? t('talk.write-first-message') : t('talk.say-hello-name', { name: title })}</p>}
         <div ref={end} />
       </div>
+      {waiting ? (
+        <div className="tk-draft-note" data-draft="waiting">
+          <span>{t('talk.draft-ai-app')}</span>
+          <Button ghost label={t('talk.add-it-below')} className="tk-draft-add" onClick={onAddDraft} />
+          <Button ghost label={t('talk.discard-the-draft')} className="tk-draft-drop" onClick={onDropDraft} />
+        </div>
+      ) : fromAi && text ? (
+        <div className="tk-draft-note" data-draft="in-box"><span>{t('talk.draft-ai-app-not')}</span></div>
+      ) : null}
       <form className="tk-compose" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <textarea
           className="tk-input"
@@ -391,6 +401,32 @@ export default function Talk({ app, shell }) {
   currentRef.current = current;
   const menu = useMenu();
   const appMenu = useAppMenu({ shell, appKey: 'talk' });
+
+  // The words in each conversation's message box, and which of them an AI app wrote.
+  const [boxes, setBoxes] = useState({});
+  const [aiBoxes, setAiBoxes] = useState({});
+  /** The draft last looked at for each conversation: { id, waiting } where waiting, its words are offered beside typed ones. */
+  const [drafted, setDrafted] = useState({});
+  const setBox = useCallback((key, value) => {
+    setBoxes((b) => ({ ...b, [key]: value }));
+    if (!value) setAiBoxes((a) => (a[key] ? { ...a, [key]: false } : a));
+  }, []);
+  useEffect(() => { setBoxes({}); setAiBoxes({}); setDrafted({}); }, [state?.me?.id]);
+  const draft = current ? state?.drafts?.[current] || null : null;
+  const clearDraft = () => shell.talk.draftClear({ conversation: current, id: draft.id }).catch(() => {});
+  const takeDraft = () => {
+    const key = current;
+    setBoxes((b) => ({ ...b, [key]: b[key] ? `${b[key]}\n${draft.text}` : draft.text }));
+    setAiBoxes((a) => ({ ...a, [key]: true }));
+    setDrafted((d) => ({ ...d, [key]: { id: draft.id, waiting: false } }));
+    clearDraft();
+  };
+  // A draft goes into an empty box by itself. Words the person has typed are never written over: it waits beside them.
+  useEffect(() => {
+    if (!draft || drafted[current]?.id === draft.id) return;
+    if (boxes[current]) setDrafted((d) => ({ ...d, [current]: { id: draft.id, waiting: true } }));
+    else takeDraft();
+  }, [current, draft?.id]);
 
   useEffect(() => {
     shell.talk.resume().then(setState).catch(() => {});
@@ -671,6 +707,14 @@ export default function Talk({ app, shell }) {
 
   const contact = state.contacts.find((c) => c.id === current) || null;
   const group = (state.groups || []).find((g) => groupKey(g.id) === current) || null;
+  const boxOf = (key) => ({
+    text: boxes[key] || '',
+    setText: (value) => setBox(key, value),
+    fromAi: Boolean(aiBoxes[key]),
+    waiting: draft && drafted[key]?.id === draft.id && drafted[key].waiting ? draft : null,
+    onAddDraft: takeDraft,
+    onDropDraft: clearDraft,
+  });
   // Signing in in the browser is still the sign-in screen, waiting.
   const signedIn = state.phase !== 'signed-out' && state.phase !== 'signing-in';
   const presence = state.presence || 'online';
@@ -719,8 +763,8 @@ export default function Talk({ app, shell }) {
           <Content>
             {room ? <MeetingView shell={shell} room={room} toast={toast} asked={asked} onShare={share} onStudio={toStudio} />
               : call ? <CallView shell={shell} call={call} onShare={share} />
-              : contact ? <Conversation shell={shell} contact={contact} me={state.me} history={history} online={state.phase === 'online'} onCall={startCall} onMore={contactMenu} onJoinMeeting={setMeetAsk} onChanged={() => loadHistory(currentRef.current)} toast={toast} />
-                : group ? <Conversation shell={shell} group={group} me={state.me} history={history} online={state.phase === 'online'} onChanged={() => loadHistory(currentRef.current)} onPeople={() => setPeopleOpen(true)} onMeet={() => setMeetSetup({ group: { id: group.id, title: groupTitle(group, state.me?.id) } })} onJoinMeeting={setMeetAsk} toast={toast} />
+              : contact ? <Conversation shell={shell} {...boxOf(contact.id)} contact={contact} me={state.me} history={history} online={state.phase === 'online'} onCall={startCall} onMore={contactMenu} onJoinMeeting={setMeetAsk} onChanged={() => loadHistory(currentRef.current)} toast={toast} />
+                : group ? <Conversation shell={shell} {...boxOf(groupKey(group.id))} group={group} me={state.me} history={history} online={state.phase === 'online'} onChanged={() => loadHistory(currentRef.current)} onPeople={() => setPeopleOpen(true)} onMeet={() => setMeetSetup({ group: { id: group.id, title: groupTitle(group, state.me?.id) } })} onJoinMeeting={setMeetAsk} toast={toast} />
                 : <div className="tk-empty"><Empty icon="talk" title={t('talk.choose-someone-talk')}>{t('talk.messages-calls-go')}</Empty></div>}
           </Content>
         </>

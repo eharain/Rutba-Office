@@ -521,6 +521,7 @@ export const METHODS = {
     'message',      // ({ to | group, text }) -> { id, from, to | group, text, at, mine, state }   kept here and sent; state: 'sending', then 'sent', then 'arrived'
     'messageAgain', // ({ conversation, id }) -> { again } | { error }   a message of mine that was not sent, sent again under its own id
     'messageForget',// ({ conversation, id }) -> { forgotten } | { error }   a message of mine that was not sent, taken out of the conversation here
+    'draftClear',   // ({ conversation, id }) -> { cleared } | { error }   a draft an AI app left for the message box, taken into it or put away (state().drafts)
     'history',      // ({ contactId | groupId, limit? }) -> [message | { kind: 'missed-call' | 'group-event' | 'meeting', ... }]
     'read',         // ({ conversation }) -> { read }   a conversation looked at (a person's id, or group:<id>): its unread count cleared
     'calls',        // ({ seen? }) -> [{ id, with, name, video, why, at, seen }]   the missed calls, newest first; seen: all marked as looked at

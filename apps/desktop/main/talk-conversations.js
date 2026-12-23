@@ -52,6 +52,11 @@ export function createConversations({ me, contacts = null, readHistory, writeHis
   // `sending` is which conversation each message on its way went to (id -> { key, at }), until the
   // introducer says it has it. Kept in the file, so one that was on its way when the connection
   // dropped, or when Office was closed, is sent again and never waits for ever.
+  const drafts = () => {
+    const d = readFile('drafts.json', null);
+    return d?.drafts && typeof d.drafts === 'object' && !Array.isArray(d.drafts) ? { ...d.drafts } : {};
+  };
+  const saveDrafts = (list) => { writeFile('drafts.json', { drafts: list }); };
   const marks = () => {
     const m = readFile('marks.json', null);
     const own = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
@@ -203,12 +208,13 @@ export function createConversations({ me, contacts = null, readHistory, writeHis
      * entry of someone who called three times counts three (B25).
      */
     snapshot() {
-      if (!me()) return { groups: [], unread: {}, unreadTotal: 0, missed: 0 };
+      if (!me()) return { groups: [], unread: {}, unreadTotal: 0, missed: 0, drafts: {} };
       const m = marks();
       // Only conversations that are there now count: a contact since removed or blocked, or a group the person is no longer in, holds nothing up.
       const known = contacts ? new Set([...contacts(), ...groups.map((g) => groupKey(g.id))]) : null;
       const counts = Object.fromEntries(Object.entries(m.unread).filter(([key, n]) => n > 0 && (!known || known.has(key))));
-      return { groups, unread: counts, unreadTotal: Object.values(counts).reduce((a, b) => a + b, 0), missed: m.calls.filter((c) => !c.seen).reduce((n, c) => n + Math.max(1, Number(c.count) || 1), 0) };
+      const waiting = Object.fromEntries(Object.entries(drafts()).filter(([key]) => !known || known.has(key)));
+      return { groups, unread: counts, unreadTotal: Object.values(counts).reduce((a, b) => a + b, 0), missed: m.calls.filter((c) => !c.seen).reduce((n, c) => n + Math.max(1, Number(c.count) || 1), 0), drafts: waiting };
     },
 
     /** Nothing rings here any more: signed out, or a new connection (a call that was ringing ended with the old one). */
@@ -381,6 +387,29 @@ export function createConversations({ me, contacts = null, readHistory, writeHis
       },
 
       /** A message of mine that was not sent, taken out of the conversation on this computer. { forgotten } | { error: 'nothing' }. */
+      /**
+       * Words waiting to go into a conversation's message box (an AI app's
+       * draft, mcp/talk-tools.js). Nothing is sent: the window puts them in the
+       * box when the person has nothing typed there, and offers them beside
+       * what is typed otherwise. A later draft takes the earlier one's place.
+       */
+      draftPut: ({ conversation, text } = {}) => {
+        const words = String(text || '');
+        if (!conversation || !words.trim()) return { error: 'nothing' };
+        const draft = { id: `d${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, text: words, at: now() };
+        saveDrafts({ ...drafts(), [conversation]: draft });
+        return { put: true, id: draft.id };
+      },
+
+      /** The window took that draft into the box, or the person put it away. A newer one stays. */
+      draftClear: ({ conversation, id } = {}) => {
+        const list = drafts();
+        if (!conversation || list[conversation]?.id !== id) return { error: 'nothing' };
+        delete list[conversation];
+        saveDrafts(list);
+        return { cleared: true };
+      },
+
       messageForget: ({ conversation, id } = {}) => {
         const key = String(conversation || '');
         const list = readHistory(key);

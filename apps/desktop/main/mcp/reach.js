@@ -26,6 +26,12 @@
 //                        where it streams), or Read and prepare, which also
 //                        lets the tools set up scenes, add sources and tick
 //                        streams while it is not on air
+//   Talk                 settings ai.tools.talk: Off, Read only (the
+//                        conversations, their messages, who is in them, the
+//                        meetings), Read and prepare (words left in a message
+//                        box as a draft), or Read, prepare and act (a message
+//                        sent or a meeting link made, each on the person's
+//                        press)
 // Go Live, ending a broadcast and anything else an audience would see are
 // never theirs, whatever a setting says: there is no tool for them, and they
 // stay a person's press.
@@ -45,11 +51,12 @@
 // (ai-tools.js) hands in what it reads, and the tools ask these rules.
 
 export const STEPS = ['off', 'read', 'prepare', 'act'];
-export const KINDS = ['mail', 'archive', 'calendar', 'book', 'database', 'folder', 'recorder', 'live'];
+export const KINDS = ['mail', 'archive', 'calendar', 'book', 'database', 'folder', 'recorder', 'live', 'talk'];
 export const FOLDERS_KEY = 'ai.tools.folders';
 export const DATABASES_KEY = 'ai.tools.databases';
 export const RECORDER_KEY = 'ai.tools.recorder';
 export const LIVE_KEY = 'ai.tools.live';
+export const TALK_KEY = 'ai.tools.talk';
 /** The address book of the cards kept on this computer only, which has no record of its own. */
 export const LOCAL_BOOK = 'local';
 
@@ -90,8 +97,9 @@ const WHERE = {
   folder: 'in AI Tools, under Folders',
   recorder: 'in AI Tools, under Recorder',
   live: 'in AI Tools, under Live Broadcast',
+  talk: 'in AI Tools, under Talk',
 };
-const NOUN = { mail: 'the mail account', archive: 'the archive', calendar: 'the calendar', book: 'the address book', database: 'the database', folder: 'the folder', recorder: 'the', live: 'the' };
+const NOUN = { mail: 'the mail account', archive: 'the archive', calendar: 'the calendar', book: 'the address book', database: 'the database', folder: 'the folder', recorder: 'the', live: 'the', talk: 'the' };
 const NEED = {
   read: 'Read only',
   prepare: 'Read and prepare',
