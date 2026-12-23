@@ -258,7 +258,8 @@ export const AI_TOOLS_CSS = `
 .ai-confirm-more { color: var(--ink-3); font-size: 12px; }
 .ai-tools-dialog .ai-lead { margin-top: 0; }
 .ai-connections { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
-.ai-connections li { display: grid; grid-template-columns: 10px minmax(120px, 1.2fr) auto auto 1.4fr; align-items: center; gap: 8px; font-size: 12.5px; }
+.ai-connections li { display: grid; grid-template-columns: 10px minmax(110px, 1.2fr) auto auto minmax(0, 1.4fr) auto; align-items: center; gap: 8px; font-size: 12.5px; }
+.ai-conn-actions { display: flex; justify-content: flex-end; margin: 0 0 8px; }
 .ai-conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good, #2fbf8a); }
 .ai-conn-who { font-weight: 600; overflow-wrap: anywhere; }
 .ai-conn-where, .ai-conn-when, .ai-conn-last { color: var(--ink-3); }

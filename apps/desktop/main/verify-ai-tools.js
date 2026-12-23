@@ -13,7 +13,9 @@
 // with no key, or from a web page, is refused; with the key it is answered,
 // listed with its address and logged; a new key shuts the old one out; back
 // to this computer only, nothing listens. Turned off, the next call is
-// refused and the badge goes. Run alone with RUTBA_VERIFY_ONLY=ai-tools.
+// refused and the badge goes. Then the list itself: each entry has Disconnect,
+// which stops that app's tools' process or ends its network session, and Clear
+// all ends every one. Run alone with RUTBA_VERIFY_ONLY=ai-tools.
 
 import fs from 'node:fs';
 import net from 'node:net';
@@ -29,6 +31,7 @@ export async function verifyAiTools(h) {
   const win = await open('home');
   const js = (code) => win.webContents.executeJavaScript(code);
   let child = null;
+  const more = [];
   try {
     // The app menu's AI Tools.
     await js(`window.dispatchEvent(new Event('rutba-ai-tools')), 1`);
@@ -168,11 +171,71 @@ export async function verifyAiTools(h) {
     const left = (await js(`window.rutbaOffice.ai.state()`)).connections?.length ?? -1;
     check('ai tools: an AI app that goes is no longer listed as connected', left === 0, `${left} listed`);
 
+    // Disconnect and Clear all, in the window: two apps on this computer and one on the network. A
+    // label the installed English pack does not word yet is shown as its key's name, its tip as the key.
+    await js(`document.querySelector('.ai-mode input[value="always"]')?.click(), 1`);
+    await until(async () => (await js(`window.rutbaOffice.ai.state()`)).mode === 'always' || null, 'the tools on again', 8000).catch(() => {});
+    await js(`document.querySelector('.ai-reach input[value="remote"]')?.click(), 1`);
+    await until(async () => (await js(`window.rutbaOffice.ai.state()`)).remote?.listening || null, 'listening again', 8000).catch(() => {});
+    const again = await js(`window.rutbaOffice.ai.state()`);
+    const join = async (name) => {
+      const c = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+      more.push(c);
+      c.gone = false;
+      c.once('exit', () => { c.gone = true; });
+      c.stderr.resume();
+      const answered = new Promise((resolve) => { c.stdout.once('data', () => resolve(true)); c.once('exit', () => resolve(false)); setTimeout(() => resolve(false), 30000); });
+      c.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name, version: '1.0' } } })}\n`);
+      await answered;
+      return c;
+    };
+    const one = await join('First app');
+    const two = await join('Second app');
+    const netUrl = `http://127.0.0.1:${again?.remote?.port}/mcp`;
+    const netPost = (body, headers = {}) => fetch(netUrl, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${again?.remote?.key}`, ...headers }, body: JSON.stringify(body) })
+      .then(async (r) => ({ status: r.status, session: r.headers.get('mcp-session-id'), body: await r.json().catch(() => null) }), (err) => ({ status: 0, error: err.cause?.code || err.message }));
+    const net1 = await netPost(initBody);
+    const readList = () => js(`(() => ({ rows: [...document.querySelectorAll('.ai-connections li')].map((li) => ({ who: li.querySelector('.ai-conn-who')?.textContent, end: li.querySelector('.ai-conn-end')?.textContent || '', tip: li.querySelector('.ai-conn-end')?.getAttribute('data-tip') || '' })), all: document.querySelector('.ai-conn-clear')?.textContent || '' }))()`);
+    const names = (l) => (l?.rows || []).map((r) => r.who).sort().join(', ');
+    const listIs = (want) => until(async () => names(await readList()) === want || null, `the list to be ${want || 'empty'}`, 20000).then(() => true, () => false);
+    const all3 = await listIs('First app 1.0, Network client 2.0, Second app 1.0');
+    const list = await readList();
+    check('ai tools: the list has each app with Disconnect, which says it may connect again while the tools are on, and Clear all under it',
+      all3 && list.rows.every((r) => /^disconnect$/i.test(r.end) && /may connect again|^ai-tools-dialog\.end-connection-app$/.test(r.tip)) && list.all === 'Clear all',
+      JSON.stringify({ listening: again.remote?.listening, net: net1.status, ...list }));
+
+    // Disconnect ends that one only: its program stops, the others stay.
+    const press = (who) => js(`(() => { const li = [...document.querySelectorAll('.ai-connections li')].find((n) => n.querySelector('.ai-conn-who')?.textContent === ${JSON.stringify(who)}); li?.querySelector('.ai-conn-end')?.click(); return Boolean(li); })()`);
+    await press('First app 1.0');
+    const oneGone = await until(async () => one.gone || null, 'the first app stopped', 20000).then(() => true, () => false);
+    const two1 = await listIs('Network client 2.0, Second app 1.0');
+    await press('Network client 2.0');
+    const netGone = await listIs('Second app 1.0');
+    const netAfter = await netPost({ jsonrpc: '2.0', id: 2, method: 'ping' }, { 'mcp-session-id': net1.session });
+    check('ai tools: Disconnect stops that app’s tools’ process or ends its network session, and the others stay connected',
+      oneGone && two1 && netGone && !two.gone && netAfter.status === 404,
+      JSON.stringify({ oneGone, two1, netGone, twoGone: two.gone, netAfter: netAfter.status, list: names(await readList()) }));
+
+    const net2 = await netPost(initBody);
+    await listIs('Network client 2.0, Second app 1.0');
+    await js(`document.querySelector('.ai-conn-clear')?.click(), 1`);
+    const twoGone = await until(async () => two.gone || null, 'the second app stopped', 20000).then(() => true, () => false);
+    const empty = await listIs('');
+    const net2After = await netPost({ jsonrpc: '2.0', id: 3, method: 'ping' }, { 'mcp-session-id': net2.session });
+    const badgeLeft = await until(async () => (await js(`document.querySelector('.ai-badge')?.dataset.connections || '0'`)) === '0' || null, 'the badge to count none', 12000).then(() => true, () => false);
+    check('ai tools: Clear all ends every connection, and the badge counts none',
+      twoGone && empty && net2After.status === 404 && badgeLeft,
+      JSON.stringify({ twoGone, empty, net2After: net2After.status, badgeLeft, list: names(await readList()) }));
+    await js(`document.querySelector('.ai-mode input[value="off"]')?.click(), 1`);
+    await js(`document.querySelector('.ai-reach input[value="local"]')?.click(), 1`);
+    await until(async () => { const st = await js(`window.rutbaOffice.ai.state()`); return (st.mode === 'off' && st.reach === 'local') || null; }, 'off again', 6000).catch(() => {});
+
     const complaints = await errorsIn(win);
     check('ai tools: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');
   } catch (err) {
     check('ai tools: the pass ran', false, err.stack || err.message);
   } finally {
     if (child) child.kill();
+    for (const c of more) c.kill();
   }
 }

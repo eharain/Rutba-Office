@@ -25,6 +25,11 @@ export function AiToolsDialog({ shell, onClose }) {
   const [state, setState] = useState(null);
   const load = useCallback(() => shell.ai.state().then(setState).catch((err) => toast(err.message, { tone: 'bad' })), [shell, toast]);
   useEffect(() => { load(); }, [load]);
+  // Apps come and go while the window is open: the list is asked for again.
+  useEffect(() => {
+    const again = setInterval(() => shell.ai.state().then(setState, () => {}), 4000);
+    return () => clearInterval(again);
+  }, [shell]);
 
   const act = async (fn) => {
     try {
@@ -135,17 +140,23 @@ export function AiToolsDialog({ shell, onClose }) {
 
       <h3 className="ai-h">{t('ai-tools-dialog.connected-now')}</h3>
       {state?.connections?.length ? (
-        <ul className="ai-connections">
-          {state.connections.map((c) => (
-            <li key={c.pid}>
-              <span className="ai-conn-dot" aria-hidden="true" />
-              <span className="ai-conn-who">{c.client}{c.clientVersion ? ` ${c.clientVersion}` : ''}</span>
-              <span className="ai-conn-where">{c.where === 'this computer' ? t('common.this') : c.where}</span>
-              <span className="ai-conn-when">{t('ai-tools-dialog.since-when', { when: formatWhen(c.since) })}</span>
-              <span className="ai-conn-last">{c.last ? t('ai-tools-dialog.last-tool-when', { tool: c.lastTool, when: formatWhen(c.last) }) : t('ai-tools-dialog.no-call-yet')}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="ai-connections">
+            {state.connections.map((c) => (
+              <li key={c.pid}>
+                <span className="ai-conn-dot" aria-hidden="true" />
+                <span className="ai-conn-who">{c.client}{c.clientVersion ? ` ${c.clientVersion}` : ''}</span>
+                <span className="ai-conn-where">{c.where === 'this computer' ? t('common.this') : c.where}</span>
+                <span className="ai-conn-when">{t('ai-tools-dialog.since-when', { when: formatWhen(c.since) })}</span>
+                <span className="ai-conn-last">{c.last ? t('ai-tools-dialog.last-tool-when', { tool: c.lastTool, when: formatWhen(c.last) }) : t('ai-tools-dialog.no-call-yet')}</span>
+                <Button label={t('ai-tools-dialog.disconnect')} className="ai-conn-end" title={t('ai-tools-dialog.end-connection-app')} onClick={() => act(() => shell.ai.disconnect({ id: c.pid }))} />
+              </li>
+            ))}
+          </ul>
+          <div className="ai-conn-actions">
+            <Button label={t('common.clear-all')} className="ai-conn-clear" title={t('ai-tools-dialog.disconnect-every-app')} onClick={() => act(() => shell.ai.clearConnections())} />
+          </div>
+        </>
       ) : (
         <p className="ai-none">{state?.mode === 'off' ? t('ai-tools-dialog.nothing-connect-while') : t('ai-tools-dialog.no-ai-app')}</p>
       )}
