@@ -7,7 +7,10 @@
 // line written back with each name in quotes, so no later reader can split
 // it again.
 
+import { writeMailbox } from '@rutba/office-shell/addresses';
 import { parseAddresses } from './mime.js';
+
+export { writeMailbox };
 
 /** A whole address: something before the @, a domain after it, no spaces. */
 export function wholeAddress(address) {
@@ -25,21 +28,6 @@ export function readRecipients(line) {
   if (typeof line !== 'string') return [];
   return parseAddresses(line).map((r) => ({ ...r, ok: wholeAddress(r.address) }));
 }
-
-/**
- * A name as a header can carry it: in quotes when it holds anything but plain
- * words. A quote mark or a backslash in it is left out, as addressLine in the
- * main process leaves them out, rather than escaped and read back doubled.
- */
-function quotedName(name) {
-  const n = String(name || '').replace(/[\r\n]+/g, ' ').replace(/["\\]/g, '').trim();
-  if (!n) return '';
-  if (/^[A-Za-z0-9!#$%&'*+/=?^_`{|}~ .-]+$/.test(n) && !/^\.|\.$/.test(n)) return n;
-  return `"${n}"`;
-}
-
-/** One mailbox as it is written, the name quoted when anything in it could be read as more than a name. */
-export const writeMailbox = (name, address) => (name ? `${quotedName(name)} <${address}>` : address);
 
 /**
  * The line written back, one recipient after another, each name quoted where

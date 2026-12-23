@@ -2485,6 +2485,15 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
     },
 
     /**
+     * Lists of addresses, each written as one line the way Mail writes it, for
+     * the tools for assistants to show: `lists` holds what a message or a row
+     * carries ({ name, address }, a list of them, or nothing), one line each.
+     */
+    addressLines: ({ lists = [] } = {}) => lists.map((list) => (Array.isArray(list) ? list : list ? [list] : [])
+      .map((a) => (a?.name ? writeMailbox(a.name, a.address) : a?.address || String(a || '')))
+      .filter(Boolean).join(', ')),
+
+    /**
      * A reply to a message as Compose's Reply or Reply all makes it (S23):
      * recipients, "Re:" once, In-Reply-To and References, and `text` above
      * the quoted message. Null where there is no such message. Makes and

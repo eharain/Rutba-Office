@@ -30,13 +30,11 @@
 
 import path from 'node:path';
 import { readCalendar, dateTimeAt } from '@rutba/calendar';
-import { writeMailbox } from '@rutba/mailbox/recipients';
 import { STEPS, STEP_WORDS, LOCAL_BOOK, DATABASES_KEY, FOLDERS_KEY, RECORDER_KEY, stepOf, allows, refuse, folderEntries, databaseSetting } from './reach.js';
 
 const MAX_CHARS = 60000;
 const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
 const trimTo = (s, max) => (s.length > max ? `${s.slice(0, max)}\n\n[… cut at ${max} characters of ${s.length}]` : s);
-const addressList = (list) => (Array.isArray(list) ? list : list ? [list] : []).map((a) => (a?.name ? writeMailbox(a.name, a.address) : a?.address || String(a || ''))).filter(Boolean).join(', ');
 const words = (v) => String(v ?? '').trim();
 const same = (a, b) => words(a).toLowerCase() === words(b).toLowerCase();
 /** What a person is asked about is shown whole, or it is not asked. */
@@ -463,7 +461,8 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       const found = await mail.searchAll({ query: words(query), limit: Math.min(200, Number(limit) || 50), sources: sources.map((s) => s.id) });
       const names = new Map(sources.map((s) => [s.id, s.name]));
       const rows = (found?.rows || []).filter((r) => names.has(r.accountId));
-      const out = rows.map((r) => `${names.get(r.accountId)}\t${r.folder}\t${r.id}\t${r.date || ''}\t${addressList(r.from)}\t${r.subject || ''}`);
+      const from = await mail.addressLines({ lists: rows.map((r) => r.from) });
+      const out = rows.map((r, i) => `${names.get(r.accountId)}\t${r.folder}\t${r.id}\t${r.date || ''}\t${from[i]}\t${r.subject || ''}`);
       return { result: text(out.length ? `account\tfolder\tid\tdate\tfrom\tsubject\n${out.join('\n')}` : `No messages match "${words(query)}".`), log: sources.length === 1 ? sources[0] : { kind: 'mail', name: sources.map((s) => s.name).join(', '), step: 'read' } };
     },
 
@@ -476,7 +475,8 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
     list_messages: async ({ account, folder = 'Inbox', offset = 0, limit = 50 }) => {
       const thing = mailOf(account, 'read');
       const page = (await mail.messages({ accountId: thing.id, folder, offset: Number(offset) || 0, limit: Math.min(200, Number(limit) || 50) })) || { rows: [] };
-      const out = (page.rows || []).map((r) => `${r.id}\t${r.date || ''}\t${addressList(r.from)}\t${r.subject || ''}${r.unread ? '\tunread' : ''}`);
+      const from = await mail.addressLines({ lists: (page.rows || []).map((r) => r.from) });
+      const out = (page.rows || []).map((r, i) => `${r.id}\t${r.date || ''}\t${from[i]}\t${r.subject || ''}${r.unread ? '\tunread' : ''}`);
       return { result: text(out.length ? `${page.total ?? out.length} in ${folder}\nid\tdate\tfrom\tsubject\n${out.join('\n')}` : `No messages in ${folder} of ${thing.name}.`), log: thing };
     },
 
@@ -486,9 +486,10 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       if (!m) throw notThere('message', id);
       const body = m.text || stripHtml(m.html) || '';
       const atts = (m.attachments || []).map((a, i) => `${i}\t${a.filename || 'attachment'}\t${a.type || ''}\t${a.size ?? ''}`);
+      const [from, to, cc] = await mail.addressLines({ lists: [m.from, m.to, m.cc] });
       return {
         result: text(trimTo([
-          `From: ${addressList(m.from)}`, `To: ${addressList(m.to)}`, m.cc?.length ? `Cc: ${addressList(m.cc)}` : null, `Date: ${m.date || ''}`, `Subject: ${m.subject || ''}`, '',
+          `From: ${from}`, `To: ${to}`, m.cc?.length ? `Cc: ${cc}` : null, `Date: ${m.date || ''}`, `Subject: ${m.subject || ''}`, '',
           body,
           atts.length ? `\nAttachments (read_attachment):\nindex\tname\ttype\tbytes\n${atts.join('\n')}` : null,
         ].filter((x) => x !== null).join('\n'), MAX_CHARS)),
