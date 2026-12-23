@@ -450,7 +450,7 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       const shownValues = JSON.stringify(values, null, 1);
       if (shownValues.length > MOST_SHOWN) throw Object.assign(new Error('These values are too long to show in full before they are written, so nothing was changed.'), { refusal: true });
       const r = await confirm.ask(
-        { kind: 'database', thing: thing.name, fields: { database: thing.name, table: t.name, record: kind === 'add' ? null : String(args.rowid), values: shownValues }, change: kind },
+        { kind: 'database', thing: thing.name, fields: { database: thing.name, table: t.name, record: kind === 'add' ? null : String(args.rowid), values: shownValues }, change: kind, given: [values] },
         { act: run }
       );
       return { result: answered(r, `The change to ${t.name} goes to its database engine.`), log: thing, step: 'act' };
@@ -607,7 +607,8 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       };
       if (draft.text.length > MOST_SHOWN) throw Object.assign(new Error('This message is too long to show in full before it is sent, so it was not sent. Keep it as a draft instead.'), { refusal: true });
       const r = await confirm.ask(
-        { kind: 'mail', thing: thing.name, fields: { from: thing.name, to: draft.to, cc: draft.cc || null, bcc: draft.bcc || null, subject: draft.subject, attachments: draft.attachments.map((a) => a.filename).join(', ') || null }, body: draft.text },
+        { kind: 'mail', thing: thing.name, fields: { from: thing.name, to: draft.to, cc: draft.cc || null, bcc: draft.bcc || null, subject: draft.subject, attachments: draft.attachments.map((a) => a.filename).join(', ') || null }, body: draft.text,
+          given: [args.to, args.cc, args.bcc, args.subject, args.text, draft.to, draft.cc, draft.bcc, draft.attachments.map((a) => a.filename)] },
         {
           act: async () => {
             try {
@@ -686,7 +687,7 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       need(cal, 'act');
       const local = calendarThings().find((c) => !c.server && allows(c.step, 'prepare'));
       const r = await confirm.ask(
-        { kind: 'event', thing: cal.name, fields: { calendar: cal.name, summary: event.summary, start: new Date(start).toISOString(), end: new Date(end).toISOString(), location: event.location || null } },
+        { kind: 'event', thing: cal.name, fields: { calendar: cal.name, summary: event.summary, start: new Date(start).toISOString(), end: new Date(end).toISOString(), location: event.location || null }, given: [args.summary, args.location, args.description, args.attendees] },
         {
           act: async () => `Made the event ${event.summary} in ${cal.name} (id ${make(cal.id).id}); it goes to the calendar's server at the next sync.`,
           ...(local ? { draft: async () => `Kept the event ${event.summary} in ${local.name}, on this computer only (id ${make(local.id).id}), as the person chose.` } : {}),
@@ -709,7 +710,9 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       };
       const to = event.attendees.map((a) => a.email).filter(Boolean).join(', ');
       const r = await confirm.ask(
-        { kind: 'invitation', thing: cal.name, fields: { from: from.name, to, subject: `Invitation: ${event.summary || 'Event'}`, start: event.start?.at != null ? new Date(event.start.at).toISOString() : null } },
+        { kind: 'invitation', thing: cal.name, fields: { from: from.name, to, subject: `Invitation: ${event.summary || 'Event'}`, start: event.start?.at != null ? new Date(event.start.at).toISOString() : null },
+          // Everything that goes out: the tools may have written the event before it is sent.
+          given: [event.summary, event.location, event.description, (event.attendees || []).map((a) => [a.name, a.email])] },
         {
           act: async () => { await mail.send({ accountId: from.id, draft: made() }); return `Sent the invitation to ${to} from ${from.name}, as the person chose.`; },
           draft: async () => { await mail.saveDraft({ accountId: from.id, draft: made() }); return `Kept the invitation as a draft in ${from.name}'s Drafts, as the person chose. Nobody was told.`; },
@@ -734,7 +737,9 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
         return { to: r.organizer?.email || '', subject: r.subject, text: '', attachments: r.replyPath ? [{ filename: 'reply.ics', path: r.replyPath }] : [] };
       };
       const r = await confirm.ask(
-        { kind: 'answer', thing: cal.name, fields: { from: me.name, to: inv.event.organizer?.email || '', subject: inv.event.summary || '', answer: args.answer } },
+        { kind: 'answer', thing: cal.name, fields: { from: me.name, to: inv.event.organizer?.email || '', subject: inv.event.summary || '', answer: args.answer },
+          // The words that go are the organiser's own, going back.
+          given: [] },
         {
           act: async () => { const d = respond(); if (d.to) await mail.send({ accountId: me.id, draft: d }); return `Answered ${args.answer} to ${inv.event.summary || 'the invitation'}${d.to ? `, mailed to ${d.to}` : ''}, as the person chose.`; },
           draft: async () => { const d = respond(); await mail.saveDraft({ accountId: me.id, draft: d }); return `Kept the answer in ${cal.name} and its message as a draft in ${me.name}'s Drafts, as the person chose. The organizer was not told.`; },
@@ -790,7 +795,7 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
       need(book, 'act');
       const local = bookOf(LOCAL_BOOK);
       const r = await confirm.ask(
-        { kind: 'contact', thing: book.name, fields: { book: book.name, name, emails: contact.emails.map((e) => e.value).join(', ') || null, phones: contact.phones.map((p) => p.value).join(', ') || null } },
+        { kind: 'contact', thing: book.name, fields: { book: book.name, name, emails: contact.emails.map((e) => e.value).join(', ') || null, phones: contact.phones.map((p) => p.value).join(', ') || null }, given: [args.name, args.organisation, args.title, args.note, args.emails, args.phones] },
         {
           act: async () => `Added ${name} to ${book.name} (id ${contacts.save({ contact, book: book.id }).id}); the card goes to the server at the next sync.`,
           ...(local && allows(local.step, 'prepare') ? { draft: async () => `Kept ${name} on this computer only (id ${contacts.save({ contact, book: LOCAL_BOOK }).id}), as the person chose.` } : {}),

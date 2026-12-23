@@ -17,6 +17,8 @@
 // nobody a way into one. The one link returned is the one the person has just
 // pressed to have made.
 
+import { refuseUnseen } from './unseen.js';
+
 const MOST_MESSAGES = 200;
 const MOST_CHARACTERS = 4000;
 /** A meeting named in a conversation this recently, and not known to be over, is listed. */
@@ -35,10 +37,6 @@ export function withoutWaysIn(value) {
 }
 /** A name or a title, on one line. */
 const oneLine = (value) => withoutWaysIn(value).replace(/\s+/g, ' ').trim();
-
-// Characters that would not show, or would show in another order than sent: a message holding one is not taken,
-// so that what the person reads before they press is what goes.
-const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 
 const object = (properties, required = []) => ({ type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: false });
 const words = (description) => ({ type: 'string', description });
@@ -141,7 +139,7 @@ export function createTalkTools({ talk, need, confirm, answered, trimTo, most })
     if (typeof given !== 'string' || !given.trim()) throw refused('Give the words of the message in "text".');
     const out = given.replace(/\r\n?/g, '\n').trim();
     if (out.length > MOST_CHARACTERS) throw refused(`The message is ${out.length} characters long. Talk tools take up to ${MOST_CHARACTERS}.`);
-    if (UNSEEN.test(out)) throw refused('The message holds characters that do not show, or change the order words are shown in. Take them out: the person has to see exactly what would be sent.');
+    refuseUnseen(given.replace(/\r\n?/g, '\n'));
     return out;
   };
 
@@ -230,7 +228,7 @@ export function createTalkTools({ talk, need, confirm, answered, trimTo, most })
         if (c.kind === 'group' && there.memberIds.join() !== c.memberIds.join()) throw new Error(`The people in ${c.name} changed while you were asked. Nothing was sent: ask again.`);
       };
       const r = await confirm.ask(
-        { kind: 'talk', thing: thing.name, fields: c.kind === 'group' ? { to: c.name, people: c.people.join(', ') } : { to: c.email ? `${c.name} <${c.email}>` : c.name }, body: message },
+        { kind: 'talk', thing: thing.name, fields: c.kind === 'group' ? { to: c.name, people: c.people.join(', ') } : { to: c.email ? `${c.name} <${c.email}>` : c.name }, body: message, given: [message] },
         {
           act: async () => {
             stillThere();
@@ -251,8 +249,10 @@ export function createTalkTools({ talk, need, confirm, answered, trimTo, most })
       const { thing } = open('act');
       // Talk makes no meeting without a name.
       const meeting = oneLine(name).slice(0, 80) || 'Meeting';
+      // Looked at as given (made one line, some of it would be gone) and as cut short.
+      refuseUnseen(String(name));
       const r = await confirm.ask(
-        { kind: 'talk-link', thing: thing.name, fields: { name: meeting, told: 'Nobody. The link is given to the AI app that asked.' } },
+        { kind: 'talk-link', thing: thing.name, fields: { name: meeting, told: 'Nobody. The link is given to the AI app that asked.' }, given: [meeting] },
         {
           act: async () => {
             const made = await talk.meetCreate({ name: meeting, invite: [], now: false });

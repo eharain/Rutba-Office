@@ -307,6 +307,12 @@ three buttons:
   for a database engine or a meeting link has no draft.
 - **Cancel** does nothing.
 
+What you are asked to approve has to be what you can see. Words from an AI app
+that hold characters which do not show, or which change the order words are
+shown in, are refused before anything is asked, and so is such a draft for
+Talk. The few that Urdu, Persian, Arabic and emoji are written with are kept
+one at a time.
+
 The AI app waits for the press for under a minute. If you have not pressed
 anything by then, it is told the request is waiting, with its id, and can ask
 again with `confirmation_answer`. A request nobody answers is withdrawn after

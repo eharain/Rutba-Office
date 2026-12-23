@@ -268,6 +268,74 @@ test('contacts: cards read, a new one on this computer at prepare, one for a ser
   assert.ok(w.contacts._dav.state().dirty.includes(ben.id), 'queued for the server');
 });
 
+test('words with characters that do not show are refused before any question, in mail, calendars and contacts', async () => {
+  const w = world({ steps: { mail: 'act' } });
+  w.contacts.setBookAi({ id: 'server-book', ai: 'act' });
+  w.contacts.setBookAi({ id: 'local', ai: 'prepare' });
+  w.settings.set(FOLDERS_KEY, [w.work]);
+  w.calendar.saveCalendar({ calendar: { id: 'server-cal', ai: 'act' } });
+  const hidden = [`a${String.fromCodePoint(0x200b)}b`, `a${String.fromCodePoint(0xe0041)}b`, 'a\u200c\u200cb', `a${String.fromCodePoint(0x2063)}`];
+  const refused = async (name, args) => {
+    const got = await w.call(name, args);
+    assert.equal(got.isError, true, `${name}: ${textOf(got)}`);
+    assert.match(textOf(got), /do not show/, name);
+    assert.equal(w.confirm.pending().length, 0, `${name}: no question`);
+  };
+  const message = { account: 'me@home.example', to: 'friend@there.example', subject: 'Plans', text: 'See you.' };
+  for (const bad of hidden) {
+    await refused('send_message', { ...message, text: bad });
+    await refused('send_message', { ...message, subject: bad });
+    await refused('send_message', { ...message, to: `${bad} <friend@there.example>` });
+  }
+  const bad = hidden[0];
+  await refused('create_event', { calendar: 'Work', summary: bad, start: '2026-11-04T10:00:00Z' });
+  await refused('create_event', { calendar: 'Work', summary: 'Review', location: bad, start: '2026-11-04T10:00:00Z' });
+  await refused('create_event', { calendar: 'Work', summary: 'Review', description: bad, start: '2026-11-04T10:00:00Z' });
+  await refused('create_contact', { book: 'Office cards', name: bad });
+  await refused('create_contact', { book: 'Office cards', name: 'Ben', note: bad });
+  await refused('create_contact', { book: 'Office cards', name: 'Ben', emails: [`ben${String.fromCodePoint(0x200b)}@example.com`] });
+  assert.equal(w.sent.length + w.drafts.length, 0);
+  assert.equal(w.contacts.list({ query: '' }).length, 0);
+
+  // Urdu, a family and a flag go to the question as written, and out as shown.
+  const flag = `${String.fromCodePoint(0x1f3f4)}${[...'gbsct'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('')}${String.fromCodePoint(0xe007f)}`;
+  const good = `کل ملیں گے، ان شاء اللہ۔ 👨‍👩‍👧‍👦 ${flag}`;
+  const asked = w.call('send_message', { ...message, subject: 'ملاقات', text: good });
+  for (let i = 0; i < 50 && !w.confirm.pending().length; i++) await new Promise((r) => setTimeout(r, 10));
+  const [req] = w.confirm.pending();
+  assert.equal(req.body, good);
+  await w.confirm.answer(req.id, 'act');
+  assert.match(textOf(await asked), /Sent from me@home\.example/);
+  assert.equal(w.sent[0].draft.text, good);
+});
+
+test('an invitation whose event holds characters that do not show is not put to be sent', async () => {
+  const w = world({ steps: { mail: 'act' } });
+  const mine = w.calendar.calendars().find((c) => c.name === 'My calendar');
+  w.calendar.saveCalendar({ calendar: { id: mine.id, ai: 'act' } });
+  const made = textOf(await w.call('create_event', { calendar: mine.name, summary: 'Lunch', description: `Bring${String.fromCodePoint(0x200b)} bread`, start: '2026-11-03T12:00:00Z', attendees: ['friend@there.example'] }));
+  const id = /\(id ([^)]+)\)/.exec(made)[1];
+  const got = await w.call('send_invitation', { id });
+  assert.equal(got.isError, true, textOf(got));
+  assert.match(textOf(got), /do not show/);
+  assert.equal(w.confirm.pending().length, 0);
+});
+
+test('a record for a database engine with characters that do not show is not put to be written', async () => {
+  const written = [];
+  const base = {
+    openForTools: async () => ({ id: 'd1', name: 'Shop', tables: [{ name: 'Products', linked: true, mode: 'live' }] }),
+    insert: async (args) => { written.push(args); return { rowid: 1 }; },
+    close: () => {},
+  };
+  const confirm = createConfirmations({ waitMs: 50 });
+  const tools = createReachTools({ settings: memorySettings({ [DATABASES_KEY]: { 'C:\\Data\\Shop.rbase': { step: 'act' } } }), base, confirm });
+  const got = (await tools.call('add_record', { database: 'Shop', table: 'Products', values: { Name: `Milk${String.fromCodePoint(0x200b)}` } })).result;
+  assert.equal(got.isError, true, textOf(got));
+  assert.match(textOf(got), /do not show/);
+  assert.equal(confirm.pending().length + written.length, 0);
+});
+
 test('Data Files: records read and written within the step, never the design; a protected database only as the role chosen for the tools', async () => {
   const w = world();
   const file = path.join(w.dir, 'Shop.rbase');

@@ -185,6 +185,36 @@ test('words that would not show as sent, none at all, or too many, are refused',
   assert.deepEqual(server.svc.state().drafts, {});
 });
 
+test('characters that do not show are refused in a message, a draft and a meeting\'s name', async (t) => {
+  const { call, server, pending, made } = await setup(t, 'act');
+  const tag = String.fromCodePoint(0xe0041);
+  for (const bad of [`a${String.fromCodePoint(0x200b)}b`, `a${tag}b`, `a${String.fromCodePoint(0xfeff)}`, 'a\u200d\u200db', `${String.fromCodePoint(0xfeff)}a`]) {
+    for (const [name, args] of [['talk_send', { conversation: 'u-ben', text: bad }], ['talk_draft', { conversation: 'u-ben', text: bad }], ['talk_meeting_link', { name: bad }]]) {
+      const got = await call(name, args);
+      assert.equal(got.refused, true, name);
+      assert.match(got.text, /do not show/, name);
+    }
+  }
+  // A flag cut in half by the length a meeting's name is held to.
+  const flag = `${String.fromCodePoint(0x1f3f4)}${[...'gbsct'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('')}${String.fromCodePoint(0xe007f)}`;
+  assert.match((await call('talk_meeting_link', { name: `${'x'.repeat(74)}${flag}` })).text, /do not show/);
+  assert.equal(pending().length + made(), 0);
+  assert.deepEqual(server.svc.state().drafts, {});
+  assert.deepEqual(outward(server), []);
+});
+
+test('Urdu, Persian, a family and a flag are shown and sent as written', async (t) => {
+  const { call, server, confirm, question } = await setup(t, 'act');
+  const flag = `${String.fromCodePoint(0x1f3f4)}${[...'gbwls'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('')}${String.fromCodePoint(0xe007f)}`;
+  const words = `کل ملیں گے، ان شاء اللہ۔ می\u200cخواهم 👨‍👩‍👧‍👦 ❤️ ${flag}`;
+  const sending = call('talk_send', { conversation: 'u-ben', text: words });
+  const q = await question();
+  assert.equal(q.body, words);
+  await confirm.answer(q.id, 'act');
+  assert.match((await sending).text, /Sent to Ben Ortiz\./);
+  assert.deepEqual(outward(server).map((m) => m.text), [words]);
+});
+
 test('a name two conversations share is refused with their ids, and an unknown one says so', async (t) => {
   const twin = { id: 'u-ben2', name: 'Ben Ortiz', email: 'ben2@example.com' };
   const { call, server } = await setup(t, 'act', { contacts: [BEN, twin] });

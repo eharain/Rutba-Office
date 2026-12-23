@@ -17,6 +17,7 @@
 // list (`tell`) and are brought to the front (`attend`).
 
 import crypto from 'node:crypto';
+import { refuseUnseen } from './unseen.js';
 
 export const WAIT_MS = 50_000; // under the minute many AI apps give a call
 export const EXPIRE_MS = 30 * 60_000;
@@ -67,12 +68,16 @@ export function createConfirmations({ tell = () => {}, attend = () => {}, now = 
   return {
     /**
      * A request shown to the person. `request`: { kind, title, thing, action
-     * (the button's word), lines: [[label, value]], body?, cancelled? };
+     * (the button's word), lines: [[label, value]], body?, cancelled?,
+     * given }; `given` is the words an AI app gave for it (none: []), and a
+     * request whose words do not all show is refused before it is put.
      * `run`: { act, draft? }, each answering a sentence of what was done.
      * Answers { id, choice, outcome | error } once pressed, or { id,
      * waiting: true } when the person has not pressed anything within the wait.
      */
-    ask(request, run) {
+    ask({ given, ...request }, run) {
+      if (!Array.isArray(given)) throw new Error('A request names the words an AI app gave for it.');
+      refuseUnseen(given);
       const id = crypto.randomUUID();
       let settle;
       const done = new Promise((resolve) => { settle = resolve; });
