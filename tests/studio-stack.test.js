@@ -40,8 +40,17 @@ test('every source is added the same way: on top and shown; a screen fills, a ca
   assert.deepEqual(s.items.find((it) => it.id === 'screen-1').box, { x: 0, y: 0, w: 1, h: 1 });
   const cam = s.items.find((it) => it.id === 'camera-1');
   assert.ok(cam.box.w < 0.5 && cam.box.x > 0.5 && cam.box.y > 0.5, 'the camera sits in the bottom right corner');
-  assert.equal(cam.mirror, true);
+  assert.equal(cam.mirror, false, 'a new camera is shown as it is, so words held up to it can be read (B189)');
   assert.deepEqual(drawOrder(s).map((it) => it.id), ['screen-1', 'camera-1'], 'drawn bottom first');
+});
+
+test('a camera of a setup made before keeps its Mirror, on or off, and so does a copy of it (B189)', () => {
+  for (const mirror of [true, false]) {
+    const kept = normaliseStack({ items: [{ kind: 'camera', id: 'c', mirror }] });
+    assert.equal(kept.items[0].mirror, mirror);
+    assert.equal(duplicateItem(kept, 'c').stack.items[0].mirror, mirror);
+  }
+  assert.equal(normaliseStack({ items: [{ kind: 'camera', id: 'c' }] }).items[0].mirror, true, 'one stored before Mirror was written down was mirrored');
 });
 
 test('Place puts any item where it is named, inside the frame, a circle round on the frame', () => {

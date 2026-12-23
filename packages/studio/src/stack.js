@@ -121,7 +121,7 @@ function base(kind) {
         box: kind === 'title' ? { ...TITLE_BOX } : { x: 0, y: 0, w: 1, h: 1 },
         crop: null,
         shape: 'rect',
-        mirror: kind === 'camera',
+        mirror: false,
         text: '',
         subtitle: '',
         path: '',
@@ -146,7 +146,9 @@ export function normaliseItem(raw) {
         box: clampBox(raw.box || b.box),
         crop: clampCrop(raw.crop),
         shape: pick(raw.shape, SHAPES, b.shape),
-        mirror: raw.mirror === undefined ? b.mirror : Boolean(raw.mirror),
+        // A new camera is not mirrored (B189): the people who watch see it the right way round. One stored
+        // before that was written down was.
+        mirror: raw.mirror === undefined ? raw.kind === 'camera' : Boolean(raw.mirror),
         text: str(raw.text, '', 120),
         subtitle: str(raw.subtitle, '', 120),
         path: str(raw.path, '', 2000),
