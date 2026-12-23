@@ -80,10 +80,18 @@ RELEASING.md).
   copy at X that lacks a label or has a stale one
   (`node tools/check-english-copy.mjs` says which). Taking it is a step of
   every release: with no copy taken, `npm run dist` stops there.
-- **If that lang-en is not ready,** keep the last released copy. The check
-  then reports how many labels are uncovered or stale, rather than failing,
-  and those labels show as the code writes them. lang-en never holds an
-  update back.
+- **If that lang-en is not ready,** the release waits. A release must carry
+  a complete English pack. With the last released copy still in place the
+  check does not fail: it reports how many labels are uncovered or stale,
+  and the build goes on. So read what it says. It must name lang-en X "as
+  this Office's labels".
+- **What a missing label looks like.** A packed copy does not show it as the
+  code writes it. It shows the last part of the label's key, with spaces for
+  the hyphens and without the name or number the label should hold:
+  "Pictures dropped: 3" reads "pictures dropped n". A window in another
+  language shows the same, unless that language's own pack has the label. A
+  test that loads no packs shows the code's English, so it does not find
+  this.
 - **The packages public key** is in `keys.packages` of
   `packages/office-shell/src/addons-contract.json`; only the public half
   ever goes there. The release build refuses a contract with none, or with
