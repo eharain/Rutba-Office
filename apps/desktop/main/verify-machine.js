@@ -89,7 +89,8 @@ async function machineChecks({ open, check, until }) {
   } catch (err) {
     check('machine: the system adapter checks ran', false, err?.message || String(err));
   } finally {
-    // What the person had on the clipboard, put back.
-    try { if (kept.length) await c.write(kept); else await c.clear(); } catch { /* the clipboard is busy: nothing more to do */ }
+    // What the person had on the clipboard, put back: kept out of the history,
+    // or, where their items cannot be marked, put back as they were.
+    try { if (kept.length) await c.write(kept).catch(() => electronClipboard.write(kept)); else await c.clear(); } catch { /* the clipboard is busy: nothing more to do */ }
   }
 }
