@@ -133,9 +133,9 @@ async function appChecks(h, { dir }) {
     const camCrop = await clipOf('camera');
     const winBar = await js(`(() => { const b = document.querySelector('.st-bar'); return ['.st-clip', '.st-place', '.st-mirror-btn', '.st-shapes [data-value="circle"]'].every((s) => b.querySelector(s)); })()`);
     const near = (c) => c && Math.abs(c.x - 0.2) < 0.06 && Math.abs(c.y - 0.2) < 0.06 && Math.abs(c.w - 0.5) < 0.08 && Math.abs(c.h - 0.6) < 0.08;
-    // The camera is a mirrored circle in that scene, filled by the middle of its picture: the part
-    // dragged over is as tall as on the window, narrower, and to the right of its middle, as drawn.
-    const nearCircle = (c) => c && Math.abs(c.y - 0.2) < 0.06 && Math.abs(c.h - 0.6) < 0.08 && c.w > 0.2 && c.w < 0.45 && c.x + c.w / 2 > 0.5;
+    // The camera is a circle in that scene, not mirrored, filled by the middle of its picture: the part
+    // dragged over is as tall as on the window, narrower, and to the left of its middle, as drawn.
+    const nearCircle = (c) => c && Math.abs(c.y - 0.2) < 0.06 && Math.abs(c.h - 0.6) < 0.08 && c.w > 0.2 && c.w < 0.45 && c.x + c.w / 2 < 0.49;
     await select('window');
     await js(`document.querySelector('.st-bar .st-whole')?.click(), 1`);
     const whole = await ok(until(async () => !(await itemOf('window'))?.crop, 'the window whole', 4000));
