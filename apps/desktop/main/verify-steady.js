@@ -23,6 +23,9 @@
 //   - pressWatch() and pressLanded(): what took the next press of the mouse, so
 //     a drag is tried again only when its press landed beside the handle. A
 //     press that landed on the handle and did nothing fails.
+//   - releaseWatch() and strayReleases(): where the page heard the button let
+//     go during a drag. A drag that stopped half way (07.0152, 23 Dec 2026)
+//     says in its detail whether a release the check never sent ended it.
 //
 // None of this passes a window that does the wrong thing: every try is judged
 // by the same test as before, and the tries are in the detail.
@@ -114,6 +117,20 @@ export const pressWatch = (js, selector) => js(`(() => {
 
 /** What took the press noted by pressWatch, `{ handle, took }`: null when no press reached the page. */
 export const pressLanded = (js) => js(`window.__rutbaPressed ?? null`);
+
+/** Begin noting, in a window's page, every release of the mouse the browser itself brings it, and where. */
+export const releaseWatch = (js) => js(`(() => {
+  if (window.__rutbaReleases) { window.__rutbaReleases.length = 0; return 1; }
+  const seen = window.__rutbaReleases = [];
+  window.addEventListener('mouseup', (e) => { if (e.isTrusted) seen.push({ x: Math.round(e.clientX), y: Math.round(e.clientY) }); }, true);
+  return 1;
+})()`);
+
+/** The releases noted since releaseWatch. */
+export const releasesHeard = (js) => js(`(window.__rutbaReleases || []).slice()`);
+
+/** Of the releases a drag's page heard, those that are not where the check let go (`to`): the check sent none of them. */
+export const strayReleases = (heard, to) => (heard || []).filter((r) => Math.abs(r.x - Math.round(to.x)) > 1 || Math.abs(r.y - Math.round(to.y)) > 1);
 
 /** Whether a drag that did nothing may be tried again: its press reached nothing, or landed beside the handle. */
 export const missed = (landed) => !landed || landed.handle !== true;

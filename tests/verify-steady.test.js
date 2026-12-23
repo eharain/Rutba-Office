@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { steadily, still, missed, raise } from '../apps/desktop/main/verify-steady.js';
+import { steadily, still, missed, raise, strayReleases } from '../apps/desktop/main/verify-steady.js';
 
 const MAIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'desktop', 'main');
 const read = (f) => fs.readFileSync(path.join(MAIN, f), 'utf8');
@@ -94,6 +94,14 @@ test('a drag that did nothing is made again only when its press missed the handl
   assert.equal(missed({ handle: true, took: 'sh-obj-rotate' }), false, 'the handle took it and turned nothing: the window\'s fault');
 });
 
+test('a release the check did not send is told from its own by where the button was let go (07.0152)', () => {
+  const to = { x: 412.6, y: 300.2 };
+  assert.deepEqual(strayReleases([{ x: 413, y: 300 }], to), [], 'its own, on the pixel it was sent to');
+  assert.deepEqual(strayReleases([{ x: 392, y: 279 }, { x: 413, y: 300 }], to), [{ x: 392, y: 279 }], 'one half way, before its own');
+  assert.deepEqual(strayReleases([], to), [], 'no release heard is no evidence of another');
+  assert.deepEqual(strayReleases(null, to), []);
+});
+
 test('the checks that try again say so in their detail, and judge every try by the same test', () => {
   const ribbon = read('verify-ribbon.js');
   assert.match(ribbon, /const tipped = await steadily\(js, async \(n\) => \{/);
@@ -109,6 +117,12 @@ test('the checks that try again say so in their detail, and judge every try by t
     assert.match(src, /if \(!missed\((landed|took)\)\) (return false|break);/, `${file} stops when the handle took the press`);
     assert.match(src, /for \(let n = 1; n <= 3; n\+\+\) \{/, `${file} tries three times at most`);
   }
+  // The picture's corner drag: made again only after a release the check did not send, from the size it had.
+  const word = read('verify-rotate-frame-word.js');
+  assert.match(word, /for \(let n = 1; n <= 3; n\+\+\) \{/);
+  assert.match(word, /if \(resized \|\| !stray\.length \|\| n === 3\) break;/, 'a drag nothing cut is not made again');
+  assert.match(word, /'the cut drag undone'/);
+  assert.match(word, /tries, releases: heard\.length, stray: cut \}/, 'and the detail says what cut it');
   // The library waits on its own list, and no check here waits a fixed time for a file to be read.
   const video = read('verify-video-library.js');
   assert.match(video, /'the clip in the library', SIGNAL_WAIT\)/);
