@@ -46,6 +46,38 @@ test('a screen and a camera: the screen whole across the top, the camera cropped
   assert.equal(camera.shape, 'rect');
 });
 
+test('a web page is as tall as the frame and fills it, with the camera over its lower part and a title and a picture over both (B186)', () => {
+  const wide = { x: 0, y: 0.2, w: 1, h: 0.5 };
+  const layers = makeTallLayers([
+    item('page', 'web', true, { crop: wide }),
+    item('t', 'title', true, { text: 'Hi' }),
+    item('logo', 'picture'),
+    item('c', 'camera'),
+  ], { aspectOf: (it) => (it.kind === 'picture' ? 1 : 16 / 9) });
+  assert.deepEqual(layers.map((l) => l.id), ['t', 'logo', 'c', 'page'], 'the page is under them all, wherever it is in the list');
+  const page = layers.at(-1);
+  assert.deepEqual(page, { id: 'page', box: { x: 0, y: 0, w: 1, h: 1 }, crop: null, shape: 'rect' }, 'all of the tall page: the crop was drawn on the wide one');
+  const cam = layers[2];
+  near(cam.box.y + cam.box.h, 1);
+  assert.ok(cam.box.y >= 0.6 && cam.box.w === 1, JSON.stringify(cam.box));
+  near(clipAspect(16 / 9, cam.crop), (cam.box.w * TALL_RATIO) / cam.box.h);
+});
+
+test('two cameras share the page\'s foot, and however many sources there are the upper half of the page is seen', () => {
+  const two = makeTallLayers([item('a', 'camera'), item('b', 'netcam'), item('page', 'web')], { aspectOf: () => 16 / 9 });
+  assert.deepEqual(two.slice(0, 2).map((l) => [l.box.x, l.box.w]), [[0, 0.5], [0.5, 0.5]]);
+  const many = makeTallLayers([item('s', 'screen'), item('page', 'web'), item('p2', 'web'), ...'abcde'.split('').map((n) => item(n, 'guest'))], { aspectOf: () => 16 / 9 });
+  assert.equal(many.length, 8);
+  assert.equal(many.at(-1).id, 'page');
+  for (const l of many.slice(0, -1)) assert.ok(l.box.y >= 0.499 && l.box.y + l.box.h <= 1.001, JSON.stringify(l));
+});
+
+test('a tall layout with a web page changed by hand stays as it is', () => {
+  const mine = [{ id: 'page', box: { x: 0, y: 0, w: 1, h: 0.4 }, crop: null, shape: 'rect' }, { id: 'c', box: { x: 0, y: 0.4, w: 1, h: 0.6 }, crop: null, shape: 'rect' }];
+  const stack = setTallLayers({ ...emptyStack(), scene: 'own', items: [item('page', 'web'), item('c', 'camera')] }, 'own', mine);
+  assert.deepEqual(tallLayersFor(stack, 'own', { aspectOf: () => 16 / 9 }), mine);
+});
+
 test('things that are not shown stay out; titles and pictures go over the pictures', () => {
   const layers = makeTallLayers([
     item('t', 'title', true, { text: 'Hi' }),

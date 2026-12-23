@@ -46,7 +46,7 @@ import { WebPageDialog, FLIP_CSS } from './flip-strip.js';
 import { useNetCamera } from './net-camera-dialog.js';
 import { TALL_FRAME_CSS } from './tall-frame.js';
 import { makeTallProgram } from './tall-program.js';
-import { TALL_RATIO, changeTall, tallItemOf, tallPlacedAt, tallSize } from '@rutba/studio/tall';
+import { TALL_RATIO, changeTall, tallAspectOf, tallItemOf, tallPlacedAt, tallSize } from '@rutba/studio/tall';
 import { StudioMedia, sourceKey } from './media.js';
 import { itemName } from './list.js';
 import { StudioSettings } from './settings-dialog.js';
@@ -569,7 +569,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
 
   // Set up shows the wide picture or the tall one, and what is changed there is changed in the one that is shown (B185).
   const tallShown = isLive && frameShape === 'tall';
-  const tallAspect = (it) => aspectOf(media, it, sources);
+  const tallAspect = (it) => tallAspectOf(it, aspectOf(media, it, sources));
   const tallOpts = { aspectOf: tallAspect };
   /** A source as the frame in Set up shows it: null when the tall picture does not have it. */
   const inFrame = (it) => (it && tallShown ? tallItemOf(stack, it.id, tallOpts) : it);

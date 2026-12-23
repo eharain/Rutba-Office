@@ -5,7 +5,7 @@
 // The canvas is kept in the page, unseen, so a check can read what was drawn.
 
 import { Program } from './program.js';
-import { tallKey, tallSize, tallStackOf } from '@rutba/studio/tall';
+import { tallAspectOf, tallKey, tallSize, tallStackOf } from '@rutba/studio/tall';
 
 /** How often the layout is made again, for a source whose shape has just become known. */
 const REFIT_MS = 1000;
@@ -28,7 +28,7 @@ export function makeTallProgram({ wide, media, size }) {
 
   const aspectOf = (it) => {
     const s = media.sizeOf(it);
-    return s ? s.w / s.h : 16 / 9;
+    return tallAspectOf(it, s ? s.w / s.h : 0);
   };
   const follow = (stack, o) => {
     if (stack) tall.setStack(tallStackOf(stack, tallKey(stack), { aspectOf }), o);

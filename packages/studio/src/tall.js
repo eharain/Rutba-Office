@@ -26,6 +26,13 @@ export const tallSize = (size) => TALL_SIZES[size] || TALL_SIZES[1080];
 /** The key a tall layout is kept under: the scene's, or one for a frame arranged by hand. */
 export const tallKey = (stack) => stack?.scene || 'free';
 
+/** A source's shape in the tall picture. A web page is laid out again at the tall size there, so it is as tall as the frame. */
+export const tallAspectOf = (it, aspect) => (it.kind === 'web' ? TALL_RATIO : aspect > 0 ? aspect : 16 / 9);
+
+/** How much of the frame's foot the sources over a page may take, and how tall a row of them is at its largest. */
+const OVER_PAGE = 0.5;
+const PEOPLE_ROW = 1 / 3;
+
 const r4 = (n) => Math.round(n * 10000) / 10000;
 
 /** Whether an item is one of the pictures that get a share of the frame, not something laid over them. */
@@ -47,16 +54,18 @@ export function cropToFill(aspect, crop, boxAspect) {
 /**
  * The tall layers made from the shown items, top first. Each picture gets a
  * band of the frame: one picture fills it; of several, a wide source (a screen,
- * a window, a page) is shown whole across the width and the others share what
- * is left, each cropped to fill its band. Titles sit across the foot and
- * pictures in the top corner, over the rest.
+ * a window) is shown whole across the width and the others share what is left,
+ * each cropped to fill its band. A web page is as tall as the frame, so it
+ * fills it and the others lie over its lower part. Titles sit across the foot
+ * and pictures in the top corner, over the rest.
  */
 export function makeTallLayers(items, { aspectOf = () => 16 / 9 } = {}) {
   const shown = items.filter((it) => it.on);
   const pictures = shown.filter(isPicture);
-  const wideFirst = [...pictures].sort((a, b) => (b.kind === 'screen' || b.kind === 'window' || b.kind === 'web' ? 1 : 0) - (a.kind === 'screen' || a.kind === 'window' || a.kind === 'web' ? 1 : 0));
+  const page = pictures.find((it) => it.kind === 'web') || null;
+  const wideFirst = page ? [] : [...pictures].sort((a, b) => (b.kind === 'screen' || b.kind === 'window' ? 1 : 0) - (a.kind === 'screen' || a.kind === 'window' ? 1 : 0));
   const out = [];
-  const aspect = (it) => { const a = aspectOf(it); return a > 0 ? a : 16 / 9; };
+  const aspect = (it) => tallAspectOf(it, aspectOf(it));
   // A band's height as a fraction of the frame, for a picture shown whole at the full width.
   const wholeHeight = (it) => Math.min(1, TALL_RATIO / ((aspect(it) * (it.crop?.w ?? 1)) / (it.crop?.h ?? 1)));
   const bands = [];
@@ -86,6 +95,7 @@ export function makeTallLayers(items, { aspectOf = () => 16 / 9 } = {}) {
     placed.set(b.it.id, { id: b.it.id, box, crop: b.whole ? clampCrop(b.it.crop) : cropToFill(aspect(b.it), b.it.crop, boxAspect), shape: 'rect' });
     y += b.h + gap;
   }
+  if (page) for (const l of overPage(pictures.filter((it) => it !== page), aspect, wholeHeight)) placed.set(l.id, l);
   // Top first: overlays above the pictures, the pictures in the order they had.
   for (const it of shown) {
     if (it.kind === 'title') out.push({ id: it.id, box: clampBox({ x: 0.05, y: 0.84, w: 0.9, h: 0.09 }), crop: null, shape: it.shape });
@@ -97,6 +107,30 @@ export function makeTallLayers(items, { aspectOf = () => 16 / 9 } = {}) {
     }
   }
   for (const it of shown) if (placed.has(it.id)) out.push(placed.get(it.id));
+  // Under them all, whatever its place in the list. Its crop was drawn on the page laid out wide, so it is not used here.
+  if (page) out.push({ id: page.id, box: clampBox({ x: 0, y: 0, w: 1, h: 1 }), crop: null, shape: 'rect' });
+  return out;
+}
+
+/** The sources over a page's lower part: people side by side at the foot, up to three in a row, and a wide source whole above them. */
+function overPage(items, aspect, wholeHeight) {
+  const people = items.filter((it) => ['camera', 'netcam', 'guest'].includes(it.kind));
+  const others = items.filter((it) => !people.includes(it));
+  const rows = [];
+  for (const it of others) rows.push({ its: [it], h: Math.min(PEOPLE_ROW, wholeHeight(it)) });
+  for (let i = 0; i < people.length; i += 3) rows.push({ its: people.slice(i, i + 3), h: Math.min(PEOPLE_ROW, wholeHeight(people[i])) });
+  const total = rows.reduce((n, r) => n + r.h, 0);
+  const k = total > OVER_PAGE ? OVER_PAGE / total : 1;
+  const out = [];
+  let y = 1 - total * k;
+  for (const r of rows) {
+    const w = 1 / r.its.length;
+    r.its.forEach((it, i) => {
+      const box = clampBox({ x: i * w, y, w, h: r.h * k });
+      out.push({ id: it.id, box, crop: cropToFill(aspect(it), it.crop, (box.w * TALL_RATIO) / box.h), shape: 'rect' });
+    });
+    y += r.h * k;
+  }
   return out;
 }
 

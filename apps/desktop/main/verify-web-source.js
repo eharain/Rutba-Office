@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { emptyStack } from '@rutba/studio/stack';
+import { emptyStack, addItem } from '@rutba/studio/stack';
 import { seedSetup, restoreSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { labelKeyed, drawnAs } from './verify-keys.js';
 
@@ -281,6 +281,28 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
     })()`);
     check('web source: a page is painted whole at the size it is asked for, 1920 x 1080, 1080 x 1920 and 3840 x 2400, however small the screen, and nothing outside that size is sent',
       Object.values(whole).length === 3 && Object.values(whole).every((x) => x.corners.every(Boolean) && x.outside === 0), JSON.stringify(whole));
+
+    // In the tall picture a page is as tall as the frame: it fills it, with the camera over its lower part (B186).
+    await clearStack();
+    const paged = addItem({ ...emptyStack(), scene: 'own' }, { kind: 'web', ref: `${base}/corners`, name: 'Corners', on: true, live: true });
+    const both = addItem(paged.stack, { kind: 'camera', ref: '', name: '', on: true, live: true });
+    await seedSetup(js, { app: 'broadcast', stack: both.stack, studio });
+    await win.webContents.reload();
+    await until(() => js(`Boolean(document.querySelector('.st-canvas')) && Boolean(document.querySelector('.st-livebar'))`), 'the Live Broadcast window', 10000);
+    await toPanel('setup', 'setup');
+    await click('.st-frame-shape [data-value="tall"]');
+    await until(() => js(`Boolean(document.querySelector('.st-tall-preview'))`), 'the tall frame', 5000);
+    const boxes = () => js(`(() => { const f = document.querySelector('.st-tall-frame').getBoundingClientRect(); const o = {}; for (const b of document.querySelectorAll('.st-tall-box')) { const r = b.getBoundingClientRect(); o[b.dataset.id] = [(r.left - f.left) / f.width, (r.top - f.top) / f.height, r.width / f.width, r.height / f.height].map((n) => Math.round(n * 100) / 100); } return o; })()`);
+    // The page's colour is 2 and a corner's mark 0, at points of the frame.
+    const seenAt = (points) => js(`(() => { const c = document.querySelector('.st-tall-preview'); const x = c.getContext('2d'); return ${JSON.stringify(points)}.map(([fx, fy]) => { const d = x.getImageData(Math.floor(c.width * fx), Math.floor(c.height * fy), 1, 1).data; return ${JSON.stringify(COLOURS)}.findIndex((k) => Math.abs(k[0] - d[0]) + Math.abs(k[1] - d[1]) + Math.abs(k[2] - d[2]) < 40); }).join(' '); })()`);
+    const drawnTall = await ok(until(async () => (await seenAt([[0.01, 0.005], [0.99, 0.005], [0.5, 0.35], [0.5, 0.6]])) === '0 0 2 2', 'the page down the tall frame', 12000));
+    const at = await boxes();
+    await capture('live-setup-tall-page.png');
+    await js(`document.querySelector('.st-src[data-id="${both.id}"] .st-eye')?.click(), 1`);
+    const foot = await ok(until(async () => (await seenAt([[0.01, 0.995], [0.99, 0.995]])) === '0 0', 'the page\'s foot', 6000));
+    check('web source: in the tall picture a page is as tall as the frame and fills it, and the camera lies over its lower part (B186)',
+      drawnTall && foot && at[paged.id]?.join() === '0,0,1,1' && at[both.id]?.[1] >= 0.6 && at[both.id][1] + at[both.id][3] >= 0.99,
+      JSON.stringify({ drawnTall, foot, at }));
 
     // What a page can reach.
     await clearStack();
