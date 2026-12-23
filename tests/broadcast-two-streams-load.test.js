@@ -35,8 +35,13 @@ import { createLiveService } from '../apps/desktop/main/live.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** A stand-in ingest: answers a publisher as a platform does, and keeps what each connection sent and when. */
-function startIngest() {
+/**
+ * A stand-in ingest: answers a publisher as a platform does, and keeps what
+ * each connection sent and when. `manners` says how it treats a key once it is
+ * published: 'slow' reads a little now and then, 'deaf' stops reading for
+ * good, 'shuts' closes the connection at once.
+ */
+function startIngest(manners = {}) {
   const seen = { connections: [] };
   const server = net.createServer((sock) => {
     const conn = { key: null, video: [], audio: [], data: [], commands: [], closedAt: 0, sock };
@@ -70,7 +75,7 @@ function startIngest() {
           conn.commands.push(name);
           if (name === 'connect') send(3, 20, encodeAmf0('_result', txn, null, { code: 'NetConnection.Connect.Success' }));
           else if (name === 'createStream') send(3, 20, encodeAmf0('_result', txn, null, 1));
-          else if (name === 'publish') { conn.key = rest[0]; conn.publishedAt = Date.now(); send(5, 20, encodeAmf0('onStatus', 0, null, { level: 'status', code: 'NetStream.Publish.Start' }), 1); }
+          else if (name === 'publish') { conn.key = rest[0]; conn.publishedAt = Date.now(); send(5, 20, encodeAmf0('onStatus', 0, null, { level: 'status', code: 'NetStream.Publish.Start' }), 1); treat(sock, manners[conn.key]); }
         } else if (m.type === 18) conn.data.push(m.body.length);
         else if (m.type === 9) conn.video.push({ kind: m.body[1] === 0 ? 'config' : (m.body[0] >> 4) === 1 ? 'key' : 'inter', at: Date.now(), ts: m.timestamp });
         else if (m.type === 8) conn.audio.push({ kind: m.body[1] === 0 ? 'config' : 'frame', at: Date.now() });
@@ -177,6 +182,15 @@ function bridge(service, win, log, given = []) {
       send: call('send', (p) => service.send(p)),
     },
   };
+}
+
+/** How a bad receiver treats a stream it has just taken. */
+function treat(sock, manner) {
+  if (manner === 'shuts') setTimeout(() => sock.destroy(), 5);
+  if (manner === 'deaf' || manner === 'slow') sock.pause();
+  if (manner !== 'slow') return;
+  const timer = setInterval(() => { sock.resume(); setTimeout(() => sock.pause(), 15); }, 250);
+  sock.on('close', () => clearInterval(timer));
 }
 
 /** Busy processors: worker threads that spin, and the main thread held up for 20 to 150 ms now and then. */
@@ -289,6 +303,71 @@ test('the second stream turned on and off many times on a busy computer never st
     // Unpublished politely once live (it was sent pictures). One turned off between asking to publish and the
     // server's answer is not live yet, and is closed without it (packages/stream/src/rtmp.js close).
     assert.ok(bConns.filter((c) => c.video.length).every((c) => c.commands.includes('FCUnpublish')), `each connection of the second that went live is unpublished: ${detail}`);
+  } finally {
+    await session?.end().catch(() => {});
+    await stopLoad();
+    for (const c of ingest.seen.connections) c.sock.destroy();
+    await new Promise((r) => ingest.server.close(r));
+  }
+});
+
+test('a slow receiver, one that stops reading and one that closes at once, turned on and off beside it, never stop the first', { timeout: 300000 }, async () => {
+  const { LiveSession } = await loadSession();
+  const ingest = await startIngest({ 'key-slow': 'slow', 'key-deaf': 'deaf', 'key-shuts': 'shuts' });
+  const stores = memoryStores();
+  const lines = [];
+  let session = null;
+  const service = createLiveService({
+    stores,
+    send: (w, channel, payload) => { if (channel === 'live:status') setImmediate(() => session?.onStatus(payload)); },
+    makePublisher: (o) => new RtmpPublisher({ ...o, maxQueueBytes: 512 * 1024 }),
+    write: (line) => lines.push(line),
+  });
+  const url = `rtmp://127.0.0.1:${ingest.port}/live2`;
+  for (const key of ['key-first', 'key-slow', 'key-deaf', 'key-shuts']) service.saveDestination({ platform: 'custom', name: key.slice(4), url, key, shape: 'wide' });
+  const streams = service.destinations();
+  const [first, ...others] = streams.map((d) => d.id);
+  const calls = [];
+  const given = [];
+  // More of both can be asked for by hand: RUTBA_LOAD_TURNS and RUTBA_LOAD_WORKERS.
+  const turns = Number(process.env.RUTBA_LOAD_TURNS) || 24;
+  const stopLoad = busy({ workers: Number(process.env.RUTBA_LOAD_WORKERS) || 2 });
+  const firsts = () => ingest.seen.connections.filter((c) => c.key === 'key-first');
+  try {
+    session = new LiveSession({ shell: bridge(service, { once() {} }, calls, given), media: {}, program: { canvas: { width: 1280, height: 720 } }, fps: 30, kbps: 4500 });
+    await session.open({ ids: [first], streams });
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline && !(firsts()[0]?.video.filter((v) => v.kind === 'key').length > 1)) await sleep(50);
+    assert.ok(firsts()[0], 'the first stream connected');
+    const fromHere = Date.now();
+    for (let i = 0; i < turns; i++) {
+      // The window's list comes without the first stream, or with it keyless, now and then (B136).
+      const seen = i % 5 === 2 ? streams.slice(1) : i % 5 === 4 ? streams.map((d) => (d.id === first ? { ...d, hasKey: false } : d)) : streams;
+      const id = others[Math.floor(Math.random() * others.length)];
+      session.setOn(toggleStream(session.wanted, seen, id, { open: true }), seen, { why: 'stream pressed' }).catch(() => {});
+      await sleep(i % 4 === 3 ? 5 : 30 + Math.random() * 600);
+    }
+    await session.queue;
+    await sleep(1000);
+    const upTo = Date.now();
+    const cA = firsts()[0];
+    const frames = cA.video.filter((v) => v.at >= fromHere && v.at <= upTo);
+    const givenFrames = given.filter((v) => v.at >= fromHere && v.at <= upTo);
+    const gap = largestGap([{ at: fromHere }, ...frames, { at: upTo }]);
+    const detail = JSON.stringify({ turns, frames: frames.length, given: givenFrames.length, gap, firsts: firsts().length, all: ingest.seen.connections.length });
+    if (process.env.RUTBA_LOAD_TURNS) console.log(detail);
+    assert.ok(session.on.includes(first), `the first stream is still on: ${detail}`);
+    assert.equal(calls.filter((c) => c[1] === first && c[0] !== 'start').length, 0, `it is never stopped or started again: ${detail}`);
+    assert.equal(firsts().length, 1, `it keeps its one connection: ${detail}`);
+    assert.equal(cA.closedAt, 0, `which is never closed: ${detail}`);
+    assert.ok(frames.length > givenFrames.length * 0.5, `it is sent the pictures there were: ${detail}`);
+    assert.ok(givenFrames.length >= 20 && gap < 3000, `all along: ${detail}`);
+    // What was written down accounts for every stream's coming and going, and holds no key and no address.
+    const text = JSON.stringify(lines);
+    assert.ok(lines.some((l) => l.what === 'left' && l.why === 'stream pressed'), 'who asked is written');
+    assert.ok(lines.some((l) => l.what === 'dropped'), 'and a line that dropped');
+    assert.equal(lines.filter((l) => l.stream === first.slice(0, 8) && l.what !== 'joined' && l.what !== 'live' && !/keep/.test(l.what)).length, 0, 'nothing but its start for the first');
+    assert.ok(!/key-(first|slow|deaf|shuts)|rtmp:|live2/.test(text), 'no key and no address');
   } finally {
     await session?.end().catch(() => {});
     await stopLoad();

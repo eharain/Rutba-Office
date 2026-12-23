@@ -20,6 +20,8 @@
 import { videoBody, audioBody, metadataBody } from './flv.js';
 import { BitrateGovernor } from './adapt.js';
 
+// No picture given for a shape this long, with a stream of it live, is worth a note.
+const NO_PICTURES_MS = 6000;
 const BACKOFF_MS = [2000, 4000, 8000, 15000, 30000];
 
 export const STREAM_SHAPES = ['wide', 'tall'];
@@ -32,6 +34,9 @@ function shapeFrom(video, audio) {
     asked,
     governor: new BitrateGovernor({ target: asked }),
     kbps: asked,
+    pictures: 0,
+    pictureAt: 0,
+    without: false,
   };
 }
 
@@ -43,13 +48,16 @@ export class Broadcast {
    * @param {{ kbps, sampleRate, channels }} [o.audio]
    * @param {(o: { url, key }) => import('./rtmp.js').RtmpPublisher} o.makePublisher
    * @param {(status: object) => void} [o.onChange]  told whenever anything a window shows has changed
+   * @param {(what: string, more: object) => void} [o.onNote]  told what each stream did, to be written down
+   *   (B136). A server's own words may be in `detail`: whoever writes them takes out what is private.
    * @param {number[]} [o.backoffMs]  the waits before a dropped stream is tried again
    * @param {number} [o.tickMs]  how often the slowest line is looked at
    */
-  constructor({ video = {}, tall = null, audio = {}, makePublisher, onChange = () => {}, backoffMs = BACKOFF_MS, tickMs = 2000 }) {
+  constructor({ video = {}, tall = null, audio = {}, makePublisher, onChange = () => {}, onNote = () => {}, backoffMs = BACKOFF_MS, tickMs = 2000 }) {
     this.running = true;
     this.makePublisher = makePublisher;
     this.onChange = onChange;
+    this.onNote = onNote;
     this.backoffMs = backoffMs;
     this.dest = new Map();
     this.shapes = new Map([['wide', shapeFrom(video, audio)]]);
@@ -59,6 +67,18 @@ export class Broadcast {
     this.keyFor = new Set();
     this.ticker = setInterval(() => this.tick(), tickMs);
     this.ticker.unref?.();
+    this.note('opened', { shapes: [...this.shapes.keys()] });
+  }
+
+  /** Something that happened, told to whoever writes it down. It never stops the broadcast. */
+  note(what, more = {}) {
+    try { this.onNote(what, more); } catch { /* a note is best effort */ }
+  }
+
+  /** What is written of a stream: which, how it was, and what its line has carried. */
+  about(s) {
+    const { bytes, dropped } = s.pub ? { bytes: s.pub.sent, dropped: s.pub.dropped } : s;
+    return { id: s.id, shape: s.shape, state: s.state, bytes, dropped, queued: s.pub?.socket?.writableLength || 0, tries: s.reconnects };
   }
 
   /** Each shape's rate: { wide: { kbps, target }, tall: ... }. */
@@ -126,16 +146,18 @@ export class Broadcast {
       state: 'waiting', detail: '', refused: false, pub: null, bytes: 0, dropped: 0, since: 0, reconnects: 0, stopped: false, retry: null, seenDropped: 0,
     };
     this.dest.set(id, s);
+    this.note('joined', { id, shape: s.shape, on: this.dest.size });
     this.applyCeiling(s.shape);
     this.connect(s);
     this.tell();
     return s;
   }
 
-  /** A stream leaves: its connection closed, nothing tried again, the others untouched. */
-  remove(id) {
+  /** A stream leaves: its connection closed, nothing tried again, the others untouched. `how` is what asked for it, for the note. */
+  remove(id, how = {}) {
     const s = this.dest.get(id);
     if (!s) return false;
+    this.note('left', { ...this.about(s), ...how });
     this.dest.delete(id);
     s.stopped = true;
     clearTimeout(s.retry);
@@ -157,6 +179,7 @@ export class Broadcast {
     } catch (err) {
       s.state = 'error';
       s.detail = err.message;
+      this.note('no connection made', { ...this.about(s), detail: s.detail });
       this.tell();
       return;
     }
@@ -165,6 +188,7 @@ export class Broadcast {
     pub.on('error', (err) => { s.detail = err.message; });
     pub.on('close', () => {
       if (s.pub !== pub) return;
+      const was = this.about(s);
       s.bytes += pub.sent;
       s.dropped += pub.dropped;
       s.pub = null;
@@ -174,6 +198,7 @@ export class Broadcast {
       s.reconnects += 1;
       s.state = 'reconnecting';
       s.detail = s.detail || 'The connection dropped.';
+      this.note('dropped', { ...was, detail: s.detail, waitMs: wait });
       this.tell();
       s.retry = setTimeout(() => this.connect(s), wait);
     });
@@ -184,6 +209,7 @@ export class Broadcast {
       s.state = 'live';
       s.detail = '';
       s.since = s.since || Date.now();
+      this.note('live', this.about(s));
       pub.sendMetadata(sh.meta);
       if (sh.videoConfig) pub.sendVideo(sh.videoConfig, this.last, { config: true });
       if (this.audioConfig) pub.sendAudio(this.audioConfig, this.last);
@@ -198,6 +224,7 @@ export class Broadcast {
         s.refused = true;
         clearTimeout(s.retry);
         s.state = 'error';
+        this.note('refused', { ...this.about(s), detail: s.detail });
         this.applyCeiling(s.shape);
         this.tell();
       }
@@ -215,6 +242,7 @@ export class Broadcast {
       if (!sh) return { live: 0 };
       const body = videoBody({ data: bytes, key, config });
       if (config) sh.videoConfig = body;
+      else { sh.pictures += 1; sh.pictureAt = Date.now(); }
       for (const s of this.dest.values()) if (s.shape === shape && s.pub?.state === 'live' && s.pub.sendVideo(body, timestamp, { config })) live += 1;
     } else if (kind === 'audio') {
       const body = audioBody({ data: bytes, config });
@@ -231,19 +259,28 @@ export class Broadcast {
       const looks = [...this.dest.values()].filter((s) => s.shape === name && s.pub?.state === 'live').map((s) => {
         const dropped = Math.max(0, s.pub.dropped - (s.seenDropped || 0));
         s.seenDropped = s.pub.dropped;
+        // The start and the end of a line that cannot keep up, not every look at it.
+        if (Boolean(dropped) !== Boolean(s.behind)) { s.behind = Boolean(dropped); this.note(s.behind ? 'cannot keep up' : 'keeping up again', { ...this.about(s), kbps: sh.kbps }); }
         return { dropped, queued: (s.pub.socket?.writableLength || 0) / (s.pub.maxQueueBytes || 1) };
       });
       if (looks.length) sh.kbps = sh.governor.tick(looks);
+      // A stream can be live with nothing to send: an encoder that stopped gives no pictures and says nothing here.
+      if (!looks.length) sh.waiting = 0;
+      else sh.waiting ||= Date.now();
+      const without = Boolean(looks.length) && Date.now() - Math.max(sh.pictureAt, sh.waiting) >= NO_PICTURES_MS;
+      if (without !== sh.without) { sh.without = without; if (looks.length) this.note(without ? 'no pictures given' : 'pictures given again', { shape: name, pictures: sh.pictures }); }
     }
     this.tell();
   }
 
-  /** The end: every stream closed, nothing tried again. */
-  close() {
+  /** The end: every stream closed, nothing tried again. `why` is for the note. */
+  close(why = 'closed') {
     if (!this.running) return this.status();
     this.running = false;
     clearInterval(this.ticker);
+    this.note('ended', { why, on: this.dest.size });
     for (const s of this.dest.values()) {
+      this.note('closed', this.about(s));
       s.stopped = true;
       clearTimeout(s.retry);
       s.pub?.close('stopped');

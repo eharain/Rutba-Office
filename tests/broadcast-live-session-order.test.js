@@ -68,6 +68,23 @@ test('a second stream turned on while the first change is still being made leave
   assert.deepEqual(s.on, ['a', 'b', 'c']);
 });
 
+test('a list that comes without a stream that stays on, or without its key, stops neither the stream nor its pictures (B136)', async () => {
+  const { LiveSession } = await loadSession();
+  const shell = fakeShell();
+  const s = new LiveSession({ shell, media: {}, program, fps: 30, kbps: 4500, makeTall: () => ({ canvas: { width: 720, height: 1280 } }) });
+  const tall = { id: 't', shape: 'tall', hasKey: true };
+  await s.open({ ids: ['a'], streams: [...STREAMS, tall] });
+  const wide = s.encoders.get('wide');
+  assert.ok(wide);
+  shell.calls.length = 0;
+  await s.setOn(['a', 't'], [tall]);
+  assert.equal(s.encoders.get('wide'), wide, 'its encoder goes on');
+  await s.setOn(['a'], [{ ...STREAMS[0], hasKey: false }, tall]);
+  assert.equal(s.encoders.get('wide'), wide, 'and without its key');
+  assert.deepEqual([...s.encoders.keys()], ['wide'], 'while the one turned off stops its own');
+  assert.deepEqual(shell.calls, [['startOne', 't'], ['stopOne', 't']]);
+});
+
 test('off and on again quickly: stopped, then started, in that order', async () => {
   const { LiveSession } = await loadSession();
   const shell = fakeShell();

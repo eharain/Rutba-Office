@@ -19,6 +19,7 @@
 // characters. Nothing leaves this computer's loopback.
 // Run alone with RUTBA_VERIFY_ONLY=broadcast-live.
 
+import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
@@ -27,6 +28,7 @@ import { buildDocx } from '@rutba/ooxml/build';
 import { probeMedia } from '@rutba/media/probe';
 import { ChunkReader, chunkMessage, encodeAmf0, decodeAmf0 } from '@rutba/stream';
 import { addItem, emptyStack } from '@rutba/studio/stack';
+import { LIVE_LOG } from './live-notes.js';
 import { withScreenStandIn } from './verify-recorder.js';
 import { seedSetup, restoreSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { drawnAs } from './verify-keys.js';
@@ -352,6 +354,29 @@ async function liveChecks(h, { dir }) {
       onAgain && cA2.key === 'check-key-7Q4z' && cA2.video[0]?.kind === 'config' && cA2.video[aFirst]?.kind === 'key',
       JSON.stringify({ onAgain, first: cA2.video.slice(0, 3).map((v) => v.kind) }));
 
+    // A stream removed in My streams while it goes out: asked about, then only that one stops.
+    await click(`${tile(b)} .lv-tile-go`);
+    await ok(until(async () => (await tileState(b)) === 'live', 'the second live again', 20000));
+    const cB2 = ingest.seen.connections.at(-1);
+    await click('.lv-cfg');
+    await seen(`.lv-mine .lv-dest[data-id="${b.id}"] .lv-more-btn`, 'My streams');
+    await click(`.lv-mine .lv-dest[data-id="${b.id}"] .lv-more-btn`);
+    await seen('[role="menuitem"]', 'the menu');
+    await js(`[...document.querySelectorAll('[role="menuitem"]')].at(-1).click(), 1`);
+    const askedRemove = await seen('.lv-removing', 'the question before removing');
+    const heldOn = !cB2.closedAt;
+    await click('.lv-removing .lv-remove-now');
+    const bGone = await ok(until(() => cB2.closedAt > 0, 'the removed one closed', 8000));
+    await seen('.lv-mine .lv-done', 'back at the list', 5000);
+    await click('.lv-mine .lv-done');
+    await wait(1500);
+    const aFrames = cA2.video.length;
+    await wait(1000);
+    const aStays = (await tileState(a)) === 'live' && !cA2.closedAt && cA2.video.length > aFrames;
+    check('broadcast live: a live stream removed in My streams is asked about first, then it alone stops and the other keeps going',
+      cB2 !== cA2 && askedRemove && heldOn && bGone && aStays && (await tileState(b)) === '',
+      JSON.stringify({ askedRemove, heldOn, bGone, aStays, b: await tileState(b) }));
+
     // Set up while live changes only Next: the picture on air stays as it is, and back on Live what changed waits for Take.
     const layersAir = await js(`document.querySelector('.st-air-canvas')?.dataset.layers`);
     await js(PANEL('setup'));
@@ -392,6 +417,17 @@ async function liveChecks(h, { dir }) {
     check('broadcast live: while on air the computer and its screen are held awake, the battery is said and an update\'s notice waits; all of it is let go when the broadcast ends',
       still(awakeBefore) && awakeDuring.held.join() === 'prevent-display-sleep' && awakeDuring.waits === true && saidBattery && still(awakeAfter),
       JSON.stringify({ awakeBefore, awakeDuring, saidBattery, awakeAfter }));
+
+    // What the broadcast wrote down of itself: who stopped each stream, and no key, name or address (B136).
+    const root = app.getPath('userData');
+    const log = fs.readdirSync(root, { recursive: true }).map(String).find((n) => path.basename(n) === LIVE_LOG);
+    const text = log ? fs.readFileSync(path.join(root, log), 'utf8') : '';
+    const lines = text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    const why = (id) => lines.filter((l) => l.stream === id.slice(0, 8) && l.what === 'left').map((l) => l.why);
+    check('broadcast live: what was turned off, dropped and removed is written down with who asked, and holds no key, name or address',
+      why(a.id).includes('stream pressed') && why(b.id).includes('stream pressed') && lines.some((l) => l.what === 'dropped') && lines.some((l) => l.what === 'ended' && l.why === 'ended') && lines.at(-1)?.what === 'closed'
+        && !/check-key|rtmp|127\.0\.0\.1|Stream [AB]/.test(text),
+      JSON.stringify({ log: Boolean(log), n: lines.length, whats: [...new Set(lines.map((l) => l.what))], a: why(a.id), b: why(b.id), last: lines.at(-1)?.what }));
 
     const complaints = await errorsIn(win);
     check('broadcast live: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');

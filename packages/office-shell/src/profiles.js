@@ -21,6 +21,7 @@
 //   thumbnails\        the Pictures and file-list thumbnails
 //   ai-tools-log.jsonl, ai-tools-connections.json   what the AI tools did, who is connected
 //   errors.log         the main process's faults
+//   live-log.jsonl     what each stream of a live broadcast did, with no name, address or key
 //   and Chromium's own (Local Storage, Cache, ...), which follow the folder.
 // What every profile shares, so it stays in the base folder or the program:
 //   the installed program and its updates, the downloaded template sets

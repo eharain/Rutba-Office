@@ -172,9 +172,9 @@ export function StreamForm({ shell, toast, platforms, editing, focusKey, onDone,
 /**
  * My streams: the list, and the screens it opens. Props are those Go Live's old
  * box had, so the studio window opens it as it did.
- * @param {{ shell, toast, onClose, onChanged?: (list) => void, onKeyChanged?: (id) => void, start?: { add: boolean, id?: string } }} props
+ * @param {{ shell, toast, onClose, onChanged?: (list) => void, onKeyChanged?: (id) => void, onRemoved?: (id) => void, start?: { add: boolean, id?: string } }} props
  */
-export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, start = null }) {
+export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, onRemoved, start = null }) {
   const [list, setList] = useState(null);
   const [platforms, setPlatforms] = useState(null);
   const [screen, setScreen] = useState(start?.add ? { add: true } : null);
@@ -183,7 +183,9 @@ export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, sta
   const started = useRef(false);
 
   const reload = useCallback(async () => {
-    const found = await shell.live.destinations().catch(() => []);
+    const found = await shell.live.destinations().catch(() => null);
+    // Not read this time: the bar keeps the streams it had.
+    if (!found) { setList((was) => was || []); return []; }
     setList(found);
     onChanged?.(found);
     return found;
@@ -201,9 +203,11 @@ export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, sta
   }, [shell, reload, start]);
 
   const remove = async (id) => {
-    const next = await shell.live.removeDestination({ id }).catch(() => list);
+    const next = await shell.live.removeDestination({ id }).catch(() => null);
+    if (!next) return;
     setList(next);
     onChanged?.(next);
+    onRemoved?.(id);
   };
   // A stream that is going out now is asked about first (B152): removing it stops it.
   const askRemove = async (d) => {

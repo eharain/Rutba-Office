@@ -17,7 +17,7 @@
 // back by something else, and a click worked out from a list without the
 // first stream would stop it.
 
-import { shapesOn, onChanges } from '@rutba/stream/bar';
+import { shapeOf, shapesOn, onChanges } from '@rutba/stream/bar';
 import { LiveEncoder, LiveSound, AUDIO_KBPS } from './live.js';
 
 const SHAPES = ['wide', 'tall'];
@@ -45,9 +45,22 @@ export class LiveSession {
     this.on = [];
     this.wanted = [];
     this.streams = [];
+    // Each stream's shape as it was last known, so a list that came short later stops no encoder (B136).
+    this.shapes = new Map();
     this.tallProgram = null;
     this.queue = Promise.resolve();
     this.ended = false;
+  }
+
+  /** The streams there are, and each one's shape kept. */
+  know(streams) {
+    this.streams = streams;
+    for (const d of streams) this.shapes.set(d.id, shapeOf(d));
+  }
+
+  /** What is written down of a change (main/live.js): what asked for it, the list asked for, and the lists the window had. */
+  how(why, ids, held) {
+    return { why, asked: ids, held, listed: this.streams.map((d) => d.id), keyless: this.streams.filter((d) => !d.hasKey).map((d) => d.id) };
   }
 
   /** What each picture is, for the metadata its streams get first. */
@@ -65,7 +78,7 @@ export class LiveSession {
 
   /** Check what this computer can encode, then open: throws a sentence when it cannot. */
   async open({ ids, streams }) {
-    this.streams = streams;
+    this.know(streams);
     this.on = [...ids];
     this.wanted = [...ids];
     // Asked first, so a computer that cannot encode says so before anything connects.
@@ -112,27 +125,32 @@ export class LiveSession {
     this.programFor(shape)?.detach?.();
   }
 
-  /** The icons changed: each stream that changed joins or leaves, and the encoders follow. After any change still being made. */
-  setOn(ids, streams) {
+  /**
+   * The icons changed: each stream that changed joins or leaves, and the encoders follow. After any change
+   * still being made. `why` and `held` (the window's own list) are only written down.
+   */
+  setOn(ids, streams, { why, held } = {}) {
     this.wanted = [...ids];
-    const run = this.queue.then(() => this.applyOn(ids, streams));
+    const run = this.queue.then(() => this.applyOn(ids, streams, { why, held }));
     this.queue = run.catch(() => {});
     return run;
   }
 
-  async applyOn(ids, streams) {
+  async applyOn(ids, streams, { why, held } = {}) {
     if (this.ended) return;
     const { start, stop } = onChanges(this.on, ids);
     this.on = [...ids];
-    this.streams = streams;
-    for (const id of stop) await this.shell.live.stopOne({ id });
-    const shapes = shapesOn(streams, ids);
+    this.know(streams);
+    const how = this.how(why, ids, held);
+    for (const id of stop) await this.shell.live.stopOne({ id, how });
+    // By each stream's own shape as last known: a list without a stream that stays on must not stop its pictures.
+    const shapes = SHAPES.filter((shape) => ids.some((id) => this.shapes.get(id) === shape));
     for (const shape of SHAPES) {
       if (shapes.includes(shape)) await this.ensure(shape);
       else await this.retire(shape);
     }
     if (this.ended) return;
-    for (const id of start) await this.shell.live.startOne({ id });
+    for (const id of start) await this.shell.live.startOne({ id, how });
   }
 
   /**
@@ -142,9 +160,10 @@ export class LiveSession {
   restart(id) {
     const run = this.queue.then(async () => {
       if (this.ended || !this.on.includes(id)) return;
-      await this.shell.live.stopOne({ id });
+      const how = this.how('started again', this.on);
+      await this.shell.live.stopOne({ id, how });
       if (this.ended) return;
-      await this.shell.live.startOne({ id });
+      await this.shell.live.startOne({ id, how });
     });
     this.queue = run.catch(() => {});
     return run;

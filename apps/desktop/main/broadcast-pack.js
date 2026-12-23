@@ -4,7 +4,8 @@
 
 import { sendEvent } from '@rutba/office-shell/electron/main';
 import { createLiveService } from './live.js';
+import { createLiveNotes } from './live-notes.js';
 
 export function register({ stores }) {
-  return { live: createLiveService({ stores, send: sendEvent }) };
+  return { live: createLiveService({ stores, send: sendEvent, write: createLiveNotes({ dir: stores.dir }) }) };
 }

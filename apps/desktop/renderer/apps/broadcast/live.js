@@ -88,7 +88,7 @@ export class LiveEncoder {
   }
 
   send(piece) {
-    this.stats.bytes += piece.data.byteLength;
+    this.stats.bytes += piece.data?.byteLength || 0;
     this.shell.live.send({ ...piece, shape: this.shape }).catch(() => {});
   }
 
@@ -124,7 +124,7 @@ export class LiveEncoder {
         chunk.copyTo(data);
         this.send({ kind: 'video', timestamp: chunk.timestamp / 1000, data, key: chunk.type === 'key' });
       },
-      error: (err) => { this.error = err; },
+      error: (err) => this.failed(err),
     });
     this.config = { ...video.config, width: canvas.width, height: canvas.height };
     this.kbps = Math.round(this.config.bitrate / 1000);
@@ -170,8 +170,14 @@ export class LiveEncoder {
       this.video.configure(this.config);
       this.lastKey = -Infinity;
     } catch (err) {
-      this.error = err;
+      this.failed(err);
     }
+  }
+
+  /** The encoder's error, kept and written down by the main process (B136): a stream it feeds stays live with no pictures. */
+  failed(err) {
+    this.error = err;
+    this.send({ kind: 'fault', of: 'video', message: String(err?.message || err) });
   }
 
   /** Stop: the frames no longer taken, what is in the encoder let go. */
@@ -201,7 +207,7 @@ export class LiveSound {
   }
 
   send(piece) {
-    this.stats.bytes += piece.data.byteLength;
+    this.stats.bytes += piece.data?.byteLength || 0;
     this.shell.live.send(piece).catch(() => {});
   }
 
@@ -236,7 +242,7 @@ export class LiveSound {
             chunk.copyTo(bytes);
             this.send({ kind: 'audio', timestamp: Math.max(0, (chunk.timestamp - (offset ?? 0)) / 1000), data: bytes });
           },
-          error: (err) => { this.error = err; },
+          error: (err) => { this.error = err; this.send({ kind: 'fault', of: 'audio', message: String(err?.message || err) }); },
         });
         this.audio.configure({ codec: 'mp4a.40.2', sampleRate: data.sampleRate, numberOfChannels: Math.min(2, data.numberOfChannels), bitrate: AUDIO_KBPS * 1000, aac: { format: 'aac' } });
       }

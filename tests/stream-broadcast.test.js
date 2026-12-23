@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Broadcast } from '../packages/stream/src/broadcast.js';
 import { PLATFORMS, parseRtmpUrl } from '../packages/stream/src/endpoints.js';
-import { barModel, pressOf, groupStops, onAirNow, toggleStream, toggleGroup, reconcileOn, shapesOn, uploadMbps, onChanges } from '../packages/stream/src/bar.js';
+import { barModel, pressOf, groupStops, onAirNow, pressedSince, toggleStream, toggleGroup, reconcileOn, shapesOn, uploadMbps, onChanges } from '../packages/stream/src/bar.js';
 import { isKeyBody } from '../packages/stream/src/flv.js';
 
 class FakePublisher extends EventEmitter {
@@ -235,6 +235,25 @@ test('Wide or Tall turns its whole group off, and again brings back the ones tha
   assert.deepEqual(back.memory.wide, []);
   assert.deepEqual(toggleGroup([], streams, 'tall').on, [], 'nothing to bring back');
   assert.deepEqual(toggleGroup(first.on, streams, 'tall', first.memory).on, [], 'the other group has its own');
+});
+
+test('while a broadcast is open, a press changes the stream or the group pressed and no other, whatever the list of streams says', () => {
+  const open = { open: true };
+  const short = streams.filter((d) => d.id !== 'yt');
+  const keyless = streams.map((d) => (d.id === 'yt' ? { ...d, hasKey: false } : d));
+  for (const list of [short, keyless]) {
+    assert.deepEqual(toggleStream(['yt'], list, 'tk', open).sort(), ['tk', 'yt'], 'one turned on: the other stays');
+    assert.deepEqual(toggleStream(['yt', 'tk'], list, 'tk', open), ['yt'], 'one turned off: the other stays');
+    assert.deepEqual(toggleGroup(['yt', 'tk'], list, 'tall', {}, open).on, ['yt'], 'a group turned off');
+    assert.deepEqual(toggleGroup(['yt'], list, 'tall', { tall: ['tk'] }, open).on.sort(), ['tk', 'yt'], 'and on again');
+    assert.deepEqual(pressedSince(['yt'], ['yt'], ['yt', 'tk'], list).sort(), ['tk', 'yt'], 'pressed while the broadcast started');
+  }
+  assert.deepEqual(toggleStream(['yt', 'tk'], short, 'yt', open), ['tk'], 'the stream pressed can still be turned off');
+  assert.deepEqual(toggleStream(['yt'], streams, 'tw', open), ['yt'], 'and one with no key is not turned on');
+  assert.deepEqual(pressedSince(['yt', 'tk'], ['yt', 'tk'], ['tk'], streams), ['tk'], 'turned off while it started');
+  assert.deepEqual(pressedSince(['yt'], ['yt'], [], streams), []);
+  // Off air the choices are tidied as before.
+  assert.deepEqual(toggleStream(['yt'], short, 'tk'), ['tk']);
 });
 
 test('during a broadcast a press asks before it turns a stream or a group off; turning on, and any press off air, is at once', () => {

@@ -15,13 +15,34 @@ export function reconcileOn(on, streams) {
   return streams.filter((d) => wanted.has(d.id) && d.hasKey).map((d) => d.id);
 }
 
-/** A stream's icon clicked: on or off. A stream with no key cannot be turned on. */
-export function toggleStream(on, streams, id) {
-  const d = streams.find((x) => x.id === id);
-  if (!d?.hasKey) return reconcileOn(on, streams);
-  const next = new Set(on);
-  if (next.has(id)) next.delete(id); else next.add(id);
-  return reconcileOn([...next], streams);
+/**
+ * The list a press gives. Before a broadcast it is tidied: a stream removed or
+ * without a key drops out. While one is `open` it is not (B136): a list of
+ * streams that came short, or without a key that could not be read just then,
+ * would take a stream off that nobody pressed. A stream that is really removed
+ * leaves the broadcast by itself (main/live.js).
+ */
+const pressed = (on, streams, open) => {
+  const tidy = reconcileOn(on, streams);
+  return open ? [...tidy, ...[...new Set(on)].filter((id) => !tidy.includes(id))] : tidy;
+};
+
+/** A stream's icon clicked: on or off. A stream with no key cannot be turned on. While a broadcast is `open`, no other stream changes. */
+export function toggleStream(on, streams, id, { open = false } = {}) {
+  const now = on || [];
+  if (now.includes(id)) return pressed(now.filter((x) => x !== id), streams, open);
+  return pressed(streams.find((x) => x.id === id)?.hasKey ? [...now, id] : now, streams, open);
+}
+
+/**
+ * What a broadcast that has just opened is asked to send, when icons were
+ * pressed while it started: what it opened with, `going`, and only the changes
+ * made from `before` to `now`.
+ */
+export function pressedSince(going, before, now, streams) {
+  const { start, stop } = onChanges(before, now);
+  const list = [...going.filter((id) => !stop.includes(id)), ...start.filter((id) => !going.includes(id) && streams.find((d) => d.id === id)?.hasKey)];
+  return pressed(list, streams, true);
 }
 
 /**
@@ -43,16 +64,18 @@ export function groupStops(shape, { streams = [], on = [], open = false } = {}) 
 
 /**
  * Wide or Tall clicked: the whole group off, remembering which were on, and
- * clicked again they come back. `memory` is what the last call answered.
+ * clicked again they come back. `memory` is what the last call answered. While
+ * a broadcast is `open`, no stream outside the group changes.
  */
-export function toggleGroup(on, streams, shape, memory = {}) {
+export function toggleGroup(on, streams, shape, memory = {}, { open = false } = {}) {
   const group = streams.filter((d) => shapeOf(d) === shape && d.hasKey).map((d) => d.id);
   const inGroup = new Set(group);
   const nowOn = (on || []).filter((id) => inGroup.has(id));
   if (nowOn.length) {
-    return { on: reconcileOn((on || []).filter((id) => !inGroup.has(id)), streams), memory: { ...memory, [shape]: nowOn } };
+    return { on: pressed((on || []).filter((id) => !inGroup.has(id)), streams, open), memory: { ...memory, [shape]: nowOn } };
   }
-  return { on: reconcileOn([...(on || []), ...(memory[shape] || [])], streams), memory: { ...memory, [shape]: [] } };
+  const back = reconcileOn(memory[shape] || [], streams);
+  return { on: pressed([...(on || []), ...back], streams, open), memory: { ...memory, [shape]: [] } };
 }
 
 /**

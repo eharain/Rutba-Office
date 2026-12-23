@@ -12,7 +12,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dialog, Icon, t } from '@rutba/office-ui';
-import { barModel, groupStops, pressOf, reconcileOn, toggleGroup, toggleStream, uploadMbps } from '@rutba/stream/bar';
+import { barModel, groupStops, pressedSince, pressOf, reconcileOn, toggleGroup, toggleStream, uploadMbps } from '@rutba/stream/bar';
 import { LiveDialog, Logo, platformName } from '../apps/broadcast/live-dialog.js';
 import { LiveSession } from '../apps/broadcast/live-session.js';
 import { makeTallProgram } from './tall-program.js';
@@ -216,7 +216,8 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   }, [open]);
 
   /** Change which streams are on, and if the broadcast is open, send or stop them now. */
-  const choose = useCallback(async (ids) => {
+  const choose = useCallback(async (ids, why) => {
+    const held = onRef.current;
     onRef.current = ids;
     if (onProp === undefined) {
       setOnKept(ids);
@@ -226,7 +227,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     }
     if (session.current) {
       try {
-        await session.current.setOn(ids, streamsRef.current);
+        await session.current.setOn(ids, streamsRef.current, { why, held });
       } catch (err) {
         toast(err?.message || String(err), { tone: 'bad', ms: 7000 });
       }
@@ -234,13 +235,14 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   }, [onProp, onChangeOn, shell, toast]);
 
   // While live, a click is worked out from what the broadcast was last asked to send (B6), so a
-  // list here that fell behind or was put back cannot turn another stream off.
+  // list here that fell behind or was put back cannot turn another stream off. Nor can a list of
+  // streams that came short, or without a key: only the stream pressed changes (B136).
   const onNow = () => session.current?.wanted || onRef.current;
-  const turn = useCallback((id) => choose(toggleStream(onNow(), streamsRef.current, id)), [choose]);
+  const turn = useCallback((id) => choose(toggleStream(onNow(), streamsRef.current, id, { open: Boolean(session.current) }), 'stream pressed'), [choose]);
   const turnGroup = useCallback((shape) => {
-    const next = toggleGroup(onNow(), streamsRef.current, shape, memory.current);
+    const next = toggleGroup(onNow(), streamsRef.current, shape, memory.current, { open: Boolean(session.current) });
     memory.current = next.memory;
-    choose(next.on);
+    choose(next.on, 'group pressed');
   }, [choose]);
   const now = () => ({ streams: streamsRef.current, on: onNow(), open: phaseRef.current !== 'off' });
   const onToggle = useCallback((id) => { if (pressOf(id, now()) === 'ask') setPressed({ ids: [id], shape: null }); else turn(id); }, [turn]);
@@ -265,6 +267,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     setPhase('starting');
     const s = new LiveSession({ shell, media, program: program.current, fps, kbps, makeTall: tallFor });
     starting.current = s;
+    const before = onRef.current;
     try {
       const r = await s.open({ ids: model.onIds, streams });
       if (starting.current !== s) return;
@@ -275,8 +278,8 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
       setSince(at);
       setPhase('live', at);
       // Turned on or off while it was starting: sent now, as it was last asked.
-      const asked = reconcileOn(onRef.current, streamsRef.current);
-      if (asked.join() !== s.wanted.join()) await s.setOn(asked, streamsRef.current).catch((err) => toast(err?.message || String(err), { tone: 'bad', ms: 7000 }));
+      const asked = pressedSince(s.wanted, before, onRef.current, streamsRef.current);
+      if (asked.join() !== s.wanted.join()) await s.setOn(asked, streamsRef.current, { why: 'pressed while starting', held: onRef.current }).catch((err) => toast(err?.message || String(err), { tone: 'bad', ms: 7000 }));
     } catch (err) {
       if (starting.current === s) starting.current = null;
       await s.end().catch(() => {});
@@ -368,6 +371,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
       )}
       {dialog ? (
         <LiveDialog shell={shell} toast={toast} start={dialog.start} onChanged={setList} onClose={() => setDialog(null)}
+          onRemoved={(id) => { if (onNow().includes(id)) choose(onNow().filter((x) => x !== id), 'stream removed'); }}
           onKeyChanged={(id) => { if (session.current && on.includes(id)) session.current.restart(id).catch(() => {}); }} />
       ) : null}
       {pressedTiles.length ? (

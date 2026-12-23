@@ -596,9 +596,9 @@ export const METHODS = {
     'removeDestination',// ({ id }) -> destinations
     'setOn',            // ({ ids }) -> destinations   which streams are on
     'start',            // ({ ids?, video: { width, height, fps, kbps }, tall?, audio: { kbps, sampleRate, channels } }) -> { started: [id], skipped: [{ id, name, reason }] }   a broadcast opened, staying open with nothing going
-    'startOne',         // ({ id }) -> status   one stream joins the open broadcast
-    'stopOne',          // ({ id }) -> status   one stream leaves it
-    'send',             // ({ kind: 'video' | 'audio', shape?, timestamp, data, key, config }) -> { live }   one encoded piece, to every live stream of that shape
+    'startOne',         // ({ id, how? }) -> status   one stream joins the open broadcast; how: { why, asked, held, listed, keyless }, what asked for it, written down in the live log
+    'stopOne',          // ({ id, how? }) -> status   one stream leaves it
+    'send',             // ({ kind: 'video' | 'audio', shape?, timestamp, data, key, config }) -> { live }   one encoded piece, to every live stream of that shape; kind 'fault' with a message is an encoder's error, written down
     'status',           // () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, since, reconnects }], kbps, target, rates }
     'stop',             // () -> status
   ],

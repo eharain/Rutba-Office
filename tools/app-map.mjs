@@ -55,7 +55,7 @@ const MAIN_HOMES = [
   [/^video\.js$/, 'video'],
   // The program AI apps run (mcp/node.js) is the core's: it loads AI Tools' pack.
   [/^ai-tools\.js$|^mcp\/(?!node\.js$)/, 'ai'],
-  [/^live\.js$/, 'broadcast'],
+  [/^live(-notes)?\.js$/, 'broadcast'],
   [/^talk(-[\w-]+)?\.js$/, 'talk'],
   // The old .ppt reader (legacy-deck*.js) and mail merge's sources
   // (mailmerge-source.js) are the document service's, so the core's.
