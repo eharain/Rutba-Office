@@ -25,6 +25,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { codeOnly } from '../tools/check-recursive-removals.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const RENDERER = join(ROOT, 'apps', 'desktop', 'renderer');
@@ -59,13 +60,55 @@ test('no editor relies on React onBeforeInput — it carries no inputType', () =
   );
 });
 
+/**
+ * Does this source read `inputType`, as an editor's handler does? One that
+ * only makes an event with it (`new InputEvent('beforeinput', { inputType: … })`,
+ * as the Edit menu does to paste into an editor) does not: those calls are
+ * taken out first, and comments and the words of strings do not count.
+ */
+function readsInputType(text) {
+  if (/\[\s*['"`]inputType['"`]\s*\]/.test(text)) return true;
+  let code = codeOnly(text);
+  for (let at; (at = code.search(/\bnew\s+InputEvent\s*\(/)) >= 0;) {
+    let end = code.indexOf('(', at) + 1;
+    for (let depth = 1; depth > 0 && end < code.length; end++) depth += code[end] === '(' ? 1 : code[end] === ')' ? -1 : 0;
+    code = code.slice(0, at) + code.slice(end);
+  }
+  return /\binputType\b/.test(code);
+}
+const LISTENS = /addEventListener\(\s*['"]beforeinput['"]/;
+
+test('a source that reads inputType is told from one that only makes an event with it', () => {
+  const reads = [
+    'const handle = (e) => { if (e.inputType === "insertText") e.preventDefault(); };',
+    'const handle = ({ inputType, data }) => { act(inputType, data); };',
+    'const handle = (e) => { const { inputType: kind } = e; act(kind); };',
+    "const handle = (e) => act(e['inputType']);",
+    'const handle = (e) => act(e?.inputType);',
+    // One that does both is a reader.
+    "page.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertFromPaste', dataTransfer: data(a, (b)) }));\nconst handle = (e) => act(e.inputType);",
+    // And one that hands on what it read in an event of its own.
+    "const handle = (e) => { const kind = e.inputType; page.dispatchEvent(new InputEvent('beforeinput', { inputType: kind })); };",
+  ];
+  for (const text of reads) {
+    assert.equal(readsInputType(text), true, text);
+    assert.doesNotMatch(text, LISTENS, 'with no native listener: the test below would fail for it');
+  }
+  const makes = [
+    "const event = new InputEvent('beforeinput', { inputType: 'insertFromPaste', dataTransfer: data, bubbles: true, cancelable: true });\nel.dispatchEvent(event);",
+    "el.dispatchEvent(new InputEvent('beforeinput', {\n  inputType: pick(a, (b)),\n}));",
+    '// The event carries `inputType`.\n/* inputType */ const said = "inputType";',
+  ];
+  for (const text of makes) assert.equal(readsInputType(text), false, text);
+});
+
 test('every editor that cancels beforeinput also listens for it natively', () => {
-  const cancels = FILES.filter((f) => /inputType/.test(f.text));
-  assert.ok(cancels.length > 0, 'at least one surface reads inputType');
+  const cancels = FILES.filter((f) => readsInputType(f.text));
+  for (const editor of ['word.js', 'rich-editor.js']) assert.ok(cancels.some((f) => f.name.endsWith(editor)), `${editor} reads inputType`);
   for (const file of cancels) {
     assert.match(
       file.text,
-      /addEventListener\(\s*['"]beforeinput['"]/,
+      LISTENS,
       `${file.name} reads inputType but never attaches a native beforeinput listener`
     );
   }
