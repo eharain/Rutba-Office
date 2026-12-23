@@ -23,6 +23,20 @@ export async function verifyPersonalTemplates({ open, check, until, wait, errors
   const file = path.join(dir, 'letterhead.docx');
   const template = path.join(documents, 'Custom Office Templates', 'Letterhead.dotx');
   try {
+    // Before a template is saved there is no folder of them: Home looks first, and nothing fails in the log (B193).
+    const said = [];
+    const error = console.error;
+    console.error = (...args) => { said.push(args.map(String).join(' ')); error(...args); };
+    try {
+      const first = await open('home');
+      await until(() => first.webContents.executeJavaScript(`Boolean(document.querySelector('.home-template'))`), 'Home', 8000);
+      // Again, as Home reads the folder each time it has the focus.
+      await first.webContents.executeJavaScript(`window.dispatchEvent(new Event('focus')), 1`);
+      await wait(600);
+      first.destroy();
+    } finally { console.error = error; }
+    check('templates: Home with no folder of templates yet looks for it first and logs no failure', !fs.existsSync(path.dirname(template)) && !said.some((s) => /Custom Office Templates/.test(s)), said.join(' | ').slice(0, 300));
+
     fs.writeFileSync(file, buildDocx({ styles: true, paragraphs: [{ text: 'Rutba Letterhead', style: 'Heading1' }, { text: 'Template words, kept for every letter.' }] }));
     const win = await open('word', file);
     const js = (code) => win.webContents.executeJavaScript(code);

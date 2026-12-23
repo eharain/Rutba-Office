@@ -10,9 +10,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icon, Search, Empty, Button, Chip, Spacer, Dialog, useMenu, useToast, formatBytes, formatWhen, basename, t, tn } from '@rutba/office-ui';
 import { APPS, APP_GROUPS, NEW_DOCUMENTS, SITE } from '@rutba/office-formats/registry';
 import { appFor, kindFromExtension, KINDS } from '@rutba/office-formats/sniff';
-import { AppFrame, useAppMenu, pickOpen, openInApp, useFileDrop, templatesFolder } from '../shell.js';
+import { AppFrame, useAppMenu, pickOpen, openInApp, useFileDrop } from '../shell.js';
 import { WhatsNew } from '../whatsnew.js';
-import { TemplateGallery } from '../template-gallery.js';
+import { TemplateGallery, personalTemplates } from '../template-gallery.js';
 import { useChosenApps, AppsChooser, setWords } from '../apps-choice.js';
 import { PacksNotice, PacksDialog } from '../packs-dialog.js';
 import { VoicesDialog, LanguagesNotice, waitingSentence, retiredSentences } from '../voices-dialog.js';
@@ -111,10 +111,7 @@ export default function Home({ app, shell }) {
 
   const refresh = useCallback(() => {
     shell.app.recent().then(setRecent).catch(() => setRecent([]));
-    templatesFolder(shell)
-      .then((dir) => shell.fs.list({ path: dir, filter: ['dotx', 'xltx', 'potx'] }))
-      .then((list) => setPersonal((list || []).filter((f) => !f.dir).map((f) => ({ path: f.path, name: String(f.name).replace(/\.[^.]+$/, ''), app: { dotx: 'word', xltx: 'sheets', potx: 'slides' }[String(f.name).split('.').pop().toLowerCase()] })).filter((f) => f.app)))
-      .catch(() => setPersonal([]));
+    personalTemplates(shell).then(setPersonal);
   }, [shell]);
 
   useEffect(() => {
