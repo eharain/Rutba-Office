@@ -19,6 +19,9 @@ import { LARGE } from '../apps/desktop/main/extras/locker/folder.js';
 const CHEAP = { N: 1024, r: 8, p: 1 };
 const random = (n) => crypto.randomBytes(n);
 const tmp = (pre = 'rl-') => tempDir(pre);
+// Ends a test that hangs, and proves nothing about speed: the steps are waited for themselves. Sealing 50 MB
+// a few times takes 7 to 10 s alone, and passed two minutes with the processors full of other work (B63, B174).
+const HUNG = { timeout: 15 * 60_000 };
 
 async function make(choices = {}, hooks = null) {
   const { large, ...folderChoices } = choices;
@@ -51,13 +54,18 @@ const lockedBytes = async (locker, id, rel) => {
 // app's 50 MB it sealed a 51 MB file three times, 10 s alone and over 120 s on a
 // busy computer (B63, 1 Dec 2026), so this locker keeps files over 4 MB as
 // pieces, as the other Locker tests do, and the file is 3 MB over that: three
-// or so pieces, the first of them changed by the edit. The 50 MB itself is
-// proved by the tests below.
+// or so pieces, the first of them changed by the edit. The test after it does
+// the same once at the app's own 50 MB (B113).
 const SMALL = 4 * 1024 * 1024;
 
-test('an earlier version of a large file can be put back', { timeout: 120000 }, async () => {
-  const { locker, folder, id } = await make({ keepVersions: 3, large: SMALL });
-  const base = random(SMALL + 3 * 1024 * 1024);
+test('an earlier version of a large file can be put back', HUNG, () => putBack(SMALL, { large: SMALL }));
+
+test('an earlier version of a file over 50 MB can be put back, at the size the app itself keeps as pieces', HUNG, () => putBack(LARGE));
+
+/** A file 3 MB over `large` locked, its start changed, and the first version put back: every byte as it was. */
+async function putBack(large, choices = {}) {
+  const { locker, folder, id } = await make({ keepVersions: 3, ...choices });
+  const base = random(large + 3 * 1024 * 1024);
   const p = write(folder, 'film.mp4', base);
   await locker.lockWaiting(id);
   assert.ok(fs.statSync(`${p}.rlock.d`).isDirectory(), 'kept as pieces');
@@ -73,9 +81,9 @@ test('an earlier version of a large file can be put back', { timeout: 120000 }, 
   const out = path.join(tmp(), 'out.mp4');
   await locker.exportCopy(id, 'film.mp4', out);
   assert.ok(fs.readFileSync(out).equals(base));
-});
+}
 
-test('large files are kept as pieces, change only what changed, and a missing or damaged piece is found', { timeout: 120000 }, async () => {
+test('large files are kept as pieces, change only what changed, and a missing or damaged piece is found', HUNG, async () => {
   const { locker, folder, id } = await make({ keepVersions: 2 });
   // A file over the threshold, with a repeating start so the cut points land the same.
   const base = random(LARGE + 3 * 1024 * 1024);
@@ -126,7 +134,7 @@ test('large files are kept as pieces, change only what changed, and a missing or
   await assert.rejects(() => locker.exportCopy(id, 'film.mp4', path.join(tmp(), 'bad.mp4')), (err) => err.code === 'tampered');
 });
 
-test('rename: a large file kept in pieces takes the new name and keeps its contents', { timeout: 300000 }, async () => {
+test('rename: a large file kept in pieces takes the new name and keeps its contents', HUNG, async () => {
   const { locker, folder, id } = await make({ hidden: false });
   const body = random(LARGE + 3 * 1024 * 1024);
   fs.writeFileSync(path.join(folder, 'big.pdf'), body);
