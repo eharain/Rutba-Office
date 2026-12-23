@@ -8,6 +8,9 @@ contextBridge.exposeInMainWorld('rutbaShow', {
     index: Number.isInteger(s?.index) ? s.index : 0,
     count: Number.isInteger(s?.count) ? s.count : 0,
     title: typeof s?.title === 'string' ? s.title.slice(0, 200) : '',
+    // The picture shown of the item and how many it has: only a page that takes nextPicture and previousPicture says them.
+    picture: Number.isInteger(s?.pictures) && Number.isInteger(s?.picture) ? s.picture : 0,
+    pictures: Number.isInteger(s?.pictures) ? s.pictures : null,
   }),
 });
 

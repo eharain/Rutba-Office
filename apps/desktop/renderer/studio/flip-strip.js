@@ -10,6 +10,10 @@
 // strip then has only Previous and Next. A flip is on air at once: the page is
 // one page, shared by Next and On air, and the strip says so.
 //
+// A page that says how many pictures its item has also gets two smaller buttons
+// for the pictures of the item shown (S49). An older page says nothing of them
+// and the strip is as it was.
+//
 // Also the box Set up › Add › Web page opens.
 
 import React, { useEffect, useState } from 'react';
@@ -23,6 +27,7 @@ export function flipOffer(state) {
   const count = reported ? state.count : 0;
   const index = reported ? state.index : 0;
   const empty = reported && count === 0;
+  const pictures = reported && Number.isInteger(state.pictures) ? state.pictures : null;
   return {
     show: true,
     unavailable: false,
@@ -33,6 +38,11 @@ export function flipOffer(state) {
     title: reported ? state.title : '',
     canPrevious: !empty && (!reported || state.loop || index > 0),
     canNext: !empty && (!reported || state.loop || index < count - 1),
+    // The page takes the picture messages. They go round, so one other picture is enough for both ways.
+    takesPictures: pictures !== null,
+    picture: pictures ? Math.min(state.picture || 0, pictures - 1) : 0,
+    pictures: pictures || 0,
+    canPicture: !empty && pictures > 1,
   };
 }
 
@@ -65,6 +75,13 @@ function Strip({ item, web, primary }) {
             <>
               <small>{offer.empty ? t('studio.flip-strip.nothing-show-group') : t('studio.flip-strip.n-of-count', { n: offer.index + 1, count: offer.count })}</small>
               <b>{offer.title}</b>
+              {offer.takesPictures ? (
+                <span className="st-flip-pics">
+                  <button type="button" className="st-flip-pic st-flip-pic-prev" disabled={!offer.canPicture} title={t('studio.flip-strip.previous-picture')} aria-label={t('studio.flip-strip.previous-picture')} onClick={() => flip('previousPicture')}><Icon name="chevronLeft" size={14} /></button>
+                  <small>{offer.pictures ? t('studio.flip-strip.picture-n-count', { n: offer.picture + 1, count: offer.pictures }) : t('studio.flip-strip.no-pictures')}</small>
+                  <button type="button" className="st-flip-pic st-flip-pic-next" disabled={!offer.canPicture} title={t('studio.flip-strip.next-picture')} aria-label={t('studio.flip-strip.next-picture')} onClick={() => flip('nextPicture')}><Icon name="chevronRight" size={14} /></button>
+                </span>
+              ) : null}
             </>
           ) : null}
       </div>
@@ -139,6 +156,9 @@ export const FLIP_CSS = `
 .st-flip-now { display: flex; flex-direction: column; align-items: center; min-width: 220px; max-width: 360px; }
 .st-flip-now small { font-size: 12px; color: var(--ink-2); }
 .st-flip-now b { font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-flip-pics { display: inline-flex; align-items: center; gap: 8px; margin-top: 2px; }
+.st-flip-pic { width: 28px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); display: inline-grid; place-items: center; cursor: pointer; }
+.st-flip-pic:disabled { opacity: 0.45; cursor: default; }
 .st-flip-now b.wn { color: #8a4b05; }
 .st-flip-sound { width: 36px; height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-3); display: grid; place-items: center; cursor: pointer; }
 .st-flip-sound[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }

@@ -130,7 +130,7 @@ export class WebSources {
     return page ? page.state.status : 'off';
   }
 
-  /** What the page last reported: { reported, index, count, title, loop, status }, or null. */
+  /** What the page last reported: { reported, index, count, title, picture, pictures, loop, status }, or null. */
   stateOf(item) {
     return this.page(item)?.state || null;
   }

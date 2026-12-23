@@ -680,7 +680,7 @@ export const METHODS = {
     'remoteReply',  // ({ reply, result, error }) -> { delivered }   its answer to one of them
     'webOpen',      // ({ id, url, width, height, sound, loop }) -> state   a web page opened out of sight, https only (or, the same page, asked to send its picture again)
     'webClose',     // ({ id }) -> { closed }
-    'webFlip',      // ({ id, verb: 'next' | 'previous' | 'first' | 'last' | 'go', index? }) -> { sent, via }
+    'webFlip',      // ({ id, verb: 'next' | 'previous' | 'first' | 'last' | 'go' | 'nextPicture' | 'previousPicture', index? }) -> { sent, via }
     'webSound',     // ({ id, on }) -> { on }   the page's own sound, off until turned on
     'webPages',     // () -> [state]
     'cameraList',   // () -> [{ id, name, url, user, hasPassword, trusted?, certificate?, changed? }]   the network cameras added on this computer; never a password; `certificate` is one waiting for the person's yes

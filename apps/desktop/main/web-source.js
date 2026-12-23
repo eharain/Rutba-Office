@@ -16,7 +16,8 @@
 //
 // Flipping: a page that reports its state is sent the contract's messages. One
 // that has never reported is sent the arrow keys, and the strip then has only
-// Previous and Next.
+// Previous and Next. A page that says how many pictures its item has can be
+// asked for the next and the previous picture of it too (S49).
 
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -27,7 +28,8 @@ import { sendEvent } from '@rutba/office-shell/electron/main';
 const { BrowserWindow, session } = electron;
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-const VERBS = new Set(['next', 'previous', 'first', 'last', 'go']);
+const VERBS = new Set(['next', 'previous', 'first', 'last', 'go', 'nextPicture', 'previousPicture']);
+const PICTURE_VERBS = new Set(['nextPicture', 'previousPicture']);
 /** How long to wait before trying a page again that did not answer, in seconds. */
 const RETRY_S = [5, 10, 20, 30];
 
@@ -54,7 +56,7 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
     if (!page.win.isDestroyed()) sendEvent(page.owner, event, { id: page.id, ...payload });
   };
 
-  const stateOf = (page) => ({ status: page.status, reported: page.reported, index: page.index, count: page.count, title: page.title, loop: page.loop, width: page.width, height: page.height, sound: page.sound });
+  const stateOf = (page) => ({ status: page.status, reported: page.reported, index: page.index, count: page.count, title: page.title, picture: page.picture, pictures: page.pictures, loop: page.loop, width: page.width, height: page.height, sound: page.sound });
   const tellState = (page) => tell(page, 'web:state', stateOf(page));
 
   /** The page did not answer: say so, and try again after a while. */
@@ -126,7 +128,7 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
     wc.setAudioMuted(!sound);
     wc.setFrameRate(frameRate);
 
-    const page = { id, url, width, height, sound, loop, win, owner, closed: false, status: 'loading', reported: false, index: 0, count: 0, title: '', tries: 0, retry: null, painted: false, partition };
+    const page = { id, url, width, height, sound, loop, win, owner, closed: false, status: 'loading', reported: false, index: 0, count: 0, title: '', picture: 0, pictures: null, tries: 0, retry: null, painted: false, partition };
     pages.set(id, page);
 
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -141,6 +143,8 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
       page.index = Number.isInteger(s?.index) ? s.index : 0;
       page.count = Number.isInteger(s?.count) ? s.count : 0;
       page.title = String(s?.title ?? '').slice(0, 200);
+      page.pictures = Number.isInteger(s?.pictures) && s.pictures >= 0 ? s.pictures : null;
+      page.picture = page.pictures && Number.isInteger(s?.picture) ? Math.max(0, s.picture) : 0;
       tellState(page);
     });
 
@@ -194,6 +198,8 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
     const page = pages.get(id);
     if (!page || page.closed || page.win.isDestroyed()) return { sent: false };
     if (!VERBS.has(verb)) throw new Error('Not a way to flip a page.');
+    // An older show page has no pictures to step, and is not asked.
+    if (PICTURE_VERBS.has(verb) && !(page.reported && page.pictures !== null)) return { sent: false };
     const wc = page.win.webContents;
     if (page.reported) {
       wc.send('rutba-show:command', verb === 'go' ? { rutbaShow: 'go', index: Number(index) } : { rutbaShow: verb });
@@ -227,7 +233,7 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
     webOpen: open,
     /** ({ id }) -> { closed } */
     webClose: close,
-    /** ({ id, verb: 'next' | 'previous' | 'first' | 'last' | 'go', index? }) -> { sent, via } */
+    /** ({ id, verb: 'next' | 'previous' | 'first' | 'last' | 'go' | 'nextPicture' | 'previousPicture', index? }) -> { sent, via } */
     webFlip: flip,
     /** ({ id, on }) -> { on } */
     webSound: sound,

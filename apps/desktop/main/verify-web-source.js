@@ -22,15 +22,20 @@ const css = (c) => `rgb(${c.join(',')})`;
 const deckPage = `<!doctype html><html><body style="margin:0;height:100vh;font:64px sans-serif;color:#fff">
 <div id="t"></div><script>
 const items = ['Blue lawn kurta', 'Red scarf', 'Green shawl'];
+// The pictures of each item, for the page that takes the picture messages; the older page says nothing of them.
+const pictures = location.search.includes('pictures') ? [3, 1, 2] : null;
+let p = 0;
 const colours = ${JSON.stringify(COLOURS.map(css))};
 let i = 0;
 const send = () => {
   document.getElementById('t').textContent = items[i];
-  document.body.style.background = colours[i];
-  window.rutbaShow?.state({ rutbaShow: 'state', index: i, count: items.length, title: items[i] });
+  document.body.style.background = colours[(i + p) % 3];
+  window.rutbaShow?.state({ rutbaShow: 'state', index: i, count: items.length, title: items[i], ...(pictures ? { picture: p, pictures: pictures[i] } : {}) });
 };
 window.addEventListener('message', (e) => {
   const c = e.data?.rutbaShow;
+  if (pictures && /Picture$/.test(c)) { p = (p + (c === 'nextPicture' ? 1 : pictures[i] - 1)) % pictures[i]; send(); return; }
+  if (c !== 'report') p = 0;
   if (c === 'next') i = Math.min(items.length - 1, i + 1);
   else if (c === 'previous') i = Math.max(0, i - 1);
   else if (c === 'first') i = 0;
@@ -187,9 +192,31 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
       await until(async () => (await pages()).length === 0, 'the page closed', 8000).catch(() => {});
     };
 
-    // A page that reports nothing: arrow keys, and only Previous and Next.
+    // The older page says nothing of pictures: no buttons for them, and it is not asked.
+    const pics = () => js(`(() => { const s = document.querySelector('.st-flip-pics'); return s && { text: s.textContent, prev: s.querySelector('.st-flip-pic-prev').disabled, next: s.querySelector('.st-flip-pic-next').disabled }; })()`);
+    const older = { pics: await pics(), sent: await js(`window.rutbaOffice.capture.webFlip({ id: ${JSON.stringify((await pages())[0]?.id)}, verb: 'nextPicture' }).then((r) => r.sent)`) };
     await clearStack();
     const closedOnReload = (await pages()).length === 0;
+
+    // A page that says how many pictures its item has: they are stepped without leaving the item.
+    await addPage(`${base}/show/products/deck?pictures`);
+    await ok(until(async () => /Picture 1 of 3/.test((await pics())?.text) && (await shownColour()) === 0, 'the first picture', 15000));
+    const onePicture = await pics();
+    await click('.st-flip-pic-next');
+    const stepped = await ok(until(async () => /Picture 2 of 3/.test((await pics()).text) && (await shownColour()) === 1, 'the second picture on the program', 8000));
+    const sameItem = /1 of 3Blue lawn kurta/.test((await strip()).text);
+    await capture('web-strip-pictures.png');
+    await click('.st-flip-pic-prev');
+    await until(async () => /Picture 1 of 3/.test((await pics()).text), 'the first picture again', 8000).catch(() => {});
+    await click('.st-flip-pic-prev');
+    const round = await ok(until(async () => /Picture 3 of 3/.test((await pics()).text) && (await shownColour()) === 2, 'the last picture on the program', 8000));
+    await click('.st-flip-next');
+    const alone = await ok(until(async () => { const x = await pics(); return /Picture 1 of 1/.test(x.text) && x.prev && x.next; }, 'the next item, with one picture', 8000));
+    check('web source: a page that says how many pictures its item has is stepped through them from the strip, on the program and without leaving the item; an older page has no such buttons and is not asked',
+      older.pics === null && older.sent === false && onePicture?.next === false && stepped && sameItem && round && alone, JSON.stringify({ older, onePicture, stepped, sameItem, round, alone, last: await pics() }));
+
+    // A page that reports nothing: arrow keys, and only Previous and Next.
+    await clearStack();
     await addPage(`${base}/plain`);
     await until(async () => (await shownColour()) === 0, 'the plain page', 15000).catch(() => {});
     await wait(500);
