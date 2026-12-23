@@ -158,7 +158,7 @@ test('a MySQL table linked live: read in, changed in the engine, read again (OFF
   const u = new URL(MYSQL_URL);
   const settings = { host: u.hostname, port: Number(u.port) || 3306, database: u.pathname.slice(1), user: decodeURIComponent(u.username), ssl: false };
   const password = decodeURIComponent(u.password);
-  const my = await mysql.createConnection({ ...settings, password });
+  const my = await mysql.createConnection({ ...settings, password, allowPublicKeyRetrieval: true });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-mysql-'));
   const file = path.join(dir, 'shop.rbase');
   const kept = new Map();
@@ -190,5 +190,31 @@ test('a MySQL table linked live: read in, changed in the engine, read again (OFF
     await my.query('DROP TABLE IF EXISTS datafiles_link_test').catch(() => {});
     await my.end();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('MySQL signing in with its own key: on this computer as before, elsewhere only encrypted (OFFICE_MYSQL_TEST_URL)', { skip: MYSQL_URL ? false : 'no OFFICE_MYSQL_TEST_URL' }, async () => {
+  const { createRequire } = await import('node:module');
+  const mysql = createRequire(import.meta.url)('mysql2/promise');
+  const { connect } = await import('../apps/desktop/main/engines/mysql.js');
+  const u = new URL(MYSQL_URL);
+  const settings = { host: u.hostname, port: Number(u.port) || 3306, database: u.pathname.slice(1), user: decodeURIComponent(u.username) };
+  const password = decodeURIComponent(u.password);
+  const my = await mysql.createConnection({ ...settings, password, allowPublicKeyRetrieval: true });
+  // The server remembers who has signed in and does not ask for the key again until it is told to forget.
+  const afresh = () => my.query('FLUSH PRIVILEGES');
+  try {
+    await afresh();
+    await (await connect(settings, password)).close();
+    // The same server by an address that is not taken for this computer.
+    const elsewhere = { ...settings, host: '::ffff:127.0.0.1' };
+    await afresh();
+    await assert.rejects(connect(elsewhere, password), /An encrypted connection \(SSL\)/);
+    await afresh();
+    await (await connect({ ...elsewhere, ssl: true, sslAnyCertificate: true }, password)).close();
+    await afresh();
+    await assert.rejects(connect(settings, 'not-it'), /did not take that account/);
+  } finally {
+    await my.end();
   }
 });
