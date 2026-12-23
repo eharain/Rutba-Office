@@ -292,6 +292,7 @@ test('a meeting link is made only on the press, tells nobody and starts no call'
   const linking = call('talk_meeting_link', { name: 'Review' });
   const q = await question();
   assert.deepEqual([q.kind, q.fields.name, q.draft], ['talk-link', 'Review', false]);
+  assert.equal(q.fields.told, 'ai-app', 'a word the window puts into the person\'s language');
   assert.equal(made(), 0);
   await confirm.answer(q.id, 'act');
   const got = await linking;

@@ -77,6 +77,7 @@ export default {
   "ai-tools.mail-accounts-archives": "Mail accounts and archives",
   "ai-tools.make-the-link": "Make the link",
   "ai-tools.no-ai-app": "No AI app can use them.",
+  "ai-tools.nobody-link-given": "Nobody. The link is given to the AI app that asked.",
   "ai-tools.nothing-done-until": "Nothing is done until you press {action}. Cancel does nothing.",
   "ai-tools.nothing-listens-network": "Nothing listens on the network.",
   "ai-tools.nothing-sent-until": "Nothing is sent until you press {action}. Keep as draft keeps it on this computer instead; Cancel does nothing.",

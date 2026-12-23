@@ -386,7 +386,6 @@ export function createConversations({ me, contacts = null, readHistory, writeHis
         return { again: true };
       },
 
-      /** A message of mine that was not sent, taken out of the conversation on this computer. { forgotten } | { error: 'nothing' }. */
       /**
        * Words waiting to go into a conversation's message box (an AI app's
        * draft, mcp/talk-tools.js). Nothing is sent: the window puts them in the
@@ -410,6 +409,7 @@ export function createConversations({ me, contacts = null, readHistory, writeHis
         return { cleared: true };
       },
 
+      /** A message of mine that was not sent, taken out of the conversation on this computer. { forgotten } | { error: 'nothing' }. */
       messageForget: ({ conversation, id } = {}) => {
         const key = String(conversation || '');
         const list = readHistory(key);

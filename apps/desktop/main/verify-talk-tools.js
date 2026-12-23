@@ -214,12 +214,14 @@ export async function verifyTalkTools(h, { dir }) {
     const linking = tool('talk_meeting_link', { name: 'Figures review' });
     await shownDialog();
     const askedFor = meetings.length;
+    // Who is told is a phrase of the window's own, in the person's language, not a word from the tools.
+    const told = await js(`document.querySelector('.ai-confirm .ai-confirm-told')?.textContent || ''`);
     await press('act');
     const linked = await linking;
     check('talk tools: a meeting link is made only on the press, with nobody invited and no call started',
-      askedFor === 0 && !linked.refused && meetings.length === 1 && meetings[0].name === 'Figures review' && meetings[0].invite.length === 0 && linked.text.includes(`${base}/m/${meetings[0].id}`)
+      askedFor === 0 && told.length > 6 && told !== 'ai-app' && !linked.refused && meetings.length === 1 && meetings[0].name === 'Figures review' && meetings[0].invite.length === 0 && linked.text.includes(`${base}/m/${meetings[0].id}`)
         && !heard.some((m) => m.type === 'meet.join' || m.type === 'call.offer' || m.type === 'meet.invite') && !(await has('.tk-callview')),
-      JSON.stringify({ askedFor, linked: linked.text, meetings, heard: heard.map((m) => m.type) }).slice(0, 900));
+      JSON.stringify({ askedFor, told, linked: linked.text, meetings, heard: heard.map((m) => m.type) }).slice(0, 900));
 
     const log = JSON.stringify(await js(`window.rutbaOffice.ai.state().then((s) => s.log.slice(0, 60))`));
     check('talk tools: the log names the tools and holds no words of any message, and no invitation link',

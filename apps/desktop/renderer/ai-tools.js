@@ -172,11 +172,14 @@ const FIELD_NAMES = () => ({
   database: t('common.database'), table: t('common.table'), record: t('common.record'), values: t('common.values'),
 });
 const ANSWERS = () => ({ accept: t('common.accept'), tentative: t('common.tentative'), decline: t('common.decline') });
+/** Who an action tells, by the word the tools send for it (mcp/talk-tools.js). */
+const TOLD = () => ({ 'ai-app': t('ai-tools.nobody-link-given') });
 
 /** A line's value as the person reads it: a time in their own clock. */
 const fieldValue = (key, value) => {
   if ((key === 'start' || key === 'end') && value) return formatWhen(value);
   if (key === 'answer') return ANSWERS()[value] || value;
+  if (key === 'told') return TOLD()[value] || String(value);
   return String(value);
 };
 

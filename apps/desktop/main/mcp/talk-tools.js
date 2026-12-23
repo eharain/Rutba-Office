@@ -252,7 +252,7 @@ export function createTalkTools({ talk, need, confirm, answered, trimTo, most })
       // Looked at as given (made one line, some of it would be gone) and as cut short.
       refuseUnseen(String(name));
       const r = await confirm.ask(
-        { kind: 'talk-link', thing: thing.name, fields: { name: meeting, told: 'Nobody. The link is given to the AI app that asked.' }, given: [meeting] },
+        { kind: 'talk-link', thing: thing.name, fields: { name: meeting, told: 'ai-app' }, given: [meeting] },
         {
           act: async () => {
             const made = await talk.meetCreate({ name: meeting, invite: [], now: false });
