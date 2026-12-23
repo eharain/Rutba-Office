@@ -124,18 +124,19 @@ test("the page selection's start as an offset into the text layer, line breaks c
 });
 
 // A Windows voice as the reader sees it: what it was handed, and the events a test sends.
-function windowsReader({ store = {}, voices = [{ name: 'George', lang: 'en-GB' }, { name: 'Hazel', lang: 'en-GB' }] } = {}) {
+function windowsReader({ store = {}, platform = 'win32', voices = [{ name: 'George', lang: 'en-GB' }, { name: 'Hazel', lang: 'en-GB' }] } = {}) {
   globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
   const heard = [];
   const calls = { cancel: 0 };
   const synth = { getVoices: () => voices, speak: (u) => heard.push(u), cancel() { calls.cancel += 1; }, pause() {}, resume() {} };
-  const shell = { platform: 'win32', store: { get: async ({ key, fallback }) => store[key] ?? fallback, set: async () => {} } };
+  const shell = { win: { state: async () => ({ platform }) }, store: { get: async ({ key, fallback }) => store[key] ?? fallback, set: async () => {} } };
   const told = [];
   let ended = 0;
-  const reader = createReader({ shell, synth });
+  const states = [];
+  const reader = createReader({ shell, synth, onState: (s) => states.push(s) });
   const read = (pieces, o = {}) => reader.read(pieces, { onSentence: (it) => told.push(it.text), onEnd: () => { ended += 1; }, ...o });
   const say = (u, words) => u.onboundary({ name: 'word', charIndex: u.text.indexOf(words) });
-  return { reader, read, heard, told, say, calls, ended: () => ended };
+  return { reader, read, heard, told, say, calls, states, ended: () => ended };
 }
 
 test('a Windows voice is handed the sentences joined by commas, and the words it comes to tell which is read (B181)', async () => {
@@ -157,6 +158,28 @@ test('a Windows voice is handed the sentences joined by commas, and the words it
   heard[0].onend();
   assert.equal(ended(), 1);
   assert.equal(reader.state().playing, false);
+});
+
+test('which system it is comes from the window\'s state, as the shell tells it; elsewhere the sentences go one by one', async () => {
+  const ipc = fs.readFileSync(new URL('../packages/office-shell/src/electron/ipc.js', import.meta.url), 'utf8');
+  assert.match(ipc, /state: \(_p, win\)[\s\S]{0,300}platform: process\.platform/, 'the state the shell answers with');
+  const { read, heard } = windowsReader({ platform: 'darwin' });
+  await read([{ text: 'One here. Two here.', source: {} }]);
+  assert.equal(heard[0].text, 'One here.');
+});
+
+test('the count of sentences grows as text arrives, also while the reading is paused', async () => {
+  const { reader, read, heard, states } = windowsReader();
+  let go;
+  const wait = new Promise((r) => { go = r; });
+  const rest = (async function* later() { await wait; yield [{ text: 'Two here.', source: {} }]; yield [{ text: 'Three here.', source: {} }]; })();
+  await read([{ text: 'One here.', source: {} }], { rest });
+  heard[0].onstart();
+  reader.pause();
+  go();
+  await new Promise((r) => { setTimeout(r, 10); });
+  assert.equal(states.at(-1).count, 3);
+  assert.equal(states.at(-1).paused, true);
 });
 
 test('a step, a new speed or Stop while a Windows voice reads joined sentences starts from the right one', async () => {

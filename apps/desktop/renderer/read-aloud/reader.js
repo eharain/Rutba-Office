@@ -201,6 +201,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
 
   // Windows voices (B181): those that do not say which word they have come to, and the sentences being spoken as one.
   const wordless = new Set();
+  let onWindows = false; // told by the window's state, as the app's own frame has it
   let spoken = null; // { mine, end, queue }
 
   // The default voice (Voices and languages), and the added voices it is looked for among: read when the
@@ -218,6 +219,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
 
   const ready = Promise.all([
     readDefault(),
+    Promise.resolve(shell.win?.state?.()).then((s) => { onWindows = s?.platform === 'win32'; }).catch(() => {}),
     shell.store?.get({ key: VOICES_KEY, fallback: {} }).then((v) => { voices = v && typeof v === 'object' ? v : {}; }).catch(() => {}),
     shell.store?.get({ key: SPEED_KEY, fallback: 1 }).then((v) => { if (SPEEDS.includes(Number(v))) speed = Number(v); }).catch(() => {}),
     shell.store?.get({ key: WORK_KEY, fallback: {} }).then((v) => {
@@ -485,6 +487,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
     const base = items.length;
     items = [...items, ...fresh];
     for (const part of partsOf(fresh, { base })) { if (part.k === 0) firstPart[part.item] = parts.length; parts.push(part); }
+    tell(); // how many sentences there are now, for the bar, also while the reading is paused
     goOn();
   }
 
@@ -668,7 +671,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
       tell();
       return;
     }
-    if (shell.platform === 'win32' && !wordless.has(systemNameAt(i))) { speakRun(i, mine); return; }
+    if (onWindows && !wordless.has(systemNameAt(i))) { speakRun(i, mine); return; }
     const queued = new Set([i]);
     synth.speak(utter(i, mine, queued));
     queueAfter(i, mine, queued);
