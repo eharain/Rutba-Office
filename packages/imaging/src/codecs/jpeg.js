@@ -118,6 +118,16 @@ export function jpegProfileParts(bytes) {
   return parts.length ? parts : null;
 }
 
+/**
+ * The colours a carried profile is for, as the profile names them ("RGB ",
+ * "CMYK", "GRAY"), or null where the parts do not say. The name stands at
+ * bytes 16 to 19 of the profile, which begins in the part numbered 1.
+ */
+export function jpegProfileSpace(parts) {
+  const first = (parts || []).find((x) => x.length >= 38 && x[16] === 1);
+  return first ? String.fromCharCode(...first.subarray(34, 38)) : null;
+}
+
 /** A JPEG with those APP2 parts put in after its first parts (JFIF, EXIF). */
 export function jpegWithProfileParts(bytes, parts) {
   const b = asBytes(bytes);

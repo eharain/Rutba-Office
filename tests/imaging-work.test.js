@@ -10,7 +10,7 @@ import path from 'node:path';
 
 import { describe, describeMany, make, thumb, resample, targetSize, formatForName, WORK_LIMITS } from '../packages/imaging/src/work/jobs.js';
 import { createPictureHost, defaultThreads } from '@rutba/imaging/work';
-import { encodeJpeg, decodeJpeg } from '../packages/imaging/src/codecs/jpeg.js';
+import { encodeJpeg, decodeJpeg, jpegInfo, jpegProfileParts, jpegProfileSpace, jpegWithProfileParts } from '../packages/imaging/src/codecs/jpeg.js';
 import { encodePng, decodePng } from '@rutba/imaging/png';
 import { decodePicture } from '@rutba/imaging/decode';
 import { readMetadata, jpegWithExif, exifBlockOf } from '@rutba/imaging/exif';
@@ -127,6 +127,63 @@ test('a copy of a photo taken on its side stands upright, and carries no details
     }
   }
   assert.ok(before.equals(fs.readFileSync(from)), 'the original is as it was');
+});
+
+/** A colour profile's two parts as a JPEG carries them: a header naming the colours it is for, then the rest. */
+function profileParts(space) {
+  const profile = new Uint8Array(160);
+  profile.set(Buffer.from('mntr'), 12);
+  profile.set(Buffer.from(space), 16);
+  profile.set(Buffer.from('XYZ acsp'), 20 + 12);
+  for (let i = 128; i < 160; i++) profile[i] = i;
+  const part = (n, data) => Uint8Array.from([0xff, 0xe2, 0, 16 + data.length, ...Buffer.from('ICC_PROFILE\0'), n, 2, ...data]);
+  // The second part first, as a file may hold them.
+  return [part(2, profile.subarray(100)), part(1, profile.subarray(0, 100))];
+}
+
+test('a colour profile goes with a copy only when it is for the colours the copy is written in', async () => {
+  // Red, green and blue: the profile is true of the copy, and goes with it whole.
+  const rgbParts = profileParts('RGB ');
+  assert.equal(jpegProfileSpace(rgbParts), 'RGB ');
+  const rgb = put('profile-rgb.jpg', jpegWithProfileParts(encodeJpeg(quarters(64, 48), 64, 48, { quality: 92 }), rgbParts));
+  const rgbCopy = fresh('.jpg');
+  await make({ from: rgb, to: rgbCopy, size: { width: 32, height: 24 } });
+  const carried = jpegProfileParts(fs.readFileSync(rgbCopy));
+  assert.deepEqual(carried.map((x) => [...x]), rgbParts.map((x) => [...x]));
+
+  // Four inks: the copy is written in three colours, so the profile for four is left behind.
+  const inks = shape(64, 48, [[1, 1], [1, 1], [1, 1], [1, 1]]);
+  for (const adobe of [0, 2]) {
+    const cmykParts = profileParts('CMYK');
+    assert.equal(jpegProfileSpace(cmykParts), 'CMYK');
+    const source = jpegWithProfileParts(writeJpeg(inks, coefficients(inks, 4), { adobe }), cmykParts);
+    assert.equal(jpegInfo(source).channels, 4);
+    assert.ok(jpegProfileParts(source), 'the photo itself carries its profile');
+    const cmyk = put(`profile-cmyk-${adobe}.jpg`, source);
+    const cmykCopy = fresh('.jpg');
+    await make({ from: cmyk, to: cmykCopy });
+    const copy = fs.readFileSync(cmykCopy);
+    assert.equal(jpegInfo(copy).channels, 3, 'the copy is in three colours');
+    assert.equal(jpegProfileParts(copy), null, 'and carries no profile for four inks');
+    assert.equal(has(copy, 'ICC_PROFILE'), false);
+  }
+
+  // Grey: the same, since the copy holds three colours and not one.
+  const one = shape(64, 48, [[1, 1]]);
+  const greyParts = profileParts('GRAY');
+  assert.equal(jpegProfileSpace(greyParts), 'GRAY');
+  const grey = put('profile-grey.jpg', jpegWithProfileParts(writeJpeg(one, coefficients(one, 6)), greyParts));
+  assert.equal(jpegInfo(fs.readFileSync(grey)).channels, 1);
+  const greyCopy = fresh('.jpg');
+  await make({ from: grey, to: greyCopy });
+  assert.equal(jpegInfo(fs.readFileSync(greyCopy)).channels, 3);
+  assert.equal(jpegProfileParts(fs.readFileSync(greyCopy)), null);
+
+  // Parts that do not say what they are for (too short to hold a header) are not carried either.
+  const short = put('profile-short.jpg', jpegWithProfileParts(encodeJpeg(quarters(16, 16), 16, 16), [Uint8Array.from([0xff, 0xe2, 0, 20, ...Buffer.from('ICC_PROFILE\0'), 1, 1, 9, 8, 7, 6])]));
+  const shortCopy = fresh('.jpg');
+  await make({ from: short, to: shortCopy });
+  assert.equal(jpegProfileParts(fs.readFileSync(shortCopy)), null);
 });
 
 test('a format that holds no details says none were kept', () => {

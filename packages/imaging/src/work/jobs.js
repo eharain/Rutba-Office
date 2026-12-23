@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { bad, PictureError } from '../codecs/bytes.js';
-import { jpegInfo, decodeJpeg, encodeJpeg, jpegProfileParts, jpegWithProfileParts } from '../codecs/jpeg.js';
+import { jpegInfo, decodeJpeg, encodeJpeg, jpegProfileParts, jpegProfileSpace, jpegWithProfileParts } from '../codecs/jpeg.js';
 import { pictureFormat, pictureInfo, decodePicture, orient } from '../decode.js';
 import { encodePicture } from '../encode.js';
 import { probeImage } from '../probe.js';
@@ -395,8 +395,10 @@ export function make({ from, to, crop = null, turn = 0, size = null, format = nu
   }
   if (out === 'jpeg' && pic.format === 'jpeg') {
     // The colour profile is part of how the picture looks, not of who took it: it goes with the copy.
+    // The copy is written in red, green and blue whatever the photo was, so only a profile for those
+    // colours is true of it. One for four inks or for grey would be read against the wrong numbers.
     const parts = jpegProfileParts(pic.bytes);
-    if (parts) bytes = jpegWithProfileParts(bytes, parts);
+    if (parts && jpegProfileSpace(parts) === 'RGB ') bytes = jpegWithProfileParts(bytes, parts);
   }
   const back = readMetadata(bytes).exif || {};
   const kept = { camera: hasCamera(back) || !!exifBlockOf(bytes), place: hasPlace(back) };
