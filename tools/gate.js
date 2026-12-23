@@ -106,6 +106,11 @@
 // looked at again every ten seconds, so a run that starts short of memory
 // takes more lanes as memory comes free, and says why it has fewer.
 //
+// Before any of it, the computer (tools/gate-start.js): the gate does not
+// start on the battery, nor with less free memory than its lanes need (1.5 GB
+// each and 1 GB to spare; it says how much), and from its start to its end it
+// holds the computer awake by a call of its own, changing no Windows setting.
+//
 // Nothing here is optional before a release. With --record the gate puts its
 // own counts on the record: a Gate section in docs/releases/v<version>.md
 // saying where and when it ran and what each pass counted, and the README's
@@ -124,6 +129,7 @@ import { readSeconds, writeSeconds, noteSeconds, planChunks, mergePieces, source
 import { timeLost, timeLostLines } from './gate-time-lost.js';
 import { GATE_PACKS_ENV, GATE_LANGUAGE_PACKS, GATE_SPEECH_PACKS, packsRefusal, speechRefusal, speechReleaseKeys, partsNeedingSpeech } from '../apps/desktop/main/gate-packs.js';
 import { carryOver, carriedNote, packsKey } from './gate-carry.js';
+import { keepAwake, memoryNeeded, startRefusal } from './gate-start.js';
 import { FUZZERS, vmConfig, vmCommand, engineFiles, engineGlobs, readHosts, splitEngine, osReach, vmFault, snapshotOf, worktreeHash, readRun, testArgs, engineFindings, mergeFindings, engineParts, isEngineId, hostsSentence } from './gate-hosts.js';
 
 export { FUZZERS };
@@ -1282,6 +1288,21 @@ async function main() {
   } catch { /* none, or it has ended */ }
   fs.writeFileSync(running, String(process.pid));
   process.on('exit', () => { try { fs.rmSync(running, { force: true }); } catch { /* gone */ } });
+  // The computer as it is now: on the mains and with memory for the lanes, or the gate does not start and says
+  // what it needs (B126, B16); then held awake until the gate ends, by a call of the gate's own (tools/gate-start.js).
+  const jobs = Math.max(1, Number(jobsArg) || laneCap());
+  // As many lanes as this run can fill: all of them with every app's window checks, one for a pass on its own.
+  const tasksAtMost = want('verify:apps') && !askedIds.length ? jobs : (want('verify:apps') ? wanted.length : 0) + (want('test') ? 1 : 0) + (want('verify:edit') ? 1 : 0);
+  const atOnce = serial ? 1 : Math.max(1, Math.min(jobs, tasksAtMost));
+  const needGb = memoryNeeded({ lanes: atOnce, heavy: ['test', 'test:perf', 'verify:edit', 'verify:apps', 'smoke', 'verify:packs', 'office:reopen', 'corpus'].some(want) });
+  const freeGb = os.freemem() / 2 ** 30;
+  const refused = startRefusal({ battery: onBattery(), freeGb, needGb, lanes: atOnce });
+  if (refused) { console.log(refused); process.exit(1); }
+  if (needGb) say(`${freeGb.toFixed(1)} GB of memory free; ${needGb.toFixed(1)} GB needed for ${atOnce} ${atOnce === 1 ? 'lane' : 'lanes'}.`);
+  const awake = await keepAwake({ say });
+  if (!awake.held) { console.log(`The gate will not start: this computer could not be kept awake for its length (${awake.why}). Start it again.`); process.exit(1); }
+  process.on('exit', () => awake.stop());
+  if (process.platform === 'win32') say('This computer is held awake until the gate ends; no Windows setting is changed.');
   let state = (resume && readState(head, tree)) || null;
   if (resume && !state) {
     // A run on an earlier commit: each part keeps its pass only while no file it runs has changed since.
@@ -1313,7 +1334,6 @@ async function main() {
   const timing = readJson(TIMING) || {};
   // Each part's seconds, measured in earlier runs: the chunks are cut by them (tools/gate-plan.js).
   const measured = readSeconds(SECONDS);
-  const jobs = Math.max(1, Number(jobsArg) || laneCap());
   if (want('verify:apps') && wanted.length && screenLocked()) {
     say('The screen is locked: everything that does not need it runs now, and the machine lane (the computer\'s own clipboard, real input, the screen\'s capture) waits for it to be unlocked.');
   }
