@@ -60,8 +60,11 @@ const portable = () => Boolean(process.env.PORTABLE_EXECUTABLE_DIR || process.en
  * @param {Function} o.broadcast tell every window what the state is
  * @param {Function} [o.taskbar]  show a download's progress on the windows
  *                                (a fraction, or -1 for none)
+ * @param {{ busy: () => boolean, onChange: Function }} [o.occupied]  whether a
+ *                                window is on air or recording, and when that
+ *                                changes (awake.js): no notice shows meanwhile
  */
-export function createUpdateService({ stores, broadcast, taskbar = null, templates = null, openWindows, addons = null }) {
+export function createUpdateService({ stores, broadcast, taskbar = null, templates = null, openWindows, addons = null, occupied = null }) {
   /** @type {'idle'|'checking'|'available'|'waiting'|'downloading'|'ready'|'current'|'error'|'off'|'unpackaged'} */
   let state = 'idle';
   // What the add-ons said of the version found (C11): who it waits for, which add-ons it no longer has.
@@ -127,6 +130,8 @@ export function createUpdateService({ stores, broadcast, taskbar = null, templat
       // said "not now" to this very version less than a day ago.
       snoozed: isSnoozed(stores.settings.get('updates.snoozed', null), info?.version),
       snoozedVersion: snoozedVersion(),
+      // A window is on air or recording: the windows show no notice until it is over.
+      waits: Boolean(occupied?.busy()),
       notes: info?.releaseNotes ? String(info.releaseNotes).slice(0, 4000) : null,
       releasedAt: info?.releaseDate || null,
       percent: progress?.percent ?? null,
@@ -150,6 +155,7 @@ export function createUpdateService({ stores, broadcast, taskbar = null, templat
     broadcast?.('update:state', payload);
     return payload;
   };
+  occupied?.onChange(() => publish());
 
   /** electron-updater is loaded only when it is actually going to be used. */
   async function load() {

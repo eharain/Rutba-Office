@@ -593,6 +593,8 @@ export function AppFrame({ app, shell, title: given, subtitle, dirty, ribbon, st
 export function UpdatePrompt({ shell, update, away, insist, onAway }) {
   const [notes, setNotes] = useState(false);
   if (!update) return null;
+  // Not over a broadcast or a recording: it shows when that is over (S51). Asked for from the status bar's chip, it comes at once.
+  if (update.waits && !(insist && insist === update.available)) return null;
   const seen = () => shell.update.seen?.().catch(() => {});
   if (!['available', 'downloading', 'ready'].includes(update.state)) {
     const arrived = update.arrived && !update.arrived.seen ? update.arrived : null;
