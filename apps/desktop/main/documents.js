@@ -73,6 +73,7 @@ import { readDocxDocument } from '@rutba/office-formats/docx-read';
 import { writeOdtDocument } from '@rutba/office-formats/odt-write';
 import { writeHtmlDocument, writePlainDocument, writeRtfDocument } from '@rutba/office-formats/doc-export';
 import { readHtmlDocument } from '@rutba/office-formats/html-read';
+import { pasteHtml } from '@rutba/office-formats/html-paste';
 import { readRtfDocument } from '@rutba/office-formats/rtf-read';
 import { writeOds, validationToOdf, namedRangeToOdf, writeOdp } from '@rutba/office-formats/odf-write';
 import { readDelimited, writeDelimited, readMarkdown, readPlain, writeMarkdown, decodeText } from '@rutba/office-formats/text';
@@ -3135,6 +3136,8 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     insertShape: (v, a) => v.insertShape(a),
     replaceAll: (v, a) => v.replaceAll(a.find, a.replace, { matchCase: a.matchCase, matchDiacritics: Boolean(a.matchDiacritics) }),
     pasteText: (v, a) => v.pasteText(a.text),
+    // What another program copied, with its formatting: { html, text }.
+    pasteHtml: (v, a) => pasteHtml(v, a),
     // Insert → Equation: the editor sends the linear form (or, from the
     // gallery and a paste, the OMML itself); it is built up here into the
     // OMML Word writes. A mistake in the linear form is a sentence, not a
@@ -3513,7 +3516,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
    */
   const PROTECTION_OPS = new Set(['setProtection', 'stopProtection', 'setPermission']);
   /** Operations that change the words at the selection. */
-  const TEXT_OPS = new Set(['insertText', 'deleteBackward', 'deleteForward', 'deleteSelection', 'splitParagraph', 'pasteText', 'pasteRuns', 'insertBuildingBlock', 'tabCell', 'insertEquation', 'replaceEquation', 'insertImage', 'removeImage', 'setImageLayout', 'setImageSize', 'insertPageBreak', 'insertMergeField', 'insertNote', 'setNoteText', 'insertTable', 'insertChart', 'insertShape', 'insertCaption', 'insertCrossReference', 'tableOp', 'setTableColumnWidths', 'setTableRowHeight', 'textToTable', 'updateTableFormulas', 'drawTable']);
+  const TEXT_OPS = new Set(['insertText', 'deleteBackward', 'deleteForward', 'deleteSelection', 'splitParagraph', 'pasteText', 'pasteHtml', 'pasteRuns', 'insertBuildingBlock', 'tabCell', 'insertEquation', 'replaceEquation', 'insertImage', 'removeImage', 'setImageLayout', 'setImageSize', 'insertPageBreak', 'insertMergeField', 'insertNote', 'setNoteText', 'insertTable', 'insertChart', 'insertShape', 'insertCaption', 'insertCrossReference', 'tableOp', 'setTableColumnWidths', 'setTableRowHeight', 'textToTable', 'updateTableFormulas', 'drawTable']);
   /** Operations that fill in a form field: all that Filling in forms allows. */
   const FORM_OPS = new Set(['setControlValue', 'setControlPicture']);
   /** Operations that format the selection directly. */

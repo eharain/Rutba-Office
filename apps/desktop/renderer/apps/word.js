@@ -107,6 +107,9 @@ function offsetIn(blockEl, node, offset) {
   return Number.isFinite(length) ? Math.min(at, length) : at;
 }
 
+/** On the page a copy made in Documents puts beside its words, so that a paste here knows it. */
+const OWN_COPY = '<!--rutba-documents-->';
+
 /**
  * What the page draws that is not the document's words: the soft hyphens
  * automatic hyphenation puts between a word's letters, a list item's number,
@@ -694,6 +697,12 @@ export default function Word({ app, shell, boot }) {
     if (page.contains(window.getSelection()?.anchorNode)) page.focus({ preventScroll: true });
     page.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertFromPaste', cancelable: true }));
   }, []);
+  /** Paste Text Only: the same way in, the next paste being words alone. */
+  const wordsOnly = useRef(false);
+  const pasteTextOnly = useCallback(() => {
+    wordsOnly.current = true;
+    try { pasteWords(); } finally { wordsOnly.current = false; }
+  }, [pasteWords]);
 
   // What the ribbon's three buttons can act on, as the page stands.
   const [edits, setEdits] = useState({ cut: false, copy: false, paste: true });
@@ -714,11 +723,20 @@ export default function Word({ app, shell, boot }) {
   // under the gate), not from the browser's copy of the system one on the
   // event. With no words there, a picture another program put there goes in as
   // Insert Picture puts one, no wider than the text.
-  const pasteFromClipboard = useCallback(async (ahead) => {
-    const text = await shell.clipboard.readText();
-    if (text) return apply(...ahead, { op: 'pasteText', text });
-    const picture = await shell.clipboard.readImage?.();
-    if (!picture) return null;
+  //
+  // What another program copied as a page keeps its formatting: the page goes
+  // to the engine as text, is read there, and is never drawn or run here. A
+  // copy made in Documents comes back as its words, and so does any paste
+  // asked for as words only.
+  const pasteFromClipboard = useCallback(async (ahead, { plain = false, pictures = true } = {}) => {
+    const { text, html } = plain ? { text: await shell.clipboard.readText() } : await shell.clipboard.read();
+    const page = html && !html.includes(OWN_COPY) ? html : '';
+    // A picture copied by itself comes with a page that only gives its address, and at most a blank line of words.
+    const picture = !pictures || text?.trim() ? null : await shell.clipboard.readImage?.();
+    if (!picture) {
+      if (page) return apply(...ahead, { op: 'pasteHtml', html: page, text: text || '' });
+      return text ? apply(...ahead, { op: 'pasteText', text }) : null;
+    }
     const section = modelRef.current?.section;
     const room = section ? section.widthPx - section.margins.left - section.margins.right : 600;
     const k = Math.min(1, room / picture.width);
@@ -781,7 +799,10 @@ export default function Word({ app, shell, boot }) {
           break;
         case 'insertFromPaste': {
           if (selection) sentCaret.current = pos;
-          pasteFromClipboard([...ops]);
+          // The window menu's own Paste as Plain Text offers the words and no page.
+          const offered = e.dataTransfer ? [...e.dataTransfer.types] : null;
+          const bare = Boolean(offered?.includes('text/plain') && !offered.includes('text/html'));
+          pasteFromClipboard([...ops], { plain: wordsOnly.current || bare, pictures: !wordsOnly.current });
           return;
         }
         case 'insertFromDrop': {
@@ -921,7 +942,7 @@ export default function Word({ app, shell, boot }) {
     const held = selectionNow(document);
     if (!held) return;
     e.preventDefault();
-    const made = await copyAndSay(toast, () => shell.clipboard.write(held.html ? { text: held.text, html: held.html } : { text: held.text }));
+    const made = await copyAndSay(toast, () => shell.clipboard.write(held.html ? { text: held.text, html: held.html + OWN_COPY } : { text: held.text }));
     if (made && cut && held.editable && held.same()) pageRef.current?.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteByCut', cancelable: true }));
   };
 
@@ -2590,6 +2611,7 @@ export default function Word({ app, shell, boot }) {
       'edit.cut': { label: t('common.cut'), icon: 'cut', when: () => holdsSelection() && mayChange(), run: () => document.execCommand('cut') },
       'edit.copy': { label: t('common.copy'), icon: 'copy', when: holdsSelection, run: () => document.execCommand('copy') },
       'edit.paste': { label: t('common.paste'), icon: 'paste', when: mayChange, run: pasteWords },
+      'edit.pasteText': { label: t('word.paste-text-only'), icon: 'paste', key: 'Mod+Shift+V', global: true, when: () => mayChange() && !document.activeElement?.closest?.('input, textarea, .wd-cc'), run: pasteTextOnly },
       'edit.find': { label: t('word.find-and-replace'), icon: 'find', key: 'Mod+F', global: true, run: () => setFind({ find: '', replace: '' }) },
       'format.bold': { label: t('common.bold'), icon: 'bold', key: 'Mod+B', global: true, run: () => apply({ op: 'toggleFormat', tag: 'bold' }) },
       'format.italic': { label: t('common.italic'), icon: 'italic', key: 'Mod+I', global: true, run: () => apply({ op: 'toggleFormat', tag: 'italic' }) },
@@ -2952,6 +2974,7 @@ export default function Word({ app, shell, boot }) {
                   copy: held ? () => commands['edit.copy'].run() : null,
                   paste: words ? () => commands['edit.paste'].run() : null,
                 }),
+                ...(words ? menuItems(commands, ['edit.pasteText']) : []),
                 '-',
                 ...menuItems(commands, ['edit.undo', 'edit.redo', '-', 'format.bold', 'format.italic', 'format.underline', '-', 'edit.find']),
                 // In a table, what Word's right-click offers there: rows and columns in and out, cells merged and split.

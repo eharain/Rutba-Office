@@ -9667,6 +9667,7 @@
   "word.panes.close-navigation-pane": {"english":"Close the navigation pane","space":{"short":23,"medium":45,"complete":68},"source":"b346023641ff","was":"word.panes.close-the-navigation-pane"},
   "word.panes.navigation": {"english":"Navigation","space":{"short":15,"medium":30,"complete":60},"source":"3db65f8c2a7d","was":"word.panes.navigation"},
   "word.panes.no-headings-yet": {"english":"No headings yet. Give the paragraphs you want listed a Heading style, and they appear here \u2014 and in a table of contents.","space":{"short":78,"medium":156,"complete":234},"source":"5cf0da52c6c8","was":"word.panes.no-headings-yet-give-the-paragraphs"},
+  "word.paste-text-only": {"english":"Paste Text Only","space":{"short":15,"medium":30,"complete":45},"source":"d9f6aabc459d"},
   "word.picture-no-longer": {"english":"That picture is no longer in the document.","space":{"short":34,"medium":68,"complete":102},"source":"28fa3613d271","was":"word.that-picture-is-no-longer-in"},
   "word.picture-watermark": {"english":"Picture Watermark","space":{"short":17,"medium":34,"complete":51},"source":"cfc11135fe5d","was":"word.picture-watermark"},
   "word.preview-results": {"english":"Preview Results is on \u2014 these are a recipient's words. Turn it off to edit the letter.","space":{"short":43,"medium":86,"complete":129},"source":"aa3fce6c4105","was":"word.preview-results-is-on-these-are"},
