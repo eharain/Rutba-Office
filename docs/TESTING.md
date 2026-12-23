@@ -27,6 +27,25 @@ over `.corpus`. A corpus run over a larger folder takes an hour per thousand fil
 and stays separate; it is run before a release and its report is read, and
 the failures it names are fixed or listed in the release notes as known.
 
+The gate does not start on the battery, nor with less free memory than its
+lanes need: 1.5 GB for each lane side by side and 1 GB to spare (5.5 GB for
+three lanes, 4 GB with `--jobs 2`). It says how much is free and how much it
+needs, and closes nothing itself. From its start to its end it holds the
+computer and its display awake by a call of its own; no Windows setting is
+changed, and the call ends with the gate. A lid closed or the power button
+pressed still puts the computer to sleep.
+
+What counts as a pass of the window checks, whatever code a process ended
+with: a lane that hung, or that ended without writing its count, or that
+counted nothing, has failed. When its app then runs again alone and passes,
+the app's line shows the count of that run, never `0/0`, and is held to the
+count of the release before; a kept pass with a count of 0 is not kept by
+`--resume`.
+
+A run by hand (`RUTBA_VERIFY_ONLY=<blocks>`, `verify:packs`) is held to the same:
+it passes only when it printed its total. A run that quit under the checks
+before it, or a name no check has, ends with code 1 and says so.
+
 The gate proves the commit on this machine. Two workflows prove the
 installer built from it, each on a clean Windows runner:
 

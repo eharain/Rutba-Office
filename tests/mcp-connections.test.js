@@ -22,13 +22,32 @@ const access = pathToFileURL(path.join(root, 'apps/desktop/main/mcp/access.js'))
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ai-conn-'));
 const file = (dir) => JSON.parse(fs.readFileSync(path.join(dir, CONNECTIONS_FILE), 'utf8'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (fn, what, ms = 20_000) => {
+// How long a test waits for something that must come: the thing itself ends the wait, and this only ends a test
+// that hangs. On a full computer a process alone can take longer than 20 s to start and be seen (B174).
+const LONG = 5 * 60_000;
+const until = async (fn, what, ms = LONG) => {
   const end = Date.now() + ms;
   for (;;) {
     const got = await fn();
     if (got) return got;
     if (Date.now() > end) assert.fail(`waited for ${what}`);
     await wait(50);
+  }
+};
+
+/**
+ * What `fn` answers once Windows has said. The program gives Windows 15 s to say which program holds a number,
+ * and a full computer can pass that: the program then changes nothing, says so, and asks again another time.
+ * So these tests ask again too. Only for want of an answer: any other error, and any answer, is the test's.
+ */
+const answered = async (fn) => {
+  for (const end = Date.now() + LONG; ; await wait(250)) {
+    try {
+      return await fn();
+    } catch (err) {
+      const unanswered = err?.killed === true || /could not check which program/.test(String(err?.message));
+      if (!unanswered || Date.now() > end) throw err;
+    }
   }
 };
 
@@ -48,7 +67,7 @@ const entry = (p, extra = {}) => ({ client: 'Test app', where: 'this computer', 
 test('an entry counts only while the very process that made it runs', async (t) => {
   const dir = temp();
   const p = await program(t, path.join(dir, 'other.js'));
-  const found = (await describeProcesses([p.pid])).get(p.pid);
+  const found = (await answered(() => describeProcesses([p.pid]))).get(p.pid);
   assert.ok(sameProcess(p, found), `the system's start ${found?.started} is the process's own ${p.started}`);
   assert.match(found.command, /other\.js/);
 
@@ -67,8 +86,10 @@ test('a number used again does not bring an old entry back', async (t) => {
   const p = await program(t, path.join(dir, 'other.js'));
   // Left by a process that had this number an hour before the one that has it now.
   writeConnection(dir, p.pid, entry(p, { started: p.started - 60 * 60_000 }));
-  assert.deepEqual(await readConnections(dir), []);
+  // Kept while Windows has not answered (the test on that is below), and gone once it has.
+  await until(async () => (await readConnections(dir)).length === 0, 'the old entry to go');
   assert.deepEqual(file(dir), {});
+  assert.doesNotThrow(() => process.kill(p.pid, 0), 'it went for its start time: the number is still in use');
 });
 
 test('a file from 2.29, with no start times, is stale', async () => {
@@ -165,8 +186,8 @@ test('the tools’ own process: listed by its start time, gone when stopped by f
   const second = tools(t, dir);
   const [c] = await until(async () => { const l = await listed(); return l.length ? l : null; }, `the entry (${second.said()})`);
   assert.equal(c.pid, second.child.pid);
-  assert.ok(isToolsCommand((await describeProcesses([c.pid])).get(c.pid).command));
-  assert.equal(await endConnection(dir, c.pid), true);
+  assert.ok(isToolsCommand((await answered(() => describeProcesses([c.pid]))).get(c.pid).command));
+  assert.equal(await answered(() => endConnection(dir, c.pid)), true);
   await second.gone;
   assert.deepEqual(await listed(), []);
 });
@@ -196,14 +217,14 @@ test('Disconnect stops nothing but the AI tools’ own process, and only the one
   const dir = temp();
   const other = await program(t, path.join(dir, 'other.js'));
   writeConnection(dir, other.pid, entry(other));
-  assert.equal(await endConnection(dir, other.pid), false, 'another program is left running');
+  assert.equal(await answered(() => endConnection(dir, other.pid)), false, 'another program is left running');
   assert.doesNotThrow(() => process.kill(other.pid, 0));
   assert.deepEqual(file(dir), {});
 
   // The tools' own command, holding the number of an entry made before it started.
   const later = await program(t, path.join(dir, 'mcp', 'node.js'));
   writeConnection(dir, later.pid, entry(later, { started: later.started - 60 * 60_000 }));
-  assert.equal(await endConnection(dir, later.pid), false);
+  assert.equal(await answered(() => endConnection(dir, later.pid)), false);
   assert.doesNotThrow(() => process.kill(later.pid, 0));
 
   // The system cannot say: nothing is stopped, and the person is told.
@@ -218,7 +239,7 @@ test('Disconnect stops nothing but the AI tools’ own process, and only the one
   assert.equal(await endConnection(dir, other.pid, { kill: (p) => killed.push(p) }), false);
   assert.deepEqual(killed, []);
 
-  assert.equal(await endConnection(dir, later.pid), true);
+  assert.equal(await answered(() => endConnection(dir, later.pid)), true);
   await later.gone;
 });
 

@@ -6,16 +6,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { CLEAN_TREE, passKept } from '../tools/gate-carry.js';
 import { treeKey } from '../tools/gate.js';
 
 const ROOT = path.join(import.meta.dirname, '..');
+const COMPUTER = pathToFileURL(path.join(ROOT, 'tests', 'fixtures', 'gate-computer.mjs')).href;
 const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
 const kept = ['README.md', 'tools/gate-floors.json'].map((f) => [f, fs.existsSync(path.join(ROOT, f)) ? fs.readFileSync(path.join(ROOT, f)) : null]);
 
 const gate = (dir, args, env = {}) => {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'gate.js'), ...args], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, RUTBA_GATE_DIR: dir, ...env }, timeout: 180000 });
+  // On the mains, whatever this computer runs on: the gate does not start on the battery (gate-start.test.js).
+  const r = spawnSync(process.execPath, ['--import', COMPUTER, path.join(ROOT, 'tools', 'gate.js'), ...args], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, GATE_TEST_BATTERY: '2', RUTBA_GATE_DIR: dir, ...env }, timeout: 180000 });
   return { code: r.status, out: `${r.stdout}${r.stderr}`.replace(/\u001b\[[0-9;]*m/g, '') };
 };
 const stateOf = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));

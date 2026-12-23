@@ -131,5 +131,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: candidate-${{ matrix.mode }}
-          path: ${{ runner.temp }}/candidate-${{ matrix.mode }}.json
+          # The verdict, and what a failed run leaves beside it (tools/upgrade-evidence.js).
+          path: |
+            ${{ runner.temp }}/candidate-${{ matrix.mode }}.json
+            ${{ runner.temp }}/candidate-${{ matrix.mode }}-left/
           if-no-files-found: ignore

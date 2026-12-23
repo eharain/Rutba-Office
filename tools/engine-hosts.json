@@ -17,6 +17,7 @@
   "tests/gate-priority.test.js": "raises a real process's priority, as the gate does on Windows, and asks what the platform is",
   "tests/gate-record.test.js": "touches what the platform is",
   "tests/gate-second-review.test.js": "touches what the platform is",
+  "tests/gate-start.test.js": "reads the battery and holds the computer awake through PowerShell, and touches what the platform is",
   "tests/hostile-input.test.js": "touches Windows paths and what the platform is",
   "tests/imaging-batch.test.js": "touches Windows paths",
   "tests/install-keeps-work.test.js": "touches the registry",
@@ -74,6 +75,7 @@
   "tests/studio-setup.test.js": "touches Windows paths",
   "tests/update-signature.test.js": "touches what the platform is",
   "tests/upgrade-check.test.js": "touches Windows paths",
+  "tests/upgrade-evidence.test.js": "runs the upgrade test with a Windows program in a release's place, and watches programs through PowerShell",
   "tests/windows-codec.test.js": "touches what the platform is",
   "tests/word-mailmerge.test.js": "touches Windows paths",
   "packages/pdf/test/unicode.test.js": "touches Windows paths"

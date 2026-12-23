@@ -24,6 +24,7 @@ import electron from 'electron';
 import { makeKeyPair } from '../../../tools/make-pack-key.mjs';
 import { makeAppPacks } from './make-app-packs.js';
 import { packFiles } from '@rutba/office-shell/electron/pack-install';
+import { outputEnded, runVerdict, totalReader } from './run-verdict.js';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rutba-verify-packs-'));
@@ -75,11 +76,13 @@ function start(phase) {
         RUTBA_SCREEN_SCALE: process.env.RUTBA_SCREEN_SCALE ?? '1',
       },
     });
+    const totals = totalReader();
     let verdict = null;
     let failed = false;
     let tail = '';
     child.stdout.on('data', (chunk) => {
       process.stdout.write(chunk);
+      totals.read(chunk.toString());
       tail = (tail + chunk.toString()).slice(-2000);
       // The verdict the run hands over, else the code the process ended on; a
       // check failed is a failure whatever the process ends with (the last
@@ -90,10 +93,14 @@ function start(phase) {
       else if (m && verdict === null) verdict = Number(m[1]);
       if (/^FAIL /m.test(tail)) failed = true;
     });
-    child.on('exit', (code) => {
+    child.on('exit', async (code) => {
       const stopped = stopLeftovers();
       if (stopped) console.log(`     [exit] stopped ${stopped} Electron process(es) the ${phase} start left behind`);
-      resolve(failed ? verdict || 1 : verdict ?? code ?? 1);
+      await outputEnded(child.stdout);
+      // A start that ended with 0 before its total did not finish (run-verdict.js).
+      const judged = runVerdict({ code: failed ? verdict || 1 : verdict ?? code ?? 1, total: totals.total() });
+      if (judged.said) console.log(`     [exit] the ${phase} start: ${judged.said}`);
+      resolve(judged.code);
     });
   });
 }

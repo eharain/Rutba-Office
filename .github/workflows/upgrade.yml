@@ -86,7 +86,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: upgrade-${{ matrix.mode }}
-          path: ${{ runner.temp }}/upgrade-${{ matrix.mode }}.json
+          # The verdict, and what a failed run leaves beside it (tools/upgrade-evidence.js).
+          path: |
+            ${{ runner.temp }}/upgrade-${{ matrix.mode }}.json
+            ${{ runner.temp }}/upgrade-${{ matrix.mode }}-left/
           if-no-files-found: ignore
 
   # The built installer on a clean machine (tools/install-test.ps1): it ends

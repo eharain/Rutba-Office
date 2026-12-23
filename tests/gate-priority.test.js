@@ -32,12 +32,18 @@ async function startOutsideGate(file, args, { verbatim = false } = {}) {
   execFileSync(process.execPath, ['-e', launcher], { stdio: 'ignore', windowsHide: true });
   const pid = Number(fs.readFileSync(idFile, 'utf8'));
   fs.rmSync(dir, { recursive: true, force: true });
-  for (const end = Date.now() + 120_000; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) {
+  for (const end = Date.now() + LONG; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) {
     const made = (await listProcessesAsync()).find((p) => p.pid === pid);
     if (made) return { pid, startedAt: made.created };
   }
-  throw new Error(`process ${pid} not seen in two minutes`);
+  endTree(pid);
+  throw new Error(`process ${pid} not seen in ten minutes`);
 }
+// Ends a wait that hangs. What each wait is for ends it as soon as it is there: one listing alone can take half
+// a minute on a full computer, and answer nothing (B174).
+const LONG = 10 * 60_000;
+// What a test starts lives longer than every wait in it together; each is ended when its test is.
+const LIVES = 60 * 60_000;
 /** The program each id runs, lower case, as Windows names it. */
 const namesOf = (ids) => new Map(execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Get-CimInstance Win32_Process -Filter "${ids.map((id) => `ProcessId=${id}`).join(' OR ')}" | ForEach-Object { "{0} {1}" -f $_.ProcessId, $_.Name }`], { encoding: 'utf8', windowsHide: true })
   .split(/\r?\n/).filter((l) => l.trim()).map((l) => { const [id, ...name] = l.trim().split(' '); return [Number(id), name.join(' ').toLowerCase()]; }));
@@ -62,7 +68,7 @@ test('a process that has ended, or is not ours to raise, is passed over and the 
 });
 
 test('on this computer a process the gate started is raised for real', { skip: process.platform !== 'win32' && 'raising a priority needs the right to on Linux; the gate raises on Windows' }, async () => {
-  const child = await startOutsideGate(process.execPath, ['-e', 'setTimeout(() => {}, 600000)']);
+  const child = await startOutsideGate(process.execPath, ['-e', `setTimeout(() => {}, ${LIVES})`]);
   try {
     assert.ok(notRaised(os.getPriority(child.pid)), 'not raised until the gate raises it');
     assert.equal(raiseOwn([child.pid]), 1);
@@ -76,8 +82,7 @@ test('on this computer a process the gate started is raised for real', { skip: p
 test('what the gate\'s child starts is raised too: an Electron window three down, through cmd.exe, as npm starts it', { skip: process.platform !== 'win32' && 'the gate walks trees on Windows' }, async () => {
   // cmd.exe starts node, which starts node: the gate raises its child, and the walk raises the rest.
   // /s and the outer quotes: cmd.exe takes the line as it is, quotes and all.
-  // Ten minutes each: longer than the wait and the listings below can take on a busy computer; ended in the finally.
-  const inner = "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: 'ignore' }); setTimeout(() => {}, 600000)";
+  const inner = `require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, ${LIVES})'], { stdio: 'ignore' }); setTimeout(() => {}, ${LIVES})`;
   const child = await startOutsideGate('cmd.exe', ['/d', '/s', '/c', `""${process.execPath}" -e "${inner}""`], { verbatim: true });
   try {
     // The gate's own listing, taken once it has answered. On a busy computer one listing can pass its 30 s and
@@ -86,17 +91,17 @@ test('what the gate\'s child starts is raised too: an Electron window three down
     // (36 s). A listing that answered also keeps "not walked again" from passing on an empty one.
     let last = [];
     const listed = async () => {
-      for (const end = Date.now() + 120_000; Date.now() < end; await new Promise((r) => setTimeout(r, 1000))) {
+      for (const end = Date.now() + LONG; Date.now() < end; await new Promise((r) => setTimeout(r, 1000))) {
         const procs = await listProcessesAsync();
         if (procs.length) { last = procs; return procs; }
       }
-      throw new Error('no listing of the processes in two minutes');
+      throw new Error('no listing of the processes in ten minutes');
     };
     // Until the grandchild has started and the listing shows all three, with a long outer limit: beside the
     // rest of the suite a fixed ten seconds ran out before it did (D-2026-11-13-20: wait on the signal).
     let tree = [];
     let names = new Map();
-    const until = Date.now() + 60_000;
+    const until = Date.now() + LONG;
     while (tree.length < 3 && Date.now() < until) {
       await new Promise((r) => setTimeout(r, 250));
       // Walked, not raised: what the tree holds now, the console's window host left out.
