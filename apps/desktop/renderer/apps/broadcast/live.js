@@ -14,6 +14,7 @@
 // mix (the microphone and the computer's sound), read from its track.
 
 import { t } from '@rutba/office-ui';
+import { SoundClock } from './sound-clock.js';
 
 const KEY_EVERY_US = 2_000_000;
 const AUDIO_KBPS = 128;
@@ -218,9 +219,10 @@ export class LiveSound {
     const track = this.rig.mix(['mic', 'system'])?.clone() || this.rig.silence();
     if (!track || typeof MediaStreamTrackProcessor === 'undefined') return;
     this.soundTrack = track;
-    const processor = new MediaStreamTrackProcessor({ track });
+    // A second of pieces kept (10 ms each): a window held up for less than that loses no sound.
+    const processor = new MediaStreamTrackProcessor({ track, maxBufferSize: 100 });
     this.reader = processor.readable.getReader();
-    let offset = null;
+    this.clock = new SoundClock();
     for (;;) {
       let got;
       try {
@@ -240,16 +242,14 @@ export class LiveSound {
             }
             const bytes = new Uint8Array(chunk.byteLength);
             chunk.copyTo(bytes);
-            this.send({ kind: 'audio', timestamp: Math.max(0, (chunk.timestamp - (offset ?? 0)) / 1000), data: bytes });
+            this.send({ kind: 'audio', timestamp: this.clock.time(chunk.timestamp / 1000), data: bytes });
           },
           error: (err) => { this.error = err; this.send({ kind: 'fault', of: 'audio', message: String(err?.message || err) }); },
         });
         this.audio.configure({ codec: 'mp4a.40.2', sampleRate: data.sampleRate, numberOfChannels: Math.min(2, data.numberOfChannels), bitrate: AUDIO_KBPS * 1000, aac: { format: 'aac' } });
       }
-      // The track's clock lined up with the picture's: its first sample at the moment it came.
-      if (offset == null) offset = data.timestamp - Math.round((performance.now() - this.t0) * 1000);
       try {
-        if (this.audio.state === 'configured') { this.audio.encode(data); this.stats.audioFrames += 1; }
+        if (this.audio.state === 'configured') { this.clock.piece({ stamp: data.timestamp / 1000, length: (data.numberOfFrames * 1000) / data.sampleRate, now: performance.now() - this.t0 }); this.audio.encode(data); this.stats.audioFrames += 1; }
       } finally {
         data.close();
       }

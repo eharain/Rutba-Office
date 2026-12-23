@@ -246,6 +246,19 @@ async function liveChecks(h, { dir }) {
     const stillLive = (await tileState(a)) === 'live';
     check('broadcast live: Take Picture takes one while live, and the stream goes on', pictured && stillLive, JSON.stringify({ pictured, stillLive, pictures: pictures() }));
 
+    // The window held up for two and a half seconds: the samples lost meanwhile are a step in the sound's time, so
+    // the sound stays with the picture (B195). The encoder's own count would leave it two seconds out for good.
+    const apart = () => { const c = ingest.seen.connections[0]; return Math.round(c.video.at(-1).ts - c.audio.at(-1).ts); };
+    const apartBefore = apart();
+    const hadSound = c1.audio.length;
+    await js(`(() => { const end = performance.now() + 2500; while (performance.now() < end); return 1; })()`);
+    await until(() => c1.audio.length > hadSound + 60, 'sound after the window was held up', 20000).catch(() => {});
+    await wait(1500);
+    const apartAfter = apart();
+    const soundUp = c1.audio.slice(1).every((x, i, l) => i === 0 || x.ts >= l[i - 1].ts);
+    check('broadcast live: a window held up for some seconds does not leave the sound behind the picture, and its time never goes back',
+      Math.abs(apartAfter) < 600 && soundUp, JSON.stringify({ apartBefore, apartAfter, soundUp, audio: c1.audio.length - hadSound }));
+
     // The line cut: retrying, then back, with the configurations again first.
     ingest.cut();
     const dropped = await ok(until(async () => (await tileState(a)) === 'retrying', 'retrying', 15000));

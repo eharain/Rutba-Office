@@ -14,7 +14,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A publisher that never touches the network. */
 class FakePublisher extends EventEmitter {
-  constructor({ key }) { super(); this.key = key; this.sent = 0; this.dropped = 0; this.state = 'idle'; this.maxQueueBytes = 1000; this.socket = { writableLength: 0 }; }
+  constructor({ key }) { super(); this.key = key; this.sent = 0; this.dropped = 0; this.state = 'idle'; }
   async start() {
     if (this.key.includes('refused')) throw new Error(`The server refused the stream: ${this.key} at rtmp://live.example.test/app/${this.key} is not known`);
     this.state = 'live';
@@ -22,6 +22,7 @@ class FakePublisher extends EventEmitter {
   sendMetadata() { return true; }
   sendVideo(b) { this.sent += b.length; return true; }
   sendAudio() { return true; }
+  look() { return { dropped: 0, queued: 0, stalls: 0, stoppedMs: 0 }; }
   close() { this.state = 'closed'; this.emit('close'); }
 }
 

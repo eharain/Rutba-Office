@@ -7,9 +7,11 @@
 // server sends while it runs: its chunk size, the window it wants
 // acknowledged, and its pings.
 //
-// Back-pressure: the socket's queue is watched, and while it holds more than
-// a few seconds of the stream, picture frames are dropped up to the next key
-// frame (sound is never dropped). `dropped` counts them, for the window.
+// Back-pressure: the pieces wait in a queue of their own (line-queue.js),
+// bounded by time: nothing older than two seconds is sent, and what waited goes
+// out a little faster than it was made, never all at once. `dropped` counts the
+// pictures let go, for the window. A line that takes nothing for ten seconds is
+// closed, so that the broadcast joins again.
 //
 // Nothing here knows about windows or encoders; the main process's live
 // service drives one of these per destination. `connect` is the socket
@@ -22,6 +24,7 @@ import { EventEmitter } from 'node:events';
 import { encode, decode } from './amf0.js';
 import { AUDIO, VIDEO, DATA, isKeyBody } from './flv.js';
 import { parseRtmpUrl } from './endpoints.js';
+import { LineQueue } from './line-queue.js';
 
 const SET_CHUNK_SIZE = 1;
 const ABORT = 2;
@@ -34,6 +37,7 @@ const COMMAND = 20;
 const OUT_CHUNK = 4096;
 const CSID = { control: 2, command: 3, audio: 4, video: 6, data: 5 };
 const HANDSHAKE = 1536;
+const WATCH_MS = 250; // how often a live line is looked at
 
 /** The default socket maker: TLS for rtmps, TCP for rtmp. */
 function defaultConnect({ secure, host, port }) {
@@ -132,10 +136,11 @@ export class ChunkReader {
 
 /**
  * One live stream: `new RtmpPublisher({ url, key })`, then `await start()`.
- * Events: 'state' ({ state, detail }), 'error' (Error), 'close'.
+ * Events: 'state' ({ state, detail }), 'error' (Error), 'close', and 'wantkey'
+ * when every waiting picture was dropped and the next one must be a key frame.
  */
 export class RtmpPublisher extends EventEmitter {
-  constructor({ url, key, connect = defaultConnect, timeoutMs = 15000, maxQueueBytes = 4 * 1024 * 1024 }) {
+  constructor({ url, key, connect = defaultConnect, timeoutMs = 15000, stoppedMs = 10000, maxQueueBytes = 4 * 1024 * 1024 }) {
     super();
     this.target = parseRtmpUrl(url);
     if (!this.target) throw new Error('That is not an RTMP address (rtmp:// or rtmps://, then a server and an app).');
@@ -143,7 +148,8 @@ export class RtmpPublisher extends EventEmitter {
     this.key = String(key);
     this.connectFn = connect;
     this.timeoutMs = timeoutMs;
-    this.maxQueueBytes = maxQueueBytes;
+    this.stoppedMs = stoppedMs;
+    this.queue = new LineQueue({ write: (b, done) => this.write(b, done), onWantKey: () => this.emit('wantkey'), maxBytes: maxQueueBytes });
     this.socket = null;
     this.reader = new ChunkReader();
     this.state = 'idle';
@@ -154,8 +160,6 @@ export class RtmpPublisher extends EventEmitter {
     this.acked = 0;
     this.window = 2500000;
     this.sent = 0;
-    this.dropped = 0;
-    this.waitingForKey = false;
     this.closed = false;
   }
 
@@ -164,10 +168,25 @@ export class RtmpPublisher extends EventEmitter {
     this.emit('state', { state, detail });
   }
 
-  write(buf) {
+  write(buf, done) {
     if (!this.socket || this.socket.destroyed) return false;
     this.sent += buf.length;
-    return this.socket.write(buf);
+    return this.socket.write(buf, done && ((err) => { if (!err) done(); }));
+  }
+
+  /** Pictures let go because the line was behind. */
+  get dropped() {
+    return this.queue.dropped;
+  }
+
+  /** The bytes waiting, here and in the socket. */
+  get queuedBytes() {
+    return this.queue.bytes + (this.socket?.writableLength || 0);
+  }
+
+  /** How the line did since the last look (line-queue.js). */
+  look() {
+    return this.queue.look();
   }
 
   send(csid, type, body, { timestamp = 0, streamId = 0 } = {}) {
@@ -217,8 +236,12 @@ export class RtmpPublisher extends EventEmitter {
       const publishing = new Promise((resolve, reject) => { this.onPublish = { resolve, reject }; });
       this.command('publish', [null, this.key, 'live'], { streamId: this.streamId, csid: 8, reply: false });
       await publishing;
-      this.waitingForKey = true;
       this.setState('live');
+      this.watch = setInterval(() => {
+        this.queue.pump();
+        if (this.queue.stoppedMs >= this.stoppedMs) this.fail(new Error('The line stopped taking the stream.'));
+      }, WATCH_MS);
+      this.watch.unref?.();
     } catch (err) {
       // Whatever stopped it, the connection goes with it.
       this.fail(err);
@@ -319,29 +342,19 @@ export class RtmpPublisher extends EventEmitter {
   /** The metadata, as the first thing on the stream. */
   sendMetadata(body) {
     if (this.state !== 'live') return;
-    this.send(CSID.data, DATA, body, { streamId: this.streamId });
+    this.queue.push({ kind: 'other', stamp: 0, body: chunkMessage({ csid: CSID.data, type: DATA, body, streamId: this.streamId }) });
   }
 
-  /** A video message: dropped while the line is behind, until the next key frame. */
+  /** A video message: not taken while a key frame is waited for, unless it is one. */
   sendVideo(body, timestamp, { config = false } = {}) {
     if (this.state !== 'live') return false;
-    const key = isKeyBody(body);
-    const behind = (this.socket?.writableLength || 0) > this.maxQueueBytes;
-    if (!config && (behind || (this.waitingForKey && !key))) {
-      this.waitingForKey = true;
-      this.dropped += 1;
-      return false;
-    }
     // The configuration is marked as a key frame but is not one: the wait goes on to a real one.
-    if (key && !config) this.waitingForKey = false;
-    this.send(CSID.video, VIDEO, body, { timestamp, streamId: this.streamId });
-    return true;
+    return this.queue.push({ kind: 'video', stamp: timestamp, key: !config && isKeyBody(body), config, body: chunkMessage({ csid: CSID.video, type: VIDEO, body, timestamp, streamId: this.streamId }) });
   }
 
-  sendAudio(body, timestamp) {
+  sendAudio(body, timestamp, { config = false } = {}) {
     if (this.state !== 'live') return false;
-    this.send(CSID.audio, AUDIO, body, { timestamp, streamId: this.streamId });
-    return true;
+    return this.queue.push({ kind: 'audio', stamp: timestamp, config, body: chunkMessage({ csid: CSID.audio, type: AUDIO, body, timestamp, streamId: this.streamId }) });
   }
 
   fail(err) {
@@ -363,6 +376,8 @@ export class RtmpPublisher extends EventEmitter {
   close(detail = '') {
     if (this.closed) return;
     this.closed = true;
+    clearInterval(this.watch);
+    this.queue.close();
     try {
       if (this.state === 'live') {
         this.command('FCUnpublish', [null, this.key], { reply: false });

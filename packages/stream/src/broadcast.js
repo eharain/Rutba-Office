@@ -22,6 +22,11 @@ import { BitrateGovernor } from './adapt.js';
 
 // No picture given for a shape this long, with a stream of it live, is worth a note.
 const NO_PICTURES_MS = 6000;
+// A line that takes nothing for this long is said to have stopped.
+const STOPPED_MS = 1500;
+const GOOD_LOOKS = 4;
+// A stream live for this long was well: if it drops later, the waits start again from the shortest.
+const WELL_MS = 60000;
 const BACKOFF_MS = [2000, 4000, 8000, 15000, 30000];
 
 export const STREAM_SHAPES = ['wide', 'tall'];
@@ -78,7 +83,7 @@ export class Broadcast {
   /** What is written of a stream: which, how it was, and what its line has carried. */
   about(s) {
     const { bytes, dropped } = s.pub ? { bytes: s.pub.sent, dropped: s.pub.dropped } : s;
-    return { id: s.id, shape: s.shape, state: s.state, bytes, dropped, queued: s.pub?.socket?.writableLength || 0, tries: s.reconnects };
+    return { id: s.id, shape: s.shape, state: s.state, bytes, dropped, queued: s.pub?.queuedBytes || 0, tries: s.reconnects };
   }
 
   /** Each shape's rate: { wide: { kbps, target }, tall: ... }. */
@@ -104,6 +109,7 @@ export class Broadcast {
         dropped: s.pub ? s.pub.dropped : s.dropped,
         since: s.since,
         reconnects: s.reconnects,
+        line: s.line,
       })),
       rates,
       kbps: rates.wide?.kbps || 0,
@@ -143,7 +149,7 @@ export class Broadcast {
       // A broadcast opened with no tall picture sends a tall stream the wide one rather than nothing.
       shape: this.shapes.has(shape) ? shape : 'wide',
       maxKbps,
-      state: 'waiting', detail: '', refused: false, pub: null, bytes: 0, dropped: 0, since: 0, reconnects: 0, stopped: false, retry: null, seenDropped: 0,
+      state: 'waiting', detail: '', refused: false, pub: null, bytes: 0, dropped: 0, since: 0, reconnects: 0, stopped: false, retry: null, tries: 0, line: '', liveAt: 0,
     };
     this.dest.set(id, s);
     this.note('joined', { id, shape: s.shape, on: this.dest.size });
@@ -184,8 +190,11 @@ export class Broadcast {
       return;
     }
     s.pub = pub;
-    s.seenDropped = 0;
+    s.line = '';
+    s.goodLooks = 0;
     pub.on('error', (err) => { s.detail = err.message; });
+    // Its waiting pictures were too old to send: the next one has to be a key frame.
+    pub.on('wantkey', () => { if (s.pub === pub && s.state === 'live') { this.keyFor.add(s.shape); this.tell(); } });
     pub.on('close', () => {
       if (s.pub !== pub) return;
       const was = this.about(s);
@@ -194,8 +203,12 @@ export class Broadcast {
       s.pub = null;
       if (!this.running || s.stopped) return;
       // Dropped while live: try again, waiting longer each time.
-      const wait = this.backoffMs[Math.min(s.reconnects, this.backoffMs.length - 1)];
+      if (s.liveAt && Date.now() - s.liveAt >= WELL_MS) s.tries = 0;
+      s.liveAt = 0;
+      const wait = this.backoffMs[Math.min(s.tries, this.backoffMs.length - 1)];
+      s.tries += 1;
       s.reconnects += 1;
+      s.line = '';
       s.state = 'reconnecting';
       s.detail = s.detail || 'The connection dropped.';
       this.note('dropped', { ...was, detail: s.detail, waitMs: wait });
@@ -209,10 +222,11 @@ export class Broadcast {
       s.state = 'live';
       s.detail = '';
       s.since = s.since || Date.now();
+      s.liveAt = Date.now();
       this.note('live', this.about(s));
       pub.sendMetadata(sh.meta);
       if (sh.videoConfig) pub.sendVideo(sh.videoConfig, this.last, { config: true });
-      if (this.audioConfig) pub.sendAudio(this.audioConfig, this.last);
+      if (this.audioConfig) pub.sendAudio(this.audioConfig, this.last, { config: true });
       // It waits for a key frame before any picture: ask for one now.
       this.keyFor.add(s.shape);
       this.tell();
@@ -247,9 +261,25 @@ export class Broadcast {
     } else if (kind === 'audio') {
       const body = audioBody({ data: bytes, config });
       if (config) this.audioConfig = body;
-      for (const s of this.dest.values()) if (s.pub?.state === 'live' && s.pub.sendAudio(body, timestamp)) live += 1;
+      for (const s of this.dest.values()) if (s.pub?.state === 'live' && s.pub.sendAudio(body, timestamp, { config })) live += 1;
     }
     return { live };
+  }
+
+  /**
+   * How a stream's line does, for the window and for the note: 'stopped',
+   * 'behind' or nothing. It is well again only after a few good looks, so the
+   * words do not come and go (B196).
+   */
+  seeLine(s, look, sh) {
+    const bad = look.stoppedMs >= STOPPED_MS ? 'stopped' : look.dropped || look.stalls || look.queued > 0.25 ? 'behind' : '';
+    s.goodLooks = bad ? 0 : (s.goodLooks || 0) + 1;
+    const line = bad || (s.goodLooks >= GOOD_LOOKS ? '' : s.line && 'behind');
+    if (line === s.line) return;
+    const was = s.line;
+    s.line = line;
+    // The start and the end of it, not every look at it.
+    if (line === 'stopped' || !was || !line) this.note(line === 'stopped' ? 'line stopped' : line ? 'cannot keep up' : 'keeping up again', { ...this.about(s), kbps: sh.kbps, carriedKbps: look.carriedKbps, waitedMs: Math.round(look.queued * 2000) });
   }
 
   /** The picture's bitrate follows each shape's slowest stream (adapt.js), so a slow tall stream leaves wide alone. */
@@ -257,11 +287,9 @@ export class Broadcast {
     if (!this.running) return;
     for (const [name, sh] of this.shapes) {
       const looks = [...this.dest.values()].filter((s) => s.shape === name && s.pub?.state === 'live').map((s) => {
-        const dropped = Math.max(0, s.pub.dropped - (s.seenDropped || 0));
-        s.seenDropped = s.pub.dropped;
-        // The start and the end of a line that cannot keep up, not every look at it.
-        if (Boolean(dropped) !== Boolean(s.behind)) { s.behind = Boolean(dropped); this.note(s.behind ? 'cannot keep up' : 'keeping up again', { ...this.about(s), kbps: sh.kbps }); }
-        return { dropped, queued: (s.pub.socket?.writableLength || 0) / (s.pub.maxQueueBytes || 1) };
+        const look = s.pub.look();
+        this.seeLine(s, look, sh);
+        return look;
       });
       if (looks.length) sh.kbps = sh.governor.tick(looks);
       // A stream can be live with nothing to send: an encoder that stopped gives no pictures and says nothing here.

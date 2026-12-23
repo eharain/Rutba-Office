@@ -32,3 +32,26 @@ test('live bitrate: back up a tenth after ten calm seconds, step by step, to the
   assert.equal(g.kbps, 3000);
   assert.equal(g.lowered, false);
 });
+
+// B195: a stall and a slow line are two things.
+test('live bitrate: a line too slow is given what it carried at the first look, not a quarter at a time', () => {
+  const g = new BitrateGovernor({ target: 6000 });
+  assert.equal(g.tick([{ dropped: 0, queued: 0.4, stalls: 0, stalled: false, held: 0.9, carriedKbps: 3000 }], 2000), 3000 * 0.85 - 128);
+});
+
+test('live bitrate: short stalls that come again lower it each time, but not below half, and what waits after one lowers nothing', () => {
+  const g = new BitrateGovernor({ target: 4500 });
+  const stall = { dropped: 0, queued: 0.9, stalls: 1, stalled: true, held: 0.8, carriedKbps: 900 };
+  assert.equal(g.tick([stall], 2000), 3375);
+  assert.equal(g.tick([{ dropped: 0, queued: 0.9, stalls: 0, stalled: false, held: 0.1, carriedKbps: 5000 }], 4000), 3375, 'made up at the pace: the line is not what holds it');
+  assert.equal(g.tick([stall], 8000), 2531);
+  for (let t = 14000; t < 60000; t += 6000) g.tick([stall], t);
+  assert.equal(g.kbps, 2250);
+});
+
+test('live bitrate: one long stall is one step down, however long it lasts', () => {
+  const g = new BitrateGovernor({ target: 4500 });
+  g.tick([{ dropped: 0, queued: 0.6, stalls: 1, stalled: true, held: 0.6, carriedKbps: 2000 }], 2000);
+  for (let t = 4000; t < 12000; t += 2000) g.tick([{ dropped: 60, queued: 1, stalls: 0, stalled: true, held: 1, carriedKbps: 0 }], t);
+  assert.equal(g.kbps, 3375);
+});

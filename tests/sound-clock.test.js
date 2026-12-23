@@ -1,0 +1,63 @@
+// The live sound's time on the picture's clock (B195). The encoder counts
+// samples and nothing else, so lost samples and a device's own speed must be
+// put right from the track's stamps, or the sound leaves the picture for good.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SoundClock } from '../apps/desktop/renderer/apps/broadcast/sound-clock.js';
+
+/** The sound of `seconds` in pieces of 10 ms; answers how far each made piece's time is from when it was heard. */
+function run({ seconds, rate = 1, lost = () => false, late = () => 3, uneven = 0 }) {
+  const clock = new SoundClock();
+  const START = 1641000; // the track's clock begins elsewhere
+  const heardAt = []; // for each millisecond of samples taken in, when it was heard
+  const out = [];
+  let made = 0;
+  let k = 0;
+  for (let at = 0; at < seconds * 1000; at += 10 / rate) {
+    k += 1;
+    if (lost(at)) continue;
+    clock.piece({ stamp: START + at + uneven * ((k * 7) % 3 - 1), length: 10, now: at + late(at) });
+    for (let i = 0; i < 10; i += 1) heardAt.push(at + i / rate);
+    while (made + 1024 / 48 <= heardAt.length) {
+      out.push({ time: clock.time(START + (uneven ? uneven * ((1 * 7) % 3 - 1) : 0) + made), heard: heardAt[Math.floor(made)] });
+      made += 1024 / 48;
+    }
+  }
+  return { clock, out, off: out.map((x) => x.time - x.heard) };
+}
+const worst = (list) => list.reduce((n, x) => Math.max(n, Math.abs(x)), 0);
+const rising = (out) => out.every((x, i) => i === 0 || x.time > out[i - 1].time);
+
+test('a steady track: every piece at the time it was heard', () => {
+  const r = run({ seconds: 60, uneven: 3 });
+  assert.ok(worst(r.off) < 12, `${worst(r.off)} ms`);
+  assert.equal(r.clock.lost, 0);
+  assert.ok(rising(r.out));
+});
+
+test('a device that runs a thousandth fast or slow stays with the picture for two hours', () => {
+  for (const rate of [1.001, 0.999]) {
+    const r = run({ seconds: 7200, rate });
+    assert.ok(worst(r.off) < 15, `${rate}: ${worst(r.off)} ms, where the count alone would be 7200 ms out`);
+    assert.ok(rising(r.out));
+  }
+});
+
+test('samples lost while the window was held up are a step forward, not a lasting delay', () => {
+  const r = run({ seconds: 30, lost: (t) => t >= 10000 && t < 12900 });
+  assert.ok(Math.abs(r.clock.lost - 2900) < 20, `${r.clock.lost}`);
+  const after = r.out.map((x, i) => ({ ...x, off: r.off[i] })).filter((x) => x.heard > 13000);
+  assert.ok(worst(after.map((x) => x.off)) < 15, `${worst(after.map((x) => x.off))} ms`);
+  assert.ok(rising(r.out));
+});
+
+test('a busy computer that loses a little again and again does not add it up', () => {
+  const r = run({ seconds: 60, lost: (t) => t % 200 > 120 });
+  assert.ok(worst(r.off.slice(-100)) < 90, `${worst(r.off.slice(-100))} ms, where the count alone would be 24000 ms out`);
+  assert.ok(rising(r.out));
+});
+
+test('a first piece read late does not leave the sound late', () => {
+  const r = run({ seconds: 30, late: (t) => (t < 500 ? 503 - t : 3) });
+  assert.ok(worst(r.off.slice(-100)) < 15, `${worst(r.off.slice(-100))} ms`);
+});

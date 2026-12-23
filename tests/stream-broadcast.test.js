@@ -18,8 +18,7 @@ class FakePublisher extends EventEmitter {
     this.state = 'idle';
     this.sent = 0;
     this.dropped = 0;
-    this.socket = { writableLength: 0 };
-    this.maxQueueBytes = 100;
+    this.looks = {}; // how the line did, as LineQueue.look() says it
     this.items = [];
     log.push(this);
   }
@@ -28,6 +27,7 @@ class FakePublisher extends EventEmitter {
     if (this.o.key === 'hang') await new Promise(() => {});
     this.state = 'live';
   }
+  look() { return { dropped: 0, queued: 0, stalls: 0, stalled: false, held: 0, carriedKbps: 0, stoppedMs: 0, ...this.looks }; }
   sendMetadata(b) { this.items.push(['meta', b]); }
   sendVideo(b, ts, { config = false } = {}) { this.items.push([config ? 'vconfig' : isKeyBody(b) ? 'key' : 'inter', ts]); return true; }
   sendAudio(b, ts) { this.items.push(['audio', ts]); return true; }
@@ -132,7 +132,7 @@ test('each shape has its own metadata and its own bitrate: a slow tall stream le
   await tick();
   const meta = (p) => JSON.stringify([...p.items.find((x) => x[0] === 'meta')[1]]);
   assert.notEqual(meta(pubs[0]), meta(pubs[1]));
-  pubs[1].dropped = 5;
+  pubs[1].looks = { dropped: 5, queued: 1, stalls: 1, stalled: true };
   b.tick();
   assert.deepEqual(b.rates(), { wide: { kbps: 6000, target: 6000 }, tall: { kbps: 4500, target: 6000 } });
   b.close();
