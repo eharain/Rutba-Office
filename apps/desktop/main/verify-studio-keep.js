@@ -16,7 +16,7 @@ import { buildDocx } from '@rutba/ooxml/build';
 import { emptyStack } from '@rutba/studio/stack';
 import { STORE } from '@rutba/studio/setup';
 import { withScreenStandIn } from './verify-recorder.js';
-import { seedSetup, restoreSetup, CHECK_SETUP, CHECK_SOUNDS, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, CHECK_SETUP, CHECK_SOUNDS, PANEL, IN_PANEL, IN_MORE, EXACT_PLACE } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 
 export function verifyStudioKeep(h, args) {
@@ -75,7 +75,7 @@ async function checks(h, { dir }) {
     const onSetup = await has(`.st-panel[data-panel="setup"] ${BAND}`);
     // The Setups menu in a new session: saving it under a name, and no New setup beside it.
     const menuKeys = async () => {
-      await click('.st-setup-btn');
+      await js(IN_MORE('.st-setup-btn'));
       await seen('.rw-menu [role^="menuitem"]', 'the Setups menu', 4000);
       const keys = await js(`[...document.querySelectorAll('.rw-menu [role^="menuitem"]')].map((n) => n.dataset.key || '')`);
       await escape();
@@ -96,6 +96,7 @@ async function checks(h, { dir }) {
       const afterScene = await has(BAND);
       await click('.st-card[data-kind="camera"]');
       await until(() => js(`${q('.st-bar')}?.dataset.kind === 'camera'`), 'the camera\'s properties', 4000).catch(() => {});
+      await js(EXACT_PLACE);
       await js(`(() => { const n = ${q('.st-box-w')}; if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, '20'); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
       await wait(300);
       return { afterScene, width: await js(`${q('.st-box-w')}?.value || ''`) };
@@ -120,7 +121,7 @@ async function checks(h, { dir }) {
     /* ── Reset says what it clears, fits its box, and asks before it does it ── */
     const RESET = '.st-confirm-dialog';
     const askReset = async () => {
-      await click('.st-setup-btn');
+      await js(IN_MORE('.st-setup-btn'));
       await seen('.rw-menu [data-key="reset-new-session"]', 'Reset in the Setups menu', 4000);
       await click('.rw-menu [data-key="reset-new-session"]');
       return seen(RESET, 'Reset asks first');
@@ -148,7 +149,7 @@ async function checks(h, { dir }) {
     await gone(BAND, 'the line gone again', 4000);
 
     /* ── asked before a saved setup takes its place; Don't save goes on ── */
-    await click('.st-setup-btn');
+    await js(IN_MORE('.st-setup-btn'));
     await seen('.rw-menu [role="menuitemcheckbox"]', 'the saved setup in the menu', 4000);
     await click('.rw-menu [role="menuitemcheckbox"]');
     const askedAgain = await seen(ASK, 'asked before the setup opens');

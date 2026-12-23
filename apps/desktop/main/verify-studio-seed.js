@@ -61,6 +61,92 @@ export async function recorderOpened(until, known, ms = 15000) {
   return { rw, rjs };
 }
 
+/**
+ * What sits behind More (S59), pressed as a person does: More opened where the
+ * row is not on the page yet, then the row, once it can be pressed. Answers 1,
+ * or which row is missing or stays greyed.
+ */
+export const IN_MORE = (sel) => `(async () => {
+  const row = () => document.querySelector(${JSON.stringify(sel)});
+  if (!row()) document.querySelector('.st-more-btn')?.click();
+  for (let n = 0; n < 60 && !row(); n += 1) await new Promise((r) => setTimeout(r, 50));
+  if (!row()) return 'no ' + ${JSON.stringify(sel)};
+  for (let n = 0; n < 120 && row()?.disabled; n += 1) await new Promise((r) => setTimeout(r, 50));
+  if (!row() || row().disabled) return 'greyed ' + ${JSON.stringify(sel)};
+  row().click();
+  return 1;
+})()`;
+
+/** More opened, for a check that reads a row in it. Answers whether it is open. */
+export const OPEN_MORE = `(async () => {
+  if (!document.querySelector('.st-morebox')) document.querySelector('.st-more-btn')?.click();
+  for (let n = 0; n < 60 && !document.querySelector('.st-morebox'); n += 1) await new Promise((r) => setTimeout(r, 50));
+  return Boolean(document.querySelector('.st-morebox'));
+})()`;
+
+/** More put away, where a check has read or changed a switch in it. */
+export const CLOSE_MORE = `(document.querySelector('.st-morebox') && document.querySelector('.st-more-btn')?.click(), 1)`;
+
+/** Guests: the button at the top while people are here, its row in More until then. */
+export const OPEN_GUESTS = `(async () => {
+  const at = document.querySelector('.st-guests-btn');
+  if (at) { at.click(); return 1; }
+  return ${IN_MORE('.st-guests-open')};
+})()`;
+
+/** The four numbers in Properties, behind Exact place. Answers whether they are there. */
+export const EXACT_PLACE = `(async () => {
+  const there = () => Boolean(document.querySelector('.st-box-w'));
+  if (!there()) document.querySelector('.st-exact')?.click();
+  for (let n = 0; n < 40 && !there(); n += 1) await new Promise((r) => setTimeout(r, 50));
+  return there();
+})()`;
+
+/** Which setup is open, as Saved setups in More ticks it; "New session" when it ticks none. Both are put away again. */
+export const SETUP_OPEN = `(async () => {
+  const pressed = await ${IN_MORE('.st-setup-btn')};
+  if (pressed !== 1) return pressed;
+  const menu = () => document.querySelector('.rw-menu');
+  for (let n = 0; n < 60 && !menu(); n += 1) await new Promise((r) => setTimeout(r, 50));
+  if (!menu()) return 'no setups menu';
+  const open = [...menu().querySelectorAll('[role="menuitemcheckbox"][aria-checked="true"]')].map((n) => n.textContent).join(' | ');
+  menu().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  for (let n = 0; n < 40 && menu(); n += 1) await new Promise((r) => setTimeout(r, 50));
+  if (document.querySelector('.st-morebox')) document.querySelector('.st-more-btn')?.click();
+  return open || 'New session';
+})()`;
+
+/** A picture stopped or started from its row's own menu. Answers 1, or what was not there. */
+export const PICTURE_RUN = (row) => `(async () => {
+  const b = document.querySelector(${JSON.stringify(row)})?.querySelector('.st-more');
+  if (!b) return 'no menu on ' + ${JSON.stringify(row)};
+  b.click();
+  const item = () => document.querySelector('.rw-menu [data-key="stop-the-picture"], .rw-menu [data-key="start-the-picture"]');
+  for (let n = 0; n < 60 && !item(); n += 1) await new Promise((r) => setTimeout(r, 50));
+  if (!item()) return 'no Stop or Start the picture';
+  item().click();
+  return 1;
+})()`;
+
+/** Every button in sight in the bar at the top and the panel, by its words: what the first screen's count is made from (S59). */
+export const FIRST_SCREEN = `[...document.querySelectorAll('.st-top button, .st-panel button')].filter((b) => b.offsetParent).map((b) => (b.innerText || '').trim())`;
+/** Whether every one of those has words of its own. X is a platform's whole name. */
+export const allWorded = (list) => list.every((w) => /\p{L}{2}/u.test(w) || w.split('\n').pop() === 'X');
+
+/**
+ * Live Broadcast with no stream asks where to go live (S59). A check that is
+ * about the picture presses "Set up the picture first", as a person would, and
+ * is then at the scenes; with a stream set up nothing is asked.
+ */
+export async function pictureFirst(js, until, ms = 15000) {
+  const asked = await js(`window.rutbaOffice.live.destinations().then((l) => l.length === 0)`);
+  if (asked) {
+    await until(() => js(`Boolean(document.querySelector('.lv-where-later'))`), 'the question where to go live', ms);
+    await js(`document.querySelector('.lv-where-later').click(), 1`);
+  }
+  await until(() => js(`!document.querySelector('.lv-where') && Boolean(document.querySelector('.st-canvas'))`), 'the picture and its scenes', ms);
+}
+
 /** Pressed Record, and recording. */
 export const RECORDING = `document.querySelector('.st-status')?.dataset.phase === 'recording'`;
 export const PRESS_RECORD = `document.querySelector('.st-record')?.click(), 1`;

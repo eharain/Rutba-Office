@@ -29,7 +29,7 @@ import { probeMedia } from '@rutba/media/probe';
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { withScreenStandIn } from './verify-recorder.js';
 import { measureStudioRoom, setupSceneFaults } from './verify-studio-room.js';
-import { seedSetup, restoreSetup, readSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, readSetup, PANEL, IN_PANEL, IN_MORE, OPEN_MORE, CLOSE_MORE, PICTURE_RUN, FIRST_SCREEN, allWorded } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { labelKeyed } from './verify-keys.js';
 
@@ -79,12 +79,17 @@ async function appChecks(h, { dir }) {
     const itemOf = async (kind) => ((await stack())?.items || []).find((it) => it.kind === kind) || null;
     const canvas = () => js(`(() => { const c = document.querySelector('.st-canvas'); return { layers: c.dataset.layers, ids: c.dataset.ids, video: c.dataset.video, frames: Number(c.dataset.frames), size: [c.width, c.height] }; })()`);
 
-    // Two panels, the Record panel holding the few controls a recording needs.
+    // The Record panel holds the few controls a recording needs, the count the owner set for it, each with its words;
+    // arranging is the one button Arrange, and the rest is in More (S59).
+    const first = await js(FIRST_SCREEN);
     const line = await js(`[...document.querySelectorAll('.st-panels [data-panel]')].map((n) => n.textContent).join(' | ')`);
     const recordSays = await js(`document.querySelector('.st-dock .st-record')?.textContent || ''`);
-    const noLive = await js(`!document.querySelector('.lv-go') && !document.querySelector('.st-auto') && Boolean(document.querySelector('.st-dock .st-shoot')) && Boolean(document.querySelector('.st-top .st-setup-btn'))`);
-    check('recorder app: two panels, Set up and Record, with the setup at the top and Picture and Record on the bar at the foot, no Go Live and no switching',
-      line === 'Set up | Record' && /Record/.test(recordSays) && noLive, JSON.stringify({ line, recordSays, noLive }));
+    const noLive = await js(`!document.querySelector('.lv-go') && !document.querySelector('.st-auto') && !document.querySelector('.st-shoot, .st-setup-btn')`);
+    await js(OPEN_MORE);
+    const inMore = await js(`Boolean(document.querySelector('.st-morebox .st-shoot')) && Boolean(document.querySelector('.st-morebox .st-setup-btn')) && Boolean(document.querySelector('.st-morebox .st-gear'))`);
+    await js(CLOSE_MORE);
+    check('recorder app: it opens on Record with 14 controls or fewer, each with its words: Arrange at the top and Record at the foot, the picture, saved setups and settings in More, no Go Live and no switching',
+      line === 'Arrange' && /Record/.test(recordSays) && noLive && inMore && first.length > 4 && first.length <= 14 && allWorded(first), JSON.stringify({ line, recordSays, noLive, inMore, count: first.length, first }));
 
     // The picture keeps half the width of the window at every size, in both directions (B151).
     const room = await measureStudioRoom({ win, js, wait });
@@ -175,13 +180,14 @@ async function appChecks(h, { dir }) {
     await js(`(() => { const n = document.querySelector('.st-list .st-card[data-kind="window"][data-on="1"]'); n.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true })); return 1; })()`);
     await until(() => js(`document.querySelector('.st-canvas')?.dataset.layers === 'window camera'`), 'the camera on top again', 4000).catch(() => {});
 
-    // Stop and Start on the camera's card: stopped, it keeps its last picture; started, it is live again.
-    await js(`document.querySelector('.st-list .st-card[data-kind="camera"] .st-run')?.click(), 1`);
+    // Stop and Start the picture in the menu of the camera's row: stopped, it keeps its last picture; started, it is live again.
+    const runs = [];
+    runs.push(await js(PICTURE_RUN('.st-list .st-card[data-kind="camera"]')));
     const stopped = await ok(until(() => js(`document.querySelector('.st-list .st-card[data-kind="camera"]')?.dataset.state === 'stopped'`), 'the camera stopped', 6000));
     const stillDrawn = await js(`document.querySelector('.st-canvas')?.dataset.layers === 'window camera'`);
-    await js(`document.querySelector('.st-list .st-card[data-kind="camera"] .st-run')?.click(), 1`);
+    runs.push(await js(PICTURE_RUN('.st-list .st-card[data-kind="camera"]')));
     const restarted = await ok(until(() => js(`document.querySelector('.st-list .st-card[data-kind="camera"]')?.dataset.state === 'live'`), 'the camera live again', 15000));
-    check('recorder app: Stop on the camera\'s card stops it and its last picture stays on the share; Start brings it back', stopped && stillDrawn && restarted, JSON.stringify({ stopped, stillDrawn, restarted }));
+    check('recorder app: Stop the picture in the menu of the camera\'s row stops it and its last picture stays on the share; Start the picture brings it back', runs.join() === '1,1' && stopped && stillDrawn && restarted, JSON.stringify({ runs, stopped, stillDrawn, restarted }));
 
     // A title from Add is drawn over the sources.
     await js(`document.querySelector('.st-add')?.click(), 1`);
@@ -211,15 +217,16 @@ async function appChecks(h, { dir }) {
     const pngSize = (name) => { const b = fs.readFileSync(path.join(folder, name)); return b.length > 24 && b.readUInt32BE(0) === 0x89504e47 ? { w: b.readUInt32BE(16), h: b.readUInt32BE(20) } : null; };
     const pick = (cls, value) => js(`document.querySelector('.${cls} [data-value="${value}"]')?.click(), 1`);
     const settings = async (fn) => {
-      await js(`document.querySelector('.st-gear')?.click(), 1`);
+      await js(IN_MORE('.st-gear'));
       await until(() => js(`Boolean(document.querySelector('.st-shot-of'))`), 'the settings', 4000).catch(() => {});
       await fn();
       await js(`document.querySelector('.st-settings-done')?.click(), 1`);
       await until(() => js(`!document.querySelector('.st-shot-of')`), 'the settings closed', 4000).catch(() => {});
     };
     const shoot = async (n) => {
-      await until(() => js(`(() => { const b = document.querySelector('.st-shoot'); return Boolean(b) && !b.disabled; })()`), 'Take Picture ready', 6000).catch(() => {});
-      await js(`document.querySelector('.st-shoot')?.click(), 1`);
+      // In More, pressed once it is ready.
+      const pressed = await js(IN_MORE('.st-shoot'));
+      if (pressed !== 1) console.log('  take picture: ' + pressed);
       await until(() => pictures().length >= n, 'picture ' + n, 9000).catch(() => {});
       await until(() => { try { return Boolean(pngSize(pictures()[n - 1])); } catch { return false; } }, 'picture ' + n + ' written', 4000).catch(() => {});
       const name = pictures()[n - 1] || '';
@@ -233,8 +240,8 @@ async function appChecks(h, { dir }) {
     await go('main');
     const ofSelected = await shoot(2);
     await settings(() => pick('st-shot-timer', '3'));
-    await js(`document.querySelector('.st-shoot')?.click(), 1`);
-    const counting = await ok(until(() => js(`Boolean(document.querySelector('.st-shot-count')) && /[23]/.test(document.querySelector('.st-shoot')?.textContent || '')`), 'the picture timer', 2500));
+    await js(IN_MORE('.st-shoot'));
+    const counting = await ok(until(() => js(`/[23]/.test(document.querySelector('.st-shot-count')?.textContent || '')`), 'the picture timer', 2500));
     const early = pictures().length;
     await until(() => pictures().length >= 3, 'picture 3', 9000).catch(() => {});
     await wait(300);
@@ -246,7 +253,9 @@ async function appChecks(h, { dir }) {
       JSON.stringify({ asShown, ofSelected, counting, early, timed, bar }));
     await settings(async () => { await pick('st-shot-of', 'program'); await pick('st-shot-timer', '0'); });
     // The window drawn with no timer before it is minimised: a minimised window runs a timer a second at most.
+    await js(OPEN_MORE);
     await until(() => js(`(() => { const b = document.querySelector('.st-shoot'); return !document.querySelector('.st-shot-count') && Boolean(b) && !b.disabled; })()`), 'ready to take', 10000).catch(() => {});
+    await js(CLOSE_MORE);
     await wait(300);
     // The key (Ctrl+Shift+F8) takes one too, with the window minimised as well as in front.
     // Held through the shortcuts adapter (a stand-in under the checks), and pressed there.
@@ -256,8 +265,10 @@ async function appChecks(h, { dir }) {
     shortcuts().press?.('CommandOrControl+Shift+F8');
     const byKey = await ok(until(() => pictures().length >= 4, 'the picture by the key', 20000));
     win.restore();
-    const keyTip = await js(`document.querySelector('.st-shoot')?.dataset.tip || ''`);
-    check('recorder app: Take Picture\'s key takes a picture with the window minimised, and the button names the key',
+    await js(OPEN_MORE);
+    const keyTip = await js(`document.querySelector('.st-shoot kbd')?.textContent || ''`);
+    await js(CLOSE_MORE);
+    check('recorder app: Take Picture\'s key takes a picture with the window minimised, and its row in More names the key',
       keyHeld && byKey && /Ctrl\+Shift\+F8|Cmd\+Shift\+F8/.test(keyTip), JSON.stringify({ keyHeld, byKey, pictures: pictures().length, keyTip }));
     await wait(300);
 
@@ -275,7 +286,7 @@ async function appChecks(h, { dir }) {
     const switched = await ok(until(() => js(`document.querySelector('.st-canvas')?.dataset.layers === 'camera'`), 'the camera scene while recording', 4000));
     const capture = async (name) => { if (!process.env.RUTBA_VERIFY_CAPTURE) return; win.webContents.invalidate(); await wait(700); fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, name), (await win.webContents.capturePage()).toPNG()); };
     await capture('record-recording.png');
-    await js(`document.querySelector('.st-shoot')?.click(), 1`);
+    await js(IN_MORE('.st-shoot'));
     const pictureWhile = await ok(until(() => pictures().length >= 5, 'a picture while recording', 8000));
     await wait(600);
     const pausedFrom = Date.now();
@@ -300,6 +311,19 @@ async function appChecks(h, { dir }) {
     check('recorder app: Record pressed again stops and keeps one recording, named Recording and the time, with picture and sound, 1280 by 720, as long as it recorded and not the pause',
       saved && offAgain && made.length === 1 && /^Recording .*\.webm$/.test(made[0].name) && probe?.hasVideo && probe?.hasAudio && probe.width === 1280 && probe.height === 720 && probe.duration > 2.2 && Math.abs(probe.duration - recordedFor) < 1 && pausedFor >= 2.5,
       JSON.stringify({ saved, offAgain, made, recorded: Math.round(recordedFor * 100) / 100, paused: Math.round(pausedFor * 100) / 100, probe: probe ? { video: probe.hasVideo, audio: probe.hasAudio, w: probe.width, h: probe.height, duration: probe.duration } : null }));
+
+    // Rename on the end card: the file on disk has the new name and its own ending, and the card says it.
+    const setName = (value) => js(`(() => { const n = document.querySelector('.st-name-dialog .st-name-input'); if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, ${JSON.stringify(value)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    const over = await js(`({ card: Boolean(document.querySelector('.st-air .st-end .st-saved')), scenes: document.querySelectorAll('.st-scene').length })`);
+    await js(`document.querySelector('.st-saved .st-rename')?.click(), 1`);
+    await until(() => js(`Boolean(document.querySelector('.st-name-dialog .st-name-input'))`), 'the name asked for', 4000).catch(() => {});
+    await setName('Recording of a lesson');
+    await wait(200);
+    await js(`document.querySelector('.st-name-dialog .st-name-ok')?.click(), 1`);
+    const renamed = await ok(until(() => js(`document.querySelector('.st-saved-name')?.textContent === 'Recording of a lesson.webm'`), 'the new name on the card', 6000));
+    const onDisk = files().map((f) => f.name);
+    check('recorder app: the end is a card over the picture with the scenes still under it, and Rename gives the file its new name there and on the disk',
+      over.card && over.scenes > 0 && renamed && onDisk.length === 1 && onDisk[0] === 'Recording of a lesson.webm', JSON.stringify({ over, renamed, onDisk }));
 
     // Edit in Video: the recording on Video's timeline.
     const before = BrowserWindow.getAllWindows();

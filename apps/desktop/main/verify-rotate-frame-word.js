@@ -22,6 +22,7 @@ import { openDocx } from '@rutba/doc-view/backends/ooxml';
 import { gradientPng } from './sample-picture.js';
 import { pointer, worstGap, emptyCorner, shoot, centreOf, frameCorners } from './verify-rotate-frame.js';
 import { labelKeyed } from './verify-keys.js';
+import { releaseWatch, releasesHeard, strayReleases } from './verify-steady.js';
 
 const lorem = 'The northern region grew fastest in absolute terms, and the margin it opened in the spring held through the autumn. ';
 
@@ -184,17 +185,36 @@ export async function verifyRotateFrameWord(h, { dir }) {
     check('rotate-frame-word: a picture turned to 30 by its rotate handle wears its frame, eight handles and rotate handle turned with it at 100% and 150%; a click at its centre picks it, one in the empty corner of its old upright box does not',
       turned30 && at30.ok, JSON.stringify({ rot: drawing('Banner')?.rot, ...at30 }));
 
-    // A corner drag at 30: along its own sides, the opposite corner staying put.
-    await select('Banner');
-    const b0 = await boxOf('Banner');
+    // A corner drag at 30: along its own sides, the opposite corner staying put. Made again, at most three times,
+    // only when the page heard the button let go somewhere the check never let it go; a drag whose own release
+    // did the wrong thing fails (verify-steady.js). What the cut drag did is undone first: left larger, the
+    // picture lay over the next one and took its clicks. The detail says how many tries and where it was cut.
     const d0 = { w: drawing('Banner').widthPx, h: drawing('Banner').heightPx };
-    const fixed = frameCorners(b0, 30)[0];
-    const se = (await handles())[2];
+    let fixed; let heard = []; let resized = false; let tries = 0;
+    const cut = [];
     const a30 = Math.PI / 6;
     // Word keeps a picture's proportions from a corner: 56 along its width is 16 along its height.
     const along = { x: 56 * Math.cos(a30) - 16 * Math.sin(a30), y: 56 * Math.sin(a30) + 16 * Math.cos(a30) };
-    if (se) await mouse.drag(se, { x: se.x + along.x, y: se.y + along.y }, { steps: 8 });
-    const resized = await until(() => Math.abs((drawing('Banner')?.widthPx || 0) - (d0.w + 56)) <= 3, 'the picture resized', 5000).then(() => true).catch(() => false);
+    for (let n = 1; n <= 3; n++) {
+      tries = n;
+      await select('Banner');
+      fixed = frameCorners(await boxOf('Banner'), 30)[0];
+      const se = (await handles())[2];
+      const to = se && { x: se.x + along.x, y: se.y + along.y };
+      await releaseWatch(js);
+      if (se) await mouse.drag(se, to, { steps: 8 });
+      heard = await releasesHeard(js);
+      const stray = se ? strayReleases(heard, to) : [];
+      resized = await until(() => Math.abs((drawing('Banner')?.widthPx || 0) - (d0.w + 56)) <= 3, 'the picture resized', 5000).then(() => true).catch(() => false);
+      cut.push(...stray);
+      if (resized || !stray.length || n === 3) break;
+      if (drawing('Banner')?.widthPx !== d0.w) {
+        await js(`document.querySelector('.wd-page')?.focus(), 1`);
+        await press(wc, 'z', { modifiers: ['control'] });
+        const back = await until(() => drawing('Banner')?.widthPx === d0.w && drawing('Banner')?.rot === 30, 'the cut drag undone', 4000).then(() => true).catch(() => false);
+        if (!back) break;
+      }
+    }
     let moved = Infinity;
     await until(async () => {
       const b1 = await boxOf('Banner');
@@ -207,7 +227,7 @@ export async function verifyRotateFrameWord(h, { dir }) {
     await shoot(win, wait, 'rotate-frame-word-resized.png');
     check('rotate-frame-word: a corner drag on the turned picture resizes it along its own sides, its proportions kept and the opposite corner staying put on the page, and the frame follows',
       resized && moved <= 3 && drawing('Banner')?.rot === 30 && reframed.ok,
-      JSON.stringify({ before: d0, after: { w: drawing('Banner')?.widthPx, h: drawing('Banner')?.heightPx }, moved, reframed }));
+      JSON.stringify({ before: d0, after: { w: drawing('Banner')?.widthPx, h: drawing('Banner')?.heightPx }, moved, reframed, tries, releases: heard.length, stray: cut }));
 
     // 90, by More Rotation Options…
     await select('Banner');

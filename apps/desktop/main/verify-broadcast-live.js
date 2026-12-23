@@ -30,7 +30,7 @@ import { ChunkReader, chunkMessage, encodeAmf0, decodeAmf0 } from '@rutba/stream
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { LIVE_LOG } from './live-notes.js';
 import { withScreenStandIn } from './verify-recorder.js';
-import { seedSetup, restoreSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, pictureFirst, FIRST_SCREEN, allWorded, PANEL, IN_PANEL, IN_MORE } from './verify-studio-seed.js';
 import { drawnAs } from './verify-keys.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 
@@ -79,12 +79,83 @@ export function startIngest() {
           if (kind === 'config') sound = m.body[5] === 1 && [66, 77, 100].includes(m.body[6]);
           else { let at = 5; let units = 0; while (at + 4 <= m.body.length) { const n = m.body.readUInt32BE(at); at += 4 + n; units += 1; } sound = at === m.body.length && units > 0; }
           conn.video.push({ ts: m.timestamp, kind, size: m.body.length, sound, at: Date.now(), avcc: kind === 'config' ? Buffer.from(m.body) : null });
-        } else if (m.type === 8) conn.audio.push({ ts: m.timestamp, kind: m.body[1] === 0 ? 'config' : 'frame', sound: m.body[0] === 0xaf && (m.body[1] !== 0 || (m.body[2] >> 3) === 2) });
+        } else if (m.type === 8) conn.audio.push({ ts: m.timestamp, kind: m.body[1] === 0 ? 'config' : 'frame', sound: m.body[0] === 0xaf && (m.body[1] !== 0 || (m.body[2] >> 3) === 2), sum: sumOf(m.body.subarray(2)) });
       }
     });
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port, seen, cut: () => { for (const s of seen.sockets) s.destroy(); } })));
 }
+
+/** A piece of sound by its bytes, the same sum in the page and here, to know it again at the ingest. */
+const sumOf = (bytes) => { let n = bytes.length; for (const b of bytes) n = (Math.imul(n, 31) + b) >>> 0; return n; };
+
+/**
+ * Put in the page before Go live: writes down what goes in and out of the
+ * page's own encoders, and changes nothing. The sound that goes in has the
+ * track's stamp, which says when it was heard; a picture says where the
+ * picture's clock starts.
+ */
+const NOTE_SOUND = `(() => {
+  const sumOf = ${sumOf};
+  const seen = window.__heard = { t0: Infinity, took: [], made: [] };
+  const Sound = window.AudioEncoder;
+  window.AudioEncoder = class extends Sound {
+    constructor(init) {
+      super({ ...init, output: (chunk, meta) => {
+        const bytes = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(bytes);
+        seen.made.push({ counted: chunk.timestamp / 1000, sum: sumOf(bytes) });
+        init.output(chunk, meta);
+      } });
+    }
+    encode(data) {
+      seen.took.push({ stamp: data.timestamp / 1000, length: (data.numberOfFrames * 1000) / data.sampleRate, now: performance.now() });
+      super.encode(data);
+    }
+  };
+  const Pictures = window.VideoEncoder;
+  window.VideoEncoder = class extends Pictures {
+    encode(frame, how) {
+      seen.t0 = Math.min(seen.t0, performance.now() - frame.timestamp / 1000);
+      super.encode(frame, how);
+    }
+  };
+  return 1;
+})()`;
+
+/**
+ * For each piece of sound that arrived: when it was heard on the picture's
+ * clock, how far the stamp it left with is from that, and how far the
+ * encoder's own count would have been. Pieces are known by their bytes; one
+ * the stream did not send is passed over. When a piece arrived is not looked
+ * at here: that says how busy the computer is, not whether the sound is right.
+ */
+function heardBeside({ t0, took, made }, arrived) {
+  const base = took.reduce((n, x) => Math.min(n, x.now - x.stamp), Infinity) - t0;
+  const starts = [];
+  let taken = 0;
+  for (const x of took) { starts.push(taken); taken += x.length; }
+  const first = took[0]?.stamp ?? 0;
+  const frames = arrived.filter((x) => x.kind === 'frame');
+  // Six the same in a row, or all that are left: quiet pieces can have the same bytes as one another.
+  const fits = (i, k) => { for (let n = 0; n < 6 && i + n < frames.length; n += 1) if (made[k + n]?.sum !== frames[i + n].sum) return false; return true; };
+  const out = [];
+  let k = 0;
+  let unknown = 0;
+  let j = 0;
+  for (let i = 0; i < frames.length; i += 1) {
+    let at = made[k]?.sum === frames[i].sum && i > 0 ? k : -1;
+    for (let n = k; at < 0 && n < made.length; n += 1) if (fits(i, n)) at = n;
+    if (at < 0) { unknown += 1; continue; }
+    k = at + 1;
+    const counted = made[at].counted - first;
+    while (j + 1 < took.length && starts[j + 1] <= counted + 0.5) j += 1;
+    const heard = took[j].stamp + (counted - starts[j]) + base;
+    out.push({ heard, off: frames[i].ts - heard, byCount: counted + first + base - heard });
+  }
+  return { pieces: out, unknown };
+}
+const farthest = (list) => Math.round(list.reduce((n, x) => Math.max(n, Math.abs(x)), 0));
 
 /**
  * @param {object} h the harness: open, check, until, wait, errorsIn
@@ -117,7 +188,24 @@ async function liveChecks(h, { dir }) {
     stack = addItem(stack, { kind: 'camera', ref: '', name: '', on: false, shape: 'circle' }).stack;
     kept = await seedSetup(js, { app: 'broadcast', stack, studio: { size: 720, fps: 30, countdown: 0, folder, liveCopy: true, minimise: false, shot: 'program', shotTimer: 0 } });
     await win.webContents.reload();
-    await until(() => js(`Boolean(document.querySelector('.st-canvas')) && Boolean(document.querySelector('.st-livebar'))`), 'the Live Broadcast window', 10000);
+    // With no stream it asks where to go live, and three presses are a stream that is on (S59): the platform, Paste, Save.
+    // The key is put in its field here: Paste reads the clipboard, which belongs to the person at this computer.
+    await until(() => js(`Boolean(document.querySelector('.lv-where-pt[data-platform="youtube"]')) && Boolean(document.querySelector('.st-livebar .lv-bar'))`), 'the question where to go live', 15000).catch(() => {});
+    const askedFirst = await js(`({ platforms: document.querySelectorAll('.lv-where-pt').length, scenes: document.querySelectorAll('.st-scene').length, controls: ${FIRST_SCREEN} })`);
+    await js(`document.querySelector('.lv-where-pt[data-platform="youtube"]')?.click(), 1`);
+    await until(() => js(`Boolean(document.querySelector('.lv-form .lv-paste'))`), 'the key asked for', 8000).catch(() => {});
+    const keyOnly = await js(`({ at: document.activeElement?.className || '', platforms: document.querySelectorAll('.lv-form .lv-pt').length })`);
+    await js(`(() => { const n = document.querySelector('.lv-form .lv-keyfield'); if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, 'first-key-5T8w'); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    await wait(200);
+    await js(`document.querySelector('.lv-form .lv-save')?.click(), 1`);
+    const firstOn = await ok(until(() => js(`document.querySelector('.lv-tile')?.dataset.state === 'on' && !document.querySelector('.lv-dialog') && !document.querySelector('.lv-where') && document.querySelector('.lv-go')?.disabled === false`), 'the first stream on', 8000));
+    check('broadcast live: with no stream the window asks where to go live; the platform, its key and Save are three presses to a stream that is on, and Go live can be pressed',
+      askedFirst.platforms === 10 && askedFirst.scenes === 0 && askedFirst.controls.length <= 16 && allWorded(askedFirst.controls) && keyOnly.platforms === 0 && /lv-keyfield/.test(keyOnly.at) && firstOn,
+      JSON.stringify({ askedFirst, keyOnly, firstOn }));
+    for (const d of await js(`window.rutbaOffice.live.destinations()`)) await js(`window.rutbaOffice.live.removeDestination({ id: ${JSON.stringify(d.id)} })`);
+    await win.webContents.reload();
+    await until(() => js(`Boolean(document.querySelector('.st-livebar .lv-bar'))`), 'the Live Broadcast window', 10000);
+    await pictureFirst(js, until);
     // The Screen and camera scene up: the fixture window and the camera.
     await until(() => js(`Boolean(document.querySelector('.st-scene[data-scene="screen-camera"]'))`), 'the scenes', 8000).catch(() => {});
     await js(`document.querySelector('.st-scene[data-scene="screen-camera"]')?.click(), 1`);
@@ -174,20 +262,27 @@ async function liveChecks(h, { dir }) {
     const shown = await js(`document.querySelector('.lv-dialog')?.textContent || ''`);
     const a = listed.find((d) => d.name === 'Stream A');
     const b = listed.find((d) => d.name === 'Stream B');
-    check('broadcast live: My streams is a list with no addresses or keys showing; each new stream is off and its key shown only by its last four characters; the one with no key says so and offers Add key; Tall is suggested for TikTok, which asks for its address; YouTube keeps its address out of the way',
-      asked && a?.hasKey && a.keyHint === '••••7Q4z' && !a.on && !b.on && !JSON.stringify(listed).includes('check-key') && !shown.includes('rtmp:') && !shown.includes('7Q4z') && /Needs a key/.test(shown) && listed.some((d) => d.platform === 'youtube' && !d.hasKey && /youtube\.com/.test(d.url)) && tallSuggested && noAddressAsked,
-      JSON.stringify({ asked, tallSuggested, noAddressAsked, listed }));
+    const tile = (d) => `.lv-tile[data-id="${d.id}"]`;
+    const tileState = (d) => js(`document.querySelector(${JSON.stringify(tile(d))})?.dataset.state || ''`);
+    // Which streams are on is the setup's, and the bar's tiles show it.
+    const states = { a: a ? await tileState(a) : '', b: b ? await tileState(b) : '' };
+    check('broadcast live: My streams is a list with no addresses or keys showing; each new stream is on from when it has a key, and its key shown only by its last four characters; the one with no key says so and offers Add key; Tall is suggested for TikTok, which asks for its address; YouTube keeps its address out of the way',
+      asked && a?.hasKey && a.keyHint === '••••7Q4z' && states.a === 'on' && states.b === 'on' && !JSON.stringify(listed).includes('check-key') && !shown.includes('rtmp:') && !shown.includes('7Q4z') && /Needs a key/.test(shown) && listed.some((d) => d.platform === 'youtube' && !d.hasKey && /youtube\.com/.test(d.url)) && tallSuggested && noAddressAsked,
+      JSON.stringify({ asked, tallSuggested, noAddressAsked, states, listed }));
     await click('.lv-done');
     await until(() => js(`!document.querySelector('.lv-mine')`), 'the list closed', 5000).catch(() => {});
 
-    const tile = (d) => `.lv-tile[data-id="${d.id}"]`;
-    const tileState = (d) => js(`document.querySelector(${JSON.stringify(tile(d))})?.dataset.state || ''`);
     // Turned off during the broadcast: the question is answered.
     const turnOff = async (d) => { await click(`${tile(d)} .lv-tile-go`); await seen('.lv-pressed', 'the question'); await click('.lv-pressed .lv-off-now'); };
     const youtube = listed.find((d) => d.platform === 'youtube');
     await seen(tile(a), 'the icon');
     await click(`${tile(a)} .lv-tile-go`);
+    const turnedOff = await ok(until(async () => (await tileState(a)) === 'off', 'A off', 4000));
+    await click(`${tile(a)} .lv-tile-go`);
     const turnedOn = await ok(until(async () => (await tileState(a)) === 'on', 'A on', 4000));
+    // B waits for its own part, below.
+    await click(`${tile(b)} .lv-tile-go`);
+    await until(async () => (await tileState(b)) === 'off', 'B off', 4000).catch(() => {});
     await click(`${tile(youtube)} .lv-tile-go`);
     const keyAsked = await seen('.lv-form .lv-keyfield', 'the key screen from the icon');
     await click('.lv-form .lv-cancel');
@@ -196,9 +291,9 @@ async function liveChecks(h, { dir }) {
     await until(() => js(`!document.querySelector('.lv-dialog')`), 'closed', 5000).catch(() => {});
     const ready = await js(`({ note: document.querySelector('.lv-note')?.textContent, go: document.querySelector('.lv-go')?.disabled, yt: document.querySelector(${JSON.stringify(tile(youtube))})?.dataset.state, word: document.querySelector(${JSON.stringify(tile(youtube))})?.textContent })`);
     await capture('live-bar-ready.png');
-    check('broadcast live: an icon turns a stream on, Go live can then be pressed, and the bar says where it goes; the stream with no key says Add key and its icon opens the key screen',
-      turnedOn && keyAsked && ready.go === false && /Goes to 1/.test(ready.note) && ready.yt === 'nokey' && /Add key/.test(ready.word),
-      JSON.stringify({ turnedOn, keyAsked, ready }));
+    check('broadcast live: an icon turns a stream off and on, Go live can then be pressed, and the bar says where it goes; the stream with no key says so quietly and its icon opens the key screen',
+      turnedOff && turnedOn && keyAsked && ready.go === false && /Goes to 1/.test(ready.note) && ready.yt === 'nokey' && ready.word.includes(drawnAs('No key yet')),
+      JSON.stringify({ turnedOff, turnedOn, keyAsked, ready }));
 
     // What the window says in words of the line, this computer and the sound (B196), beside no other: which it says it of.
     const says = () => js(`[...document.querySelectorAll('.lv-says [data-of]')].map((n) => ({ of: n.dataset.of, text: n.textContent }))`);
@@ -222,8 +317,29 @@ async function liveChecks(h, { dir }) {
     const awakeNow = async () => ({ held: globalThis.__rutbaPower.types(), waits: await js(`window.rutbaOffice.update.state().then((u) => u.waits)`) });
     const awakeBefore = await awakeNow();
 
+    // Try it first (S47): the whole way to this computer alone. The stream that is on is not reached, nothing says On air, and it ends with how it went.
+    const callsBefore = ingest.seen.connections.length;
+    const nobody = drawnAs('Trying: nobody can see this');
+    const trialSays = () => js(`({ air: document.querySelector('.lv-air')?.textContent, note: document.querySelector('.lv-note')?.textContent || '', go: Boolean(document.querySelector('.lv-go')), end: Boolean(document.querySelector('.lv-end')), label: document.querySelector('.st-pane .st-pane-label')?.textContent || '', tag: document.querySelector('.st-tag.air')?.textContent || '', badge: Boolean(document.querySelector('.st-live-badge')), status: document.querySelector('.st-status')?.textContent || '' })`);
+    await click('.lv-try');
+    const trialOn = await ok(until(() => js(`(() => { const b = document.querySelector('.lv-stop-try'); return Boolean(b) && !b.disabled; })()`), 'the trial running', 30000));
+    const trialSeen = [];
+    for (let i = 0; i < 6; i += 1) { trialSeen.push(await trialSays()); await wait(1000); }
+    await capture('live-trying.png');
+    const trialStatus = await js('window.rutbaOffice.live.status()');
+    await click('.lv-stop-try');
+    const trialOver = await ok(until(() => js(`Boolean(document.querySelector('.st-air .st-end .st-tried')) && Boolean(document.querySelector('.lv-go'))`), 'how the trial went', 15000));
+    const trialCard = await js(`(() => { const c = document.querySelector('.st-air .st-end'); const r = c?.querySelector('.st-tried'); return { head: c?.querySelector('.st-saved-kicker')?.textContent || '', lines: [...(r?.children || [])].map((p) => p.textContent), sound: r?.dataset.sound }; })()`);
+    await capture('live-trial-card.png');
+    const filesOfTrial = fs.existsSync(folder) ? fs.readdirSync(folder).filter((n) => /\.webm$/.test(n)) : [];
+    const plainly = (x) => x.air === nobody && x.status.includes(nobody) && !x.go && !x.end && !x.badge && !/on air|\blive\b/i.test([x.air, x.note, x.label, x.tag, x.status].join(' '));
+    check('broadcast live: Try it first runs with nothing sent to the stream that is on, says all the while that nobody can see it and never On air, and ends with how it went: the speed, what was dropped and the sound',
+      trialOn && trialSeen.every(plainly) && trialStatus.trying === true && ingest.seen.connections.length === callsBefore && trialOver && trialCard.head.includes(drawnAs('Trial ended')) && trialCard.lines.length === 4 && trialCard.sound === 'heard' && filesOfTrial.length === 0,
+      JSON.stringify({ trialOn, calls: ingest.seen.connections.length - callsBefore, odd: trialSeen.find((x) => !plainly(x)) || null, trying: trialStatus.trying, trialOver, trialCard, filesOfTrial }));
+
     // Live on one of two: the ingest is given the key, the metadata, both configurations and a key frame first, then frames.
     await until(() => js(`(() => { const b = document.querySelector('.lv-go'); return Boolean(b) && !b.disabled; })()`), 'Go live ready', 8000).catch(() => {});
+    await js(NOTE_SOUND);
     await click('.lv-go');
     const went = await ok(until(async () => (await tileState(a)) === 'live', 'the stream live', 30000));
     // Until the ingest has been sent the frames the check reads, not a fixed
@@ -255,23 +371,36 @@ async function liveChecks(h, { dir }) {
 
     // Take Picture while live: a PNG of the program, and the stream goes on.
     const pictures = () => fs.readdirSync(folder).filter((n) => /^Picture .*\.png$/.test(n));
-    await js(`document.querySelector('.st-shoot')?.click(), 1`);
+    await js(IN_MORE('.st-shoot'));
     const pictured = await ok(until(() => pictures().length === 1, 'a picture while live', 8000));
     const stillLive = (await tileState(a)) === 'live';
     check('broadcast live: Take Picture takes one while live, and the stream goes on', pictured && stillLive, JSON.stringify({ pictured, stillLive, pictures: pictures() }));
 
     // The window held up for two and a half seconds: the samples lost meanwhile are a step in the sound's time, so
-    // the sound stays with the picture (B195). The encoder's own count would leave it two seconds out for good.
-    const apart = () => { const c = ingest.seen.connections[0]; return Math.round(c.video.at(-1).ts - c.audio.at(-1).ts); };
-    const apartBefore = apart();
+    // the sound stays with the picture (B195). The encoder's own count would leave it behind for good. Judged by the
+    // stamp each piece left with beside when it was heard, from a second in, when the sound's clock has settled. How
+    // far the last sound to arrive is behind the last picture is only told: on a busy computer the sound encoder
+    // falls behind, and every piece is still stamped right.
+    const STAMP_MS = 150;
+    const lag = () => Math.round(c1.video.at(-1).ts - c1.audio.at(-1).ts);
+    const lagBefore = lag();
     const hadSound = c1.audio.length;
-    await js(`(() => { const end = performance.now() + 2500; while (performance.now() < end); return 1; })()`);
-    await until(() => c1.audio.length > hadSound + 60, 'sound after the window was held up', 20000).catch(() => {});
-    await wait(1500);
-    const apartAfter = apart();
+    const heldTo = await js(`(() => { const end = performance.now() + 2500; while (performance.now() < end); return performance.now() - window.__heard.t0; })()`);
+    const lagAtOnce = lag();
+    let stamps = { pieces: [], unknown: 0 };
+    const afterHold = () => stamps.pieces.filter((x) => x.heard > heldTo);
+    await until(async () => { stamps = heardBeside(await js('window.__heard'), c1.audio); return afterHold().length >= 60; }, 'sound heard after the window was held up', 40000).catch(() => {});
+    const settled = stamps.pieces.filter((x) => x.heard > (stamps.pieces[0]?.heard ?? 0) + 1000);
+    const told = {
+      pieces: stamps.pieces.length, unknown: stamps.unknown, after: afterHold().length, sinceHold: c1.audio.length - hadSound,
+      firstSecond: farthest(stamps.pieces.filter((x) => !settled.includes(x)).map((x) => x.off)), before: farthest(settled.filter((x) => x.heard <= heldTo).map((x) => x.off)), afterwards: farthest(afterHold().map((x) => x.off)),
+      farthestAt: Math.round(settled.reduce((n, x) => (Math.abs(x.off) > Math.abs(n?.off ?? 0) ? x : n), null)?.heard - (stamps.pieces[0]?.heard ?? 0)),
+      byCount: farthest(afterHold().map((x) => x.byCount)), lagBefore, lagAtOnce, lagAfter: lag(),
+    };
     const soundUp = c1.audio.slice(1).every((x, i, l) => i === 0 || x.ts >= l[i - 1].ts);
-    check('broadcast live: a window held up for some seconds does not leave the sound behind the picture, and its time never goes back',
-      Math.abs(apartAfter) < 600 && soundUp, JSON.stringify({ apartBefore, apartAfter, soundUp, audio: c1.audio.length - hadSound }));
+    // The count must be well out by now, or no sound was lost and nothing was tried.
+    check('broadcast live: with the window held up for some seconds and sound lost, each piece of sound still leaves with the time it was heard, on the picture\'s clock, and that time never goes back',
+      told.after >= 60 && told.unknown === 0 && farthest(settled.map((x) => x.off)) < STAMP_MS && told.byCount > 600 && soundUp, JSON.stringify({ ...told, soundUp }));
 
     // The line cut: retrying, then back, with the configurations again first.
     ingest.cut();
@@ -355,7 +484,14 @@ async function liveChecks(h, { dir }) {
     await until(async () => !(await pressed()), 'the question gone', 5000).catch(() => {});
     await wait(500);
     const keptGoing = (await tileState(a)) === 'live' && !cA.closedAt;
-    // Wide asks for the whole group, by name.
+    // Wide asks for the whole group, by name. It is named in the bar only beside a tall stream, so one is added, with no key.
+    const namedAlone = await js(`Boolean(document.querySelector('.lv-shape'))`);
+    await click('.lv-cfg');
+    await seen('.lv-mine', 'My streams');
+    await addStream({ platform: 'tiktok', url, name: 'Stream T' });
+    await click('.lv-mine .lv-done');
+    await until(() => js(`!document.querySelector('.lv-dialog')`), 'the list closed', 5000).catch(() => {});
+    await seen('.lv-shape[data-shape="wide"]', 'Wide named beside a tall stream');
     await click('.lv-shape[data-shape="wide"]');
     await seen('.lv-pressed', 'the question for the group');
     const asksGroup = await pressed();
@@ -363,8 +499,8 @@ async function liveChecks(h, { dir }) {
     await until(async () => !(await pressed()), 'the question gone', 5000).catch(() => {});
     const bothOn = (await tileState(a)) === 'live' && (await tileState(b)) === 'live';
     check('broadcast live: a stream that is going out is asked about before it is turned off, and so is the whole of Wide, by name; Keep going leaves them going',
-      asks?.text.includes(drawnAs('Turn off {name}?', { name: 'Stream A' })) && asks.off && !asks.retry && keptGoing && asksGroup?.text.includes(drawnAs('Turn off the wide streams?')) && asksGroup.text.includes(drawnAs('{names} will stop. The broadcast stays open.', { names: 'Stream A, Stream B' })) && bothOn,
-      JSON.stringify({ asks, keptGoing, asksGroup, bothOn }));
+      asks?.text.includes(drawnAs('Turn off {name}?', { name: 'Stream A' })) && asks.off && !asks.retry && keptGoing && !namedAlone && asksGroup?.text.includes(drawnAs('Turn off the wide streams?')) && asksGroup.text.includes(drawnAs('{names} will stop. The broadcast stays open.', { names: 'Stream A, Stream B' })) && bothOn,
+      JSON.stringify({ asks, keptGoing, namedAlone, asksGroup, bothOn }));
     await turnOff(a);
     const aOff = await ok(until(async () => (await tileState(a)) === 'off', 'the first off', 8000));
     const aGone = await ok(until(() => cA.closedAt > 0, 'the first closed', 8000));
@@ -450,6 +586,11 @@ async function liveChecks(h, { dir }) {
     check('broadcast live: End broadcast asks first, then unpublishes from the server and keeps the copy recorded meanwhile, picture and sound',
       askedEnd && ended && unpublished && copies.length === 1 && probe?.hasVideo && probe?.hasAudio && probe.duration > 5,
       JSON.stringify({ askedEnd, ended, unpublished, copies, probe: probe ? { v: probe.hasVideo, a: probe.hasAudio, d: probe.duration } : null }));
+    // The end card: over the picture, its length and what can be done with the copy, and the scenes still there (S59).
+    const card = await js(`(() => { const c = document.querySelector('.st-air .st-end'); return { over: Boolean(c), says: c?.querySelector('.st-saved-kicker')?.textContent || '', buttons: ['st-play', 'st-rename', 'st-edit', 'st-show', 'st-again'].filter((k) => c?.querySelector('.' + k)?.offsetParent), scenes: document.querySelectorAll('.st-scene').length }; })()`);
+    await capture('live-end-card.png');
+    check('broadcast live: a broadcast that has ended leaves one card over the picture with its length, Play, Rename, Edit in Video, Show in folder and Again, and the scenes stay where they are',
+      card.over && card.says.includes(drawnAs('Broadcast ended')) && /\d/.test(card.says) && card.buttons.length === 5 && card.scenes > 0, JSON.stringify(card));
     const airAfter = await airSays();
     const ring = await js(`(() => { const el = document.activeElement; return { at: el?.className || el?.tagName, ring: Boolean(el?.matches(':focus-visible') && !el.matches('input, textarea, select')) }; })()`);
     check('broadcast live: with the broadcast ended no control nobody chose has a ring round it', !ring.ring, JSON.stringify(ring));
