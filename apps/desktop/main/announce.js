@@ -119,7 +119,9 @@ export function createAnnouncementService({ stores, broadcast }) {
 
       if (!response.ok) return { announcement: held, enabled: true, checkedAt: Date.now() };
 
-      const announcement = clean(await response.json());
+      // 204 is the server's other way of saying the board is empty
+      // (docs/ANNOUNCEMENT.md). It has no body, so there is nothing to read.
+      const announcement = response.status === 204 ? null : clean(await response.json());
       if (!announcement) {
         // An empty answer is a real answer: there is nothing on the board.
         stores.settings.delete('announcements.last');
