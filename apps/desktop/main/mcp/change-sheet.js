@@ -245,7 +245,9 @@ export function changeWorkbook(bytes, changes) {
   const { pkg } = state.wb;
   const hadChain = pkg.has('xl/calcChain.xml');
   const pivots = pkg.partNames().some((n) => n.startsWith('xl/pivotTables/'));
+  const charts = pkg.partNames().some((n) => /^xl\/charts\/chart[^/]*\.xml$/i.test(n));
   const out = state.wb.save();
+  if (charts && changes.some((c) => c.do !== 'add_sheet')) state.notes.add('Charts keep the figures last stored in them until the program that opens the file reads the cells again.');
   if (hadChain && !pkg.has('xl/calcChain.xml')) state.notes.add('The list of the order formulas are calculated in was left out; Excel makes a new one.');
   if (pivots) state.notes.add('Pivot tables show their old figures until they are refreshed.');
   return { bytes: out, counts, notes: [...state.notes] };

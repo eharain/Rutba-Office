@@ -292,6 +292,7 @@ test('a workbook: rows under the last used row, and a new sheet with a formula',
     assert.equal(parts.added.filter((p) => p.startsWith('xl/worksheets/')).length, 1, parts.added.join());
     assert.ok(parts.changed.every((p) => /^xl\/worksheets\/|^xl\/workbook\.xml$|_rels\/|^\[Content_Types\]\.xml$|^docProps\/app\.xml$|^xl\/(sharedStrings|styles)\.xml$/.test(p)), source + ': ' + parts.changed.join());
     assert.match(workbookText(written), /New row/);
+    assert.equal(/Charts keep the figures/.test(text), OoxmlPackage.read(original).partNames().some((p) => p.startsWith('xl/charts/chart')), source + ': ' + text);
   }
 });
 
