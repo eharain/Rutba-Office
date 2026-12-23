@@ -17,7 +17,8 @@
     "./select": "./src/select.js",
     "./paint": "./src/paint.js",
     "./decode": "./src/decode.js",
-    "./encode": "./src/encode.js"
+    "./encode": "./src/encode.js",
+    "./work": "./src/work/host.js"
   },
   "sideEffects": false
 }
