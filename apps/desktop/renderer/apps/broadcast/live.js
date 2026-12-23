@@ -55,6 +55,31 @@ export async function chooseLiveAudio({ sampleRate = 48000, channels = 2 } = {})
   }
 }
 
+/** What a computer that cannot make the full picture is offered instead. */
+export const SMALLER = { size: 720, fps: 30 };
+
+/**
+ * Why this computer cannot stream, in words with what to do about it (S48), or
+ * null when it can. Asked when a stream is added and at Try it first, and not
+ * when the program opens. `smaller` says a smaller picture would work.
+ * @param {{ width: number, height: number, fps: number, kbps: number }} video  the picture asked for
+ * @param {{ kbps?: number, windows?: boolean, video?: typeof chooseLiveVideo, audio?: typeof chooseLiveAudio }} [o]  the smaller picture's bitrate; how each encoder is asked for
+ * @returns {Promise<{ text: string, smaller: boolean }|null>}
+ */
+export async function whyNotLive({ width, height, fps, kbps }, { kbps: less = kbps, windows = /windows/i.test(globalThis.navigator?.userAgent || ''), video = chooseLiveVideo, audio = chooseLiveAudio } = {}) {
+  if (!(await video({ width, height, fps, kbps }))) {
+    const small = { width: Math.round((SMALLER.size * 16) / 9), height: SMALLER.size, fps: SMALLER.fps, kbps: less };
+    if ((width > small.width || fps > small.fps) && (await video(small))) return { smaller: true, text: t('broadcast.live.computer-cannot-make-live') };
+    return { smaller: false, text: windows
+      ? t('broadcast.live.computer-cannot-make-h-264')
+      : t('broadcast.live.computer-cannot-make-h-264-picture') };
+  }
+  if (await audio({})) return null;
+  return { smaller: false, text: windows
+    ? t('broadcast.live.computer-cannot-make-aac')
+    : t('broadcast.live.computer-no-aac') };
+}
+
 /** The bytes of a configuration the encoder gave, or null when they are the same as those last sent. */
 export function newConfig(last, description) {
   const bytes = description instanceof Uint8Array

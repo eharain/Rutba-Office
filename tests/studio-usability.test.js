@@ -472,7 +472,7 @@ test('point 19: Both adds a wide and a tall stream for one platform', async () =
   const src = live('live-dialog.js');
   assert.match(src, /shape: shape === 'both' \? 'wide' : shape,\s*key: key\.trim\(\) \|\| undefined,/);
   // The tall one is saved with no key, so My streams shows it as needing one.
-  assert.match(src, /if \(shape === 'both'\) list = await shell\.live\.saveDestination\(\{ platform, name: t\('broadcast\.live-dialog\.name-tall', \{ name: name\.trim\(\) \|\| label \}\), url: address, shape: 'tall' \}\);/);
+  assert.match(src, /if \(shape === 'both'\) list = await shell\.live\.saveDestination\(\{ platform, name: t\('broadcast\.live-dialog\.name-tall', \{ name: name\.trim\(\) \|\| label \}\), url: address, shape: 'tall', key: tallKey\.trim\(\) \|\| undefined \}\);/);
 });
 
 test('point 20: Go live counts down, as Record does, with Cancel', () => {

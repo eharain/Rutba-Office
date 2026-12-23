@@ -23,8 +23,25 @@ import { noCopyText } from './guests.js';
 import { FlipStrip } from './flip-strip.js';
 import { SpokenStrip, TypedSpeech } from './spoken-run.js';
 import { useSceneRoom } from './scene-room.js';
+import { WhereToGo } from '../apps/broadcast/live-dialog.js';
 
 const AUTO_LABEL = (auto, every) => (auto === 'follow' ? t('studio.live-panel.auto-follow-speaker') : auto === 'rotate' ? t('studio.live-panel.auto-rotate-every', { n: every }) : t('studio.live-panel.auto-off'));
+
+/**
+ * The Live panel. With no stream yet it is the bar and the question where to go
+ * live (S59); the picture, its scenes and its sound come with the first stream.
+ * @param {{ s: object }} p  the studio (window.js)
+ */
+export function LivePanel({ s }) {
+  if (!s.whereTo) return <LiveRoom s={s} />;
+  return (
+    <div className="st-panel" data-panel="live">
+      {s.savedBand}
+      <LiveBarSlot host={s.liveBarHost} />
+      <WhereToGo platforms={s.whereTo.platforms} onPick={s.whereTo.pick} onLater={s.whereTo.later} />
+    </div>
+  );
+}
 
 /** The strip across the top: where it goes, and the one button. */
 function LiveBarSlot({ host }) {
@@ -35,8 +52,7 @@ function LiveBarSlot({ host }) {
   return <div ref={ref} className="st-livebar" />;
 }
 
-/** @param {{ s: object }} p  the studio (window.js) */
-export function LivePanel({ s }) {
+function LiveRoom({ s }) {
   const [autoMenu, setAutoMenu] = useState(null);
   const { stack, holding, live, airNow } = s;
   // The pictures have their labels, 23 px with the gap, only side by side.

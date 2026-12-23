@@ -182,6 +182,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const [wentOut, setWentOut] = useState(false);
   const [liveSince, setLiveSince] = useState(0);
   const [liveOpen, setLiveOpen] = useState(false);
+  // How many streams there are, once the bar has read them: with none, the Live panel asks where to go live (S59).
+  const [liveStreams, setLiveStreams] = useState(null);
+  const [whereLater, setWhereLater] = useState(false);
   const [closeAsk, setCloseAsk] = useState(false);
   // A new session is written nowhere, so one the person has arranged is asked about before it is left (close-guard.js).
   const [changed, setChangedState] = useState(false);
@@ -1788,6 +1791,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     tallCropDrawn: (it, p, q) => { const crop = cropDrawn(it, p, q, { aspect: tallAspect(it), frame: TALL_RATIO }); if (crop) cropTo(it.id, crop); }, onAirIds: live ? airStack.items.filter((it) => it.on).map((it) => it.id) : [], clipping, overlay, editFrameRef, onFramePointer, onFrameKey, setGuides,
     fileOpening, setFileOpening, addOpenedFile, chooseFolder, choosePlaceholder, chooseMusic,
     spoken, toast, guests,
+    // Asked until there is a stream, or until the person would sooner set up the picture; never in the tools' own session.
+    whereTo: isLive && !live && !whereLater && !setup?.tools && liveStreams?.count === 0
+      ? { platforms: liveStreams.platforms, pick: (platform) => liveControl.current?.add(platform), later: () => setWhereLater(true) } : null,
     recent,
     // Only where the pointer is written down: a recording for another window that keeps its sources (begin, above).
     pointerRisk: into && into.into !== 'slide' ? pointerAtRisk(airStack) : null, useScreenFor, canUseScreen: (sources || []).some((x) => x.kind === 'screen'),
@@ -1801,8 +1807,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       <style>{SCENE_ROOM_CSS}</style>
       <style>{SPOKEN_CSS + STUDIO_SPOKEN_CSS}</style>
       {isLive ? <style>{liveKit.LIVE_CSS}</style> : null}
-      {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} />, liveBarHost) : null}
-      {isLive && liveOpen ? <liveKit.LiveDialog shell={shell} toast={toast} onChanged={(list) => liveControl.current?.setList(list)} onClose={() => setLiveOpen(false)} /> : null}
+      {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onStreams={setLiveStreams} bitrateFor={liveKit.liveBitrate} onSmaller={change} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} />, liveBarHost) : null}
+      {isLive && liveOpen ? <liveKit.LiveDialog shell={shell} toast={toast} onChanged={(list) => liveControl.current?.setList(list)} onReady={(ids) => liveControl.current?.ready(ids)} onClose={() => setLiveOpen(false)} /> : null}
       <style>{FLIP_CSS}</style>
       <style>{GUESTS_CSS}</style>
       {guests.dialog}

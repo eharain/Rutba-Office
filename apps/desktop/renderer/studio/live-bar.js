@@ -16,6 +16,7 @@ import { barModel, groupStops, pressedSince, pressOf, reconcileOn, toggleGroup, 
 import { LiveNotices } from '@rutba/stream/notices';
 import { LiveDialog, Logo, platformName } from '../apps/broadcast/live-dialog.js';
 import { LiveSession } from '../apps/broadcast/live-session.js';
+import { whyNotLive, SMALLER } from '../apps/broadcast/live.js';
 import { makeTallProgram } from './tall-program.js';
 
 const clock = (ms) => {
@@ -86,14 +87,14 @@ export function PressedDialog({ tiles, shape = null, said, platforms, onRetry, o
 
 function Tile({ tile, said, platforms, onToggle, onAddKey }) {
   const d = tile.stream;
-  const word = { off: t('common.off'), on: t('common.on'), live: t('common.live'), retrying: t('studio.live-bar.retrying'), nokey: t('common.add-key'), refused: said?.refused ? t('studio.live-bar.new-key') : t('common.check') }[tile.state];
+  const word = { off: t('common.off'), on: t('common.on'), live: t('common.live'), retrying: t('studio.live-bar.retrying'), nokey: t('studio.live-bar.no-key-yet'), refused: said?.refused ? t('studio.live-bar.new-key') : t('common.check') }[tile.state];
   const name = `${d.name}, ${platformName(d.platform, platforms)}`;
   const label = tile.state === 'nokey' ? t('studio.live-bar.name-needs-key', { name }) : `${name}, ${word}`;
-  const tone = tile.state === 'live' ? ' ok' : tile.state === 'retrying' || tile.state === 'nokey' || tile.state === 'refused' ? ' wn' : tile.state === 'on' ? ' b' : '';
+  const tone = tile.state === 'live' ? ' ok' : tile.state === 'retrying' || tile.state === 'refused' ? ' wn' : tile.state === 'on' ? ' b' : '';
   const noKey = tile.state === 'nokey';
   const tip = streamTrouble(name, tile, said) || label;
   return (
-    <div className={`lv-tile${tile.on ? ' on' : ''}`} data-id={d.id} data-state={tile.state} data-on={tile.on ? '1' : '0'}>
+    <div className={`lv-tile${tile.on ? ' on' : ''}${noKey ? ' quiet' : ''}`} data-id={d.id} data-state={tile.state} data-on={tile.on ? '1' : '0'}>
       <button type="button" className="lv-tile-go" aria-pressed={noKey ? undefined : tile.on} aria-label={label} title={tip} onClick={() => (noKey ? onAddKey(d.id) : onToggle(d.id))}>
         <Logo platform={d.platform} platforms={platforms} size={20} muted={!tile.on} />
         <span className="lv-name" dir="auto">{d.name}</span>
@@ -104,12 +105,14 @@ function Tile({ tile, said, platforms, onToggle, onAddKey }) {
   );
 }
 
-function Group({ group, label, said, platforms, onToggleGroup, onToggle, onAddKey }) {
+// Wide and Tall are named only when there is a tall stream (S59): with wide ones alone there is nothing to tell apart.
+function Group({ group, named, label, said, platforms, onToggleGroup, onToggle, onAddKey }) {
+  if (!group.tiles.length) return null;
   return (
-    <div className="lv-grp" role="group" aria-label={label}>
-      <button type="button" className={`lv-shape${group.on ? ' on' : ''}`} data-shape={group.shape} aria-pressed={group.on} aria-label={label} title={label} onClick={() => onToggleGroup(group.shape)}>
+    <div className="lv-grp" role="group" aria-label={named ? label : t('common.my-streams')}>
+      {named ? <button type="button" className={`lv-shape${group.on ? ' on' : ''}`} data-shape={group.shape} aria-pressed={group.on} aria-label={label} title={label} onClick={() => onToggleGroup(group.shape)}>
         <ShapeIcon shape={group.shape} />{group.shape === 'wide' ? t('common.wide') : t('common.tall')}
-      </button>
+      </button> : null}
       {group.tiles.map((x) => <Tile key={x.id} tile={x} said={said?.get(x.id)} platforms={platforms} onToggle={onToggle} onAddKey={onAddKey} />)}
     </div>
   );
@@ -135,9 +138,12 @@ function Group({ group, label, said, platforms, onToggleGroup, onToggle, onAddKe
  * @param {(() => object|null)} [p.makeTall]  a tall picture's Program, in place of the one made here
  * @param {string} [p.rateText]  said when the picture's bitrate has been lowered
  * @param {number|null} [p.viewers]  how many are watching, when a platform says
- * @param {{ current: object }} [p.control]  filled with { end, setList, phase, dropped }: the window ends the broadcast when it closes, and tells the bar of a change made in My streams from the settings
+ * @param {{ current: object }} [p.control]  filled with { end, setList, ready, add, phase, dropped }: the window ends the broadcast when it closes, tells the bar of a change made in My streams from the settings, and asks for a platform's key
+ * @param {(o: { count: number, platforms: object|null }) => void} [p.onStreams]  told how many streams there are, once they are read, and the platforms
+ * @param {(size: number, fps: number) => number} [p.bitrateFor]  the bitrate of a picture of another size
+ * @param {(o: { size: number, fps: number }) => void} [p.onSmaller]  the person took the smaller picture this computer can make
  */
-export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null }) {
+export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, onStreams = null, bitrateFor = null, onSmaller = null }) {
   const [streams, setStreams] = useState([]);
   const [platforms, setPlatforms] = useState(null);
   const [onKept, setOnKept] = useState([]);
@@ -201,6 +207,9 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     shell.live.platforms().then((p) => { if (alive) setPlatforms(p); }).catch(() => {});
     return () => { alive = false; };
   }, [shell, setList]);
+
+  const read = loaded.current;
+  useEffect(() => { if (read) onStreams?.({ count: streams.length, platforms }); }, [read, streams.length, platforms, onStreams]);
 
   useEffect(() => shell.on('live:status', (payload = {}) => {
     setStatus({ destinations: payload.destinations || [], rates: payload.rates || {} });
@@ -314,6 +323,21 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     }
   }, [phase, model, program, shell, media, fps, kbps, streams, tallFor, setPhase, toast]);
 
+  // Whether this computer can make a live stream is asked when one is added, and said with what to do (S48).
+  const [cannot, setCannot] = useState(null);
+  const canStream = useCallback(async () => {
+    const why = await whyNotLive({ width: Math.round((size * 16) / 9), height: size, fps, kbps }, { kbps: bitrateFor?.(SMALLER.size, SMALLER.fps) || kbps }).catch(() => null);
+    setCannot(why);
+    return !why;
+  }, [size, fps, kbps, bitrateFor]);
+  /** Streams that can go out from now are on straight away. Not while a broadcast is open: nothing goes out that was not turned on. */
+  const ready = useCallback((ids) => {
+    if (session.current || phaseRef.current !== 'off') return;
+    const fresh = ids.filter((id) => !onRef.current.includes(id));
+    if (fresh.length) choose([...onRef.current, ...fresh], 'stream added');
+    canStream();
+  }, [choose, canStream]);
+
   // Go live counts down first, as Record does, so a click can still be taken back (S18 point 20).
   const goRef = useRef(goLive);
   goRef.current = goLive;
@@ -346,11 +370,13 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     control.current = {
       end: endBroadcast,
       setList,
+      ready,
+      add: (platform) => setDialog({ start: { add: true, platform } }),
       phase: () => (countRef.current != null ? 'counting' : phaseRef.current),
       dropped: () => [...(session.current?.encoders.values() || [])].reduce((n, e) => n + (e.stats?.dropped || 0), 0),
     };
     return () => { control.current = null; };
-  }, [control, endBroadcast, setList]);
+  }, [control, endBroadcast, setList, ready]);
 
   const rate = (shape) => status.rates?.[shape]?.kbps || kbps;
   const upload = uploadMbps(model.tiles, { wide: kbps, tall: kbps });
@@ -381,9 +407,9 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     <div className="lv-bar" role="group" aria-label={t('studio.live-bar.where-it-goes')} data-air={model.air}>
       <span className={`lv-air ${model.air}`}>{model.air === 'live' ? <i /> : null}{airWord}</span>
       <div className="lv-bar-streams">
-        <Group group={model.wide} label={t('studio.live-bar.wide-streams')} said={said} platforms={platforms} onToggleGroup={onToggleGroup} onToggle={onToggle} onAddKey={(id) => setDialog({ start: { id } })} />
-        <span className="lv-sep" aria-hidden="true" />
-        <Group group={model.tall} label={t('studio.live-bar.tall-streams')} said={said} platforms={platforms} onToggleGroup={onToggleGroup} onToggle={onToggle} onAddKey={(id) => setDialog({ start: { id } })} />
+        <Group group={model.wide} named={model.tall.tiles.length > 0} label={t('studio.live-bar.wide-streams')} said={said} platforms={platforms} onToggleGroup={onToggleGroup} onToggle={onToggle} onAddKey={(id) => setDialog({ start: { id } })} />
+        {model.wide.tiles.length && model.tall.tiles.length ? <span className="lv-sep" aria-hidden="true" /> : null}
+        <Group group={model.tall} named label={t('studio.live-bar.tall-streams')} said={said} platforms={platforms} onToggleGroup={onToggleGroup} onToggle={onToggle} onAddKey={(id) => setDialog({ start: { id } })} />
       </div>
       <button type="button" className="lv-cfg" onClick={() => setDialog({ start: null })} title={t('common.my-streams')}>
         <Icon name="plus" size={18} />{t('common.my-streams')}
@@ -406,9 +432,19 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
         <button type="button" className="lv-end" disabled={phase === 'ending'} title={t('studio.live-bar.end')} onClick={() => setAsking(true)}>{phase === 'ending' ? t('studio.live-bar.ending') : t('studio.live-bar.end-broadcast')}</button>
       )}
       {dialog ? (
-        <LiveDialog shell={shell} toast={toast} start={dialog.start} onChanged={setList} onClose={() => setDialog(null)}
+        <LiveDialog shell={shell} toast={toast} start={dialog.start} onChanged={setList} onReady={ready} onClose={() => setDialog(null)}
           onRemoved={(id) => { if (onNow().includes(id)) choose(onNow().filter((x) => x !== id), 'stream removed'); }}
           onKeyChanged={(id) => { if (session.current && on.includes(id)) session.current.restart(id).catch(() => {}); }} />
+      ) : null}
+      {cannot ? (
+        <Dialog title={t('studio.live-bar.computer-cannot-go')} className="lv-ask lv-cannot" onClose={() => setCannot(null)} actions={cannot.smaller && onSmaller ? (
+          <>
+            <Button label={t('common.close')} onClick={() => setCannot(null)} />
+            <Button primary label={t('studio.live-bar.use-1280-720')} className="lv-smaller" onClick={() => { setCannot(null); onSmaller(SMALLER); }} />
+          </>
+        ) : <Button primary label={t('common.close')} onClick={() => setCannot(null)} />}>
+          <p className="lv-lead" role="alert">{cannot.text}</p>
+        </Dialog>
       ) : null}
       {pressedTiles.length ? (
         <PressedDialog tiles={pressedTiles} shape={pressed.shape} said={said} platforms={platforms}
@@ -450,6 +486,8 @@ export const LIVE_BAR_CSS = `
 .lv-shape:hover { background: var(--hover, rgba(0,0,0,.05)); }
 .lv-shape.on { color: var(--ink); font-weight: 700; }
 .lv-tile { flex: none; width: 84px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--surface); box-sizing: border-box; }
+.lv-tile.quiet { border-style: dashed; background: transparent; }
+.lv-tile.quiet .lv-name { color: var(--ink-2); }
 .lv-tile.on { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 .lv-tile-go { width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 0; background: transparent; padding: 0; cursor: pointer; font: inherit; color: inherit; }
 .lv-name { max-width: 100%; padding: 0 5px; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; color: var(--ink); }

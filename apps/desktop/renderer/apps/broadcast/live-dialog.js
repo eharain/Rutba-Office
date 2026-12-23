@@ -43,14 +43,19 @@ export function Logo({ platform, platforms, size = 30, muted = false }) {
   return <span className="lv-logo" aria-hidden="true" style={{ width: size, height: size, background: muted ? undefined : p?.colour, fontSize: Math.round(size * 0.4) }}>{p?.mark || '?'}</span>;
 }
 
+/** The streams in `after` that have a key and had none, or were not there, in `before`. */
+export const nowReady = (before, after) => after.filter((d) => d.hasKey && !before.find((x) => x.id === d.id)?.hasKey).map((d) => d.id);
+
 /** Add a stream, or Change one: choose the platform, one line on where the key is, the key, and the rest out of the way. */
-export function StreamForm({ shell, toast, platforms, editing, focusKey, onDone, onCancel, onSaved }) {
+export function StreamForm({ shell, toast, platforms, editing, focusKey, first = null, onDone, onCancel, onSaved }) {
   const fresh = !editing;
-  const [platform, setPlatform] = useState(editing?.platform || 'youtube');
+  // `first`: the platform was chosen already, where Live Broadcast asks where to go live. Only the key is left.
+  const [platform, setPlatform] = useState(editing?.platform || first || 'youtube');
   const known = platforms?.[platform];
   const fixed = Boolean(known?.url);
   const [name, setName] = useState(editing?.name || '');
   const [key, setKey] = useState('');
+  const [tallKey, setTallKey] = useState('');
   const [shape, setShape] = useState(editing?.shape || (known?.tall ? 'tall' : 'wide'));
   const [url, setUrl] = useState(editing?.url && editing.url !== known?.url ? editing.url : '');
   const [more, setMore] = useState(false);
@@ -67,9 +72,9 @@ export function StreamForm({ shell, toast, platforms, editing, focusKey, onDone,
     setMore(false);
   };
 
-  const paste = async () => {
+  const paste = async (put) => {
     const text = await shell.clipboard.readText().catch(() => '');
-    if (text) setKey(text.trim());
+    if (text) put(text.trim());
   };
 
   const help = keyHelp(platform);
@@ -87,8 +92,8 @@ export function StreamForm({ shell, toast, platforms, editing, focusKey, onDone,
         shape: shape === 'both' ? 'wide' : shape,
         key: key.trim() || undefined,
       });
-      // Both: the wide one takes this key; the tall one is added beside it, waiting for a key of its own.
-      if (shape === 'both') list = await shell.live.saveDestination({ platform, name: t('broadcast.live-dialog.name-tall', { name: name.trim() || label }), url: address, shape: 'tall' });
+      // Both: the wide one takes this key; the tall one is added beside it with a key of its own, now or later (S67).
+      if (shape === 'both') list = await shell.live.saveDestination({ platform, name: t('broadcast.live-dialog.name-tall', { name: name.trim() || label }), url: address, shape: 'tall', key: tallKey.trim() || undefined });
       onSaved?.(editing?.id || null, list);
       onDone();
     } catch (err) {
@@ -99,17 +104,17 @@ export function StreamForm({ shell, toast, platforms, editing, focusKey, onDone,
 
   return (
     <Dialog
-      title={fresh ? t('broadcast.live-dialog.add-a-stream') : t('broadcast.live-dialog.change-name', { name: editing.name })}
+      title={fresh && first ? t('broadcast.live-dialog.go-live-platform', { platform: label }) : fresh ? t('broadcast.live-dialog.add-a-stream') : t('broadcast.live-dialog.change-name', { name: editing.name })}
       className="lv-dialog lv-form"
       onClose={onCancel}
       actions={(
         <>
           <Button label={t('common.cancel')} className="lv-cancel" onClick={onCancel} />
-          <Button primary label={fresh ? t('common.add') : t('common.save')} className="lv-save" disabled={busy || needsAddress} onClick={save} />
+          <Button primary label={t('common.save')} className="lv-save" disabled={busy || needsAddress} onClick={save} />
         </>
       )}
     >
-      {fresh ? (
+      {fresh && !first ? (
         <div className="lv-grid" role="radiogroup" aria-label={t('broadcast.live-dialog.where-to')}>
           {PLATFORM_ORDER.map((p) => (
             <button key={p} type="button" role="radio" aria-checked={p === platform} className={`lv-pt${p === platform ? ' on' : ''}`} data-platform={p} onClick={() => pick(p)}>
@@ -130,12 +135,22 @@ export function StreamForm({ shell, toast, platforms, editing, focusKey, onDone,
         </label>
       ) : null}
       <label className="lv-field">
-        <span>{editing?.hasKey ? t('broadcast.live-dialog.new-stream-key') : t('broadcast.live-dialog.stream-key')}</span>
+        <span>{editing?.hasKey ? t('broadcast.live-dialog.new-stream-key') : shape === 'both' ? t('broadcast.live-dialog.stream-key-wide') : t('broadcast.live-dialog.stream-key')}</span>
         <span className="lv-keyline" ref={keyLine}>
           <Input className="lv-keyfield" type="password" autoComplete="off" value={key} placeholder={editing?.hasKey ? t('broadcast.live-dialog.leave-empty-keep') : ''} onChange={(e) => setKey(e.target.value)} aria-label={t('broadcast.live-dialog.stream-key')} />
-          <Button label={t('common.paste')} className="lv-paste" onClick={paste} />
+          <Button label={t('common.paste')} className="lv-paste" onClick={() => paste(setKey)} />
         </span>
       </label>
+      {shape === 'both' ? (
+        <label className="lv-field">
+          <span>{t('broadcast.live-dialog.stream-key-tall')}</span>
+          <span className="lv-keyline">
+            <Input className="lv-keyfield tall" type="password" autoComplete="off" value={tallKey} onChange={(e) => setTallKey(e.target.value)} aria-label={t('broadcast.live-dialog.stream-key-tall')} />
+            <Button label={t('common.paste')} className="lv-paste tall" onClick={() => paste(setTallKey)} />
+          </span>
+          <small className="lv-small">{t('broadcast.live-dialog.tall-needs-key')}</small>
+        </label>
+      ) : null}
       {fresh ? (
         <label className="lv-field">
           <span>{t('broadcast.live-dialog.name-optional')}</span>
@@ -154,7 +169,7 @@ export function StreamForm({ shell, toast, platforms, editing, focusKey, onDone,
           <button type="button" role="radio" aria-checked={shape === 'tall'} className={shape === 'tall' ? 'on' : ''} data-shape="tall" onClick={() => setShape('tall')}>{t('common.tall')}</button>
           {fresh ? <button type="button" role="radio" aria-checked={shape === 'both'} className={shape === 'both' ? 'on' : ''} data-shape="both" onClick={() => setShape('both')}>{t('mail.archive.both')}</button> : null}
         </span>
-        <small className="lv-small">{shape === 'both' ? t('broadcast.live-dialog.adds-two-streams') : fresh ? t('broadcast.live-dialog.wide-tall-stream') : ''}</small>
+        <small className="lv-small">{shape === 'both' ? t('broadcast.live-dialog.adds-two-streams-one', { platform: label }) : fresh ? t('broadcast.live-dialog.wide-tall-stream') : ''}</small>
       </div>
       {fixed ? (
         more ? (
@@ -171,16 +186,21 @@ export function StreamForm({ shell, toast, platforms, editing, focusKey, onDone,
 
 /**
  * My streams: the list, and the screens it opens. Props are those Go Live's old
- * box had, so the studio window opens it as it did.
- * @param {{ shell, toast, onClose, onChanged?: (list) => void, onKeyChanged?: (id) => void, onRemoved?: (id) => void, start?: { add: boolean, id?: string } }} props
+ * box had, so the studio window opens it as it did. `onReady` is told of the
+ * streams that can go out from now: added with a key, or given the one they
+ * waited for. With `start.platform` it is that platform's key and nothing
+ * else, and closes once it is saved.
+ * @param {{ shell, toast, onClose, onChanged?: (list) => void, onKeyChanged?: (id) => void, onRemoved?: (id) => void, onReady?: (ids: string[]) => void, start?: { add?: boolean, platform?: string, id?: string } }} props
  */
-export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, onRemoved, start = null }) {
+export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, onRemoved, onReady, start = null }) {
   const [list, setList] = useState(null);
   const [platforms, setPlatforms] = useState(null);
-  const [screen, setScreen] = useState(start?.add ? { add: true } : null);
+  const [screen, setScreen] = useState(start?.add ? { add: true, first: start.platform || null } : null);
   const [menu, setMenu] = useState(null);
   const [removing, setRemoving] = useState(null); // the stream asked about, when removing it would stop it on air
   const started = useRef(false);
+  const listRef = useRef(list);
+  listRef.current = list;
 
   const reload = useCallback(async () => {
     const found = await shell.live.destinations().catch(() => null);
@@ -230,9 +250,15 @@ export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, onR
 
   if (screen) {
     return (
-      <StreamForm shell={shell} toast={toast} platforms={platforms} editing={screen.editing || null} focusKey={screen.focusKey}
-        onSaved={(id, next) => { setList(next); onChanged?.(next); if (id) onKeyChanged?.(id); }}
-        onDone={() => setScreen(null)} onCancel={() => setScreen(null)} />
+      <StreamForm shell={shell} toast={toast} platforms={platforms} editing={screen.editing || null} focusKey={screen.focusKey || Boolean(screen.first)} first={screen.first || null}
+        onSaved={(id, next) => {
+          const ready = nowReady(listRef.current || [], next);
+          setList(next);
+          onChanged?.(next);
+          if (id) onKeyChanged?.(id);
+          if (!id || ready.length) onReady?.(ready);
+        }}
+        onDone={() => (screen.first ? onClose() : setScreen(null))} onCancel={() => (screen.first ? onClose() : setScreen(null))} />
     );
   }
 
@@ -246,7 +272,7 @@ export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, onR
               <Logo platform={d.platform} platforms={platforms} />
               <span className="lv-who">
                 <b>{d.name}</b>
-                <small className={d.hasKey ? '' : 'wn'}>{d.hasKey
+                <small>{d.hasKey
                   ? `${platformName(d.platform, platforms)} · ${d.shape === 'tall' ? t('common.tall') : t('common.wide')}${d.platform === 'instagram' ? ` · ${t('broadcast.live-dialog.new-key-each')}` : ''}`
                   : `${d.shape === 'tall' ? t('common.tall') : t('common.wide')} · ${t('broadcast.live-dialog.needs-a-key')}`}</small>
               </span>
@@ -272,7 +298,41 @@ export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, onR
   );
 }
 
+/**
+ * What Live Broadcast opens on while there is no stream (S59): the question,
+ * and the platforms to answer it with, in the main space. One pressed asks for
+ * its key, and that is all.
+ * @param {{ platforms: object|null, onPick: (platform: string) => void, onTry?: () => void, onLater: () => void }} props
+ */
+export function WhereToGo({ platforms, onPick, onTry = null, onLater }) {
+  return (
+    <section className="lv-where" aria-label={t('broadcast.live-dialog.do-want-go')}>
+      <h2>{t('broadcast.live-dialog.do-want-go')}</h2>
+      <p>{t('broadcast.live-dialog.choose-one-paste')}</p>
+      <div className="lv-where-grid">
+        {PLATFORM_ORDER.map((p) => (
+          <button key={p} type="button" className="lv-where-pt" data-platform={p} onClick={() => onPick(p)}>
+            <Logo platform={p} platforms={platforms} size={34} /><span>{platformName(p, platforms)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="lv-where-else">
+        {onTry ? <Button icon="play" label={t('broadcast.live-dialog.try-it-first')} className="lv-where-try" title={t('broadcast.live-dialog.same-going-live')} onClick={onTry} /> : null}
+        <Button label={t('broadcast.live-dialog.set-picture-first')} className="lv-where-later" onClick={onLater} />
+      </div>
+    </section>
+  );
+}
+
 export const LIVE_CSS = `
+.lv-where { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 6px; padding: 24px; box-sizing: border-box; }
+.lv-where h2 { margin: 0; font-size: 22px; font-weight: 600; color: var(--ink); text-align: center; }
+.lv-where p { margin: 0 0 14px; max-width: 560px; font-size: 14px; line-height: 1.5; color: var(--ink-2); text-align: center; }
+.lv-where-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 10px; width: min(760px, 100%); }
+.lv-where-pt { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; min-height: 92px; padding: 10px 8px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.lv-where-pt:hover { border-color: var(--accent); }
+.lv-where-pt .lv-logo { border-radius: 9px; }
+.lv-where-else { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
 .lv-dialog { width: min(452px, 92vw); }
 .lv-lead { margin: 0 0 10px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
 .lv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -281,7 +341,6 @@ export const LIVE_CSS = `
 .lv-who { flex: 1; min-width: 0; display: grid; }
 .lv-who b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lv-who small { font-size: 12px; color: var(--ink-2); }
-.lv-who small.wn { color: #8a4b05; font-weight: 600; }
 .lv-more-btn { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); cursor: pointer; }
 .lv-more-btn:hover { background: var(--hover, rgba(0,0,0,.06)); }
 .lv-none { color: var(--ink-3); font-size: 13px; margin: 0; }
