@@ -304,6 +304,7 @@ import { verifyMailJunk } from './verify-mail-junk.js';
 import { verifyMailLinks } from './verify-mail-links.js';
 import { verifyAiTools } from './verify-ai-tools.js';
 import { verifyAiReach, verifyAiReachApps } from './verify-ai-reach.js';
+import { verifyAiVideo } from './verify-ai-video.js';
 import { verifyProfiles } from './verify-profiles.js';
 import { verifyProfileSwitch } from './verify-profile-switch.js';
 import { verifyPacks } from './verify-packs.js';
@@ -5220,6 +5221,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
 
   // RUTBA_VERIFY_ONLY=pages,grips,panes,float,polish,shapes,fill,pics,ruler,columns,update,viewer,slideshow,links,home,home-sets,recent,freeze,errors,watch,sparklines,fit,sections,hidden,background,effects,bookmarks,xref,captions,providers,signature,deckfind,sendlater,ooo,arrange,deckfx,toc,track,outline,datatools,equations,transitions,animations,evaluate,comments,views,mailmerge,labels,themes,master,deckcomments,deckmath,protect,layoutviews,analysis,a11y,spelling,textbox,wordarrange,slicers,encrypted,sheetarrange,hyphen,citations,restrict,wordindex,figures,sheetthemes,cfdraw,deckdraw,zoom,image-edits,video-editor,sidebyside,recorder,image-layers,pwfast,intro-video,image-tools,pdf-app,templates,qrcode,mail-archive,ocr-pdf,ocr-picture,ocr-sheet,ribbon,soon,gallery-fold,video-split,panels,pdf-annot,pdf-forms,pdf-redact,pdf-outline,pdf-export,calendar-month,sheet-dark,pdf-find-mark,pdf-password,dark-pass,video-mp4,recorder-screen,recorder-tools,live-tools,app-menu,image-selection-save,image-mask-transform,image-text-edit,rotate-frame-deck,rotate-frame-word,rotate-frame-sheet,rotate-frame-image,video-stage,video-tracks,mail-links,mail-sync,keystore,ai-tools,ai-reach,profiles,exif-location,pictures-ratings,windows-codec,metafile-drawn,pictures-tiff,image-formats,pictures-formats,image-open,pictures-drawn,studio-setups,profile-switch: those blocks alone, for working on them.
   // video-fit: Video's Compact and Small presets and Fit under a size, each file read back.
+  // ai-video: the AI tools' video tools with the real render run: an export stopped, and one made to its end.
   const only = (process.env.RUTBA_VERIFY_ONLY || '').split(',').map((s) => s.trim()).filter(Boolean);
   if (only.length) {
     if (only.includes('pages')) await wordPages();
@@ -5419,6 +5421,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     }
     if (only.includes('video-mp4')) await verifyVideoMp4({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('video-fit')) await verifyVideoFit({ open, check, until, wait, errorsIn }, { dir });
+    if (only.includes('ai-video')) await verifyAiVideo({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('recorder')) await verifyRecorder({ open, check, until, wait, errorsIn, doc }, { dir });
     if (only.includes('recorder-voice')) await verifyRecorderVoice({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('video-player')) await verifyVideoPlayer({ open, check, until, wait, errorsIn }, { dir });
@@ -5928,6 +5931,8 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   // A minute of 1080p in under a minute is a timing: run alone, or it measures the lanes beside it.
   await part('video', () => verifyVideoMp4({ open, check, until, wait, errorsIn }, { dir }), { machine: true });
   await part('video', () => verifyVideoFit({ open, check, until, wait, errorsIn }, { dir }), { machine: true });
+  // The AI tools' video tools: Video's service and its render run, asked as an AI app asks.
+  await part('video', () => verifyAiVideo({ open, check, until, wait, errorsIn }, { dir }));
   // Talk and the later Video checks: out of Mail's section, so an --apps run of either finds them.
   await part('talk', () => verifyTalk({ open, check, until, wait, errorsIn }));
   await part('talk', () => verifyTalkSignIn({ open, check, until, wait }));
