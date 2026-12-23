@@ -73,6 +73,26 @@ const settle = async (fn, ms = 5000) => {
   }
 };
 
+/**
+ * How long a lock in these tests may wait on the thread for one file: far longer than any of them takes, so
+ * that a lock which ends at all ended on an answer, however busy the computer is, and one that sits out its
+ * time is still waiting when `ended` gives up on it. The tests used to time the lock against four seconds,
+ * which other work on the processors could use up (B141, B171).
+ */
+const LOCK_WAIT_MS = 5 * 60 * 1000;
+const GIVE_UP_MS = 2 * 60 * 1000;
+
+/** The lock's own answer, or a failure that says it was still waiting. */
+const ended = (lock, what) => {
+  let timer = null;
+  return Promise.race([
+    lock,
+    new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`the lock was still waiting for ${what}`)), GIVE_UP_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+};
+
 const insert = (text) => [{ op: 'setSelection', anchor: { block: 0, offset: 0 }, focus: { block: 0, offset: 0 } }, { op: 'insertText', text }];
 
 let L;
@@ -85,7 +105,7 @@ before(async () => {
   const table = createMemoryFiles({ root: path.join(profile, 'mem') });
   setMemoryFiles(table);
   const recoveryDir = path.join(profile, 'recovery');
-  const memory = createMemoryOpener({ locker, table, recoveryDir, unsavedOf, unsavedWaitMs: 4000 });
+  const memory = createMemoryOpener({ locker, table, recoveryDir, unsavedOf, unsavedWaitMs: LOCK_WAIT_MS });
   // The document service's own recovery folder, where a document not from the Locker keeps its copies in the clear.
   const docRecovery = tempDir('rl-thread-recovery-');
   const tempBefore = new Set(fs.readdirSync(os.tmpdir()));
@@ -243,9 +263,7 @@ test('a thread started again is sent the table before its first call, and a file
   await L.doc.close({ id: again.id });
   // A lock with the session gone: it does not wait for an answer that cannot come, and keeps the sealed copy.
   const slot = L.table.entry(p).info.slot;
-  const started = Date.now();
-  await L.memory.sealOpen();
-  assert.ok(Date.now() - started < 4000, `the lock did not wait (${Date.now() - started} ms)`);
+  await ended(L.memory.sealOpen(), 'an answer from a session that is gone');
   await L.table.drop(p);
   const offer = (await L.memory.offers()).find((o) => o.key === slot);
   assert.equal(offer?.unsaved, true, 'the copy sealed before the thread stopped is offered');
@@ -333,14 +351,16 @@ test('a copy a PDF window sent just before a lock is sealed, though it was still
   const big = path.join(tempDir('rl-thread-big-'), 'Big.docx');
   fs.writeFileSync(big, buildDocx({ paragraphs: Array.from({ length: 5000 }, (_, i) => `Paragraph ${i} of a long document, to keep the thread busy.`) }));
   const busy = L.doc.open({ path: big });
-  const sent = L.doc.keepCopy({ key: 'chart1', kind: 'pdf', name: 'Chart.pdf', path: p, bytes: Buffer.from('%PDF-1.4 WINDOWWORK') });
+  const order = [];
+  const sent = L.doc.keepCopy({ key: 'chart1', kind: 'pdf', name: 'Chart.pdf', path: p, bytes: Buffer.from('%PDF-1.4 WINDOWWORK') }).then(() => order.push('the copy arrived'));
   assert.deepEqual(L.table.entries().map((e) => e.name), ['Chart.pdf']);
-  const started = Date.now();
-  await L.memory.sealOpen();
-  const waited = Date.now() - started;
+  // Nothing has been awaited since the copy was sent, so it cannot have arrived when the lock begins.
+  order.push('the lock began');
+  await ended(L.memory.sealOpen(), 'the copy, though it had arrived');
+  order.push('the lock ended');
   await sent;
   await L.doc.close({ id: (await busy).id });
-  assert.ok(waited < 4000, `${waited} ms`);
+  assert.deepEqual(order, ['the lock began', 'the copy arrived', 'the lock ended'], 'the lock waited for the copy, and for nothing after it');
   await L.table.drop(p);
   const offer = (await L.memory.offers()).find((o) => o.key === slot);
   assert.equal(offer?.unsaved, true, 'offered as unsaved work');
@@ -356,13 +376,27 @@ test('a lock does not wait past its time for a thread that is slow to answer, an
   await L.doc.apply({ id: s.id, ops: insert(`${word} `) });
   await L.doc.autosave();
   assert.ok(await settle(() => L.table.entry(p)?.info.unsaved === true));
-  // A thread that answers in more than a millisecond is, to this lock, a thread that does not answer.
-  const hasty = createMemoryOpener({ locker: L.locker, table: L.table, recoveryDir: L.recoveryDir, unsavedOf, unsavedWaitMs: 1 });
+  // The thread's answer is held back until the lock has ended: a lock that waits for it never ends.
+  let answer = null;
+  const held = new Promise((resolve) => {
+    answer = resolve;
+  });
+  let asked = 0;
+  const slow = async (...how) => {
+    asked += 1;
+    await held;
+    return unsavedOf(...how);
+  };
+  // Whether a save is on its way is answered at once, so that the unsaved work itself is what the lock asks for and does not get.
+  const hasty = createMemoryOpener({ locker: L.locker, table: L.table, recoveryDir: L.recoveryDir, unsavedOf: slow, busyOf: async () => false, unsavedWaitMs: 1 });
   await L.doc.apply({ id: s.id, ops: insert('LATER ') });
   const slot = L.table.entry(p).info.slot;
-  const started = Date.now();
-  await hasty.sealOpen();
-  assert.ok(Date.now() - started < 1500, `${Date.now() - started} ms`);
+  try {
+    await ended(hasty.sealOpen(), 'the unsaved words, past its time');
+  } finally {
+    answer();
+  }
+  assert.equal(asked, 1, 'the thread was asked, once');
   await L.table.drop(p);
   const back = await L.memory.reopen(slot);
   const words = wordsOf(await L.table.read(back.path));
