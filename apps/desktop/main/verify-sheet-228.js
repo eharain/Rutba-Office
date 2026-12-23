@@ -441,6 +441,8 @@ export async function verifySheet228(h, { dir }) {
     await click('F20');
     await until(() => Boolean(model().validation?.list), 'the list from the other sheet', 4000).catch(() => {});
     const other = model().validation?.list ?? null;
+    // The arrow can be drawn a moment after the list is known, so wait for it.
+    await until(() => js(`Boolean(document.querySelector('.sh-vlist'))`), 'the arrow', 4000).catch(() => {});
     check('sheets: a list rule that names cells on another sheet offers that sheet\'s values',
       JSON.stringify(other) === JSON.stringify(['Nails', 'Screws', 'Bolts']) && await js(`Boolean(document.querySelector('.sh-vlist'))`),
       `offered ${JSON.stringify(other)}`);
