@@ -124,9 +124,12 @@ if /i not "%GOT%"=="%SHA256%" goto :bad_file
 rem The signature check is the Windows PowerShell at the end of this file,
 rem after the line :signature_check. The next line but one reads it from this
 rem file and runs it. It writes the SHA-256 it found signed to signed.txt in
-rem the temporary folder, and only when the signature is good.
+rem the temporary folder, and only when the signature is good. It allows
+rem spaces and tabs around that line's words, as a pasted copy may gain, and
+rem ends with 10 when the part is not there down to its closing exit 0.
 echo Checking the signature of the checksum
-"%PS%" -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; $s = [IO.File]::ReadAllText($env:SELF); $m = [regex]::Match($s, '(?ms)^:signature_check\r?\n(.*)\z'); if (-not $m.Success) { exit 9 }; & ([scriptblock]::Create($m.Groups[1].Value)); exit 9"
+"%PS%" -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; $s = [IO.File]::ReadAllText($env:SELF); $m = [regex]::Match($s, '(?ms)^[ \t]*:signature_check[ \t]*\r?\n(.*^[ \t]*exit 0[ \t]*\r?$.*)\z'); if (-not $m.Success) { exit 10 }; & ([scriptblock]::Create($m.Groups[1].Value)); exit 9"
+if errorlevel 10 goto :not_whole
 if errorlevel 1 goto :not_signed
 if not exist "%SIGNED%" goto :not_signed
 "%FINDSTR%" /v /r /x "[0-9a-f]*" "%SIGNED%" >nul 2>nul
@@ -213,6 +216,14 @@ echo Expected %SHA256%
 echo Got      %GOT%
 call :tidy
 echo Nothing was installed. Try again, or use https://office.rutba.io/download
+exit /b 1
+
+:not_whole
+echo This copy of the script is not whole: the part at its end that checks the
+echo signature is missing or cut short, so the file was not run.
+call :tidy
+echo Nothing was installed. Get the zip again from https://office.rutba.io/download
+echo It holds the whole script.
 exit /b 1
 
 :not_signed
