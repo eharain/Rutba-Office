@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { BrowserWindow } from 'electron';
 import { standInIntroducer } from './verify-talk.js';
+import { raise, still as standsStill } from './verify-steady.js';
 
 /** @param {object} h the harness: open, check, until, wait, errorsIn */
 export async function verifyTalkTools(h, { dir }) {
@@ -156,7 +157,7 @@ export async function verifyTalkTools(h, { dir }) {
     await step('act');
     await set('tk-input', '');
     const shownDialog = () => ok(until(() => has('.ai-confirm .ai-confirm-act'), 'the question', 15000));
-    const dialog = () => js(`(() => { const d = document.querySelector('.ai-confirm'); return { to: d?.querySelector('.ai-confirm-to')?.textContent || '', body: d?.querySelector('.ai-confirm-body')?.textContent || '', act: d?.querySelector('.ai-confirm-act')?.textContent.trim() || '' }; })()`);
+    const dialog = () => js(`(() => { const d = document.querySelector('.ai-confirm'); return { to: d?.querySelector('.ai-confirm-to')?.textContent || '', body: d?.querySelector('.ai-confirm-body')?.textContent || '', long: Boolean(d?.querySelector('.ai-confirm-long')), act: d?.querySelector('.ai-confirm-act')?.textContent.trim() || '' }; })()`);
     const press = (which) => js(`document.querySelector('.ai-confirm .ai-confirm-${which}')?.click(), 1`);
     const sentNow = () => heard.filter((m) => m.type === 'msg.send');
 
@@ -184,6 +185,31 @@ export async function verifyTalkTools(h, { dir }) {
       afterCancel === 0 && /nothing was done/i.test(cancelled.text) && early === 0 && shown.to === 'Ben Ortiz <ben@example.com>' && shown.body === WORDS && !sent.refused && /Sent to Ben Ortiz/.test(sent.text)
         && went.length === 1 && went[0].to === 'u-ben' && went[0].text === WORDS && typed === 'Something else entirely.',
       JSON.stringify({ cancelled: cancelled.text, afterCancel, early, shown, sent: sent.text, went, typed }).slice(0, 900));
+
+    // More words than the box shows: the line under it says so, with how many lines, until the end is reached.
+    const LONG = `First line.${'\n'.repeat(61)}Last line.`;
+    const longOne = tool('talk_send', { conversation: 'u-ben', text: LONG });
+    await shownDialog();
+    const longNow = () => js(`(() => { const d = document.querySelector('.ai-confirm'); const n = d?.querySelector('.ai-confirm-long'); const b = d?.querySelector('.ai-confirm-body'); const a = d?.querySelector('.ai-confirm-act');
+      return { note: n?.textContent || '', end: n?.dataset.aiEnd || '', top: Math.round(b?.scrollTop || 0), over: b ? b.scrollHeight > b.clientHeight + 1 : null, focus: Boolean(b) && document.activeElement === b, send: a ? !a.disabled : false, at: a ? Math.round(a.getBoundingClientRect().top) : 0, lines: n?.dataset.aiLines || '' }; })()`);
+    await ok(until(async () => (await longNow()).note, 'the line under the box', 5000));
+    // The question opens with a short movement: the buttons are read once they stand still.
+    await standsStill(() => longNow().then((n) => ({ x: 0, y: n.at })), wait);
+    const longBefore = await longNow();
+    // The box has the keyboard as the question opens: End takes it to the last line.
+    raise(win);
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'End' });
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'End' });
+    await ok(until(async () => (await longNow()).end === '1', 'the end reached', 5000));
+    const longAfter = await longNow();
+    await press('cancel');
+    const longCancelled = await longOne;
+    await until(async () => !(await has('.ai-confirm')), 'the question gone', 5000).catch(() => {});
+    check('talk tools: a message longer than its box says so under it, with its lines, until the end is reached by the keyboard; Send is not held back and the buttons stay where they were',
+      !shown.long && longBefore.over === true && longBefore.lines === '62' && longBefore.end === '0' && longBefore.top === 0 && longBefore.focus && longBefore.send
+        && longAfter.end === '1' && longAfter.top > 0 && longAfter.lines === '62' && longAfter.note !== longBefore.note && longAfter.send && longAfter.at === longBefore.at
+        && /nothing was done/i.test(longCancelled.text) && sentNow().length === 1,
+      JSON.stringify({ short: shown.long, longBefore, longAfter, cancelled: longCancelled.text }));
 
     const linking = tool('talk_meeting_link', { name: 'Figures review' });
     await shownDialog();

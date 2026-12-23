@@ -307,6 +307,11 @@ three buttons:
   for a database engine or a meeting link has no draft.
 - **Cancel** does nothing.
 
+When the words are more than their box shows, a line under the box says so,
+with how many lines there are, until you have reached the end. The box scrolls
+with the mouse or the keyboard (the arrow keys, Page Down, End). The buttons
+work either way.
+
 What you are asked to approve has to be what you can see. Words from an AI app
 that hold characters which do not show, or which change the order words are
 shown in, are refused before anything is asked, and so is such a draft for

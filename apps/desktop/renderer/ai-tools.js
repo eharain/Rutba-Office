@@ -19,7 +19,7 @@
 // core's; the AI Tools window itself is AI Tools' own (ai-tools-dialog.js),
 // loaded when it is opened.
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog, Button, Icon, Select, useToast, formatWhen, t, tn } from '@rutba/office-ui';
 
 export const MODES = () => [
@@ -181,6 +181,42 @@ const fieldValue = (key, value) => {
 };
 
 /**
+ * Words in a box that may hold more than it shows. The box takes the keyboard,
+ * so the arrow keys, Page Down and End scroll it, and while there is more
+ * than fits a line under it says so, with how many lines there are, until the
+ * person has reached the end. The line then stays with other words: the
+ * buttons below do not move under the pointer. Nothing here holds a button
+ * back; it only tells.
+ */
+function Long({ tag: Box, note: Note, className, text }) {
+  const ref = useRef(null);
+  const [more, setMore] = useState(false);
+  const [end, setEnd] = useState(false);
+  const look = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const over = el.scrollHeight - el.clientHeight > 1;
+    setMore(over);
+    if (over && el.scrollTop + el.clientHeight >= el.scrollHeight - 2) setEnd(true);
+  }, []);
+  useEffect(() => {
+    setEnd(false);
+    look();
+    if (typeof ResizeObserver === 'undefined' || !ref.current) return undefined;
+    const seen = new ResizeObserver(look);
+    seen.observe(ref.current);
+    return () => seen.disconnect();
+  }, [text, look]);
+  const lines = String(text).replace(/\n$/, '').split('\n').length;
+  return (
+    <>
+      <Box ref={ref} className={className} tabIndex={0} onScroll={look}>{text}</Box>
+      {more ? <Note className="ai-confirm-long" data-ai-end={end ? '1' : '0'} data-ai-lines={lines} role="status">{end ? tn(lines, 'ai-tools.count-line-reached') : tn(lines, 'ai-tools.count-line-more')}</Note> : null}
+    </>
+  );
+}
+
+/**
  * What the AI tools asked to do that leaves this computer or tells another
  * person (D-2026-10-26-05), shown in every window until it is answered in
  * one: the action's own button, Keep as draft where there is a draft to
@@ -238,11 +274,13 @@ export function AiConfirm({ shell }) {
         {Object.entries(r.fields || {}).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => (
           <React.Fragment key={k}>
             <dt>{names[k] || k}</dt>
-            <dd className={`selectable ai-confirm-${k}`}>{fieldValue(k, v)}</dd>
+            {k === 'values'
+              ? <Long key={r.id} tag="dd" note="dd" className="selectable ai-confirm-values" text={fieldValue(k, v)} />
+              : <dd className={`selectable ai-confirm-${k}`}>{fieldValue(k, v)}</dd>}
           </React.Fragment>
         ))}
       </dl>
-      {r.body ? <pre className="ai-confirm-body selectable">{r.body}</pre> : null}
+      {r.body ? <Long key={r.id} tag="pre" note="p" className="ai-confirm-body selectable" text={r.body} /> : null}
     </Dialog>
   );
 }
@@ -266,6 +304,9 @@ export const AI_TOOLS_CSS = `
 .ai-confirm-fields dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ai-confirm-fields dd.ai-confirm-values { max-height: 240px; overflow: auto; }
 .ai-confirm-body { margin: 0; padding: 8px 10px; border-radius: var(--r-2); background: var(--sunken); font: 12.5px/1.5 inherit; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+.ai-confirm-long { margin: 4px 0 0; font-size: 12px; font-weight: 600; }
+.ai-confirm-long[data-ai-end="1"] { color: var(--ink-3); font-weight: 400; }
+.ai-confirm-fields dd.ai-confirm-long { grid-column: 2; }
 .ai-confirm-more { color: var(--ink-3); font-size: 12px; }
 .ai-tools-dialog .ai-lead { margin-top: 0; }
 .ai-connections { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }

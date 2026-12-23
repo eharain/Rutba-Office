@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10334,
+"count": 10336,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -66,6 +66,8 @@
   "ai-tools.ai-tools-session": {"english":"AI tools on for this session; no AI app connected. Click to change.","space":{"short":57,"medium":114,"complete":171},"source":"95e73153b6b6","was":"ai-tools.ai-tools-on-for-this-session"},
   "ai-tools.always-on": {"english":"Always on","space":{"short":14,"medium":27,"complete":41},"source":"044ba8a9ae43","was":"ai-tools.always-on"},
   "ai-tools.cancelled-nothing-done": {"english":"Cancelled. Nothing was done.","space":{"short":26,"medium":51,"complete":77},"source":"d9816e934f44","was":"ai-tools.cancelled-nothing-was-done"},
+  "ai-tools.count-line-more": {"english":"{count} line. There is more than shows here: scroll to the end to read it all.","plural":"{count} lines. There is more than shows here: scroll to the end to read it all.","space":{"short":56,"medium":104,"complete":156},"source":"0d64ba83e7f7"},
+  "ai-tools.count-line-reached": {"english":"{count} line. You have reached the end.","plural":"{count} lines. You have reached the end.","space":{"short":37,"medium":66,"complete":99},"source":"b929404eedfe"},
   "ai-tools.count-more-waiting": {"english":"{count} more waiting","plural":"{count} more waiting","space":{"short":23,"medium":38,"complete":76},"source":"c62b391f3c87","was":"ai-tools.count-more-waiting"},
   "ai-tools.do-it": {"english":"Do It","space":{"short":8,"medium":15,"complete":23},"source":"0c4c78a35d0e","was":"ai-tools.do-it"},
   "ai-tools.done": {"english":"Done.","space":{"short":8,"medium":15,"complete":23},"source":"ed251864987c","was":"ai-tools.done"},

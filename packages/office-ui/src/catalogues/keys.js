@@ -66,6 +66,8 @@ export default {
   "ai-tools.ai-tools-session": "AI tools on for this session; no AI app connected. Click to change.",
   "ai-tools.always-on": "Always on",
   "ai-tools.cancelled-nothing-done": "Cancelled. Nothing was done.",
+  "ai-tools.count-line-more": ["{count} line. There is more than shows here: scroll to the end to read it all.","{count} lines. There is more than shows here: scroll to the end to read it all."],
+  "ai-tools.count-line-reached": ["{count} line. You have reached the end.","{count} lines. You have reached the end."],
   "ai-tools.count-more-waiting": ["{count} more waiting","{count} more waiting"],
   "ai-tools.do-it": "Do It",
   "ai-tools.done": "Done.",
