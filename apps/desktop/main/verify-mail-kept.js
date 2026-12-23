@@ -65,7 +65,7 @@ export async function verifyMailKept(h) {
     undo = await js(`window.rutbaOffice.store.get({ key: 'mail.undoSeconds', fallback: null })`);
     accountId = (await mail('addAccount', { account: { email: people.owner.email, name: NAME, local: true } })).id;
 
-    const chooseAccount = (w = js) => w(`(() => { const b = [...document.querySelectorAll('.ml-accounts button')].find((n) => n.textContent.trim().startsWith(${JSON.stringify(NAME)})); b?.click(); return Boolean(b); })()`);
+    const chooseAccount = (w = js) => w(`(() => { const b = [...document.querySelectorAll('.ml-accounts button')].find((n) => n.textContent.trim().startsWith('${NAME}')); b?.click(); return Boolean(b); })()`);
     const openFolder = (folder) => js(`(() => { const f = ((list) => list.find((n) => ${labelKeyed('Drafts', { start: true })}(n)) || list.find((n) => n.textContent.trim().startsWith(${JSON.stringify(folder)})))([...document.querySelectorAll('[title="${folder}"]')]); f?.click(); return Boolean(f); })()`);
     const openRow = (words) => js(`(() => { const r = [...document.querySelectorAll('.ml-row')].find((row) => row.querySelector('.ml-subject')?.textContent.includes(${JSON.stringify(words)})); if (!r) return false; r.click(); return true; })()`);
     // The window reads its folders again, then this account's Drafts, then the draft.
@@ -375,7 +375,7 @@ export async function verifyMailKept(h) {
     /* Another view and back: what was typed is still there, and still a change. */
 
     // The folder pane's own line for a view, which the ribbon also has a button for.
-    const press1 = (label) => js(`((list) => list.find((b) => ${labelKeyed(label, { start: true })}(b)) || list.find((b) => b.textContent.trim() === ${JSON.stringify(label)}))([...document.querySelectorAll('button.rw-item')])?.click(), 1`);
+    const press1 = (label) => js(`((list) => list.find((b) => ${labelKeyed(label)}(b)) || list.find((b) => b.textContent.trim() === ${JSON.stringify(label)}))([...document.querySelectorAll('button.rw-item')])?.click(), 1`);
     const inView = async (view) => {
       await press1(view);
       const there = `[...document.querySelectorAll('button.rw-item[aria-current]')].some((b) => b.textContent.trim() === ${JSON.stringify(view)})`;
@@ -435,7 +435,7 @@ export async function verifyMailKept(h) {
     await wait(300);
     // A folder clicked puts a draft away, so back by the ribbon's own button, which leaves it open.
     await inView('Attachments');
-    const byRibbon = () => js(`((list) => list.find((b) => ${labelKeyed('Attachments', { start: true })}(b) && b.offsetParent) || list.find((b) => b.offsetParent && b.textContent.trim() === 'Attachments'))([...document.querySelectorAll('button:not(.rw-item)')])?.click() ?? Boolean(document.querySelector('.ml-tools')?.offsetParent)`);
+    const byRibbon = () => js(`((list) => list.find((b) => ${labelKeyed('Attachments')}(b) && b.offsetParent) || list.find((b) => b.offsetParent && b.textContent.trim() === 'Attachments'))([...document.querySelectorAll('button:not(.rw-item)')])?.click() ?? Boolean(document.querySelector('.ml-tools')?.offsetParent)`);
     for (const tab of await js(`[...document.querySelectorAll('.rw-tab')].map((n) => n.textContent.trim())`)) {
       await ribbon(tab);
       await wait(250);

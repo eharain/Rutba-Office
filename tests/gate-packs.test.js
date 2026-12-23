@@ -83,6 +83,7 @@ const NOT_THE_WINDOWS_LANGUAGE = {
   'verify-apps.js': 'names the verifyWordRtl run (RUTBA_VERIFY_ONLY=rtl), no window in another language',
   'verify-deck-rtl.js': "a slide's own right to left text",
   'verify-image-text-edit.js': 'Urdu typed into a picture as its text',
+  'verify-mail-header.js': 'the page set right to left by the check itself, to lay the message header out both ways',
   'verify-intro-video.js': "a film's captions and a brand's name in Urdu and Arabic, the person's own words",
   'verify-ocr-pdf.js': "Urdu words found in a PDF's pages by OCR",
   'verify-ocr-picture.js': "a picture's Urdu read by OCR, the lines right to left",
