@@ -168,7 +168,9 @@ Each call that a window makes carries its place in the row, `X-Office-Turn`, so
 that a call sent again after a dropped connection is not done twice and two calls
 are never done in the wrong order. A call that overtakes another is answered 425
 (`early`) after 2 seconds and the page sends it again. After a dropped connection the
-page sends its calls again in their order, and new ones wait behind them.
+page sends its calls again in their order, and new ones wait behind them. While the
+line is down, one call at a time tries it. The others follow as soon as the server
+answers, or after a second when the one that tries it is a long one.
 
 Answers can overtake each other as well. An answer that changes a document carries
 the document as it was then, so an older one shown after a newer one would hide the
@@ -649,8 +651,9 @@ release({ person, id, lease })   -> nothing
 
 **When a lease is lost** (`renew` answers null, or a save is refused with
 `lease-lost`) nothing is thrown away. The window says who has the document, or
-that the person may no longer change it (it asks `access` again first), Save is refused, and Save As makes a new file with the work in it. A renewal that
-*fails* is not a loss: the server tries again until `until` has passed.
+that the person may no longer change it (the server asks `storage.stat` first). Save is
+refused, and Save As makes a new file with the work in it. A renewal that *fails* is
+not a loss: the server tries again until `until` has passed.
 
 ### `settings`
 

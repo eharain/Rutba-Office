@@ -127,6 +127,74 @@ test('after a dropped line the calls are sent again in their order, and new ones
   assert.deepEqual([sent, line.heard, line.resting.size], [[1, 2, 3], 3, 0]);
 });
 
+/**
+ * A page and a server's own row of turns, with a network between them. `drops(turn, nth)` says which sending of a call
+ * is lost on its way. `stuck` are pauses that never end by themselves, so what goes on was let go by something else.
+ */
+function online(t, { drops, run = (turn) => turn, stuck = [] }) {
+  const page = new EventTarget();
+  const before = globalThis.window;
+  globalThis.window = page;
+  t.after(() => { globalThis.window = before; });
+  const real = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...more) => (stuck.includes(ms) ? 0 : real(fn, ms, ...more)));
+  const turns = new Turns({ waitMs: 100 });
+  const net = { page, sent: [], done: [], early: 0, states: [] };
+  t.mock.method(globalThis, 'fetch', async (at, { headers }) => {
+    const { turn, heard } = turnOf({ headers: { 'x-office-turn': headers['X-Office-Turn'] } });
+    net.sent.push(turn);
+    if (drops(turn, net.sent.filter((n) => n === turn).length)) throw new TypeError('no line');
+    turns.heard(heard);
+    try {
+      const answer = await turns.take(turn, async () => { net.done.push(turn); return run(turn); });
+      return new Response(pack(answer), { headers: { 'x-office-after': turns.after(turn).join(' ') } });
+    } catch (err) {
+      net.early += 1;
+      return Response.json({ error: { code: err.code, message: err.message } }, { status: 425 });
+    }
+  });
+  net.line = new Line({ id: 'w', limits: { call: 1e6 }, said() {}, state: (now) => net.states.push(now) });
+  net.call = () => net.line.call('doc', 'type', {});
+  return net;
+}
+
+/** The answers to all of these, or a failure when they never come. */
+const answers = async (calls) => {
+  let all = null;
+  Promise.all(calls).then((got) => { all = got; });
+  await until(() => all, 'every call is answered');
+  return all;
+};
+
+test('while the line is down one call tries it, so none waits at the server for one that did not get through', async (t) => {
+  // The first is lost three times: twice without a network, and once more just as the network returns.
+  const net = online(t, { drops: (turn, nth) => turn === 1 && nth <= 3, stuck: [1000, 2000, 5000] });
+  const calls = [net.call()];
+  await until(() => net.line.resting.has(1), 'the first rests');
+  calls.push(net.call(), net.call(), net.call());
+  await until(() => net.sent.length >= 2 && net.line.resting.has(1), 'the first is tried again, and rests');
+  net.page.dispatchEvent(new Event('online'));
+  assert.deepEqual(await answers(calls), [1, 2, 3, 4]);
+  assert.deepEqual([net.sent, net.done, net.early, net.states], [[1, 1, 1, 1, 2, 3, 4], [1, 2, 3, 4], 0, ['lost', 'back']]);
+});
+
+test('a word from the server ends the pauses of the calls it waits for', async (t) => {
+  // Four letters are under way when the first is lost. The others reach the server, which says that one is missing.
+  const net = online(t, { drops: (turn, nth) => turn === 1 && nth === 1, stuck: [300, 1000, 2000, 5000] });
+  assert.deepEqual(await answers([1, 2, 3, 4].map(() => net.call())), [1, 2, 3, 4]);
+  assert.deepEqual([net.done, net.line.heard, net.line.resting.size, net.states], [[1, 2, 3, 4], 4, 0, ['lost', 'back']]);
+});
+
+test('a long call that tries the line holds the others up for a moment only', async (t) => {
+  let second;
+  const begun = new Promise((resolve) => { second = resolve; });
+  const net = online(t, { drops: (turn, nth) => turn === 1 && nth === 1, run: async (turn) => { if (turn === 2) second(); else await begun; return turn; } });
+  const first = net.call();
+  await until(() => net.line.resting.has(1), 'the first rests');
+  assert.deepEqual(await answers([first, net.call()]), [1, 2]);
+  assert.deepEqual([net.sent, net.early], [[1, 1, 2], 0]);
+});
+
 test('calls that rest end when the window is gone', async (t) => {
   const before = globalThis.window;
   globalThis.window = new EventTarget();

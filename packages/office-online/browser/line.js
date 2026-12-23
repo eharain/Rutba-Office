@@ -8,7 +8,10 @@
 //
 // What is asked again goes in the order it was first asked, and new calls wait
 // behind it. A browser has six connections to a server: filled with calls that
-// wait there for an earlier one, they leave that one no way through.
+// wait there for an earlier one, they leave that one no way through. While the
+// line is down one call at a time tries it, and the rest follow once the server
+// has answered: sent beside one that is lost again, they would wait there for
+// it, and then rest in their turn while the letters typed last are not seen.
 //
 // Answers are handed on in the order the server finished the calls. Each has a
 // connection of its own and can come after a later one.
@@ -16,6 +19,8 @@
 import { PARCEL, pack, unpack } from '../src/wire.js';
 
 const PAUSES = [300, 1000, 2000, 5000];
+/** How long the others wait for the one that tries the line. A long call has reached the server by then, and holds nobody up. */
+const TRYING_MS = 1000;
 /** Without a word this long, a ping's three times over, the line is taken for dead. */
 const SILENCE_MS = 45000;
 /** How often a page nobody is looking at asks what is new: well inside the time the server keeps a window. */
@@ -31,11 +36,16 @@ export class LineError extends Error {
   }
 }
 
-/** Waits before asking again, and no longer than it takes the computer to be on a network once more. */
-const wait = (ms) => new Promise((resolve) => {
-  const go = () => { clearTimeout(timer); window.removeEventListener('online', go); resolve(); };
-  const timer = setTimeout(go, ms);
-  window.addEventListener('online', go);
+/**
+ * Waits before asking again, and no longer than it takes the computer to be on a network once more. `ends` is given
+ * what ends it sooner. Answers whether something did: then there is news of the line, and the pauses begin again short.
+ */
+const wait = (ms, ends = () => {}) => new Promise((resolve) => {
+  const end = (sooner) => { clearTimeout(timer); window.removeEventListener('online', news); resolve(sooner); };
+  const news = () => end(true);
+  const timer = setTimeout(() => end(false), ms);
+  window.addEventListener('online', news);
+  ends(news);
 });
 
 /** The calls the server finished before the one this answers. */
@@ -80,8 +90,10 @@ export class Line {
     this.answered = new Set();
     /** The calls whose answers have not been handed on: turn -> a promise that it has been. */
     this.out = new Map();
-    /** The calls that did not get through and are to be asked again. */
-    this.resting = new Set();
+    /** The calls that did not get through and are to be asked again: turn -> what ends its pause. */
+    this.resting = new Map();
+    /** The call that tries the line while it is down, or 0. */
+    this.trying = 0;
     this.behind = [];
     this.lost = false;
     this.gone = null;
@@ -99,16 +111,42 @@ export class Line {
     this.state(why, err);
   }
 
-  #up() {
-    if (!this.lost) return;
-    this.lost = false;
-    this.state('back');
+  /** The server has answered: what rests is asked again now. Of the calls, only those before `turn` when it is given. */
+  #up(turn = Infinity) {
+    if (this.lost && !this.gone) {
+      this.lost = false;
+      this.state('back');
+    }
+    this.#wake(turn);
   }
 
   #over(err) {
     if (this.gone) return;
     this.gone = err;
     this.state('gone', err);
+    this.#wake();
+  }
+
+  #wake(turn = Infinity) {
+    for (const [other, end] of this.resting) if (other < turn) end();
+    this.trying = 0;
+    this.#follow();
+  }
+
+  /** Those that wait behind others look again whether they may go. */
+  #follow() {
+    for (const go of this.behind.splice(0)) go();
+  }
+
+  #tried(turn) {
+    if (this.trying !== turn) return;
+    this.trying = 0;
+    this.#follow();
+  }
+
+  /** Whether an earlier call is still to be asked again, or is trying the line. */
+  #waits(turn) {
+    return (this.trying > 0 && this.trying < turn) || [...this.resting.keys()].some((other) => other < turn);
   }
 
   #answer(turn) {
@@ -138,12 +176,15 @@ export class Line {
   }
 
   async #asked(turn, group, name, parcel) {
-    for (let tries = 0; ; tries += 1) {
-      while (!this.gone && [...this.resting].some((other) => other < turn)) await new Promise((resolve) => { this.behind.push(resolve); });
-      // Those let go here go on after this one has been sent.
+    for (let tries = 0; ;) {
+      while (!this.gone && this.#waits(turn)) await new Promise((resolve) => { this.behind.push(resolve); });
       this.resting.delete(turn);
-      for (const go of this.behind.splice(0)) go();
+      if (this.lost) this.trying = turn;
+      // Those let go here go on after this one has been sent.
+      this.#follow();
       if (this.gone) throw this.gone;
+      const long = this.lost ? setTimeout(() => this.#tried(turn), TRYING_MS) : null;
+      let pause;
       try {
         const res = await ask(`api/call/${group}/${name}`, { body: parcel, window: this.id, headers: { 'Content-Type': PARCEL, 'X-Office-Turn': `${turn} heard ${this.heard}` } });
         const bytes = await res.arrayBuffer().catch(() => { throw new LineError('away', 'The server cannot be reached.'); });
@@ -156,14 +197,19 @@ export class Line {
         if (err.code === 'window-gone') this.#over(err);
         const waits = err.code === 'away' || err.code === 'sign-in';
         if (waits) this.#down(err);
+        // One that came too early is waiting for those before it, and only they are hurried: two that hurried each other would never rest.
+        else if (err.after) this.#up(err.code === 'early' ? turn : Infinity);
         if (!waits && err.code !== 'early') {
           await this.#handedOn(err.after || []);
           this.#answer(turn);
           throw err;
         }
-        this.resting.add(turn);
-        await wait(PAUSES[Math.min(tries, PAUSES.length - 1)]);
+        pause = wait(PAUSES[Math.min(tries, PAUSES.length - 1)], (end) => { this.resting.set(turn, end); });
+      } finally {
+        clearTimeout(long);
+        this.#tried(turn);
       }
+      tries = await pause ? 0 : tries + 1;
     }
   }
 
@@ -189,8 +235,7 @@ export class Line {
         if (err.code === 'window-gone') this.#over(err);
         else if (err.name !== 'AbortError') {
           this.#down(err);
-          await wait(PAUSES[Math.min(tries, PAUSES.length - 1)]);
-          tries += 1;
+          tries = await wait(PAUSES[Math.min(tries, PAUSES.length - 1)]) ? 0 : tries + 1;
         }
       }
     }
