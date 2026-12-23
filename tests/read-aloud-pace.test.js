@@ -75,6 +75,11 @@ test('a voice made faster than it plays starts with its first piece and never wa
   assert.equal(p.states.some((s) => s.slow), false);
 });
 
+test('the most it waits is 8 seconds: a late start is worse than one more stop', () => {
+  assert.equal(GATHER_LONGEST, 8);
+  assert.ok(GATHER_MOST <= GATHER_LONGEST, 'it never means to wait longer than it will');
+});
+
 test('a voice a little slower than it plays gathers once before it starts, and then reads to the end', async (t) => {
   const p = await heard(t, REPORT, { work: 1.1, store: { [WORK_KEY]: { [VOICE]: 1.1 } } });
   assert.ok(p.sounds[0].from <= GATHER_MOST + 1, `started at ${p.sounds[0].from}`);
@@ -87,13 +92,33 @@ test('a slow voice stops between sentences or paragraphs, never at each one, say
   const waits = p.gaps().map((g, i) => ({ g, i })).filter((x) => x.g > MAX_PAUSE + 0.02);
   const parts = partsOf(itemsOf(pieces), { first: true });
   assert.ok(waits.length > 0, 'it cannot be read without a stop');
-  assert.ok(waits.length <= parts.length / 3, `${waits.length} stops in ${parts.length} pieces`);
+  // More stops than when it waited for up to 20 seconds, and still fewer than one for every two pieces.
+  assert.ok(waits.length < parts.length / 2, `${waits.length} stops in ${parts.length} pieces`);
   for (const { i } of waits) assert.notEqual(parts[i].item, parts[i + 1].item, 'never within a sentence');
   assert.ok(Math.max(...p.gaps()) <= GATHER_LONGEST + 1);
+  assert.ok(p.sounds[0].from <= 5 + GATHER_LONGEST + 1, `started at ${p.sounds[0].from}`);
   const first = p.states.find((s) => s.slow);
   assert.ok(first && first.at < p.sounds[0].from, 'told before the first sound, not after the wait');
   assert.ok(p.states.every((s) => !s.voice || s.voice.id === VOICE), 'never another voice by itself');
   assert.equal(p.states.some((s) => s.slow && !s.playing && s.index === 0), false);
+});
+
+test('the word that the voice is slow comes while its first piece is still being made, as soon as that has taken longer than it plays', async (t) => {
+  const p = await heard(t, [...REPORT, ...REPORT, ...REPORT], { work: 4, load: 5 });
+  const made = p.asked.find((a) => !a.warm).made;
+  const first = p.states.find((s) => s.slow);
+  assert.ok(first.at > 5, 'the loading alone does not make it slow');
+  assert.ok(first.at < made - 1, `told at ${first.at}, the first piece made at ${made}`);
+  // It starts with that piece: more than the most it waits has gone by.
+  assert.ok(p.sounds[0].from - made < 0.5, `made at ${made}, heard at ${p.sounds[0].from}`);
+});
+
+test('a voice that keeps up is never called slow for the time its first piece takes', async (t) => {
+  for (const work of [0.5, 0.9]) {
+    const p = await heard(t, [...REPORT, ...REPORT, ...REPORT], { work, load: 5 });
+    assert.equal(p.states.some((s) => s.slow), false, `at ${work}`);
+    p.done();
+  }
 });
 
 test("an engine that cannot be warmed is read with too: the first answer's loading is not taken for the voice's pace", async (t) => {

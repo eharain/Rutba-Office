@@ -364,6 +364,13 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
   function rowsFrom(p, to = parts.length - 1) {
     const rows = [];
     let held = 0;
+    // Not measured yet: all that is known is how long the one being made has taken, and the rest take no less.
+    let atLeast = 0;
+    for (const [k, e] of made) {
+      const v = !e.samples && !e.failed && e.began !== undefined && loaded() ? addedAt(k) : null;
+      const each = v ? (now() - e.began) / guessed(k, v.id) : 0;
+      if (each > 1) atLeast = each;
+    }
     for (let k = p; k <= to && k < parts.length && held < AHEAD_MOST_SECONDS; k++) {
       const v = addedAt(k);
       if (!v) break;
@@ -373,8 +380,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
       let work = 0;
       if (!e?.samples && !e?.failed) {
         const spent = e?.began === undefined ? 0 : now() - e.began;
-        // Not measured yet: all that is known is how long the one being made has taken.
-        const each = paceOf(v.id).work ?? (loaded() && spent > seconds ? spent / seconds : 0);
+        const each = paceOf(v.id).work ?? atLeast;
         work = Math.max(each * seconds * 0.1, each * seconds - spent);
       }
       const next = parts[k + 1];
@@ -392,14 +398,18 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
     fill(p);
     const entry = made.get(p);
     const known = paceOf(addedAt(p).id);
+    // Said while it is waited for, not after: how long the first piece has taken so far can be enough to know.
+    const judge = (rows) => {
+      const was = slow;
+      if (gatherNeed(rows) > GATHER_MOST) slow = true;
+      else if ((known.work ?? 1) < 0.8) slow = false;
+      if (slow !== was) tell();
+    };
     const plan = () => {
       const rows = rowsFrom(p);
       gathered = p + Math.max(0, gatherPlan(rows).end);
       planned = known.work !== null;
-      const was = slow;
-      if (gatherNeed(rows) > GATHER_MOST) slow = true;
-      else if ((known.work ?? 1) < 0.8) slow = false;
-      if (slow !== was) tell(); // said while it is waited for, not after
+      judge(rows);
     };
     if (p <= gathered && planned && entry.samples && !paused) return entry;
     if (p > gathered || !entry.samples) plan();
@@ -414,14 +424,20 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
       while (mine === token && !entry.failed && made.get(p) === entry) {
         if (!paused && enough()) return entry;
         if (!paused && entry.samples && now() - began > GATHER_LONGEST) {
-          // Waited long enough: what there is is played, and the next stop is where it runs out.
-          let end = p;
-          while (end < gathered && gatherNeed(rowsFrom(p, end + 1)) <= 0) end += 1;
-          gathered = end;
+          // Waited long enough: what there is is played, and the next stop is where it runs out, at a sentence's end if one comes before that.
+          const rows = rowsFrom(p, gathered);
+          let end = 0;
+          let whole = -1;
+          for (let k = 0; k < rows.length && (!k || gatherNeed(rows.slice(0, k + 1)) <= 0); k++) {
+            end = k;
+            if (rows[k].after !== 'clause') whole = k;
+          }
+          gathered = p + (whole < 0 ? end : whole);
           return entry;
         }
         await new Promise((go) => { const t = setTimeout(go, 200); wake = () => { clearTimeout(t); go(); }; });
         fill(p);
+        if (mine === token) judge(rowsFrom(p));
       }
     } finally {
       clearTimeout(shown);

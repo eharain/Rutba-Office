@@ -32,7 +32,7 @@ export const EASY_WORK = 0.5;
 /** The most seconds of sound held made ahead, so a long reading never fills memory (about 11 MB at 24 kHz). */
 export const AHEAD_MOST_SECONDS = 120;
 /** The longest the reader means to gather for, in seconds: more than this for all that is left, and the voice is slow on this computer. */
-export const GATHER_MOST = 12;
+export const GATHER_MOST = 8;
 /** The most characters handed to a Windows voice as one utterance (Chromium takes 32,767). */
 export const UTTERANCE_MOST = 30000;
 /** A mark after which a Windows voice goes on by itself after a short pause: no comma is wanted after it. */
@@ -73,8 +73,8 @@ export function asOneUtterance(texts, { most = UTTERANCE_MOST } = {}) {
 
 /** The least sound, in seconds, worth stopping to gather for. */
 export const GATHER_LEAST = 8;
-/** A wait is ended after this many seconds, once there is anything to play, whatever was planned. */
-export const GATHER_LONGEST = 20;
+/** A wait is ended after this many seconds, once there is anything to play, whatever was planned: a late start is worse than one more stop. */
+export const GATHER_LONGEST = 8;
 /** Work is counted this much longer than it was measured, for a computer that gets busier. */
 export const WORK_MARGIN = 1.1;
 /** Characters a voice says in a second at normal speed, before it has been heard. */
