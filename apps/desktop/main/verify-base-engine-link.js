@@ -26,6 +26,11 @@ async function verifySignInAgain({ open, check, until }, { dir }) {
     b.close();
     const win = await open('base', file);
     const js = (code) => win.webContents.executeJavaScript(code);
+    // Made elsewhere, so its engine is asked about first.
+    await until(() => js(`Boolean(document.querySelector('.bs-ask-allow'))`), 'the question about its places', 12000);
+    await js(`document.querySelector('.bs-ask-allow').click(), 1`);
+    await until(() => js(`!document.querySelector('.bs-ask')`), 'the question answered', 15000);
+    await js(`document.querySelector('[data-table="Sales"]').click(), 1`);
     await until(() => js(`Boolean(document.querySelector('[data-linked="Sales"] .bs-linked-password'))`), 'Password on the linked table', 12000);
     await js(`document.querySelector('.bs-linked-password').click(), 1`);
     await until(() => js(`Boolean(document.querySelector('.bs-link-again-ssl input'))`), 'the password panel', 5000);
