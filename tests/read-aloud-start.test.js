@@ -227,8 +227,20 @@ test('a Windows voice that never says where it is has the sentences one by one',
   assert.equal(heard[3].text, 'Three here.');
 });
 
+test('the bar follows a Windows voice past marks that are written out for it', async () => {
+  const { read, heard, told } = windowsReader();
+  await read([{ text: 'R&D & Q&A < all. Then this. Last here.', source: {} }]);
+  const counted = 'R&D & Q&A < all., Then this., Last here.'; // as the voice counts
+  heard[0].onstart();
+  for (const [word, n] of [['all', 1], ['Then', 2], ['this', 2], ['Last', 3]]) {
+    heard[0].onboundary({ name: 'word', charIndex: counted.indexOf(word) });
+    assert.equal(told.length, n, word);
+  }
+});
+
 test('a Windows voice is handed the marks of the text written out, line ends as spaces, and as much as it takes', () => {
-  assert.deepEqual(asOneUtterance(['If a < b & c > d.', 'Next']), { text: 'If a &lt; b &amp; c &gt; d., Next', starts: [0, 29] });
+  assert.deepEqual(asOneUtterance(['If a < b & c > d.', 'Next']), { text: 'If a &lt; b &amp; c &gt; d., Next', starts: [0, 19] }, 'where each begins is counted as the voice counts, each mark one character (measured in a window)');
+  assert.equal(asOneUtterance(['Go to File >', 'Next']).text, 'Go to File &gt;, Next', 'the end of a written out mark is not a semicolon');
   assert.equal(asOneUtterance(['One\r\ntwo\u0000 three \ud800four \ud83d\ude00']).text, 'One two three four \ud83d\ude00');
   const long = asOneUtterance(Array(5000).fill('Ten chars.'));
   assert.ok(long.text.length <= 30000 && long.starts.length > 2000 && long.starts.length < 5000);

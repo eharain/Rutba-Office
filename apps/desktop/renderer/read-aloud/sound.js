@@ -39,8 +39,9 @@ export const UTTERANCE_MOST = 30000;
 const GOES_ON = /[,;:\u060c\u061b\u3001]$/u;
 
 /**
- * Sentences as one utterance for a Windows voice: { text, starts }, where in
- * it each begins, and only as many as fit in `most` characters (one always).
+ * Sentences as one utterance for a Windows voice: { text, starts }, where each
+ * begins as the voice counts, and only as many as fit in `most` characters
+ * (one always).
  *
  * Between two sentences a Windows voice is quiet for about 1.1 seconds, the
  * same whether they are handed over one by one or together, and nothing in
@@ -49,20 +50,23 @@ const GOES_ON = /[,;:\u060c\u061b\u3001]$/u;
  * words, and says the end of a question no differently, so a comma is what
  * stands between two sentences here. A line end would bring the long quiet
  * back, so each is a space. The voice reads marks written as in a web page
- * (`<`, `&`), so those of the text are written out.
+ * (`<`, `&`), so those of the text are written out; it counts each of them as
+ * the one character it stands for when it says which word it has come to.
  */
 export function asOneUtterance(texts, { most = UTTERANCE_MOST } = {}) {
   let text = '';
+  let plain = '';
   const starts = [];
   for (const t of texts) {
     // Half a character (a lone surrogate) is not one the voice can be handed.
-    const said = String(t).replace(/\p{Cs}/gu, '').replace(/[\p{Cc}\s]+/gu, ' ').trim()
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const between = !starts.length ? '' : GOES_ON.test(text) ? ' ' : ', ';
+    const words = String(t).replace(/\p{Cs}/gu, '').replace(/[\p{Cc}\s]+/gu, ' ').trim();
+    const said = words.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const between = !starts.length ? '' : GOES_ON.test(plain) ? ' ' : ', ';
     if (starts.length && text.length + between.length + said.length > most) break;
-    text += between;
-    starts.push(text.length);
-    text += said;
+    plain += between;
+    starts.push(plain.length);
+    plain += words;
+    text += between + said;
   }
   return { text, starts };
 }
