@@ -178,12 +178,14 @@ const CACHED_FOLDERS = 64;
 
 export class MailStore {
   /**
-   * Parsed folder indexes, keyed by account and folder, each stamped with the
-   * file's size and modification time. See `#index`. At most `CACHED_FOLDERS`
+   * Parsed folder indexes, keyed by account and folder, each with the stamp
+   * its file had (`#stampOf`). See `#index`. At most `CACHED_FOLDERS`
    * are kept, the least lately read let go first: an imported .pst of
    * hundreds of folders held every one of them parsed for the life of the app.
    */
   #cache = new Map();
+  /** How many times this store has written each folder's index, by file. */
+  #written = new Map();
   #folderDirs = new Map();
 
   /**
@@ -288,13 +290,34 @@ export class MailStore {
     return JSON.parse(isSealedLine(line) ? openLine(this.keys(), line) : line);
   }
 
+  /**
+   * What tells one state of a folder's index from the next. Its size and time
+   * are not enough: a file system's clock moves in steps (15.6 ms on many
+   * Windows PCs, 2 s on a memory stick), and a list written twice within one,
+   * as long as before, looks unchanged. So this store's own writes are
+   * counted, and another store on the same files (the search thread's) goes
+   * by the file's number, which is new each time a list is written whole.
+   * Throws as fs does for a missing file.
+   */
+  #stampOf(file) {
+    const st = fs.statSync(file, { bigint: true });
+    return `${st.size}:${st.mtimeNs}:${st.ino}:${this.#written.get(file) || 0}`;
+  }
+
+  /** A folder's index is about to be written: nothing read from it before counts. */
+  #countWrite(file) {
+    this.#written.set(file, (this.#written.get(file) || 0) + 1);
+  }
+
   /** A folder's index written whole. */
   #writeRows(file, rows) {
+    this.#countWrite(file);
     writeAtomic(file, rows.map((r) => this.#line(JSON.stringify(r))).join('\n') + (rows.length ? '\n' : ''), { flush: true });
   }
 
   #appendRows(file, rows, { flush = false } = {}) {
     if (!rows.length) return;
+    this.#countWrite(file);
     // A crash can leave a last line half written; what comes next must not join it.
     const torn = this.#endsTorn(file);
     const text = `${torn ? '\n' : ''}${rows.map((r) => this.#line(JSON.stringify(r))).join('\n')}\n`;
@@ -621,21 +644,20 @@ export class MailStore {
    * Every list, every search, every count read the file and parsed it again.
    * That is fine for one folder and quadratic for a mailbox: searching an
    * imported .pst with 467 folders re-parsed 12,000 lines of JSON per folder,
-   * per keystroke. The cache is keyed on the file's size and modification time,
+   * per keystroke. The cache goes by the file's stamp (`#stampOf`),
    * so a folder written by anything — this process, a sync, a restore from
    * backup — invalidates itself without being told.
    */
   #index(accountId, folder) {
     const file = path.join(this.#folderDir(accountId, folder), 'index.jsonl');
-    let stat = null;
+    let stamp;
     try {
-      stat = fs.statSync(file);
+      stamp = this.#stampOf(file);
     } catch {
       return [];
     }
 
     const key = `${accountId}\u0000${folder}`;
-    const stamp = `${stat.size}:${stat.mtimeMs}`;
     const cached = this.#cache.get(key);
     if (cached && cached.stamp === stamp) {
       // Read again: the most lately read, so the last to be let go.
@@ -875,8 +897,7 @@ export class MailStore {
       live.add(key);
       let stamp;
       try {
-        const st = fs.statSync(path.join(this.#folderDir(accountId, folder.path), 'index.jsonl'));
-        stamp = `${st.size}:${st.mtimeMs}`;
+        stamp = this.#stampOf(path.join(this.#folderDir(accountId, folder.path), 'index.jsonl'));
       } catch {
         stamp = '0';
       }
