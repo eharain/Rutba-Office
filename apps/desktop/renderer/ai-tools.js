@@ -168,6 +168,8 @@ const FIELD_NAMES = () => ({
   from: t('common.from'), to: t('common.to'), cc: t('common.cc'), bcc: t('common.bcc'), subject: t('common.subject'), attachments: t('common.attachments'),
   calendar: t('common.calendar'), summary: t('ai-tools.event'), start: t('common.starts'), end: t('common.ends'), location: t('common.location'), answer: t('common.answer'),
   book: t('ai-tools.address-book'), name: t('common.name'), emails: t('common.email'), phones: t('common.phone'),
+  allDay: t('calendar.all-day'), attendees: t('ai-tools.people-invited'), description: t('word.blocks.description'), repeats: t('ai-tools.repeats'), organiser: t('talk.meet-lines.organiser'),
+  url: t('base.sources.web-address'), categories: t('common.categories'), more: t('ai-tools.also-file'), organisation: t('ai-tools.organisation'), title: t('contacts.job-title'), note: t('sheets.note'),
   people: t('common.people'), told: t('ai-tools.who-is-told'),
   database: t('common.database'), table: t('common.table'), record: t('common.record'), values: t('common.values'),
 });
@@ -177,11 +179,15 @@ const TOLD = () => ({ 'ai-app': t('ai-tools.nobody-link-given') });
 
 /** A line's value as the person reads it: a time in their own clock. */
 const fieldValue = (key, value) => {
+  if (key === 'allDay') return t('common.yes');
   if ((key === 'start' || key === 'end') && value) return formatWhen(value);
   if (key === 'answer') return ANSWERS()[value] || value;
   if (key === 'told') return TOLD()[value] || String(value);
   return String(value);
 };
+
+/** The lines that may be long: each in a box of its own that scrolls, with its count of lines. */
+const LONG_FIELDS = new Set(['values', 'description', 'note', 'more']);
 
 /**
  * Words in a box that may hold more than it shows. The box takes the keyboard,
@@ -277,8 +283,8 @@ export function AiConfirm({ shell }) {
         {Object.entries(r.fields || {}).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => (
           <React.Fragment key={k}>
             <dt>{names[k] || k}</dt>
-            {k === 'values'
-              ? <Long key={r.id} tag="dd" note="dd" className="selectable ai-confirm-values" text={fieldValue(k, v)} />
+            {LONG_FIELDS.has(k)
+              ? <Long key={r.id} tag="dd" note="dd" className={`selectable ai-confirm-values ai-confirm-${k}`} text={fieldValue(k, v)} />
               : <dd className={`selectable ai-confirm-${k}`}>{fieldValue(k, v)}</dd>}
           </React.Fragment>
         ))}

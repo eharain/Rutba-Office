@@ -343,8 +343,11 @@ a server, or deletes anything. Those stay your press, in Talk.
 
 A message, an invitation or its answer, a meeting link, a contact for a server,
 or a change for a database engine is shown in every Rutba Office window, with what it
-would do: who it goes to, the subject, the words, the attachments. It has
-three buttons:
+would do: who it goes to, the subject, the words, the attachments. Everything
+that would be written or sent is there: an event's description and the people
+invited, a contact's organisation, job title and note, and for an invitation
+the whole of the event that goes in its file. Words too long to show whole are
+not asked about, and nothing is done. It has three buttons:
 
 - **Send** (or the action's own word) does it, and only then.
 - **Keep as draft** keeps a message, an invitation or an answer as a draft in

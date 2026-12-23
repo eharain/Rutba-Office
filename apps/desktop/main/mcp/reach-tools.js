@@ -48,6 +48,8 @@ const words = (v) => String(v ?? '').trim();
 const same = (a, b) => words(a).toLowerCase() === words(b).toLowerCase();
 /** What a person is asked about is shown whole, or it is not asked. */
 const MOST_SHOWN = 200000;
+/** Words too long to show whole are not put to the person in part: nothing is done. */
+const tooLong = (what) => Object.assign(new Error(`This ${what} is too long to show in full before it is written or sent, so nothing was done.`), { refusal: true });
 
 const stripHtml = (html) => String(html || '').replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, '').replace(/<br\s*\/?>|<\/p>|<\/div>|<\/li>|<\/tr>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
 /**
@@ -685,9 +687,11 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
         return { result: text(`Made the event ${event.summary} in ${cal.name}, on this computer (id ${kept.id}). Nobody was told.`), log: cal };
       }
       need(cal, 'act');
+      if (event.description.length > MOST_SHOWN) throw tooLong('description');
       const local = calendarThings().find((c) => !c.server && allows(c.step, 'prepare'));
       const r = await confirm.ask(
-        { kind: 'event', thing: cal.name, fields: { calendar: cal.name, summary: event.summary, start: new Date(start).toISOString(), end: new Date(end).toISOString(), location: event.location || null }, given: [args.summary, args.location, args.description, args.attendees] },
+        // Everything that is written is shown (tests/mcp-reach.test.js holds each question to it).
+        { kind: 'event', thing: cal.name, fields: { calendar: cal.name, summary: event.summary, start: new Date(start).toISOString(), end: new Date(end).toISOString(), allDay: allDay || null, location: event.location || null, attendees: event.attendees.map((a) => a.email).join(', ') || null, description: event.description || null }, given: [args.summary, args.location, args.description, args.attendees] },
         {
           act: async () => `Made the event ${event.summary} in ${cal.name} (id ${make(cal.id).id}); it goes to the calendar's server at the next sync.`,
           ...(local ? { draft: async () => `Kept the event ${event.summary} in ${local.name}, on this computer only (id ${make(local.id).id}), as the person chose.` } : {}),
@@ -709,10 +713,25 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
         return { to: inv.to.join(', '), subject: inv.subject, text: '', attachments: [{ filename: 'invite.ics', path: inv.path }] };
       };
       const to = event.attendees.map((a) => a.email).filter(Boolean).join(', ');
+      const person = (a) => (a.name ? `${a.name} <${a.email}>` : a.email);
+      const day = (d) => (d?.at != null ? new Date(d.at).toISOString() : null);
+      // The file that goes holds the whole event, so the whole event is shown: its other lines too, as they are written.
+      const more = [
+        ...(event.extra || []).map((x) => `${x.name}: ${x.value}`),
+        ...(event.alarms || []).map((a) => a.description).filter(Boolean),
+      ].join('\n');
+      const description = String(event.description || '');
+      if (description.length > MOST_SHOWN || more.length > MOST_SHOWN) throw tooLong('event');
       const r = await confirm.ask(
-        { kind: 'invitation', thing: cal.name, fields: { from: from.name, to, subject: `Invitation: ${event.summary || 'Event'}`, start: event.start?.at != null ? new Date(event.start.at).toISOString() : null },
+        { kind: 'invitation', thing: cal.name,
+          fields: {
+            from: from.name, to: event.attendees.filter((a) => a.email).map(person).join(', '), subject: `Invitation: ${event.summary || 'Event'}`,
+            start: day(event.start), end: day(event.end), allDay: event.allDay || null, location: event.location || null, repeats: event.rrule ? event.rule : null,
+            organiser: event.organizer?.email ? person(event.organizer) : null, url: event.url || null, categories: (event.categories || []).join(', ') || null,
+            description: description || null, more: more || null,
+          },
           // Everything that goes out: the tools may have written the event before it is sent.
-          given: [event.summary, event.location, event.description, (event.attendees || []).map((a) => [a.name, a.email])] },
+          given: [event.summary, event.location, event.description, event.url, event.categories, more, event.organizer?.name, event.organizer?.email, (event.attendees || []).map((a) => [a.name, a.email])] },
         {
           act: async () => { await mail.send({ accountId: from.id, draft: made() }); return `Sent the invitation to ${to} from ${from.name}, as the person chose.`; },
           draft: async () => { await mail.saveDraft({ accountId: from.id, draft: made() }); return `Kept the invitation as a draft in ${from.name}'s Drafts, as the person chose. Nobody was told.`; },
@@ -737,7 +756,7 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
         return { to: r.organizer?.email || '', subject: r.subject, text: '', attachments: r.replyPath ? [{ filename: 'reply.ics', path: r.replyPath }] : [] };
       };
       const r = await confirm.ask(
-        { kind: 'answer', thing: cal.name, fields: { from: me.name, to: inv.event.organizer?.email || '', subject: inv.event.summary || '', answer: args.answer },
+        { kind: 'answer', thing: cal.name, fields: { from: me.name, to: inv.event.organizer?.email || '', subject: inv.event.summary || '', answer: args.answer, calendar: cal.name },
           // The words that go are the organiser's own, going back.
           given: [] },
         {
@@ -793,9 +812,10 @@ export function createReachTools({ settings, mail = null, calendar = null, conta
         return { result: text(`Added ${name} to the address book on this computer (id ${kept.id}).`), log: book };
       }
       need(book, 'act');
+      if ((contact.note || '').length > MOST_SHOWN) throw tooLong('note');
       const local = bookOf(LOCAL_BOOK);
       const r = await confirm.ask(
-        { kind: 'contact', thing: book.name, fields: { book: book.name, name, emails: contact.emails.map((e) => e.value).join(', ') || null, phones: contact.phones.map((p) => p.value).join(', ') || null }, given: [args.name, args.organisation, args.title, args.note, args.emails, args.phones] },
+        { kind: 'contact', thing: book.name, fields: { book: book.name, name, emails: contact.emails.map((e) => e.value).join(', ') || null, phones: contact.phones.map((p) => p.value).join(', ') || null, organisation: contact.org, title: contact.title, note: contact.note }, given: [args.name, args.organisation, args.title, args.note, args.emails, args.phones] },
         {
           act: async () => `Added ${name} to ${book.name} (id ${contacts.save({ contact, book: book.id }).id}); the card goes to the server at the next sync.`,
           ...(local && allows(local.step, 'prepare') ? { draft: async () => `Kept ${name} on this computer only (id ${contacts.save({ contact, book: LOCAL_BOOK }).id}), as the person chose.` } : {}),
