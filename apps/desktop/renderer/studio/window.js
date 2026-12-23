@@ -21,7 +21,7 @@ import { createPortal } from 'react-dom';
 import { Content, Icon, useToast, basename, t } from '@rutba/office-ui';
 import { normaliseStudio } from '@rutba/studio/compositor';
 import {
-  normaliseStack, emptyStack, addItem, removeItem, duplicateItem, moveItem, showItem, placeItem, shapeItem, clipItem,
+  normaliseStack, emptyStack, addItem, removeItem, duplicateItem, moveItem, showItem, placedAt, shapedAs, clippedTo, boxedAs,
   updateItem, updateSound, frameToSource, itemAt, saveScene, removeScene, renameScene, duplicateScene, moveScene, updateSceneFromFrame,
   applyScene, builtInScenes, recordKind, clampBox, newId, followStep, nextInRotation, followFrame, backSoonScene, soundOnlyScene, snapMove, snapPoint,
   FADE_MS, BACK_SOON, SOUND_ONLY,
@@ -46,14 +46,14 @@ import { WebPageDialog, FLIP_CSS } from './flip-strip.js';
 import { useNetCamera } from './net-camera-dialog.js';
 import { TALL_FRAME_CSS } from './tall-frame.js';
 import { makeTallProgram } from './tall-program.js';
-import { tallSize } from '@rutba/studio/tall';
+import { TALL_RATIO, changeTall, tallItemOf, tallPlacedAt, tallSize } from '@rutba/studio/tall';
 import { StudioMedia, sourceKey } from './media.js';
 import { itemName } from './list.js';
 import { StudioSettings } from './settings-dialog.js';
 import { STUDIO_CSS } from './css.js';
 import { SCENE_ROOM_CSS } from './scene-room.js';
 import { createSetupStore, openSetupFile, saveSetupFile, SETUP_FILTERS } from './setups-store.js';
-import { PanelSwitch, NameDialog, ConfirmDialog } from './parts.js';
+import { PanelSwitch, NameDialog, ConfirmDialog, Drawn } from './parts.js';
 import { KeysDialog } from './keys-list.js';
 import { FollowPairDialog, pairChoices } from './follow-pair.js';
 import { pointerAtRisk } from './record-extras.js';
@@ -89,6 +89,13 @@ function aspectOf(media, item, sources) {
   if (size) return size.w / size.h;
   const d = sources?.find((s) => s.id === item.ref)?.display;
   return d?.width && d?.height ? d.width / d.height : 16 / 9;
+}
+
+/** The crop drawn over a source's box, from one point of the frame to another; null for one too small to be meant. */
+function cropDrawn(it, p, q, fit) {
+  const from = frameToSource(it, p.fx, p.fy, fit);
+  const to = frameToSource(it, q.fx, q.fy, fit);
+  return regionCrop({ x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), w: Math.abs(to.x - from.x), h: Math.abs(to.y - from.y) }, { width: 1, height: 1 });
 }
 
 function makeCanvas(className, label) {
@@ -560,12 +567,25 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     setSelected(added);
   };
 
+  // Set up shows the wide picture or the tall one, and what is changed there is changed in the one that is shown (B185).
+  const tallShown = isLive && frameShape === 'tall';
+  const tallAspect = (it) => aspectOf(media, it, sources);
+  const tallOpts = { aspectOf: tallAspect };
+  /** A source as the frame in Set up shows it: null when the tall picture does not have it. */
+  const inFrame = (it) => (it && tallShown ? tallItemOf(stack, it.id, tallOpts) : it);
+  /** A source's box, crop or shape changed in the picture that is shown. */
+  const changeInFrame = (id, change) => (tallShown
+    ? changeStack((s) => changeTall(s, id, (it) => change(it, { aspect: tallAspect(it), frame: TALL_RATIO }), tallOpts))
+    : changeFrame((s) => updateItem(s, id, (it) => change(it, { aspect: aspectOf(media, it, sources) }))));
+  const cropTo = (id, crop) => changeInFrame(id, (it, o) => clippedTo(it, crop, o));
+
   const barAct = {
     live: (on) => selItem && act.live(selItem.id, on),
     clip: () => setClipping((v) => !v),
-    whole: () => selItem && changeFrame((s) => clipItem(s, selItem.id, null, { aspect: aspectOf(media, selItem, sources) })),
-    shape: (shape) => selItem && changeFrame((s) => shapeItem(s, selItem.id, shape, { aspect: aspectOf(media, selItem, sources) })),
-    place: (place) => selItem && changeFrame((s) => placeItem(s, selItem.id, place, { aspect: aspectOf(media, selItem, sources) })),
+    whole: () => selItem && cropTo(selItem.id, null),
+    shape: (shape) => selItem && changeInFrame(selItem.id, (it, o) => shapedAs(it, shape, o)),
+    place: (place) => selItem && changeInFrame(selItem.id, (it, o) => (tallShown ? tallPlacedAt : placedAt)(it, place, o)),
+    box: (patch) => selItem && changeInFrame(selItem.id, (it) => boxedAs(it, patch)),
     mirror: () => selItem && changeStack((s) => updateItem(s, selItem.id, { mirror: !selItem.mirror })),
     text: (patch) => selItem && changeStack((s) => updateItem(s, selItem.id, patch)),
     change: () => selItem && choosePicture(selItem.id),
@@ -651,16 +671,6 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     setAir((a) => (a && !liveRef.current ? normaliseStack(updateItem(a, it.id, patch)) : a));
   };
   const withItem = (st, id, patch) => updateItem(st, id, patch);
-  /** A place typed in: a new width or height carries the other with it while the source keeps its shape. */
-  const withBox = (st, id, patch) => updateItem(st, id, (it) => {
-    const next = { ...it.box, ...patch };
-    if (it.keep && it.box.w > 0 && it.box.h > 0) {
-      const ratio = it.box.w / it.box.h;
-      if (patch.w != null && patch.h == null) next.h = patch.w / ratio;
-      if (patch.h != null && patch.w == null) next.w = patch.h * ratio;
-    }
-    return { ...it, box: clampBox(next) };
-  });
 
   const camera = named.items.find((it) => it.kind === 'camera') || null;
   const setCameraTo = (c) => {
@@ -708,12 +718,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         setDrawing(null);
-        const q = frameAt(ev);
-        const fit = { aspect: aspectOf(media, it, sources) };
-        const from = frameToSource(it, p.fx, p.fy, fit);
-        const to = frameToSource(it, q.fx, q.fy, fit);
-        const crop = regionCrop({ x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), w: Math.abs(to.x - from.x), h: Math.abs(to.y - from.y) }, { width: 1, height: 1 });
-        if (crop) changeFrame((st) => clipItem(st, it.id, crop, { aspect: aspectOf(media, it, sources) }));
+        const crop = cropDrawn(it, p, frameAt(ev), { aspect: aspectOf(media, it, sources) });
+        if (crop) cropTo(it.id, crop);
         setClipping(false);
       };
       window.addEventListener('pointermove', move);
@@ -1754,7 +1760,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       </div>
       {guides.map((g, i) => <div key={i} className={`st-guide ${g.axis}`} style={g.axis === 'x' ? { left: `${g.at * 100}%` } : { top: `${g.at * 100}%` }} />)}
       {drawing ? (
-        <div className="rec-region st-drawn" style={{ left: `${Math.min(drawing.a.fx, drawing.b.fx) * 100}%`, top: `${Math.min(drawing.a.fy, drawing.b.fy) * 100}%`, width: `${Math.abs(drawing.b.fx - drawing.a.fx) * 100}%`, height: `${Math.abs(drawing.b.fy - drawing.a.fy) * 100}%` }}><span>{t('common.crop')}</span></div>
+        <Drawn drawing={drawing} />
       ) : null}
       {clipping && selBox && !drawing ? <div className="rec-hint">{t('studio.window.drag-over-part', { name: itemName(selItem) })}</div> : null}
       {stack.video === 'on' && !anyShown && loaded ? <div className="st-empty">{sources == null ? t('common.looking-open') : t('studio.window.show-screen-window')}</div> : null}
@@ -1774,11 +1780,12 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     holding, air, airStack, onAirKey: airStack.scene, nextKey: stack.scene, anyShown,
     phase, recording, paused, elapsed, count, busy, canRecord, recordLabel, recordTip, stopTip, record, stop, togglePause,
     saved, setSaved, picture, takePicture, copyPicture, pictureKey, shotCount, overlayShared,
-    live, airNow, livePhase, liveFor, liveBarHost, setLiveOpen, frameShape, setFrameShape, noCopy,
+    live, airNow, livePhase, liveFor, liveBarHost, setLiveOpen, frameShape, setFrameShape: (v) => { setClipping(false); setFrameShape(v); }, noCopy,
     change, changeStack, changeFrame, act, barAct, take, togglePreview, setAuto, startFollow, startRotate,
     pickScene, sceneLost, unsetScene, openSetupAt, sceneMenu, setSceneMenu, sceneMenuItems, moveSceneBy, saveAsScene,
     pickRow, setPickRow, choosePick, useMic, useCamera, toggleCamera,
-    selected, setSelected, selItem, selSound, thumbs, chooseSource, withItem, withBox, onAirIds: live ? airStack.items.filter((it) => it.on).map((it) => it.id) : [], clipping, overlay, editFrameRef, onFramePointer, onFrameKey, setGuides,
+    selected, setSelected, selItem, selSound, thumbs, chooseSource, withItem, inFrame, tallOpts, drawing, setClipping, setDrawing,
+    tallCropDrawn: (it, p, q) => { const crop = cropDrawn(it, p, q, { aspect: tallAspect(it), frame: TALL_RATIO }); if (crop) cropTo(it.id, crop); }, onAirIds: live ? airStack.items.filter((it) => it.on).map((it) => it.id) : [], clipping, overlay, editFrameRef, onFramePointer, onFrameKey, setGuides,
     fileOpening, setFileOpening, addOpenedFile, chooseFolder, choosePlaceholder, chooseMusic,
     spoken, toast, guests,
     recent,

@@ -10,7 +10,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, t } from '@rutba/office-ui';
 import { clampBox } from '@rutba/studio/stack';
 import { setTallLayers, tallKey, tallLayersFor, tallSize, tallStackOf } from '@rutba/studio/tall';
-import { CanvasSlot } from './parts.js';
+import { CanvasSlot, Drawn } from './parts.js';
 import { Program } from './program.js';
 import { itemName } from './list.js';
 
@@ -29,7 +29,7 @@ export function draggedBox(box, handle, dx, dy) {
 
 /** @param {{ s: object }} p  the studio (window.js) */
 export function TallFrame({ s }) {
-  const { stack, media, settings, changeStack } = s;
+  const { stack, media, settings, changeStack, clipping, drawing } = s;
   const frame = useRef(null);
   const [drag, setDrag] = useState(null); // { id, handle, layers } while something is being moved
   const canvas = useMemo(() => {
@@ -38,7 +38,7 @@ export function TallFrame({ s }) {
     return c;
   }, []);
   const key = tallKey(stack);
-  const aspectOf = (it) => { const z = media.sizeOf(it); return z ? z.w / z.h : 16 / 9; };
+  const { aspectOf } = s.tallOpts;
   const layers = drag ? drag.layers : tallLayersFor(stack, key, { aspectOf });
   const kept = Boolean(stack.tall?.[key]);
 
@@ -64,6 +64,30 @@ export function TallFrame({ s }) {
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownStack, key, media]);
+
+  // Crop: a part of the selected source dragged out over its box, whatever lies over it.
+  const cropping = clipping ? layers.find((l) => l.id === s.selected) : null;
+  const beginCrop = (e) => {
+    if (!cropping || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const at = (ev) => { const r = frame.current.getBoundingClientRect(); return { fx: (ev.clientX - r.left) / r.width, fy: (ev.clientY - r.top) / r.height }; };
+    const p = at(e);
+    const b = cropping.box;
+    if (p.fx < b.x || p.fy < b.y || p.fx > b.x + b.w || p.fy > b.y + b.h) { s.setClipping(false); return; }
+    const it = s.inFrame(s.selItem);
+    s.setDrawing({ a: p, b: p });
+    const move = (ev) => s.setDrawing({ a: p, b: at(ev) });
+    const up = (ev) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      s.setDrawing(null);
+      s.tallCropDrawn(it, p, at(ev));
+      s.setClipping(false);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
 
   const begin = (e, l, handle) => {
     e.preventDefault();
@@ -91,17 +115,19 @@ export function TallFrame({ s }) {
   const named = (id) => { const it = s.named.items.find((x) => x.id === id); return it ? itemName(it) : ''; };
   return (
     <div className="st-tall-wrap">
-      <div ref={frame} className="st-frame st-tall-frame" aria-label={t('studio.tall-frame.the-tall-picture')}>
+      <div ref={frame} className="st-frame st-tall-frame" aria-label={t('studio.tall-frame.the-tall-picture')} onPointerDownCapture={beginCrop}>
         <CanvasSlot canvas={canvas} />
         <div className="st-boxes">
           {layers.map((l) => (
-            <div key={l.id} className={`st-box st-tall-box${s.selected === l.id ? ' on' : ''}`} data-id={l.id} title={named(l.id)}
+            <div key={l.id} className={`st-box st-tall-box${l.shape === 'circle' ? ' circle' : ''}${s.selected === l.id ? ' on' : ''}${cropping === l ? ' clipping' : ''}`} data-id={l.id} title={named(l.id)}
               style={{ left: `${l.box.x * 100}%`, top: `${l.box.y * 100}%`, width: `${l.box.w * 100}%`, height: `${l.box.h * 100}%` }}
               onPointerDown={(e) => begin(e, l, null)}>
-              {s.selected === l.id ? ['nw', 'ne', 'sw', 'se'].map((c) => <span key={c} className="st-handle" data-c={c} onPointerDown={(e) => begin(e, l, c)} />) : null}
+              {s.selected === l.id && !cropping ? ['nw', 'ne', 'sw', 'se'].map((c) => <span key={c} className="st-handle" data-c={c} onPointerDown={(e) => begin(e, l, c)} />) : null}
             </div>
           ))}
         </div>
+        {drawing ? <Drawn drawing={drawing} /> : null}
+        {cropping && !drawing ? <div className="rec-hint">{t('studio.window.drag-over-part', { name: named(cropping.id) })}</div> : null}
       </div>
       <div className={`st-tall-side${kept ? ' kept' : ''}`} data-kept={kept ? '1' : '0'}>
         <span className="st-tall-note">{kept ? t('studio.tall-frame.kept-scene-no') : t('studio.tall-frame.follows-wide-picture')}</span>

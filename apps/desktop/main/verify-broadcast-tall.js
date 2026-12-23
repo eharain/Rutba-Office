@@ -139,6 +139,46 @@ async function tallChecks(h, { dir }) {
       JSON.stringify({ tallShown, frameRatio, before, keptTall, following, noted }));
     await click('.st-tall-reset');
     await wait(300);
+
+    // Place, the four numbers, shape and crop change the picture that is shown, and only that one (B185).
+    const both = async () => { const s = (await readSetup(js))?.stack; return { wide: JSON.stringify(s.items.map((x) => [x.id, x.box, x.crop, x.shape])), tall: s.tall?.['screen-camera'] || null }; };
+    const press = (sel) => js(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return 0; const r = b.getBoundingClientRect(); const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true, pointerId: 1, button: 0 }; b.dispatchEvent(new PointerEvent('pointerdown', at)); window.dispatchEvent(new PointerEvent('pointerup', at)); return 1; })()`);
+    const typed = (sel, value) => js(`(() => { const n = document.querySelector(${JSON.stringify(sel)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, ${JSON.stringify(value)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    const fields = () => js(`Object.fromEntries(['x', 'y', 'w', 'h'].map((k) => [k, Number(document.querySelector('.st-box-' + k)?.value)]))`);
+    const cam = (await js(`document.querySelector('.st-canvas') && [...document.querySelectorAll('.st-tall-box')].map((b) => b.dataset.id)`)).find((id) => id.startsWith('camera'));
+    const start = await both();
+    await press(`.st-tall-box[data-id="${cam}"]`);
+    await until(() => js(`Boolean(document.querySelector('.st-place-tr'))`), 'the camera chosen', 4000);
+    const steps = [];
+    const step = async (name, act, test) => { await act(); const right = await ok(until(async () => test((await both()).tall?.find((l) => l.id === cam)), name, 4000)); steps.push([name, right, (await both()).wide === start.wide]); };
+    await step('place', () => click('.st-place-tr'), (l) => l && l.box.x > 0.4 && l.box.y < 0.05);
+    const shownAt = await fields();
+    const layerAt = (await both()).tall.find((l) => l.id === cam).box;
+    await step('left', () => typed('.st-box-x', '10'), (l) => Math.abs(l.box.x - 0.1) < 0.002);
+    await step('width', () => typed('.st-box-w', '30'), (l) => Math.abs(l.box.w - 0.3) < 0.002 && Math.abs(l.box.h / l.box.w - layerAt.h / layerAt.w) < 0.02);
+    await step('shape', () => click('.st-shapes [data-value="circle"]'), (l) => l.shape === 'circle' && Math.abs(l.box.h - 0.3 * 0.5625) < 0.01);
+    await step('crop', async () => {
+      await click('.st-clip');
+      await until(() => js(`Boolean(document.querySelector('.st-tall-box.clipping'))`), 'the crop to draw', 3000);
+      await js(`(async () => { const b = document.querySelector('.st-tall-box.clipping'); const r = b.getBoundingClientRect(); const at = (f) => ({ clientX: r.left + r.width * f, clientY: r.top + r.height * f, bubbles: true, cancelable: true, pointerId: 1, button: 0 }); b.dispatchEvent(new PointerEvent('pointerdown', at(0.3))); window.dispatchEvent(new PointerEvent('pointermove', at(0.6))); await new Promise((d) => setTimeout(d, 100)); window.dispatchEvent(new PointerEvent('pointerup', at(0.7))); return 1; })()`);
+    }, (l) => l.crop && l.crop.h < 0.6);
+    if (process.env.RUTBA_VERIFY_CAPTURE) { win.webContents.invalidate(); await wait(700); fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, 'live-setup-tall-changed.png'), (await win.webContents.capturePage()).toPNG()); }
+    await step('undo', () => js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })), 1`), (l) => l.shape === 'circle' && !(l.crop?.h < 0.6));
+    const tallKept = JSON.stringify((await both()).tall);
+    await click('.st-frame-shape [data-value="wide"]');
+    await until(() => js(`!document.querySelector('.st-tall-frame')`), 'the wide frame', 3000);
+    await click('.st-place-tl');
+    const wideMoved = await ok(until(async () => (await both()).wide !== start.wide, 'the wide picture changed', 4000));
+    const tallStayed = JSON.stringify((await both()).tall) === tallKept;
+    check('broadcast tall: with Tall shown, a place, the numbers, the shape and a crop show and change the tall picture, Undo takes them back and the wide picture never moves; with Wide shown they change the wide one and the tall one stays (B185)',
+      steps.length === 6 && steps.every(([, right, still]) => right && still) && Math.abs(shownAt.x - layerAt.x * 100) < 0.2 && Math.abs(shownAt.h - layerAt.h * 100) < 0.2 && wideMoved && tallStayed,
+      JSON.stringify({ steps, shownAt, layerAt, wideMoved, tallStayed }));
+    // As it was, for the streams below.
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })), 1`);
+    await click('.st-frame-shape [data-value="tall"]');
+    await until(() => js(`Boolean(document.querySelector('.st-tall-reset'))`), 'the tall frame again', 3000).catch(() => {});
+    await click('.st-tall-reset');
+    await wait(300);
     await click('.st-frame-shape [data-value="wide"]');
     await js(PANEL('main'));
     await until(() => js(IN_PANEL('live')), 'back on Live', 4000);

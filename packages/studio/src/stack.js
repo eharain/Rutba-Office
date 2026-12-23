@@ -74,28 +74,30 @@ export function clampCrop(c) {
 
 /**
  * The box Place gives an item whose picture is `aspect` wide to one high
- * (after its clip). A circle is as tall as it is wide on the frame. The
- * frame is 16 by 9, so a box's height in frame fractions is its width times
- * 16/9 over the picture's aspect.
+ * (after its clip). A circle is as tall as it is wide on the frame. A box's
+ * height in frame fractions is its width times the frame's own aspect over the
+ * picture's: 16 by 9 for the wide frame, 9 by 16 for the tall one.
  */
-export function placeBox(place, { aspect = FRAME_ASPECT, shape = 'rect' } = {}) {
+export function placeBox(place, { aspect = FRAME_ASPECT, shape = 'rect', frame = FRAME_ASPECT } = {}) {
     const a = shape === 'circle' ? 1 : (aspect > 0 ? aspect : FRAME_ASPECT);
-    const hOf = (w) => (w * FRAME_ASPECT) / a;
+    const hOf = (w) => (w * frame) / a;
     const fit = (maxW, maxH) => {
         let w = maxW;
         let h = hOf(w);
-        if (h > maxH) { h = maxH; w = (h * a) / FRAME_ASPECT; }
+        if (h > maxH) { h = maxH; w = (h * a) / frame; }
         return { w, h };
     };
-    const my = MARGIN * FRAME_ASPECT;
+    const my = MARGIN * frame;
+    // A corner's width is a share of the frame's longer side, so a camera is as large in a tall frame as in a wide one.
+    const corner = CORNER_W / Math.min(1, frame);
     switch (place) {
-        // A circle fills the frame's height, in the middle.
-        case 'fill': { if (shape !== 'circle') return clampBox({ x: 0, y: 0, w: 1, h: 1 }); const w = 1 / FRAME_ASPECT; return clampBox({ x: (1 - w) / 2, y: 0, w, h: 1 }); }
+        // A circle fills the frame's shorter side, in the middle.
+        case 'fill': { if (shape !== 'circle') return clampBox({ x: 0, y: 0, w: 1, h: 1 }); const w = Math.min(1, 1 / frame); const h = w * frame; return clampBox({ x: (1 - w) / 2, y: (1 - h) / 2, w, h }); }
         case 'centre': { const { w, h } = fit(0.6, 0.8); return clampBox({ x: (1 - w) / 2, y: (1 - h) / 2, w, h }); }
         case 'left': { const { w, h } = fit(0.5 - MARGIN * 1.5, 1 - 2 * my); return clampBox({ x: MARGIN, y: (1 - h) / 2, w, h }); }
         case 'right': { const { w, h } = fit(0.5 - MARGIN * 1.5, 1 - 2 * my); return clampBox({ x: 1 - MARGIN - w, y: (1 - h) / 2, w, h }); }
         case 'tl': case 'tr': case 'bl': case 'br': {
-            const { w, h } = fit(CORNER_W, 0.45);
+            const { w, h } = fit(corner, 0.45);
             const x = place[1] === 'l' ? MARGIN : 1 - MARGIN - w;
             const y = place[0] === 't' ? my : 1 - my - h;
             return clampBox({ x, y, w, h });
@@ -383,9 +385,14 @@ export function showItem(stack, id, on) {
     return { ...stack, items: on ? [next, ...shown, ...hidden] : [...shown, next, ...hidden] };
 }
 
-/** Place: an item put by name, its box worked out from its picture's aspect after its clip. */
-export function placeItem(stack, id, place, { aspect = FRAME_ASPECT } = {}) {
-    return updateItem(stack, id, (it) => ({ ...it, box: placeBox(place, { aspect: clippedAspect(aspect, it.crop), shape: it.shape }) }));
+/** An item or a tall layer put by name, its box worked out from its picture's aspect after its clip. `frame` is the frame's aspect. */
+export function placedAt(it, place, { aspect = FRAME_ASPECT, frame = FRAME_ASPECT } = {}) {
+    return { ...it, box: placeBox(place, { aspect: clippedAspect(aspect, it.crop), shape: it.shape, frame }) };
+}
+
+/** Place: an item of the wide frame put by name. */
+export function placeItem(stack, id, place, opts) {
+    return updateItem(stack, id, (it) => placedAt(it, place, opts));
 }
 
 /** A picture `aspect` wide to one high, clipped. */
@@ -398,31 +405,46 @@ export function clippedAspect(aspect, crop) {
  * The shape changed. A circle's box is made square on the frame about its
  * middle; from a circle, the box takes the picture's aspect again.
  */
-export function shapeItem(stack, id, shape, { aspect = FRAME_ASPECT } = {}) {
-    return updateItem(stack, id, (it) => {
-        if (!SHAPES.includes(shape)) return it;
-        const b = it.box;
-        const full = b.w >= 0.999 && b.h >= 0.999;
-        if (full) return { ...it, shape };
-        const a = shape === 'circle' ? 1 : clippedAspect(aspect, it.crop);
-        const h = Math.min(1, (b.w * FRAME_ASPECT) / a);
-        return { ...it, shape, box: clampBox({ x: b.x, y: b.y + (b.h - h) / 2, w: b.w, h }) };
-    });
+export function shapedAs(it, shape, { aspect = FRAME_ASPECT, frame = FRAME_ASPECT } = {}) {
+    if (!SHAPES.includes(shape)) return it;
+    const b = it.box;
+    const full = b.w >= 0.999 && b.h >= 0.999;
+    if (full) return { ...it, shape };
+    const a = shape === 'circle' ? 1 : clippedAspect(aspect, it.crop);
+    const h = Math.min(1, (b.w * frame) / a);
+    return { ...it, shape, box: clampBox({ x: b.x, y: b.y + (b.h - h) / 2, w: b.w, h }) };
+}
+
+export function shapeItem(stack, id, shape, opts) {
+    return updateItem(stack, id, (it) => shapedAs(it, shape, opts));
 }
 
 /**
  * The clip changed. The box keeps its width and takes the clipped picture's
  * aspect (a circle stays round), so nothing is squeezed.
  */
-export function clipItem(stack, id, crop, { aspect = FRAME_ASPECT } = {}) {
-    return updateItem(stack, id, (it) => {
-        const c = clampCrop(crop);
-        const b = it.box;
-        const full = b.w >= 0.999 && b.h >= 0.999;
-        if (full || it.shape === 'circle' || it.kind === 'title') return { ...it, crop: c };
-        const h = Math.min(1, (b.w * FRAME_ASPECT) / clippedAspect(aspect, c));
-        return { ...it, crop: c, box: clampBox({ x: b.x, y: b.y, w: b.w, h }) };
-    });
+export function clippedTo(it, crop, { aspect = FRAME_ASPECT, frame = FRAME_ASPECT } = {}) {
+    const c = clampCrop(crop);
+    const b = it.box;
+    const full = b.w >= 0.999 && b.h >= 0.999;
+    if (full || it.shape === 'circle' || it.kind === 'title') return { ...it, crop: c };
+    const h = Math.min(1, (b.w * frame) / clippedAspect(aspect, c));
+    return { ...it, crop: c, box: clampBox({ x: b.x, y: b.y, w: b.w, h }) };
+}
+
+export function clipItem(stack, id, crop, opts) {
+    return updateItem(stack, id, (it) => clippedTo(it, crop, opts));
+}
+
+/** A part of the box typed in: a new width or height carries the other with it while the source keeps its shape. */
+export function boxedAs(it, patch) {
+    const next = { ...it.box, ...patch };
+    if (it.keep && it.box.w > 0 && it.box.h > 0) {
+        const ratio = it.box.w / it.box.h;
+        if (patch.w != null && patch.h == null) next.h = patch.w / ratio;
+        if (patch.h != null && patch.w == null) next.w = patch.h * ratio;
+    }
+    return { ...it, box: clampBox(next) };
 }
 
 /**
@@ -431,17 +453,17 @@ export function clipItem(stack, id, crop, { aspect = FRAME_ASPECT } = {}) {
  * the program draws the item: a rectangle shows the whole of its clip inside
  * the box, a circle or a rounded box is filled by the middle of it. `aspect`
  * is the source's width over its height; without it the clip is taken to
- * fill the box exactly.
+ * fill the box exactly. `frame` is the frame's own aspect.
  */
-export function frameToSource(item, fx, fy, { aspect = null } = {}) {
+export function frameToSource(item, fx, fy, { aspect = null, frame = FRAME_ASPECT } = {}) {
     const b = item.box;
     const c = item.crop || { x: 0, y: 0, w: 1, h: 1 };
     // The box and the clip in one unit: the frame's height, and the source's.
-    const bw = b.w * FRAME_ASPECT;
+    const bw = b.w * frame;
     const bh = b.h;
     const pw = aspect ? c.w * aspect : bw;
     const ph = aspect ? c.h : bh;
-    const px = (fx - b.x) * FRAME_ASPECT;
+    const px = (fx - b.x) * frame;
     const py = fy - b.y;
     let u;
     let v;

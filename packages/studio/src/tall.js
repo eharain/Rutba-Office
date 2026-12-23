@@ -10,7 +10,7 @@
 //
 // Nothing here touches a canvas, so the whole of it is tested in Node.
 
-import { clampBox, clampCrop, normaliseItem } from './stack.js';
+import { clampBox, clampCrop, normaliseItem, placedAt } from './stack.js';
 
 /** The tall output sizes, by the studio's size setting. */
 export const TALL_SIZES = {
@@ -18,7 +18,8 @@ export const TALL_SIZES = {
   1080: { width: 1080, height: 1920 },
 };
 
-const TALL_RATIO = 9 / 16;
+/** The tall frame's width over its height. */
+export const TALL_RATIO = 9 / 16;
 
 export const tallSize = (size) => TALL_SIZES[size] || TALL_SIZES[1080];
 
@@ -135,6 +136,32 @@ export function tallLayersFor(stack, key, opts) {
   const shown = stack.items.filter((it) => it.on);
   if (kept?.length && shown.every((it) => kept.some((l) => l.id === it.id))) return kept;
   return makeTallLayers(stack.items, opts);
+}
+
+/** One source as the tall picture shows it now: the item with its tall box, crop and shape, or null when it is not in it. */
+export function tallItemOf(stack, id, opts) {
+  const it = stack.items.find((x) => x.id === id);
+  const l = it?.on ? tallLayersFor(stack, tallKey(stack), opts).find((x) => x.id === id) : null;
+  return l ? { ...it, box: l.box, crop: l.crop, shape: l.shape } : null;
+}
+
+/**
+ * The stack with one source changed in the tall picture only: `change` is given
+ * the item as the tall picture shows it. The whole layout is then kept for the
+ * scene, as it is after a drag, and the wide picture is not touched.
+ */
+export function changeTall(stack, id, change, opts) {
+  const now = tallItemOf(stack, id, opts);
+  if (!now) return stack;
+  const { box, crop, shape } = change(now);
+  const key = tallKey(stack);
+  return setTallLayers(stack, key, tallLayersFor(stack, key, opts).map((l) => (l.id === id ? { id, box, crop, shape } : l)));
+}
+
+/** Place in the tall frame. Fill covers the frame, as the layout made for one picture does: hardly any source is that tall. */
+export function tallPlacedAt(it, place, { aspect } = {}) {
+  const next = placedAt(it, place, { aspect, frame: TALL_RATIO });
+  return place === 'fill' && it.shape === 'rect' && it.kind !== 'title' ? { ...next, crop: cropToFill(aspect, it.crop, TALL_RATIO) } : next;
 }
 
 /**

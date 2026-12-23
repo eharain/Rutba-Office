@@ -63,6 +63,13 @@ export function Seg({ value, options, onChange, label, className = '', disabled 
   );
 }
 
+/** The part being drawn over a frame for a crop, from one point of it to another. */
+export function Drawn({ drawing }) {
+  return (
+    <div className="rec-region st-drawn" style={{ left: `${Math.min(drawing.a.fx, drawing.b.fx) * 100}%`, top: `${Math.min(drawing.a.fy, drawing.b.fy) * 100}%`, width: `${Math.abs(drawing.b.fx - drawing.a.fx) * 100}%`, height: `${Math.abs(drawing.b.fy - drawing.a.fy) * 100}%` }}><span>{t('common.crop')}</span></div>
+  );
+}
+
 /** A small copy of a canvas, drawn a few times a second: On air now, over Set up. */
 export function Mirror({ program, label }) {
   const ref = useRef(null);

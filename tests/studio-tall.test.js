@@ -3,8 +3,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeTallLayers, cropToFill, tallSize, tallStackOf, setTallLayers, tallLayersFor, normaliseTallLayouts, clipAspect } from '../packages/studio/src/tall.js';
-import { normaliseStack, addItem, emptyStack } from '../packages/studio/src/stack.js';
+import { makeTallLayers, cropToFill, tallSize, tallStackOf, setTallLayers, tallLayersFor, normaliseTallLayouts, clipAspect, changeTall, tallItemOf, tallPlacedAt, TALL_RATIO } from '../packages/studio/src/tall.js';
+import { normaliseStack, addItem, emptyStack, boxedAs, shapedAs, clippedTo, frameToSource } from '../packages/studio/src/stack.js';
 
 const item = (id, kind, on = true, more = {}) => ({ id, kind, on, ref: id, name: '', live: true, box: { x: 0, y: 0, w: 1, h: 1 }, crop: null, shape: 'rect', mirror: false, text: '', subtitle: '', path: '', ...more });
 const near = (a, b, eps = 0.01) => assert.ok(Math.abs(a - b) < eps, `${a} is near ${b}`);
@@ -101,6 +101,51 @@ test('a web page is a kind of source the stack keeps by its address', () => {
   const again = normaliseStack({ ...stack });
   assert.equal(again.items[0].kind, 'web');
   assert.equal(again.items[0].sound, false, 'sound off until turned on');
+});
+
+test('a source changed in the tall picture leaves the wide one, and the rest of the layout, as they were (B185)', () => {
+  const stack = { ...emptyStack(), scene: 'screen-camera', items: [item('c', 'camera', true, { keep: true, box: { x: 0.7, y: 0.6, w: 0.25, h: 0.25 } }), item('s', 'screen'), item('off', 'camera', false)] };
+  const opts = { aspectOf: () => 16 / 9 };
+  const at = { aspect: 16 / 9, frame: TALL_RATIO };
+  const wide = JSON.stringify(stack.items);
+  const screen = tallItemOf(stack, 's', opts);
+
+  let next = changeTall(stack, 'c', (it) => tallPlacedAt(it, 'tr', at), opts);
+  const corner = tallItemOf(next, 'c', opts);
+  assert.equal(JSON.stringify(next.items), wide);
+  assert.deepEqual(tallItemOf(next, 's', opts), screen);
+  near(corner.box.x + corner.box.w, 0.97);
+  near((corner.box.w * TALL_RATIO) / corner.box.h, clipAspect(16 / 9, corner.crop), 0.02);
+
+  next = changeTall(next, 'c', (it) => boxedAs(it, { w: 0.2 }), opts);
+  near(tallItemOf(next, 'c', opts).box.h, corner.box.h * (0.2 / corner.box.w));
+
+  next = changeTall(next, 'c', (it) => shapedAs(it, 'circle', at), opts);
+  const round = tallItemOf(next, 'c', opts);
+  assert.equal(round.shape, 'circle');
+  near(round.box.h, 0.2 * TALL_RATIO, 0.001);
+
+  next = changeTall(next, 's', (it) => clippedTo(it, { x: 0, y: 0, w: 0.5, h: 1 }, at), opts);
+  const cut = tallItemOf(next, 's', opts);
+  assert.deepEqual(cut.crop, { x: 0, y: 0, w: 0.5, h: 1 });
+  near((cut.box.w * TALL_RATIO) / cut.box.h, 8 / 9, 0.01);
+  assert.equal(JSON.stringify(next.items), wide);
+
+  assert.equal(changeTall(stack, 'off', (it) => ({ ...it, shape: 'circle' }), opts), stack, 'a source not in the picture has nothing to change');
+});
+
+test('Fill in the tall frame covers it, and a crop drawn there is taken from the right part of the source', () => {
+  const it = item('c', 'camera', true, { box: { x: 0, y: 0.5, w: 1, h: 0.25 } });
+  const filled = tallPlacedAt(it, 'fill', { aspect: 16 / 9 });
+  assert.deepEqual(filled.box, { x: 0, y: 0, w: 1, h: 1 });
+  near(clipAspect(16 / 9, filled.crop), TALL_RATIO);
+  const round = tallPlacedAt({ ...it, shape: 'circle' }, 'fill', { aspect: 16 / 9 });
+  assert.equal(round.box.w, 1);
+  near(round.box.h, TALL_RATIO, 0.001);
+  // A square source in a tall box is drawn across its middle: a point a quarter down the picture is a quarter down the source.
+  const p = frameToSource(item('q', 'picture'), 0.5, 0.5 - TALL_RATIO / 4, { aspect: 1, frame: TALL_RATIO });
+  near(p.x, 0.5, 0.001);
+  near(p.y, 0.25, 0.001);
 });
 
 test('a tall layout is kept under the scene, or under one key for a frame arranged by hand', async () => {
