@@ -27,7 +27,7 @@ import { createPictureHost } from '@rutba/imaging/work';
 import { encodeJpeg, decodeJpeg } from '../packages/imaging/src/codecs/jpeg.js';
 import { encodePng, decodePng } from '@rutba/imaging/png';
 import { readMetadata, jpegWithExif } from '@rutba/imaging/exif';
-import { cameraBlock, THUMB } from './exif-fixtures.js';
+import { cameraBlock, THUMB, tiffBlock } from './exif-fixtures.js';
 
 const { openPdf } = createRequire(import.meta.url)('@rutba/pdf/reader');
 
@@ -565,4 +565,28 @@ test('the words about the details say what was there and what was kept', () => {
   assert.equal(detailsLine({ camera: false, place: false }, { camera: false, place: false }, 'jpeg', 'all'), 'The original held no camera details.');
   assert.equal(detailsLine({ camera: true, place: false }, { camera: false, place: false }, 'jpeg', 'none'), 'The camera\'s details were left out of the copy.');
   assert.equal(detailsLine({ camera: true, place: false }, { camera: true, place: false }, 'jpeg', 'all'), 'The camera\'s details are in the copy. The small picture inside the details is not carried.');
+});
+
+test('a person\'s name among the camera\'s details: the tool says beforehand that it is kept, and the answer says when a copy holds one', async () => {
+  const { tools, work, put } = setup();
+  const NAME = 'Those details hold a person\'s name (who took the photo, who owns the camera, or its copyright line), and the name is in the copy.';
+  const signed = put('signed.jpg', jpegWithExif(encodeJpeg(halves(64, 48), 64, 48, { quality: 92 }), tiffBlock({ ifd0: [[0x010f, 2, 'Rutba'], [0x013b, 2, 'Ann Example']] })));
+  const photo = put('side.jpg', sidePhoto());
+
+  // Every tool that takes details says so where the AI app reads what the choice means.
+  const listed = (await tools.list()).filter((t) => t.inputSchema?.properties?.details);
+  assert.ok(listed.length >= 5, `the tools that keep details: ${listed.map((t) => t.name)}`);
+  for (const t of listed) assert.match(t.inputSchema.properties.details.description, /can hold a person's name .*the name stays in the copy/, t.name);
+
+  const kept = textOf(await tools.call('resize_picture', { path: signed, to: 'made/kept.jpg', width: 32, details: 'camera' }));
+  assert.ok(kept.split('\n').pop().endsWith(`The small picture inside the details is not carried. ${NAME}`), kept);
+  assert.ok(has(fs.readFileSync(path.join(work, 'made', 'kept.jpg')), 'Ann Example'), 'and it is so');
+  const left = textOf(await tools.call('resize_picture', { path: signed, to: 'made/left.jpg', width: 32 }));
+  assert.doesNotMatch(left, /person's name/);
+  assert.equal(has(fs.readFileSync(path.join(work, 'made', 'left.jpg')), 'Ann Example'), false);
+  assert.doesNotMatch(textOf(await tools.call('resize_picture', { path: photo, to: 'made/nobody.jpg', width: 32, details: 'all' })), /person's name/, 'details that name nobody');
+
+  const set = textOf(await tools.call('copy_pictures_resized', { pictures: [signed, photo], to_folder: 'out/named', longest_side: 32, details: 'camera' }));
+  assert.match(set, /The small picture inside the details is not carried\. The details of 1 copy hold a person's name \(who took the photo, who owns the camera, or its copyright line\), and the name is in that copy\.$/m);
+  assert.doesNotMatch(textOf(await tools.call('copy_pictures_resized', { pictures: [signed, photo], to_folder: 'out/bare', longest_side: 32 })), /person's name/);
 });

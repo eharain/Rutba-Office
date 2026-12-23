@@ -90,7 +90,7 @@ function localDate(ms) {
  * person. The name of the program that wrote a file is not one of them.
  */
 const hasCamera = (exif) => !!(exif && (exif.make || exif.model || exif.lens || exif.dateTimeOriginal || exif.dateTimeDigitized || exif.dateTime
-  || exif.artist || exif.copyright || exif.fNumber || exif.exposureTime || exif.iso || exif.focalLength));
+  || exif.artist || exif.xpAuthor || exif.ownerName || exif.copyright || exif.fNumber || exif.exposureTime || exif.iso || exif.focalLength));
 /**
  * Whether a file holds camera details. A block of them in a JPEG, PNG, WebP
  * or HEIF picture was put there with the photo, and may hold more than is
@@ -99,6 +99,8 @@ const hasCamera = (exif) => !!(exif && (exif.make || exif.model || exif.lens || 
  */
 const holdsCamera = (format, bytes, exif) => hasCamera(exif) || (format !== 'tiff' && !!exifBlockOf(bytes));
 const hasPlace = (exif) => !!exif && exif.latitude != null;
+/** Whether the details name a person: who took the photo, who owns the camera, or whose the photo is. */
+const namesPerson = (exif) => !!(exif && (exif.artist || exif.xpAuthor || exif.ownerName || exif.copyright));
 
 /**
  * One picture's facts, from the start of its file: its kind, its size as it
@@ -415,6 +417,8 @@ export function make({ from, to, crop = null, turn = 0, size = null, format = nu
   const back = readMetadata(bytes).exif || {};
   // A copy holds no more than its original did: a block made only to carry the way up is not camera details.
   const kept = { camera: had.camera && holdsCamera(out, bytes, back), place: hasPlace(back) };
+  // Said only when it is so: a name among the details is the person's own, and it is in the copy.
+  if (kept.camera && namesPerson(back)) kept.person = true;
   writeNew(to, bytes, writing);
   return { format: out, width, height, bytes: bytes.length, from: { format: pic.format, width: pic.fullWidth, height: pic.fullHeight }, had, kept };
 }

@@ -14,7 +14,7 @@ import { encodeJpeg, decodeJpeg, jpegInfo, jpegProfileParts, jpegProfileSpace, j
 import { encodePng, decodePng } from '@rutba/imaging/png';
 import { decodePicture } from '@rutba/imaging/decode';
 import { readMetadata, jpegWithExif, exifBlockOf } from '@rutba/imaging/exif';
-import { cameraBlock, THUMB, plainTiff } from './exif-fixtures.js';
+import { cameraBlock, THUMB, plainTiff, tiffBlock } from './exif-fixtures.js';
 import { shape, coefficients, writeJpeg } from './jpeg-fixtures.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rutba-work-'));
@@ -303,6 +303,36 @@ test('a picture too large is refused from its first bytes, before anything is ma
   for (const [name, kind] of [['a.webp', 'RIFF\x10\0\0\0WEBPVP8 '], ['a.gif', 'GIF89a\x01\0\x01\0\0\0\0;']]) {
     assert.throws(() => make({ from: put(name, Buffer.from(kind.padEnd(40, '\0'), 'latin1')), to: fresh('.png') }), /pictures are not read by the tools here/);
   }
+});
+
+test('a copy says when the details it keeps name a person: the artist, the author, the camera\'s owner or the copyright line', () => {
+  const pixels = encodeJpeg(quarters(32, 24), 32, 24, { quality: 92 });
+  const xp = (s) => new Uint8Array(Buffer.from(`${s}\0`, 'utf16le'));
+  const named = {
+    artist: tiffBlock({ ifd0: [[0x010f, 2, 'Rutba'], [0x013b, 2, 'Ann Example']] }),
+    author: tiffBlock({ ifd0: [[0x010f, 2, 'Rutba'], [0x9c9d, 1, xp('Ann Example')]] }),
+    owner: tiffBlock({ ifd0: [[0x010f, 2, 'Rutba']], exif: [[0xa430, 2, 'Ann Example']] }),
+    copyright: tiffBlock({ ifd0: [[0x010f, 2, 'Rutba'], [0x8298, 2, 'Ann Example 2026']] }),
+  };
+  for (const [which, block] of Object.entries(named)) {
+    const from = put(`named-${which}.jpg`, jpegWithExif(pixels, block));
+    for (const details of ['camera', 'all']) {
+      const to = fresh('.jpg');
+      const out = make({ from, to, size: { width: 16 }, details });
+      assert.equal(out.kept.person, true, `${which}, ${details}: said`);
+      assert.ok(has(fs.readFileSync(to), which === 'author' ? Buffer.from('Ann', 'utf16le') : 'Ann Example'), `${which}, ${details}: the name is in the copy`);
+    }
+    const none = fresh('.jpg');
+    const left = make({ from, to: none, size: { width: 16 } });
+    assert.equal(left.kept.person, undefined, `${which}: nothing kept, nothing said`);
+    assert.equal(has(fs.readFileSync(none), 'Ann'), false);
+    assert.equal(has(fs.readFileSync(none), Buffer.from('Ann', 'utf16le')), false);
+    // A format that holds no details holds no name.
+    assert.equal(make({ from, to: fresh('.bmp'), size: { width: 16 }, details: 'all' }).kept.person, undefined);
+  }
+  // A photo whose details name nobody: nothing is said.
+  const plainPhoto = put('nobody.jpg', sidePhoto());
+  assert.equal(make({ from: plainPhoto, to: fresh('.jpg'), size: { width: 16 }, details: 'all' }).kept.person, undefined);
 });
 
 test('a small copy: three bytes a pixel on white, or a PNG', () => {

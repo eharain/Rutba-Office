@@ -165,7 +165,7 @@ const FROM_ONE = { type: 'integer', minimum: 1 };
 const CHANGE_RULES = 'The original is only read; the result is a new file, and nothing is overwritten. All the changes are made or none: if one cannot be made, no file is written and the answer says why.';
 
 /** What the picture tools take for the camera's details, and the parts every tool that saves a changed copy of one picture takes. */
-const DETAILS_KEPT = { type: 'string', enum: ['none', 'camera', 'all'], description: 'What the copy keeps of the camera\'s details: none when left out; camera keeps them without the place the photo was taken; all keeps the place too.' };
+const DETAILS_KEPT = { type: 'string', enum: ['none', 'camera', 'all'], description: 'What the copy keeps of the camera\'s details: none when left out; camera keeps them without the place the photo was taken; all keeps the place too. Kept details can hold a person\'s name (who took the photo, who owns the camera, or its copyright line): the name stays in the copy, and the answer says when one is there.' };
 const pictureSchema = (more, required = []) => ({
   type: 'object',
   properties: {

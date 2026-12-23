@@ -187,8 +187,10 @@ are no layers and no text in this.
 - **A photo's details stay out of the copy.** A camera writes its make and
   model, the time, and often the place the photo was taken into the file.
   None of it is in a copy unless the AI app asks: for the camera's details
-  without the place, or for all of it. The answer says what the original held
-  and what the copy holds. The small picture inside the details is never
+  without the place, or for all of it. The camera's details can hold a person's
+  name: who took the photo, who owns the camera, or its copyright line. That
+  name is kept with them, and the answer says when a copy holds one. The answer
+  says what the original held and what the copy holds. The small picture inside the details is never
   carried, and a copy is saved upright, so it does not depend on a note in the
   details to be turned.
 - **How much in one go.** A set is 500 pictures at most, and a sheet 120. Words

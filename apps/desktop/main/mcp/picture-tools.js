@@ -48,12 +48,15 @@ const sizeOf = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} M
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const some = (names, most = 8) => (names.length > most ? `${names.slice(0, most).join(', ')} and ${names.length - most} more` : names.join(', '));
 
+/** Said when a copy's details name a person: that goes with the camera's details, and the person should know. */
+const PERSON_KEPT = 'Those details hold a person\'s name (who took the photo, who owns the camera, or its copyright line), and the name is in the copy.';
+
 /** What became of the camera's details, in words: from what the original held and what the copy holds. */
 export function detailsLine(had, kept, format, asked) {
   if (!had?.camera && !had?.place) return 'The original held no camera details.';
   if (asked === 'none') return `The camera's details were left out of the copy${had.place ? ', and so was the place the photo was taken' : ''}.`;
   if (!kept?.camera) return `A ${formatName(format)} picture holds no camera details, so none are in the copy.`;
-  const small = ' The small picture inside the details is not carried.';
+  const small = ` The small picture inside the details is not carried.${kept.person ? ` ${PERSON_KEPT}` : ''}`;
   if (kept.place) return `The camera's details are in the copy, with the place the photo was taken.${small}`;
   return `The camera's details are in the copy${had.place ? '; the place the photo was taken was left out' : ''}.${small}`;
 }
@@ -354,7 +357,7 @@ export function pictureHandlers({ pictures = async () => null, image = async () 
       const undo = todo.length ? folderFor(dir) : () => {};
       const done = [];
       const failed = [];
-      const tally = { camera: 0, place: 0, keptCamera: 0, keptPlace: 0 };
+      const tally = { camera: 0, place: 0, keptCamera: 0, keptPlace: 0, keptPerson: 0 };
       const left = await inTurn(todo, limits.atOnce, Date.now() + limits.startMs, async (item, at) => {
         try {
           const out = await service.copy({ from: item.file, to: item.target, longest, quality, details }, { signal: stopAfter(limits.jobMs) });
@@ -363,6 +366,7 @@ export function pictureHandlers({ pictures = async () => null, image = async () 
           if (out.had?.place) tally.place++;
           if (out.kept?.camera) tally.keptCamera++;
           if (out.kept?.place) tally.keptPlace++;
+          if (out.kept?.person) tally.keptPerson++;
         } catch (err) {
           if (err?.code === 'EEXIST') there.push(item.out);
           else failed.push([at, `${path.basename(item.file)} (${whyOf(err)})`]);
@@ -378,7 +382,7 @@ export function pictureHandlers({ pictures = async () => null, image = async () 
       if (done.length) {
         if (!tally.camera && !tally.place) lines.push('None of the originals held camera details.');
         else if (details === 'none') lines.push(`${count(tally.camera, 'original', 'originals')} held camera details${tally.place ? `, ${tally.place} of them the place the photo was taken` : ''}: none of it is in the copies.`);
-        else lines.push(`${count(tally.camera, 'original', 'originals')} held camera details, which are in ${tally.keptCamera === tally.camera ? 'the copies' : `${tally.keptCamera} of the copies (a format that holds none has none)`}. ${tally.place ? (details === 'all' ? `The place the photo was taken is in ${count(tally.keptPlace, 'copy', 'copies')}.` : `The place the photo was taken, held by ${tally.place}, was left out.`) : 'None held a place.'} The small picture inside the details is not carried.`);
+        else lines.push(`${count(tally.camera, 'original', 'originals')} held camera details, which are in ${tally.keptCamera === tally.camera ? 'the copies' : `${tally.keptCamera} of the copies (a format that holds none has none)`}. ${tally.place ? (details === 'all' ? `The place the photo was taken is in ${count(tally.keptPlace, 'copy', 'copies')}.` : `The place the photo was taken, held by ${tally.place}, was left out.`) : 'None held a place.'} The small picture inside the details is not carried.${tally.keptPerson ? ` The details of ${count(tally.keptPerson, 'copy', 'copies')} hold a person's name (who took the photo, who owns the camera, or its copyright line), and the name is in ${tally.keptPerson === 1 ? 'that copy' : 'those copies'}.` : ''}`);
       }
       if (there.length) lines.push(`${count(there.length, 'copy was', 'copies were')} already there and left as ${there.length === 1 ? 'it is' : 'they are'}, since nothing is written over: ${some(there)}.`);
       if (failed.length) lines.push(`${count(failed.length, 'picture', 'pictures')} could not be copied: ${some(failed.map((f) => f[1]))}.`);

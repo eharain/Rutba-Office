@@ -34,10 +34,12 @@ const TAGS = {
   0x9004: 'dateTimeDigitized',
   0x920a: 'focalLength',
   0x9209: 'flash',
+  0x9c9d: 'xpAuthor',
   0x9c9e: 'xpKeywords',
   0xa002: 'pixelWidth',
   0xa003: 'pixelHeight',
   0xa405: 'focalLength35mm',
+  0xa430: 'ownerName',
   0xa434: 'lens',
   0x8825: '@gps',
   0x8769: '@exif',
@@ -435,7 +437,7 @@ function readIfd(src, base, ifd, little, into, tagMap, depth, seen) {
       if (err instanceof Need) throw err;
       continue; // one value past the end: the others still read
     }
-    if (name === 'xpKeywords') value = value instanceof Uint8Array ? decodeText(value, 'utf-16le').replace(/\0+$/, '').trim() : null;
+    if (name === 'xpKeywords' || name === 'xpAuthor') value = value instanceof Uint8Array ? decodeText(value, 'utf-16le').replace(/\0+$/, '').trim() : null;
     else if (value instanceof Uint8Array) value = null;
     if (value !== null && value !== '' && value !== undefined) into[name] = value;
   }
