@@ -36,6 +36,7 @@ function screens() {
           "export { RecordPanel } from './apps/desktop/renderer/studio/record-panel.js';",
           "export { BottomBar } from './apps/desktop/renderer/studio/bottom-bar.js';",
           "export { MorePanel } from './apps/desktop/renderer/studio/more-panel.js';",
+          "export { EndCard, nameToChange, renamedTo } from './apps/desktop/renderer/studio/end-card.js';",
         ].join('\n'),
         resolveDir: root,
         loader: 'js',
@@ -192,4 +193,39 @@ test("Recorder's first screen: what to record, the picture, the sound and camera
   assert.ok(words.length + 2 <= 14, `${words.length + 2} controls`);
   const recording = draw(RecordPanel, { s: studioState({ phase: 'recording', recording: true, elapsed: 1000 }) });
   assert.match(textOf(recording), /Pause/);
+});
+
+test('the end is one card over the picture, with the scenes still under it', async () => {
+  const { RecordPanel, EndCard } = await screens();
+  const saved = { path: 'D:\\Videos\\Recording 2026-12-24 10.00.00.webm', seconds: 754, written: 5_000_000, thumb: null };
+  const s = studioState({ saved, ended: null, ending: true, askRename() {}, clearEnd() {} });
+  const html = draw(RecordPanel, { s });
+  const at = html.indexOf('st-end"');
+  assert.ok(at > html.indexOf('st-air') && at < html.indexOf('st-under-frame'), 'on the picture itself');
+  assert.match(html, /st-scenes-area/, 'and the scenes stay where they are');
+  for (const name of ['st-play', 'st-rename', 'st-edit', 'st-show', 'st-again']) assert.match(html, new RegExp(name), name);
+  assert.match(textOf(html), /12 min 34 s/);
+  assert.doesNotMatch(draw(RecordPanel, { s: studioState({ saved, ending: false }) }), /st-end"/);
+  // A broadcast: the same card with its length, and with no copy it says so and offers no file.
+  const aired = draw(EndCard, { s: { ...s, ended: { seconds: 61 } } });
+  assert.match(textOf(aired), /Broadcast ended · 1 min 1 s/);
+  assert.match(aired, /st-play[\s\S]*st-rename[\s\S]*st-edit[\s\S]*st-show[\s\S]*st-again/);
+  const bare = draw(EndCard, { s: { ...s, saved: null, ended: { seconds: 61 } } });
+  assert.match(textOf(bare), /No copy was kept on this PC\./);
+  assert.doesNotMatch(bare, /st-play|st-rename|st-edit|st-show/);
+  assert.match(bare, /st-again/);
+  // Live Broadcast draws the same one, and only a broadcast that went out ends with it.
+  assert.match(studio('live-panel.js'), /\{s\.ending \? <EndCard s=\{s\} \/> : null\}/);
+  assert.match(studio('window.js'), /if \(p === 'off' && wasOut\.current != null\) \{ setEnded\(/);
+});
+
+test('Rename on the end card keeps the folder and the ending, and takes out what a file name cannot have', async () => {
+  const { nameToChange, renamedTo } = await screens();
+  const file = 'D:\\Videos\\Recording 1.webm';
+  assert.equal(nameToChange(file), 'Recording 1');
+  assert.deepEqual(renamedTo(file, 'Lesson v1.2'), { name: 'Lesson v1.2.webm', path: 'D:\\Videos\\Lesson v1.2.webm' });
+  assert.equal(renamedTo(file, 'Lesson.WEBM').name, 'Lesson.webm');
+  assert.equal(renamedTo(file, '..\\a/b: c?').name, '.. a b c.webm');
+  assert.equal(renamedTo(file, ' ?? '), null);
+  assert.equal(renamedTo('/home/me/talk.webm', 'x').path, '/home/me/x.webm');
 });

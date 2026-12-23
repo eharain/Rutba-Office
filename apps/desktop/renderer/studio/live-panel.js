@@ -22,6 +22,7 @@ import { noCopyText } from './guests.js';
 import { FlipStrip } from './flip-strip.js';
 import { SpokenStrip, TypedSpeech } from './spoken-run.js';
 import { useSceneRoom } from './scene-room.js';
+import { EndCard } from './end-card.js';
 
 const AUTO_LABEL = (auto, every) => (auto === 'follow' ? t('studio.live-panel.auto-follow-speaker') : auto === 'rotate' ? t('studio.live-panel.auto-rotate-every', { n: every }) : t('studio.live-panel.auto-off'));
 
@@ -89,6 +90,7 @@ function LiveRoom({ s }) {
               <Frame canvas={s.canvases.air} className={`st-air${airNow ? ' live' : ''}`} label={onAirLabel}>
                 {airNow ? <span className="st-live-badge" data-phase={s.livePhase}><i />{t('studio.live')} {clock(s.liveFor)}</span> : null}
                 {s.overlayShared}
+                {s.ending ? <EndCard s={s} /> : null}
               </Frame>
             </div>
           </div>

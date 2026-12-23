@@ -57,6 +57,7 @@ import { NameDialog, ConfirmDialog, Drawn } from './parts.js';
 import { KeysDialog } from './keys-list.js';
 import { FollowPairDialog, pairChoices } from './follow-pair.js';
 import { pointerAtRisk } from './record-extras.js';
+import { nameToChange, renamedTo } from './end-card.js';
 import { PrompterDialog } from './prompter.js';
 import { PROMPTER_SPEEDS } from '@rutba/studio/intro';
 import { useSetups, OpenSetupDialog, KeepSessionDialog, SavedSetupsBand } from './setups-menu.js';
@@ -155,6 +156,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const [disk, setDisk] = useState(null);
   const [keys, setKeys] = useState(null);
   const [saved, setSaved] = useState(null);
+  const [ended, setEnded] = useState(null); // the broadcast that just ended: { seconds }
+  const [renaming, setRenaming] = useState(false);
+  const wasOut = useRef(null); // when the broadcast on now first had a stream live
   const [picture, setPicture] = useState(null);
   const [shotCount, setShotCount] = useState(null);
   const [flash, setFlash] = useState(0);
@@ -375,6 +379,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     setMissing(r.missing);
     setPickRow(null);
     setSaved(null);
+    setEnded(null);
     const go = first || r.missing.some((m) => m.scope === 'item');
     setPanel(go ? 'setup' : 'main');
     setSelected(r.missing.find((m) => m.scope === 'item')?.id || null);
@@ -816,6 +821,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
 
   /** A shot picked by hand: Follow the speaker and the rotation give way to it. A screen or a window asks which, when there is a choice. */
   const pickScene = useCallback((sc) => {
+    // Moving on to a scene is to see it: the end card over the picture goes. The file is in Recordings.
+    setSaved(null);
+    setEnded(null);
     if (stackRef.current.auto !== 'off') setAuto('off');
     cutTo(sc);
     const layers = sc.layers || [];
@@ -1400,6 +1408,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   useEffect(() => (isLive ? shell.on('live:status', ({ destinations = [], kbps, target } = {}) => {
     setLiveStatus(destinations);
     setWentOut((was) => liveKit.onAirNow(was, { status: destinations, open: true }));
+    if (wasOut.current == null && liveKit.onAirNow(false, { status: destinations, open: true })) wasOut.current = Date.now();
     if (kbps) setLiveRate({ kbps, target });
   }) : undefined), [shell, isLive]);
   const kbps = isLive ? liveKit.liveBitrate(settings.size, settings.fps) : 0;
@@ -1409,10 +1418,28 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     setLivePhase(p);
     // Each broadcast begins with nothing out, whatever the last one ended with.
     if (p === 'off') { setWentOut(false); setLiveStatus([]); }
+    // The end card says how long it was out, whether a copy was kept or not. One that never went out has no card.
+    if (p === 'starting') { wasOut.current = null; setSaved(null); setEnded(null); }
+    if (p === 'off' && wasOut.current != null) { setEnded({ seconds: (Date.now() - wasOut.current) / 1000 }); wasOut.current = null; }
     if (since) setLiveSince(since);
     if (p === 'live' && settingsRef.current.liveCopy && !copyBarred.current && phaseRef.current === 'setup') { liveRecord.current = true; setPhase('starting'); begin(); }
     if (p === 'off' && liveRecord.current) { liveRecord.current = false; stopRef.current?.(); }
   }, [begin]);
+
+  // The end card: put away for the next one, and the file it shows given another name.
+  const clearEnd = useCallback(() => { setSaved(null); setEnded(null); }, []);
+  const renameSaved = useCallback(async (typed) => {
+    setRenaming(false);
+    const from = saved?.path;
+    const to = from ? renamedTo(from, typed) : null;
+    if (!to || to.path === from) return;
+    try {
+      await shell.app.renameRecent({ path: from, name: to.name });
+      setSaved((now) => (now?.path === from ? { ...now, path: to.path, ...(now.takes?.length ? { takes: now.takes.map((k) => (k.path === from ? { ...k, path: to.path } : k)) } : {}) } : now));
+    } catch (err) {
+      toast(err?.message || String(err), { tone: 'bad', ms: 8000 });
+    }
+  }, [shell, saved, toast]);
 
   const endLive = useCallback(async () => { await liveControl.current?.end(); }, []);
 
@@ -1791,7 +1818,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     shell, media, program: program.current, canvases, isLive, stack, named, scenes, sources, devices, settings, setup, missing, loaded,
     holding, air, airStack, onAirKey: airStack.scene, nextKey: stack.scene, anyShown,
     phase, recording, paused, elapsed, count, busy, canRecord, recordLabel, recordTip, stopTip, record, stop, togglePause,
-    saved, setSaved, picture, takePicture, copyPicture, pictureKey, shotCount, overlayShared,
+    ending: phase === 'setup' && !live && Boolean(saved || ended), saved, ended, clearEnd, askRename: () => setRenaming(true), picture, takePicture, copyPicture, pictureKey, shotCount, overlayShared,
     live, airNow, livePhase, liveFor, liveBarHost, setLiveOpen, frameShape, setFrameShape: (v) => { setClipping(false); setFrameShape(v); }, noCopy,
     change, changeStack, changeFrame, act, barAct, take, togglePreview, setAuto, startFollow, startRotate,
     pickScene, sceneLost, unsetScene, openSetupAt, sceneMenu, setSceneMenu, sceneMenuItems, moveSceneBy, saveAsScene,
@@ -1822,6 +1849,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       <style>{FLIP_CSS}</style>
       <style>{GUESTS_CSS}</style>
       {guests.dialog}
+      {renaming && saved ? <NameDialog title={t('common.rename')} label={t('common.name')} value={nameToChange(saved.path)} okLabel={t('common.rename')} onOk={renameSaved} onClose={() => setRenaming(false)} /> : null}
       {setups?.dialogs}
       {moreOpen && loaded ? <MorePanel s={s} onClose={() => setMoreOpen(false)} /> : null}
       <style>{TALL_FRAME_CSS}</style>

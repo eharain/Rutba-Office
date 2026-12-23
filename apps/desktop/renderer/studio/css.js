@@ -276,6 +276,9 @@ export const STUDIO_CSS = `
 
 .st-flash { position: absolute; inset: 0; background: #fff; pointer-events: none; animation: st-flash 420ms ease-out forwards; }
 @keyframes st-flash { from { opacity: 0.85; } to { opacity: 0; } }
+.st-end { position: absolute; inset: 0; z-index: 4; display: flex; padding: 10px; overflow: auto; background: rgba(10,12,16,0.62); cursor: default; container-type: inline-size; }
+.st-end .st-saved { width: 100%; max-width: 640px; margin: auto; padding: 18px; gap: 14px; }
+@container (max-width: 480px) { .st-end .st-saved { padding: 10px; gap: 8px; } .st-end .st-saved-pic { display: none; } }
 .st-saved { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--r-2); background: var(--surface); border: 1px solid var(--line-soft); box-shadow: var(--shadow-1); color: var(--ink); }
 .st-saved-top { display: flex; gap: 14px; align-items: center; min-width: 0; }
 .st-saved-pic { flex: none; width: 128px; aspect-ratio: 16 / 9; display: grid; place-items: center; background: #14171d; color: rgba(255,255,255,0.7); border-radius: 6px; overflow: hidden; }
