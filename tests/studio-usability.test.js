@@ -29,7 +29,7 @@ function screens() {
           "export { studioKeys, KeysDialog } from './apps/desktop/renderer/studio/keys-list.js';",
           "export { StudioSettings } from './apps/desktop/renderer/studio/settings-dialog.js';",
           "export { SetupsButton } from './apps/desktop/renderer/studio/setups-menu.js';",
-          "export { PictureButton, pictureChoices } from './apps/desktop/renderer/studio/shared.js';",
+          "export { PictureButton, pictureChoices, watchingNow } from './apps/desktop/renderer/studio/shared.js';",
           "export { MadeRow, recordingsMenu, pointerAtRisk, PointerNote } from './apps/desktop/renderer/studio/record-extras.js';",
           "export { Prompter, PrompterDialog, prompterOf } from './apps/desktop/renderer/studio/prompter.js';",
           "export { normaliseStudio } from '@rutba/studio/compositor';",
@@ -171,6 +171,16 @@ test('a scene says SHOWING until a stream is live, and ON AIR only then (B153)',
   assert.match(studio('setup-panel.js'), /s\.airNow \? t\('studio\.setup-panel\.on-air-now'\) : t\('studio\.showing'\)/);
   assert.match(studio('window.js'), /airNow \? t\('studio\.window\.on-air-name', \{ name: airName \}\) : t\('studio\.window\.showing-name'/);
   assert.match(studio('window.js'), /const airNow = live && wentOut;/);
+});
+
+test('the number of people watching is not shown until a platform says one', async () => {
+  const { watchingNow } = await screens();
+  assert.equal(watchingNow([]), null);
+  assert.equal(watchingNow([{ id: 'a', state: 'live' }, { id: 'b', state: 'live', viewers: null }]), null);
+  assert.equal(watchingNow([{ id: 'a' }, { id: 'b', viewers: 0 }]), 0, 'a nought that was counted is one');
+  assert.equal(watchingNow([{ viewers: 3 }, {}, { viewers: 4 }]), 7);
+  assert.match(studio('window.js'), /const viewers = live \? watchingNow\(liveStatus\) : null;/);
+  assert.match(studio('live-bar.js'), /\{open && viewers != null \? <span className="st-viewers"/);
 });
 
 test('point 3: in Set up each scene with a menu has a button for it, not right-click alone', async () => {

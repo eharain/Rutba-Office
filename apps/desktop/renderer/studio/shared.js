@@ -14,6 +14,13 @@ export const clock = (ms, long = false) => {
 };
 
 /**
+ * How many are watching, over every stream that is told by its platform. Null
+ * while none of them says, and the bar then shows no number at all: a nought
+ * nobody counted would be read as nobody there.
+ */
+export const watchingNow = (statuses) => statuses.reduce((n, d) => (Number.isFinite(d.viewers) ? (n ?? 0) + d.viewers : n), null);
+
+/**
  * What Take Picture takes and after how long, as menu entries: the same two
  * settings as in Settings, How you work, here beside the button (S18 point 12).
  */

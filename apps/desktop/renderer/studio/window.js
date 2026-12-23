@@ -63,7 +63,7 @@ import { SetupsButton, OpenSetupDialog, KeepSessionDialog, SavedSetupsBand } fro
 import { RecordPanel } from './record-panel.js';
 import { LivePanel } from './live-panel.js';
 import { SetupPanel } from './setup-panel.js';
-import { clock } from './shared.js';
+import { clock, watchingNow } from './shared.js';
 import { useSpokenRun, STUDIO_SPOKEN_CSS } from './spoken-run.js';
 import { speaksIntoRecording, linesOf } from '@rutba/studio/spoken';
 import { SPOKEN_CSS } from '../spoken/voices.js';
@@ -1682,7 +1682,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const diskNote = disk == null ? '' : disk.level === 'stop' ? t('studio.window.not-enough-space')
     : disk.minutes < 120 ? t('studio.window.room-about-minutes', { minutes: Math.max(0, minutes) })
       : t('studio.window.room-about-hours', { hours: Math.floor(disk.minutes / 60) });
-  const viewers = live ? liveStatus.reduce((n, d) => (Number.isFinite(d.viewers) ? (n ?? 0) + d.viewers : n), null) : null;
+  const viewers = live ? watchingNow(liveStatus) : null;
   const liveRateText = live && liveRate?.kbps && liveRate.kbps < liveRate.target ? `${t('studio.window.n-kb-s', { n: liveRate.kbps })} ${t('studio.window.lowered-keep-upload')}` : '';
   const recordLabel = recKind === 'sound' ? t('studio.window.record-sound') : t('common.record');
   const recordTip = `${recordLabel}. ${t('studio.window.computer-stays-awake')}`;
