@@ -22,6 +22,9 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { app } from 'electron';
+import { readMetadata } from '@rutba/imaging/exif';
+import { noisyPicture } from './verify-image-edits.js';
+import { withCamera } from './verify-exif-samples.js';
 
 /**
  * @param {object} h the harness: open, check, until, wait, errorsIn
@@ -87,6 +90,23 @@ export async function verifyAiTools(h) {
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: my, method, params })}\n`);
     });
     const init = await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Check client', version: '1.0' } });
+    // A photo with a camera's details and a place: the program asks Pictures and Image, each for its own service.
+    const photo = withCamera(noisyPicture(480, 320, 3).toJPEG(88));
+    fs.writeFileSync(path.join(folder, 'check-photo.jpg'), photo);
+    const found = await ask('tools/call', { name: 'find_pictures', arguments: { name: 'check-photo' } });
+    const smaller = await ask('tools/call', { name: 'resize_picture', arguments: { path: 'check-photo.jpg', to: 'check-photo-small.jpg', longest_side: 120 } });
+    const over = await ask('tools/call', { name: 'convert_picture', arguments: { path: 'check-photo.jpg', to: 'check-photo-small.jpg' } });
+    const small = path.join(folder, 'check-photo-small.jpg');
+    const smallMeta = fs.existsSync(small) ? readMetadata(fs.readFileSync(small)) : null;
+    const said = (r) => r?.result?.content?.[0]?.text || JSON.stringify(r);
+    check('ai tools: the tools find a photo in the folder and save a smaller copy as a new file, with the camera\u2019s details and the place left out and said so, the original as it was, and never over a file that is there',
+      !found?.result?.isError && /check-photo\.jpg\tJPEG\t480 by 320\t.*holds a place/.test(said(found))
+        && !smaller?.result?.isError && /120 by 80 pixels/.test(said(smaller)) && /left out of the copy/.test(said(smaller))
+        && smallMeta && !smallMeta.exif?.model && smallMeta.exif?.latitude == null
+        && fs.readFileSync(path.join(folder, 'check-photo.jpg')).equals(photo)
+        && over?.result?.isError === true && /already exists/.test(said(over)),
+      `${said(found).slice(0, 200)} | ${said(smaller).slice(0, 300)} | ${JSON.stringify(smallMeta?.exif || null)} | ${said(over).slice(0, 160)}`);
+
     const made = await ask('tools/call', { name: 'create_document', arguments: { path: 'from-the-check.docx', title: 'Made by an AI app', blocks: [{ type: 'paragraph', text: 'Through the AI tools.' }] } });
     const file = path.join(folder, 'from-the-check.docx');
     check('ai tools: an AI app starts the tools as the window says, and they make a document in the folder',
@@ -122,6 +142,12 @@ export async function verifyAiTools(h) {
 
     const auth = { authorization: `Bearer ${opened?.remote?.key}` };
     const netInit = await post(initBody, auth);
+    // The same tools inside Rutba Office itself: a sheet of small copies, made away from the windows.
+    const netSheet = await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'make_contact_sheet', arguments: { pictures: ['check-photo.jpg', 'check-photo-small.jpg'], to: 'check-sheet.pdf' } } }, { ...auth, 'mcp-session-id': netInit.session });
+    const sheetFile = path.join(folder, 'check-sheet.pdf');
+    check('ai tools: asked over the network, Rutba Office itself lays two pictures out as a sheet in a new PDF',
+      netSheet.status === 200 && !netSheet.body?.result?.isError && /2 pictures on 1 page/.test(netSheet.body?.result?.content?.[0]?.text || '') && fs.existsSync(sheetFile) && fs.readFileSync(sheetFile).subarray(0, 5).toString('latin1') === '%PDF-',
+      JSON.stringify({ status: netSheet.status, text: (netSheet.body?.result?.content?.[0]?.text || JSON.stringify(netSheet.body)).slice(0, 240) }));
     const netCall = await post({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_folders', arguments: {} } }, { ...auth, 'mcp-session-id': netInit.session });
     await wait(300);
     const listed = await js(`window.rutbaOffice.ai.state().then((s) => ({ conn: s.connections.find((c) => c.client === 'Network client') || null, log: s.log[0] || null }))`);
