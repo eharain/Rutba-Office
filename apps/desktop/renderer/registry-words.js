@@ -32,7 +32,7 @@ export const REGISTRY_WORDS = [
   msg('registry.rutba-data-files'), msg('common.data-files'), msg('common.databases'), msg('registry.tables-relationships'),
   msg('registry.rutba-calendar'), msg('common.calendar'), msg('registry.days-computer'),
   msg('registry.rutba-contacts'), msg('common.contacts'), msg('registry.everyone-write-one'),
-  msg('common.word-document-docx'), msg('registry.open-document-text'), msg('common.pdf-document-pdf'), msg('registry.plain-text-txt'),
+  msg('common.word-document-docx'), msg('registry.open-document-text'), msg('registry.rich-text-rtf'), msg('common.pdf-document-pdf'), msg('registry.plain-text-txt'),
   msg('registry.markdown-md'), msg('registry.web-page-html'), msg('registry.worksheet-xlsx'), msg('registry.open-document'),
   msg('registry.comma-separated'), msg('registry.tab-separated-values'), msg('registry.presentation-pptx'),
   msg('registry.open-document-presentation'), msg('registry.png-image-png'), msg('registry.jpeg-image-jpg'), msg('registry.web-p-image'),

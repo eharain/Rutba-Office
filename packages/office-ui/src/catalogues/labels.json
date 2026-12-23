@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10387,
+"count": 10388,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -2821,7 +2821,7 @@
   "home.recovered": {"english":"Recovered","space":{"short":14,"medium":27,"complete":41},"source":"37ce0a91ee27","was":"home.recovered"},
   "home.restart-and": {"english":"Restart and install","space":{"short":12,"medium":24,"complete":48},"source":"159713231bf6","was":"home.restart-and-install"},
   "home.runtime": {"english":"Runtime","space":{"short":11,"medium":21,"complete":42},"source":"109311589787","was":"home.runtime"},
-  "home.show-announcements": {"english":"Show announcements from office.rutba.io \u2014 once a day at most. It sends the version and the operating system, and no identifier of any kind, so what is counted at the other end is \"a copy opened somewhere\", never you. It is also the only way we know the suite is being used at all.","space":{"short":140,"medium":280,"complete":280},"source":"c22ab06b6afe","was":"home.show-announcements-from-office-rutba-io"},
+  "home.show-announcements": {"english":"Show announcements from office.rutba.io, about once a day. It sends the version and the operating system, and no identifier of any kind, so what is counted at the other end is \"a copy opened somewhere\", never you. It is also the only way we know the suite is being used at all.","space":{"short":140,"medium":280,"complete":280},"source":"b73b9c3abba1","was":"home.show-announcements-from-office-rutba-io"},
   "home.source-code": {"english":"Source code","space":{"short":11,"medium":22,"complete":44},"source":"bf046c7395cb","was":"home.source-code"},
   "home.start-something": {"english":"Start something","space":{"short":15,"medium":30,"complete":45},"source":"0c4b50ca224b","was":"home.start-something"},
   "home.take-a-picture": {"english":"Take a picture","space":{"short":14,"medium":28,"complete":56},"source":"3975b6ba21ee","was":"home.take-a-picture"},
@@ -5059,6 +5059,7 @@
   "registry.presentation-pptx": {"english":"Presentation (.pptx)","space":{"short":20,"medium":40,"complete":60},"source":"7a95348b8fde","was":"registry.presentation-pptx"},
   "registry.real-formulas-real": {"english":"Real formulas, real recalculation","space":{"short":27,"medium":53,"complete":80},"source":"14625d975223","was":"registry.real-formulas-real-recalculation"},
   "registry.record-screen-camera": {"english":"Record your screen, camera and voice as one video","space":{"short":40,"medium":79,"complete":119},"source":"b6ad6a936735","was":"registry.record-your-screen-camera-and-voice"},
+  "registry.rich-text-rtf": {"english":"Rich Text (.rtf)","space":{"short":16,"medium":32,"complete":48},"source":"f8d5a0c5883a"},
   "registry.rutba-calendar": {"english":"Rutba Calendar","space":{"short":14,"medium":28,"complete":56},"source":"08c2ba3f17ac","was":"registry.rutba-calendar"},
   "registry.rutba-contacts": {"english":"Rutba Contacts","space":{"short":14,"medium":28,"complete":56},"source":"15285c38951b","was":"registry.rutba-contacts"},
   "registry.rutba-data-files": {"english":"Rutba Data Files","space":{"short":16,"medium":32,"complete":64},"source":"6781f90c683b","was":"registry.rutba-data-files"},

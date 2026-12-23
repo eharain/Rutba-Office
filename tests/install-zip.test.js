@@ -219,9 +219,10 @@ function releaseFor({ base, version = VERSION, installer = INSTALLER, listed = s
 /**
  * The script as it ships, with the two GitHub addresses pointed at the stand-in, the two keys made
  * here in place of the update keys, and the line that starts the installer replaced by one that says
- * what it would have started. Run in a folder with a space and brackets in its name.
+ * what it would have started. Run in a folder with a space and brackets in its name. `copy` is what
+ * happened to the script between the zip and the run.
  */
-async function run({ version, installer, listed, sums, tag, args = [] } = {}) {
+async function run({ version, installer, listed, sums, tag, args = [], copy = (script) => script } = {}) {
   const release = { answer: null, files: {} };
   const server = await standIn(release);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'rutba install (test) '));
@@ -235,7 +236,7 @@ async function run({ version, installer, listed, sums, tag, args = [] } = {}) {
       .replace('start "" /wait "%OUT%" %SILENT%', 'echo START [%SILENT%] %OUT%');
     assert.doesNotMatch(script, /api\.github\.com|https:\/\/github\.com\/eharain\/Rutba-Office\/releases\/download/, 'every address is the stand-in');
     const file = path.join(work, installScriptName);
-    fs.writeFileSync(file, script, 'latin1');
+    fs.writeFileSync(file, copy(script), 'latin1');
     const temp = path.join(work, 'temp');
     fs.mkdirSync(temp);
     const env = { ...process.env, TEMP: temp, TMP: temp, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', HTTP_PROXY: '', http_proxy: '' };
@@ -310,4 +311,40 @@ test('run on Windows: an unsigned, wrongly signed or missing checksum, or a file
   });
   // A switch it does not know stops before GitHub is asked anything.
   assert.deepEqual(results[Object.keys(cases).indexOf('a switch it does not know')].asked, []);
+});
+
+// A copy made by pasting out of a page or a message may gain spaces at the start or the end of its
+// lines, or lose its end. Neither is a signature that failed, and the second says so (S43).
+test('run on Windows: a copy with its lines indented or spaces after them installs as the zip\'s does', { skip: !canRun && 'needs Windows, its curl and Windows PowerShell' }, async () => {
+  const [indented, trailing] = await Promise.all([
+    run({ copy: (script) => script.split('\r\n').map((line) => ` \t ${line}`).join('\r\n') }),
+    run({ copy: (script) => script.replace(/\r\n/g, '  \t\r\n') }),
+  ]);
+  for (const r of [indented, trailing]) {
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /The file matches and its checksum is signed\./);
+    assert.match(r.out, /START \[\] /);
+    assert.deepEqual(r.left, [], 'nothing left behind');
+  }
+});
+
+test('run on Windows: a copy without the whole signature check says it is not whole, not that the file is unsigned', { skip: !canRun && 'needs Windows, its curl and Windows PowerShell' }, async () => {
+  const before = (mark) => (script) => {
+    assert.ok(script.includes(mark), mark);
+    return script.slice(0, script.indexOf(mark));
+  };
+  const cases = {
+    'cut before the check': before('\r\n:signature_check\r\n'),
+    'cut inside the check': before('function Add-Point'),
+    'without the label line': (script) => script.replace('\r\n:signature_check\r\n', '\r\n'),
+  };
+  const results = await Promise.all(Object.values(cases).map((copy) => run({ copy })));
+  Object.keys(cases).forEach((name, i) => {
+    const r = results[i];
+    assert.equal(r.code, 1, `${name}: ${r.out}`);
+    assert.match(r.out, /This copy of the script is not whole/, name);
+    assert.match(r.out, /Use the zip of the script/, name);
+    assert.doesNotMatch(r.out, /not signed by the makers|START \[/, name);
+    assert.deepEqual(r.left, [], `${name}: nothing left behind`);
+  });
 });

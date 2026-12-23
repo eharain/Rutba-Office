@@ -39,9 +39,16 @@ combines them into a new document. While there is unsaved work, a recovery
 copy (the pages as a PDF) is kept through `doc.keepCopy`, as Video and Image
 keep theirs, and the launcher offers it back after a crash.
 
-A protected PDF that opens without a password is read, with a bar saying its
-pages cannot be changed or saved yet. One that needs a password to be read
-says so in a sentence.
+A PDF that needs a password asks for it when it is opened, in the Password
+dialog the other apps use, and asks again while it is not right. The password
+is held in memory, for that file only. Everything written from a protected
+file keeps its protection: a comment or a form value added to it, a new file
+of its pages (Save, Extract, Split, Redact, Reduce File Size) and the recovery
+copy, so the same passwords open them. A file with only an owner password
+opens without asking; what its permissions do not allow is refused in a
+sentence until the owner password is given. Its pages cannot be inserted into
+another document. A file protected in a way the suite cannot read (a
+certificate's or a plug-in's) is never changed or saved.
 
 **The engine** (`packages/pdf/src/reader.js`, `assemble.js`). The package
 that wrote PDFs now reads them: cross-reference tables and streams (with PNG
@@ -49,8 +56,10 @@ and TIFF predictors), hybrid files, object streams, every incremental update
 chained by `/Prev` (the newest definition wins), bytes before the header, the
 trailer, and the page tree with the resources, boxes and rotation a page
 inherits from the nodes above it. A file whose cross-references are wrong is
-read again by scanning for its objects. Encryption is recognised and refused
-with a sentence. New files are made from pages without drawing anything: a
+read again by scanning for its objects. Protected files are read and written
+by `security.js`, the Standard security handler with RC4, AES-128 and AES-256;
+other handlers are recognised and refused. New files are made from pages
+without drawing anything: a
 page is copied with every object it reaches, renumbered, its content streams,
 resources, fonts and pictures carried as the bytes they were; what a page
 inherited is written onto it; references to the page tree, the catalog and
@@ -61,8 +70,9 @@ simple font, which the checks use to tell pages apart.
 
 **The main process** (`apps/desktop/main/pdf.js`, contract namespace `pdf`):
 `open` reads a file once and holds it for its window (so a file can be saved
-over itself), `assemble` writes the pages named (whole or not at all),
-`addText` writes a recognised text layer, `text`, `inspect` and `close`.
+over itself), `unlock` takes the password of a protected one, `assemble`
+writes the pages named (whole or not at all), `addText` writes a recognised
+text layer, `text`, `inspect` and `close`.
 
 **Recognise Text** (Home and Pages, the thumbnails' menu): the words in
 scanned pages found on this computer and written into the file as an
@@ -202,7 +212,7 @@ of (file, page, turn), and the engine writes it.
 - `packages/pdf/test/annotations.test.js`, `forms.test.js`, `redact.test.js`,
   `navigation.test.js`, `compress.test.js`, with pdf.js loaded in Node
   (`test/pdfjs.js`) as a second reader; window checks `pdf-annot`,
-  `pdf-forms`, `pdf-redact`, `pdf-outline` and `pdf-export`
+  `pdf-forms`, `pdf-redact`, `pdf-outline`, `pdf-export` and `pdf-password`
   (`main/verify-pdf-*.js`); `tools/fuzz-pdf.js` runs every new reader and a
   redaction over damaged files.
 
@@ -217,8 +227,9 @@ matter to a person:
    certificate, as an incremental update that leaves the signed bytes alone
    (`update.js` is the start). Fill & Sign's signatures are pictures.
 2. **Text in place**: change a line of words where it stands.
-3. **Password-protected PDFs**: open with the password (RC4 and AES), and
-   change and save their pages; protect a PDF on save.
+3. **Protect a PDF on save**: give a password to a file that has none, or
+   change or remove the one it has. Opening, changing and saving protected
+   files is built (above).
 4. **Export to Word**: a page's words and pictures into a `.docx` through the
    Documents engine.
 5. **OCR**: built (Recognise Text, docs/OCR.md). Still to come: pages

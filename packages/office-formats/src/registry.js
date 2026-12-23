@@ -255,6 +255,7 @@ export const WRITABLE = {
   word: [
     { kind: 'docx', label: 'Word Document (.docx)' },
     { kind: 'odt', label: 'OpenDocument Text (.odt)' },
+    { kind: 'rtf', label: 'Rich Text (.rtf)' },
     { kind: 'pdf', label: 'PDF Document (.pdf)' },
     { kind: 'txt', label: 'Plain Text (.txt)' },
     { kind: 'md', label: 'Markdown (.md)' },

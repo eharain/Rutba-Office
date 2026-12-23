@@ -1,11 +1,11 @@
-// The daily announcement check, the one request that is counted.
+// The announcement check, made about once a day: the one request that is counted.
 //
 // No account, no identifier, no
 // crash reports, no document ever leaving the machine — that is the promise the
 // mail client's tracker report is written against, and it would be worthless if
 // the suite itself did quietly what it accuses newsletters of doing.
 //
-// This request is stated in the interface: once a day, at most, the launcher asks
+// This request is stated in the interface: about once a day, the launcher asks
 // office.rutba.io whether there is an announcement — a release worth knowing
 // about, a security note, a change to the licence. Two things follow from that
 // request, and both are said plainly in the interface:
@@ -32,7 +32,7 @@
 import { app } from 'electron';
 import { SITE } from '@rutba/office-formats/registry';
 
-/** Once a day is plenty for a notice board, and is the cheapest useful signal. */
+/** About once a day is plenty for a notice board: 20 hours, so a launcher opened at the same time each day still asks. */
 const EVERY = 20 * 60 * 60 * 1000;
 
 /** A slow answer is the same as no answer, and must not delay the window. */
@@ -78,7 +78,7 @@ export function createAnnouncementService({ stores, broadcast }) {
 
   /**
    * Ask, or say why not. Never throws, never reports, never blocks.
-   * @param {{ force?: boolean }} [opts] `force` ignores the once-a-day rule.
+   * @param {{ force?: boolean }} [opts] `force` asks now, however lately it last asked.
    */
   async function check({ force = false } = {}) {
     const seen = stores.settings.get('announcements.seen', null);
@@ -119,7 +119,9 @@ export function createAnnouncementService({ stores, broadcast }) {
 
       if (!response.ok) return { announcement: held, enabled: true, checkedAt: Date.now() };
 
-      const announcement = clean(await response.json());
+      // 204 is the server's other way of saying the board is empty
+      // (docs/ANNOUNCEMENT.md). It has no body, so there is nothing to read.
+      const announcement = response.status === 204 ? null : clean(await response.json());
       if (!announcement) {
         // An empty answer is a real answer: there is nothing on the board.
         stores.settings.delete('announcements.last');
