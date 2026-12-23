@@ -24,34 +24,6 @@ export function Frame({ canvas, frameRef, label, className = '', children, ...re
   );
 }
 
-/**
- * The panels, as Office's tabs: one Tab stop, the arrow keys move along it.
- * `value` is the open one's key; options are [key, label, tip].
- */
-export function PanelSwitch({ value, options, onChange, label }) {
-  const refs = useRef({});
-  const onKey = (e, i) => {
-    let next = null;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % options.length;
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i - 1 + options.length) % options.length;
-    else if (e.key === 'Home') next = 0;
-    else if (e.key === 'End') next = options.length - 1;
-    if (next == null) return;
-    e.preventDefault();
-    const [key] = options[next];
-    onChange(key);
-    refs.current[key]?.focus();
-  };
-  return (
-    <div className="st-seg st-panels" role="tablist" aria-label={label}>
-      {options.map(([key, text, tip], i) => (
-        <button key={key} ref={(n) => { refs.current[key] = n; }} type="button" role="tab" aria-selected={value === key} tabIndex={value === key ? 0 : -1}
-          className={value === key ? 'on' : ''} data-panel={key} data-tip={tip || text} onClick={() => onChange(key)} onKeyDown={(e) => onKey(e, i)}>{text}</button>
-      ))}
-    </div>
-  );
-}
-
 /** A small row of choices, one on. Options are [value, label]. */
 export function Seg({ value, options, onChange, label, className = '', disabled }) {
   return (

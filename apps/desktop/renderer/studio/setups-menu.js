@@ -1,4 +1,4 @@
-// The setups (A4): the button beside the panels and its menu, the saved setups
+// The setups (A4): the menu behind Saved setups in More, the saved setups
 // newest used first with the one open ticked, then New setup, Duplicate,
 // Rename…, Delete…, Reset, then Save to a file…, Open a file…. And the dialog
 // that says what was found when a setup file is opened on another computer.
@@ -25,15 +25,19 @@ import { setupChoices } from './close-guard.js';
 
 const appWord = (app) => (app === 'broadcast' ? t('studio.live-broadcast') : t('common.recorder'));
 
-/** @param {{ s: object }} p  the studio (window.js) */
-export function SetupsButton({ s }) {
-  const [menu, setMenu] = useState(null);
+/**
+ * The menu of setups for the row in More (more-panel.js), and the dialogs it
+ * asks with, drawn by the window so that they stay when More has closed.
+ * While recording or live nothing in it can be used, and why is said there.
+ * @param {object} s  the studio (window.js)
+ * @returns {{ items: any[], dialogs: any, locked: boolean, lockedWhy: string, saved: boolean, name: string }|null}
+ */
+export function useSetups(s) {
   const [ask, setAsk] = useState(null); // 'new' | 'rename' | 'delete' | 'duplicate' | 'keep'
   const { setup, index, busy, saved } = s;
   if (!setup) return null;
   if (busy) {
-    // Why the menu is gone, said on the screen and not only in a tip (S18 point 8).
-    return <span className="st-setup-btn locked" data-tip={t('studio.setups-menu.setups-changed-not')}><Icon name="lock" size={13} /><span className="st-setup-word">{t('studio.setups-menu.setup')}</span> <b>{setup.name}</b>{s.lockedWhy ? <span className="st-setup-why">{s.lockedWhy}</span> : null}</span>;
+    return { items: [], dialogs: null, locked: true, lockedWhy: s.lockedWhy || '', saved: Boolean(saved), name: setup.name };
   }
   const list = index ? menuOrder(index) : [];
   const items = [
@@ -53,12 +57,8 @@ export function SetupsButton({ s }) {
     { label: t('studio.setups-menu.save-file'), icon: 'save', key: '.rstudio', run: s.saveToFile },
     { label: t('studio.setups-menu.open-a-file'), icon: 'open', run: s.openFromFile },
   ];
-  return (
+  const dialogs = (
     <>
-      <Button className="st-setup-btn" dropdown aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }}>
-        <span className="st-setup-word">{t('studio.setups-menu.setup')}</span> <b>{setup.name}</b>
-      </Button>
-      {menu ? <Menu x={menu.x} y={menu.y} items={items} label={t('studio.setups-menu.setups')} onClose={() => setMenu(null)} /> : null}
       {ask === 'new' ? <NameDialog title={t('studio.new-setup')} label={t('common.name')} value="" okLabel={t('common.create')} onOk={(name) => { setAsk(null); s.newSetupNamed(name); }} onClose={() => setAsk(null)} /> : null}
       {ask === 'keep' ? <NameDialog title={t('studio.setups-menu.save-session-setup')} label={t('common.name')} value="" okLabel={t('common.save')} onOk={(name) => { setAsk(null); s.duplicateNamed(name); }} onClose={() => setAsk(null)} /> : null}
       {ask === 'duplicate' ? <NameDialog title={t('common.duplicate')} label={t('common.name')} value={t('studio.name-copy', { name: setup.name })} okLabel={t('common.duplicate')} onOk={(name) => { setAsk(null); s.duplicateNamed(name); }} onClose={() => setAsk(null)} /> : null}
@@ -66,6 +66,7 @@ export function SetupsButton({ s }) {
       {ask === 'delete' ? <ConfirmDialog title={t('studio.delete-name', { name: setup.name })} body={t('studio.setups-menu.setup-holds-go')} okLabel={t('common.delete')} onOk={s.deleteSetup} onClose={() => setAsk(null)} /> : null}
     </>
   );
+  return { items, dialogs, locked: false, lockedWhy: '', saved: Boolean(saved), name: setup.name };
 }
 
 /**

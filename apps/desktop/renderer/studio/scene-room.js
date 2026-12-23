@@ -59,7 +59,6 @@ export function useSceneRoom({ label = 0, head = false } = {}) {
     const gapOf = (c) => parseFloat(c.rowGap) || 0;
     const inFlow = (n) => n.offsetHeight > 0 && getComputedStyle(n).position !== 'absolute';
     let others = label;
-    let beside = 0;
     for (const child of el.children) {
       if (child.classList.contains('st-share') || !inFlow(child)) continue;
       others += gapOf(css);
@@ -67,12 +66,11 @@ export function useSceneRoom({ label = 0, head = false } = {}) {
       const gap = gapOf(getComputedStyle(child));
       for (const part of child.children) {
         if (part === area.current || !inFlow(part)) continue;
-        if (part.classList.contains('st-typed-closed')) beside += part.offsetHeight + gap;
-        else others += part.offsetHeight + gap;
+        others += part.offsetHeight + gap;
       }
     }
     const scrolls = (area.current?.querySelectorAll('.st-scene').length || 0) * CARD > el.clientWidth;
-    const next = sceneRoom({ windowWidth: window.innerWidth, height: el.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom), others, beside, scrolls, head: head && Boolean(area.current) });
+    const next = sceneRoom({ windowWidth: window.innerWidth, height: el.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom), others, scrolls, head: head && Boolean(area.current) });
     setRoom((was) => (was.level === next.level && was.tight === next.tight ? was : next));
   };
   // After each draw, as what is under the picture comes and goes, and whenever a part of it changes size.
@@ -102,7 +100,6 @@ export const SCENE_ROOM_CSS = `
 .st-stage:is([data-room="names"], [data-room="row"]) .st-scenes { scrollbar-width: thin; }
 .st-stage[data-room="row"] .st-under-frame { flex-direction: row; flex-wrap: wrap; align-items: center; }
 .st-stage[data-room="row"] .st-under-frame > * { flex: 1 1 100%; min-width: 0; }
-.st-stage[data-room="row"] .st-under-frame > .st-typed-closed { flex: none; }
 .st-stage[data-room="row"] .st-under-frame > .st-scenes-area { flex: 1 1 0; flex-direction: row; align-items: center; gap: 10px; }
 .st-stage[data-room="row"] .st-scenes { flex: 1; padding-block: 1px; }
 .st-stage[data-room="row"] .st-scenes-head { flex: none; flex-wrap: nowrap; }

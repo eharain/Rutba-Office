@@ -28,9 +28,10 @@ function screens() {
           "export { noVoiceText } from './apps/desktop/renderer/spoken/voices.js';",
           "export { studioKeys, KeysDialog } from './apps/desktop/renderer/studio/keys-list.js';",
           "export { StudioSettings } from './apps/desktop/renderer/studio/settings-dialog.js';",
-          "export { SetupsButton } from './apps/desktop/renderer/studio/setups-menu.js';",
-          "export { PictureButton, pictureChoices, watchingNow } from './apps/desktop/renderer/studio/shared.js';",
-          "export { MadeRow, recordingsMenu, pointerAtRisk, PointerNote } from './apps/desktop/renderer/studio/record-extras.js';",
+          "export { useSetups } from './apps/desktop/renderer/studio/setups-menu.js';",
+          "export { MorePanel } from './apps/desktop/renderer/studio/more-panel.js';",
+          "export { pictureChoices, watchingNow } from './apps/desktop/renderer/studio/shared.js';",
+          "export { recordingsMenu, pointerAtRisk, PointerNote } from './apps/desktop/renderer/studio/record-extras.js';",
           "export { Prompter, PrompterDialog, prompterOf } from './apps/desktop/renderer/studio/prompter.js';",
           "export { normaliseStudio } from '@rutba/studio/compositor';",
           "export { StreamForm } from './apps/desktop/renderer/apps/broadcast/live-dialog.js';",
@@ -252,9 +253,10 @@ test('point 4: the keys are listed in one place, from the menu and from the top 
   assert.match(win, /e\.key === '1'\) \{ e\.preventDefault\(\); goPanel\('setup'\)/);
   assert.match(win, /isLive && e\.key\.toLowerCase\(\) === 'b'/);
   assert.match(win, /e\.key === ' ' && holding/);
-  // Opened from the menu and from a button on the top line.
+  // Opened from the menu and from More on the top line (S59).
   assert.match(win, /\{ label: t\('studio\.keyboard-keys'\), icon: 'info', run: \(\) => setKeysOpen\(true\) \}/);
-  assert.match(win, /className="st-keys-btn"[^\n]*onClick=\{\(\) => setKeysOpen\(true\)\}/);
+  assert.match(win, /openKeys: \(\) => setKeysOpen\(true\)/);
+  assert.match(studio('more-panel.js'), /className="st-keys-btn"[^\n]*onClick=\{then\(s\.openKeys\)\}/);
   assert.match(win, /keysOpen \? <KeysDialog isLive=\{isLive\} stopKey=\{keys\?\.stop \|\| ''\}/);
 });
 
@@ -305,13 +307,24 @@ test('point 7: a new session saves to the folder chosen last; streams stay off, 
   assert.equal('lastFolder' in normaliseStudio({ ...SETTINGS, lastFolder: 'E:\\Clips' }), false);
 });
 
-test('point 8: the locked Setup button says on the screen why its menu is gone', async () => {
-  const { SetupsButton } = await screens();
-  const draw = (more) => renderToStaticMarkup(React.createElement(SetupsButton, { s: { setup: { id: 'a', name: 'Morning show' }, index: null, saved: true, ...more } }));
-  const live = draw({ busy: true, lockedWhy: 'locked while live' });
-  assert.match(live, /class="st-setup-btn locked"/);
-  assert.match(textOf(live), /Setup: Morning show locked while live/);
-  assert.match(live, /data-icon="lock"/);
+/** More as the window draws it, with the setups read as the window reads them. */
+const drawMore = async (more = {}, setup = {}) => {
+  const { MorePanel, useSetups } = await screens();
+  const Whole = () => {
+    const setups = useSetups({ setup: { id: 'a', name: 'Morning show' }, index: null, saved: true, ...setup });
+    return React.createElement(MorePanel, { s: { settings: SETTINGS, busy: false, into: null, recent: [], shell: {}, change: noop, takePicture: noop, editPrompter: noop, setups, ...more }, onClose: noop });
+  };
+  return renderToStaticMarkup(React.createElement(Whole));
+};
+
+test('point 8: the locked Saved setups says on the screen why its menu is gone', async () => {
+  const live = await drawMore({}, { busy: true, lockedWhy: 'locked while live' });
+  const row = live.match(/<button[^>]*class="st-more-row st-setup-btn locked"[^>]*disabled=""[^>]*>[\s\S]*?<\/button>/)[0];
+  assert.match(textOf(row), /Saved setups Morning show, locked while live/);
+  assert.match(row, /data-icon="lock"/);
+  const open = (await drawMore()).match(/<button[^>]*class="st-more-row st-setup-btn"[^>]*>[\s\S]*?<\/button>/)[0];
+  assert.match(textOf(open), /Saved setups Morning show is open\./);
+  assert.doesNotMatch(open, /disabled=""/);
   // The words come from what is going on.
   const win = studio('window.js');
   assert.match(win, /lockedWhy: live \? t\('studio\.window\.locked-while-live'\) : phase !== 'setup' \? t\('studio\.window\.locked-while'\) : setup\?\.tools \? t\('studio\.window\.kept-opened-window'\) : ''/);
@@ -320,11 +333,15 @@ test('point 8: the locked Setup button says on the screen why its menu is gone',
   assert.equal(t('studio.window.kept-opened-window'), 'kept for what opened this window');
 });
 
-test('point 12: what Take Picture takes, and when, are chosen beside its button', async () => {
-  const { PictureButton, pictureChoices } = await screens();
-  const html = renderToStaticMarkup(React.createElement(PictureButton, { s: { settings: SETTINGS, change: noop, takePicture: noop, shotCount: null, pictureKey: 'F8' } }));
-  assert.match(html, /class="st-bb st-shoot"/, 'the button the window checks press is still there');
-  assert.match(html, /class="st-bb icon st-shoot-pick"[^>]*aria-label="Take Picture: of what, and when"/);
+test('point 12: what Take a picture takes, and when, are chosen beside its button', async () => {
+  const { pictureChoices } = await screens();
+  const html = await drawMore({ settings: { ...SETTINGS, folder: 'D:\\Rec' }, shotCount: null, pictureKey: 'F8' });
+  const shoot = html.match(/<button[^>]*class="st-more-row st-shoot"[^>]*>[\s\S]*?<\/button>/)[0];
+  assert.doesNotMatch(shoot, /disabled=""/);
+  assert.match(textOf(shoot), /Take a picture .* F8/, 'with its key');
+  assert.match(html, /class="st-more-opt st-shoot-pick"[^>]*data-tip="Take Picture: of what, and when"[^>]*>Options/);
+  assert.match(await drawMore({ settings: { ...SETTINGS, folder: 'D:\\Rec' }, shotCount: 3 }), /st-shoot"[^>]*disabled=""/, 'not twice while the timer runs');
+  assert.match(studio('window.js'), /className="rec-count st-shot-count" aria-live="assertive"/, 'and the timer counts over the picture');
   const changed = [];
   const items = pictureChoices({ ...SETTINGS, shot: 'program', shotTimer: 3 }, (p) => changed.push(p));
   assert.deepEqual(items.map((i) => i.label), ['Take Picture of', 'Picture timer']);
@@ -340,15 +357,9 @@ test('point 12: what Take Picture takes, and when, are chosen beside its button'
   assert.match(dialog, /change\(\{ shotTimer: v \}\)/);
 });
 
-const drawMade = async (more = {}) => {
-  const { MadeRow } = await screens();
-  return renderToStaticMarkup(React.createElement(MadeRow, { s: { settings: SETTINGS, busy: false, into: null, recent: [], shell: {}, change: noop, ...more } }));
-};
-
 test('point 13: the size, the frames, the quality and the folder are said once, in Settings; the status line has the time left on the disk', async () => {
-  const html = await drawMade();
-  assert.doesNotMatch(textOf(html), /1920|frames a second|Standard|Saves to/);
-  assert.match(studio('record-panel.js'), /<div className="st-under-frame">\s*<MadeRow s=\{s\} \/>/);
+  assert.doesNotMatch(textOf(await drawMore()), /1920|frames a second|Standard|Saves to/);
+  assert.doesNotMatch(studio('record-panel.js'), /settings\.(size|fps|quality)/);
   const main = studio('window.js');
   const status = main.slice(main.indexOf('<span className="st-status"'), main.indexOf('const overlayShared'));
   assert.match(status, /\{diskNote && !recording \?/);
@@ -357,7 +368,7 @@ test('point 13: the size, the frames, the quality and the folder are said once, 
   for (const one of ['size', 'fps', 'quality', 'folder']) assert.match(dialog, new RegExp(`settings\\.${one}\\b`));
 });
 
-test('point 14: the recent recordings, each with Play, Edit in Video and Show in folder, from the Record panel', async () => {
+test('point 14: the recent recordings, each with Play, Edit in Video and Show in folder, from More', async () => {
   const { recordingsMenu } = await screens();
   const calls = [];
   const shell = { win: { create: (a) => calls.push(['open', a]) }, shell: { showInFolder: (a) => calls.push(['show', a]), openPath: (a) => { calls.push(['folder', a]); return Promise.resolve(); } } };
@@ -375,18 +386,16 @@ test('point 14: the recent recordings, each with Play, Edit in Video and Show in
   const none = recordingsMenu([], shell, '');
   assert.equal(none[0].label, 'No recordings yet');
   assert.equal(none.at(-1).disabled, true);
-  assert.match(await drawMade(), /class="st-made st-recordings" aria-haspopup="menu"/);
+  assert.match(await drawMore(), /class="st-more-row st-recordings" aria-haspopup="menu"/);
 });
 
-test('point 15: Keep sources apart is a switch on the Record panel too, with the same short name in Settings', async () => {
-  const changed = [];
-  const html = await drawMade({ change: (p) => changed.push(p) });
+test('point 15: Keep sources apart is a switch in More too, with the same short name in Settings', async () => {
+  const html = await drawMore();
   assert.match(html, /rec-toggle st-apart/);
-  assert.match(textOf(html), /Keep sources apart/);
-  assert.match(html, /data-tip="Also save the screen, camera and sound as their own files, to edit as layers in Video\. Set before recording\."/);
+  assert.match(textOf(html), /Keep sources apart Also save the screen, camera and sound as their own files, to edit as layers in Video\. Set before recording\./);
   // Off while recording, and not in a Recorder opened for a slide.
-  assert.match(await drawMade({ busy: true }), /rec-toggle off st-apart/);
-  assert.doesNotMatch(await drawMade({ into: { title: 'Slide 3' } }), /st-apart/);
+  assert.match(await drawMore({ busy: true }), /rec-toggle off st-apart/);
+  assert.doesNotMatch(await drawMore({ into: { title: 'Slide 3' } }), /st-apart/);
   const settings = await drawSettings({ apart: true });
   assert.match(textOf(settings), /Keep sources apart/);
   assert.doesNotMatch(textOf(settings), /Each source as its own file/);
@@ -394,10 +403,10 @@ test('point 15: Keep sources apart is a switch on the Record panel too, with the
 
 test('point 16: a person recording on their own brings up the prompter with a script of their own', async () => {
   const { Prompter, PrompterDialog, prompterOf } = await screens();
-  // The Record panel offers it when no slide gave a script, and not when one did.
-  assert.match(await drawMade(), /class="st-made st-prompter-btn"[^>]*aria-pressed="false"/);
-  assert.match(await drawMade({ ownPrompter: { title: 'Your script', script: 'Hello', speed: 2.5 } }), /class="st-made st-prompter-btn on"/);
-  assert.doesNotMatch(await drawMade({ brief: { prompter: { title: 'Slide 2', script: 'x', speed: 2.5 } } }), /st-prompter-btn/);
+  // More offers it when no slide gave a script, and not when one did.
+  assert.match(await drawMore(), /class="st-more-row st-prompter-btn"[^>]*aria-pressed="false"/);
+  assert.match(await drawMore({ ownPrompter: { title: 'Your script', script: 'Hello', speed: 2.5 } }), /class="st-more-row st-prompter-btn on"/);
+  assert.doesNotMatch(await drawMore({ brief: { prompter: { title: 'Slide 2', script: 'x', speed: 2.5 } } }), /st-prompter-btn/);
   // The dialog: type or paste, Show above the picture, and Hide once there is one.
   const ask = renderToStaticMarkup(React.createElement(PrompterDialog, { script: '', onShow: noop, onHide: null, onClose: noop }));
   assert.match(ask, /st-prompter-script/);
@@ -504,7 +513,11 @@ test('points 21, 22: where a click on a scene goes is one plain choice, and Keep
   // What a click goes on with stays apart, after the gap.
   assert.ok(panel.indexOf('st-click-to') < panel.indexOf('st-dock-gap') && panel.indexOf('st-dock-gap') < panel.indexOf('{!holding ? transition : null}'));
   // Keep a copy and its shape in one group.
-  assert.match(panel, /<span className=\{`st-copy-group[\s\S]*?className="st-keep-copy"[\s\S]*?className="st-copy-shape"[\s\S]*?<\/span>/);
+  const live = await drawMore({ isLive: true, settings: { ...SETTINGS, liveCopy: true, liveCopyShape: 'wide' } });
+  assert.match(live, /class="st-more-pair st-copy-group on">[\s\S]*?st-keep-copy"[\s\S]*?class="[^"]*st-copy-shape"[\s\S]*?Wide[\s\S]*?Tall/);
+  const barred = await drawMore({ isLive: true, noCopy: true, settings: { ...SETTINGS, liveCopy: true, liveCopyShape: 'wide' } });
+  assert.match(barred, /rec-toggle off st-keep-copy/, 'not while the meeting lets no copy be kept');
+  assert.doesNotMatch(barred, /st-copy-shape/);
   assert.equal(t('studio.keys-list.panel-click-puts', { panel: 'Live' }), 'Live, when a click puts a scene In Next');
 });
 

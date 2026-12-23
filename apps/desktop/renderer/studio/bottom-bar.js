@@ -1,6 +1,7 @@
-// The bottom bar of the Record and Live panels (A2, A3): the microphone with
-// its level and mute, the computer's sound, the camera, then whatever the panel
-// puts at its right.
+// The one line of sound and camera under the picture, on the Record and Live
+// panels (A2, A3, S59): Microphone, Computer sound and Camera, each a button
+// with its name and whether it is on, and beside the microphone and the camera
+// which one it is, to choose another. Then whatever the panel puts at its right.
 
 import React, { useState } from 'react';
 import { Icon, Menu, t } from '@rutba/office-ui';
@@ -16,7 +17,11 @@ export function BottomBar({ s, children }) {
   const system = named.sounds.find((x) => x.kind === 'system') || null;
   const camera = named.items.find((x) => x.kind === 'camera') || null;
   const micLive = Boolean(mic?.live && media.soundState(mic.id) === 'live' && !mic.muted);
+  const micOn = Boolean(mic?.live) && !mic.muted;
   const cameraOn = Boolean(camera) && !named.cameraOff;
+  // Which one it is: the one set, or the first there is, as the source itself takes.
+  const which = (source, list) => source.name || (list.find((d) => d.id === source.ref) || (source.ref ? null : list[0]))?.name || t('studio.bottom-bar.choose');
+  const onOff = (on) => (on ? t('common.on') : t('common.off'));
   const open = (e, items) => { const p = at(e); setMenu({ x: p.x, y: Math.max(40, p.y - items.length * 32 - 8), items }); };
 
   const micItems = () => devices.mics.length
@@ -29,16 +34,15 @@ export function BottomBar({ s, children }) {
   return (
     <div className="st-dock" role="group" aria-label={t('studio.bottom-bar.sound-and-camera')}>
       {mic ? (
-        <>
-          <button type="button" className="st-bb st-mic-pick" aria-haspopup="menu" data-tip={t('studio.bottom-bar.choose-the')} onClick={(e) => open(e, micItems())}>
-            <Icon name="mic" size={16} /><span className="st-bb-name">{mic.name || t('common.microphone')}</span>
+        <span className="st-bb-split">
+          <button type="button" className={`st-bb st-mic-mute${micOn ? ' on' : ''}${mic.muted ? ' off' : ''}`} aria-pressed={micOn} data-tip={micOn ? t('studio.bottom-bar.mute-the') : t('studio.bottom-bar.unmute-the')} onClick={() => s.act.sound(mic.id, { muted: micOn, live: true })}>
+            <Icon name={mic.muted ? 'micOff' : 'mic'} size={16} /><span>{t('common.microphone')}: {onOff(micOn)}</span>
             <Meter media={media} id={mic.id} live={micLive} />
-            <Icon name="chevronDown" size={11} />
           </button>
-          <button type="button" className={`st-bb icon st-mic-mute${mic.muted ? ' off' : ''}`} aria-pressed={mic.muted} aria-label={mic.muted ? t('studio.bottom-bar.unmute-the') : t('studio.bottom-bar.mute-the')} data-tip={mic.muted ? t('studio.bottom-bar.unmute-the') : t('studio.bottom-bar.mute-the')} onClick={() => s.act.sound(mic.id, { muted: !mic.muted, live: true })}>
-            <Icon name={mic.muted ? 'micOff' : 'mic'} size={16} />
+          <button type="button" className="st-bb st-mic-pick" aria-haspopup="menu" data-tip={t('studio.bottom-bar.choose-the')} onClick={(e) => open(e, micItems())}>
+            <span className="st-bb-name">{which(mic, devices.mics)}</span><Icon name="chevronDown" size={11} />
           </button>
-        </>
+        </span>
       ) : null}
       {system ? (
         <button type="button" className={`st-bb st-system${system.live ? ' on' : ''}`} aria-pressed={system.live} data-tip={t('studio.bottom-bar.record-sound-computer')} onClick={() => s.act.sound(system.id, { live: !system.live })}>
@@ -48,9 +52,11 @@ export function BottomBar({ s, children }) {
       {camera ? (
         <span className="st-bb-split">
           <button type="button" className={`st-bb st-camera-toggle${cameraOn ? ' on' : ''}`} aria-pressed={cameraOn} data-tip={t('studio.bottom-bar.turn-camera-off')} onClick={s.toggleCamera}>
-            <Icon name="camera" size={16} /><span className="st-bb-name">{camera.name || t('common.camera')}: {cameraOn ? t('common.on') : t('common.off')}</span>
+            <Icon name="camera" size={16} /><span>{t('common.camera')}: {onOff(cameraOn)}</span>
           </button>
-          <button type="button" className="st-bb icon st-camera-pick" aria-haspopup="menu" aria-label={t('studio.bottom-bar.choose-the-camera')} data-tip={t('studio.bottom-bar.choose-the-camera')} onClick={(e) => open(e, cameraItems())}><Icon name="chevronDown" size={11} /></button>
+          <button type="button" className="st-bb st-camera-pick" aria-haspopup="menu" data-tip={t('studio.bottom-bar.choose-the-camera')} onClick={(e) => open(e, cameraItems())}>
+            <span className="st-bb-name">{which(camera, devices.cameras)}</span><Icon name="chevronDown" size={11} />
+          </button>
         </span>
       ) : null}
       <span className="st-dock-gap" />

@@ -3,9 +3,8 @@
 // recording is started (point 15); and Recordings, the recent ones with Play,
 // Edit in Video and Show in folder, after the Saved card is gone (point 14).
 
-import React, { useState } from 'react';
-import { Icon, Menu, basename, t } from '@rutba/office-ui';
-import { Toggle } from './toggle.js';
+import React from 'react';
+import { Icon, basename, t } from '@rutba/office-ui';
 
 /** The recent recordings as menu entries, each with what can be done with it, then the folder. */
 export function recordingsMenu(recent, shell, folder) {
@@ -17,33 +16,6 @@ export function recordingsMenu(recent, shell, folder) {
     ],
   })) : [{ label: t('studio.window.no-recordings-yet'), disabled: true }];
   return [...files, '-', { label: t('studio.window.recordings-folder'), icon: 'folderOpen', disabled: !folder, run: () => shell.shell.openPath({ path: folder }).catch(() => {}) }];
-}
-
-/** @param {{ s: object }} p  the studio (window.js) */
-export function MadeRow({ s }) {
-  const [menu, setMenu] = useState(null);
-  const { settings, busy } = s;
-  const apart = !s.into;
-  return (
-    <div className="st-made-row" role="group" aria-label={t('studio.record-extras.made')}>
-      {apart ? (
-        <span className="st-apart-wrap" data-tip={t('studio.record-extras.also-save-screen')}>
-          <Toggle on={settings.isolated} className="st-apart" label={t('studio.keep-sources-apart')} disabled={busy} onChange={(v) => s.change({ isolated: v })} />
-        </span>
-      ) : null}
-      <span className="st-dock-gap" />
-      {/* The prompter for a person on their own; a slide that asked for the recording brings its own (S18 point 16). */}
-      {!s.brief?.prompter ? (
-        <button type="button" className={`st-made st-prompter-btn${s.ownPrompter ? ' on' : ''}`} aria-pressed={Boolean(s.ownPrompter)} data-tip={t('studio.record-extras.script-own-scrolled')} onClick={s.editPrompter}>
-          <Icon name="prompter" size={13} /><span>{t('studio.prompter.teleprompter')}</span>
-        </button>
-      ) : null}
-      <button type="button" className="st-made st-recordings" aria-haspopup="menu" data-tip={t('studio.record-extras.recordings-made-last')} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }}>
-        <Icon name="clock" size={13} /><span>{t('studio.record-extras.recordings')}</span><Icon name="chevronDown" size={11} />
-      </button>
-      {menu ? <Menu x={menu.x} y={menu.y} items={recordingsMenu(s.recent || [], s.shell, settings.folder)} onClose={() => setMenu(null)} /> : null}
-    </div>
-  );
 }
 
 /**

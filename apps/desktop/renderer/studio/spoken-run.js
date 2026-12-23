@@ -309,33 +309,26 @@ export function SpokenStrip({ s }) {
 }
 
 /**
- * Words typed and said live, under the frame on the Record and Live panels:
- * the shared box, its Say button Stop while they are said, and which line
+ * Words typed and said live, under the frame on the Record and Live panels,
+ * opened from More: the shared box, its Say button Stop while they are said, and which line
  * is being said. A microphone near the speakers never hears it: the voice
  * goes to the output only, as a title's lines do.
  */
 export function TypedSpeech({ s }) {
   const run = s.spoken;
-  const [open, setOpen] = useState(false);
   const saying = run.state.itemId === TYPED_LINE;
   const say = () => run.say().catch((err) => s.toast?.(t('common.lines-could-not', { reason: err?.message || String(err) }), { tone: 'bad', ms: 8000 }));
   // With no voice added the words can only be shown.
   const { looking, ready, changeTyped } = run;
   const reads = run.typed.play !== false;
   useEffect(() => { if (!looking && !ready && reads) changeTyped({ show: true, play: false }); }, [looking, ready, reads, changeTyped]);
-  if (!open && !saying) {
-    return (
-      <div className="st-typed st-typed-closed">
-        <Button ghost icon="volume" label={t('common.text-to-speech')} className="st-typed-open" title={t('studio.spoken-run.type-words-show')} onClick={() => setOpen(true)} />
-      </div>
-    );
-  }
+  if (!s.speechOpen && !saying) return null;
   return (
     <div className="st-typed" role="group" aria-label={t('common.text-to-speech')}>
       <div className="st-typed-head">
         <span>{t('common.text-to-speech')}</span>
         {saying ? <span className="st-typed-now" dir="auto" data-making={run.state.making ? '1' : '0'}>{`${run.state.index + 1}/${run.state.count} ${run.state.lines[run.state.index] || ''}`}</span> : null}
-        {!saying ? <Button ghost icon="close" className="st-typed-close" title={t('common.close')} onClick={() => setOpen(false)} /> : null}
+        {!saying ? <Button ghost icon="close" className="st-typed-close" title={t('common.close')} onClick={() => s.setSpeechOpen(false)} /> : null}
       </div>
       <SpeakBox
         shell={s.shell}

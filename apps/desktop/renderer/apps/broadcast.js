@@ -8,10 +8,10 @@ import { onAirNow } from '@rutba/stream/bar';
 import { liveBitrate } from '@rutba/stream/endpoints';
 import { StudioWindow } from '../studio/window.js';
 import { LiveEncoder, AUDIO_KBPS } from './broadcast/live.js';
-import { LiveDialog, LIVE_CSS } from './broadcast/live-dialog.js';
+import { LiveDialog, WhereToGo, LIVE_CSS } from './broadcast/live-dialog.js';
 import { LiveBar, LIVE_BAR_CSS } from '../studio/live-bar.js';
 
-const LIVE = { LiveEncoder, AUDIO_KBPS, LiveDialog, LIVE_CSS: LIVE_CSS + LIVE_BAR_CSS, LiveBar, liveBitrate, onAirNow };
+const LIVE = { LiveEncoder, AUDIO_KBPS, LiveDialog, WhereToGo, LIVE_CSS: LIVE_CSS + LIVE_BAR_CSS, LiveBar, liveBitrate, onAirNow };
 
 export default function Broadcast(props) {
   return <StudioWindow {...props} kind="broadcast" live={LIVE} />;

@@ -26,11 +26,7 @@ export const STUDIO_CSS = `
 .st-switch button.on svg { color: var(--accent-text); }
 .st-switch-label { font-size: 11px; color: var(--ink-3); margin-inline-end: 2px; }
 .st-top-gap { flex: 1; }
-.st-gear { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-2); border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer; }
-.st-gear:hover { background: var(--hover); color: var(--ink); }
-.st-keys-btn { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-2); border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer; }
-.st-keys-btn:hover { background: var(--hover); color: var(--ink); }
-.st-keys-btn kbd { font: inherit; font-size: 14px; font-weight: 600; }
+.st-panels { display: inline-flex; }
 .st-keys { width: 100%; border-collapse: collapse; font-size: 13px; }
 .st-pair-lead { margin: 0 0 10px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
 .st-pair { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -81,11 +77,9 @@ export const STUDIO_CSS = `
 .st-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; color: rgba(255,255,255,0.78); font-size: 13px; text-align: center; padding: 24px; pointer-events: none; }
 
 .st-under-frame { flex: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.st-made-row { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
 .st-made { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-soft); background: transparent; color: var(--ink-2); font: inherit; font-size: 12.5px; cursor: pointer; min-width: 0; }
 .st-made > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-made:hover { border-color: var(--accent-line); color: var(--ink); }
-.st-apart-wrap { display: inline-flex; font-size: 12.5px; }
 .st-pointer-note { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-2); background: var(--sunken); color: var(--ink-2); font-size: 12.5px; }
 .st-pointer-note > span { flex: 1; min-width: 0; }
 .st-scenes { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; padding: 2px 2px 6px; }
@@ -93,8 +87,6 @@ export const STUDIO_CSS = `
 .st-scenes-hint { color: var(--ink-3); font-size: 12px; }
 .st-click-to { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
 .st-preview-btn { display: inline-flex; }
-.st-copy-group { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: var(--r-2); }
-.st-copy-group.on { background: var(--sunken); }
 .st-dock-gap { flex: 1; }
 .st-scenes-label { font-size: 11px; color: var(--ink-3); margin-inline-end: 4px; }
 .st-scene { flex: none; width: 172px; display: flex; flex-direction: column; gap: 0; padding: 0; border-radius: var(--r-2); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; cursor: pointer; overflow: hidden; text-align: start; }
@@ -134,9 +126,6 @@ export const STUDIO_CSS = `
 .st-pick-close:hover { background: var(--hover); }
 
 /* The top line: the setup, the two panels in the middle, the settings. */
-.st-setup-btn b { font-weight: 650; }
-.st-setup-word { color: var(--ink-3); font-weight: 400; }
-.st-setup-btn.locked { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; color: var(--ink-2); font-size: 13px; }
 .st-setup-why { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
 .st-undo { display: inline-flex; gap: 4px; }
 .st-hist { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-2); border: 1px solid transparent; background: transparent; color: var(--ink-2); cursor: pointer; }
@@ -161,7 +150,7 @@ export const STUDIO_CSS = `
 .st-bb-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 .st-bb-split { display: inline-flex; }
 .st-bb-split .st-bb:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
-.st-bb-split .st-bb:last-child { width: 26px; border-start-start-radius: 0; border-end-start-radius: 0; margin-inline-start: -1px; }
+.st-bb-split .st-bb:last-child { padding: 0 9px; color: var(--ink-2); border-start-start-radius: 0; border-end-start-radius: 0; margin-inline-start: -1px; }
 .st-meter { width: 74px; }
 .st-rec { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 48px; min-width: 176px; padding: 0 26px; border-radius: 24px; border: 0; background: #d93a40; color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .st-rec:hover:not(:disabled) { background: #c2323a; }
@@ -171,10 +160,6 @@ export const STUDIO_CSS = `
 .st-rec .st-square { width: 12px; height: 12px; border-radius: 2px; background: #fff; }
 .st-rec.on { background: #2a2d33; }
 .st-rec.on.held { background: #c98a12; }
-.st-round { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
-.st-round:hover:not(:disabled) { background: var(--hover); }
-.st-round:disabled { opacity: 0.5; cursor: default; }
-.st-round.on { background: #c98a12; border-color: #c98a12; color: #fff; }
 .st-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink); cursor: pointer; white-space: nowrap; }
 
 /* The Live panel's bar. */

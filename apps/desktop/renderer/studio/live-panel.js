@@ -17,13 +17,11 @@ import { ROTATE_EVERY } from '@rutba/studio/stack';
 import { Frame, Seg } from './parts.js';
 import { SceneStrip, PickRow } from './scene-strip.js';
 import { BottomBar } from './bottom-bar.js';
-import { clock, PictureStrip, PictureButton } from './shared.js';
-import { Toggle } from './toggle.js';
+import { clock, PictureStrip } from './shared.js';
 import { noCopyText } from './guests.js';
 import { FlipStrip } from './flip-strip.js';
 import { SpokenStrip, TypedSpeech } from './spoken-run.js';
 import { useSceneRoom } from './scene-room.js';
-import { WhereToGo } from '../apps/broadcast/live-dialog.js';
 
 const AUTO_LABEL = (auto, every) => (auto === 'follow' ? t('studio.live-panel.auto-follow-speaker') : auto === 'rotate' ? t('studio.live-panel.auto-rotate-every', { n: every }) : t('studio.live-panel.auto-off'));
 
@@ -34,6 +32,7 @@ const AUTO_LABEL = (auto, every) => (auto === 'follow' ? t('studio.live-panel.au
  */
 export function LivePanel({ s }) {
   if (!s.whereTo) return <LiveRoom s={s} />;
+  const { WhereToGo } = s.whereTo;
   return (
     <div className="st-panel" data-panel="live">
       {s.savedBand}
@@ -54,7 +53,7 @@ function LiveBarSlot({ host }) {
 
 function LiveRoom({ s }) {
   const [autoMenu, setAutoMenu] = useState(null);
-  const { stack, holding, live, airNow } = s;
+  const { stack, holding, airNow } = s;
   // The pictures have their labels, 23 px with the gap, only side by side.
   const { stage, area, room } = useSceneRoom({ label: holding ? 23 : 0, head: true });
   const autoItems = [
@@ -121,12 +120,7 @@ function LiveRoom({ s }) {
         </div>
       </div>
       <BottomBar s={s}>
-        <span className={`st-copy-group${s.settings.liveCopy && !s.noCopy ? ' on' : ''}`}>
-          <Toggle on={s.settings.liveCopy && !s.noCopy} label={t('studio.live-panel.keep-a-copy')} disabled={live || s.noCopy} className="st-keep-copy" onChange={(v) => s.change({ liveCopy: v })} />
-          {s.settings.liveCopy && !s.noCopy ? <Seg value={s.settings.liveCopyShape} options={[['wide', t('common.wide')], ['tall', t('common.tall')]]} label={t('studio.live-panel.shape-copy')} className="st-copy-shape" disabled={live} onChange={(v) => s.change({ liveCopyShape: v })} /> : null}
-        </span>
         {s.noCopy ? <span className="st-no-copy" role="note">{noCopyText()}</span> : null}
-        <PictureButton s={s} />
       </BottomBar>
       {autoMenu ? <Menu x={autoMenu.x} y={Math.max(40, autoMenu.y)} items={autoItems} onClose={() => setAutoMenu(null)} /> : null}
     </div>

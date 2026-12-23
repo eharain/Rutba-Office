@@ -7,11 +7,11 @@ import { Button, Icon, basename, dirname, formatBytes, t } from '@rutba/office-u
 import { Frame } from './parts.js';
 import { SceneStrip, PickRow } from './scene-strip.js';
 import { BottomBar } from './bottom-bar.js';
-import { clock, PictureStrip, PictureButton } from './shared.js';
+import { clock, PictureStrip } from './shared.js';
 import { Prompter } from './prompter.js';
 import { FlipStrip } from './flip-strip.js';
 import { SpokenStrip, TypedSpeech } from './spoken-run.js';
-import { MadeRow, PointerNote } from './record-extras.js';
+import { PointerNote } from './record-extras.js';
 import { useSceneRoom } from './scene-room.js';
 
 /** Length as a person says it: 12 min 34 s. */
@@ -65,7 +65,6 @@ export function RecordPanel({ s }) {
         </div>
         <div className="st-flip-slot"><FlipStrip stack={s.airStack} web={s.media.web} /></div>
         <div className="st-under-frame">
-          <MadeRow s={s} />
           {phase === 'setup' ? <PointerNote s={s} /> : null}
           {s.saved && phase === 'setup' ? <SavedCard s={s} /> : (
             <>
@@ -79,10 +78,9 @@ export function RecordPanel({ s }) {
         </div>
       </div>
       <BottomBar s={s}>
-        <PictureButton s={s} />
         {canStop ? (
           <>
-            <button type="button" className={`st-round st-pause${paused ? ' on' : ''}`} aria-pressed={paused} aria-label={paused ? t('common.resume') : t('common.pause')} data-tip={paused ? t('common.resume') : t('common.pause')} disabled={phase !== 'recording'} onClick={s.togglePause}><Icon name={paused ? 'play' : 'pause'} size={16} /></button>
+            <button type="button" className={`st-bb st-pause${paused ? ' on' : ''}`} aria-pressed={paused} disabled={phase !== 'recording'} onClick={s.togglePause}><Icon name={paused ? 'play' : 'pause'} size={16} />{paused ? t('common.resume') : t('common.pause')}</button>
             <button type="button" className={`st-rec st-record on${paused ? ' held' : ''}`} aria-pressed={recording} data-tip={s.stopTip} disabled={phase === 'stopping' || phase === 'starting'} onClick={s.stop}>
               <i className="st-square" />{counting ? t('studio.record-panel.starting-in-n', { n: count }) : `${t('common.stop')} ${clock(elapsed, true)}`}
             </button>

@@ -221,7 +221,9 @@ export function useGuests({ shell, how, enabled, loaded, media, canvas, stack, a
   );
   return {
     enabled: true,
-    button,
+    // On the top line only while there is a meeting here; until then Guests is in More (S59).
+    button: room || count ? button : null,
+    show: () => setOpen(true),
     dialog,
     addItem: { label: t('studio.guests.guest-from-talk'), icon: 'contacts', run: () => setOpen(true) },
     nameOf: (item) => seats[item.ref]?.name || '',

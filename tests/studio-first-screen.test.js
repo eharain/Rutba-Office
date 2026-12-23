@@ -6,6 +6,9 @@
 // platform pressed, its key pasted, and it is on. A tall stream has a key of
 // its own, and one without is quiet, not wrong. A computer that cannot make a
 // live stream is told so when a stream is added, with what to do about it.
+//
+// The first screen does the job and no more: one line of sound and camera
+// under the picture, and the rest behind More, each with a line on what it is.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,6 +33,9 @@ function screens() {
           "export { whyNotLive } from './apps/desktop/renderer/apps/broadcast/live.js';",
           "export { LiveBar, LIVE_BAR_CSS } from './apps/desktop/renderer/studio/live-bar.js';",
           "export { LivePanel } from './apps/desktop/renderer/studio/live-panel.js';",
+          "export { RecordPanel } from './apps/desktop/renderer/studio/record-panel.js';",
+          "export { BottomBar } from './apps/desktop/renderer/studio/bottom-bar.js';",
+          "export { MorePanel } from './apps/desktop/renderer/studio/more-panel.js';",
         ].join('\n'),
         resolveDir: root,
         loader: 'js',
@@ -56,7 +62,7 @@ const PLATFORMS = { youtube: { name: 'YouTube', url: 'rtmp://a.rtmp.youtube.com/
 
 test('Live Broadcast with no stream asks where to go live, in the main space', async () => {
   const { LivePanel, WhereToGo } = await screens();
-  const html = draw(LivePanel, { s: { whereTo: { platforms: PLATFORMS, pick() {}, later() {} }, liveBarHost: null, savedBand: null } });
+  const html = draw(LivePanel, { s: { whereTo: { WhereToGo, platforms: PLATFORMS, pick() {}, later() {} }, liveBarHost: null, savedBand: null } });
   assert.match(textOf(html), /Where do you want to go live\?/);
   assert.equal(html.match(/class="lv-where-pt"/g).length, 10, 'every platform, each with its name');
   for (const m of html.matchAll(/<button[^>]*class="lv-where-pt"[^>]*>([\s\S]*?)<\/button>/g)) assert.match(m[1], /<\/span><span>[^<]+<\/span>/, 'none without words');
@@ -124,4 +130,66 @@ test('a computer that cannot go live is told why and what to do', async () => {
   const bar = studio('live-bar.js');
   assert.equal(bar.match(/canStream\(\)/g).length, 1);
   assert.doesNotMatch(bar, /useEffect\([^;]*canStream/);
+});
+
+/** What a panel is drawn from, as the window gives it (window.js). */
+const SCENES = ['Screen', 'A window', 'Screen and camera', 'Camera'].map((name, i) => ({ key: `s${i}`, name })).concat({ key: 'sound-only', name: 'Sound only', soundOnly: true });
+const studioState = (more = {}) => {
+  const calls = [];
+  return {
+    calls,
+    named: {
+      sounds: [{ id: 'm', kind: 'mic', live: true, muted: false, ref: '' }, { id: 'c', kind: 'system', live: false }],
+      items: [{ id: 'k', kind: 'camera', ref: '', name: '' }],
+      cameraOff: false,
+    },
+    devices: { mics: [{ id: 'mic1', name: 'Desk microphone' }], cameras: [{ id: 'cam1', name: 'Front camera' }] },
+    media: { soundState: () => 'live', web: null },
+    act: { sound: (id, change) => calls.push([id, change]) },
+    scenes: SCENES, sceneLost: () => [], unsetScene: () => false, sceneMenuItems: () => [], nextKey: 's0',
+    stack: { follow: {}, rotate: { keys: [] } }, airStack: { items: [] }, canvases: {}, settings: { folder: 'D:\\Rec', isolated: false },
+    phase: 'setup', recordLabel: 'Record', canRecord: true, spoken: { state: {}, typed: {}, ready: false, looking: false, changeTyped() {} }, recent: [], shell: {},
+    ...more,
+  };
+};
+
+test('Microphone, Computer sound and Camera are one line, each with its name and whether it is on', async () => {
+  const { BottomBar } = await screens();
+  const html = draw(BottomBar, { s: studioState() });
+  const buttons = [...html.matchAll(/<button[^>]*class="([^"]*)"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => [m[1], textOf(m[2]).trim()]);
+  assert.deepEqual(buttons.map((b) => b[1]), ['Microphone: On', 'Desk microphone', 'Computer sound: Off', 'Camera: On', 'Front camera']);
+  assert.equal(html.match(/st-mic/g).length, 2, 'the one button for the microphone, and the one to choose it');
+  const off = draw(BottomBar, { s: studioState({ named: { sounds: [{ id: 'm', kind: 'mic', live: true, muted: true }], items: [], cameraOff: false } }) });
+  assert.match(textOf(off), /Microphone: Off/);
+  assert.doesNotMatch(textOf(off), /Computer sound|Camera/, 'none that the setup does not have');
+  // Off, or stopped in Arrange: one press has it heard again.
+  assert.match(studio('bottom-bar.js'), /s\.act\.sound\(mic\.id, \{ muted: micOn, live: true \}\)/);
+});
+
+test('the rest is behind More, each with its name and a line on what it does', async () => {
+  const { MorePanel, RecordPanel } = await screens();
+  const more = (s) => draw(MorePanel, { s: { ...studioState(), guests: { enabled: true, show() {} }, setups: { items: [], locked: false, saved: false, name: 'x' }, ...s }, onClose() {} });
+  const names = (html) => [...html.matchAll(/class="st-more-text"><b[^>]*>([^<]+)<\/b><small>([^<]+)<\/small>/g)].map((m) => m[1]);
+  assert.deepEqual(names(more({ isLive: false })), ['Take a picture', 'Text to speech', 'Teleprompter', 'Guests', 'Keep sources apart', 'Recordings', 'Saved setups', 'Settings', 'Keyboard keys']);
+  assert.deepEqual(names(more({ isLive: true })), ['Take a picture', 'Text to speech', 'Guests', 'Keep a copy', 'Saved setups', 'Settings', 'Keyboard keys']);
+  // Where to go live is asked first: only what can be used then.
+  assert.deepEqual(names(more({ isLive: true, whereTo: {} })), ['Saved setups', 'Settings', 'Keyboard keys']);
+  const first = draw(RecordPanel, { s: studioState() });
+  assert.doesNotMatch(first, /st-shoot|st-typed|st-prompter-btn|st-apart|st-recordings|st-setup-btn/);
+});
+
+test("Recorder's first screen: what to record, the picture, the sound and camera line, Record; none without words", async () => {
+  const { RecordPanel } = await screens();
+  const html = draw(RecordPanel, { s: studioState() });
+  const words = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => textOf(m[1]).trim());
+  for (const w of words) assert.match(w, /[A-Za-z]{3}/, 'a button without words');
+  for (const name of ['Screen', 'A window', 'Screen and camera', 'Camera', 'Sound only']) assert.ok(words.some((w) => w.replace(/^\d /, '') === name), name);
+  assert.equal(words.at(-1), 'Record');
+  // With Arrange and More on the top line.
+  const top = studio('window.js').match(/const top = \([\s\S]*?\n {2}\);/)[0];
+  assert.match(top, /data-panel="setup"[^\n]*t\('common\.arrange'\)\}<\/button>|data-panel="setup"[^\n]*\}<\/button>/);
+  assert.equal(top.match(/<button/g).length, 5, 'Undo, Redo and the way back show in Arrange alone');
+  assert.ok(words.length + 2 <= 14, `${words.length + 2} controls`);
+  const recording = draw(RecordPanel, { s: studioState({ phase: 'recording', recording: true, elapsed: 1000 }) });
+  assert.match(textOf(recording), /Pause/);
 });

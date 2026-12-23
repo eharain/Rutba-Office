@@ -172,8 +172,8 @@ test('the window keeps no copy while it is barred: the switch is off and greyed,
   ]) assert.ok(win.includes(has), has);
   assert.equal(win.split('liveRecord.current = true').length, 2, 'one place starts the copy');
   const panel = read('live-panel.js');
-  assert.ok(panel.includes('<Toggle on={s.settings.liveCopy && !s.noCopy}'));
-  assert.ok(panel.includes('disabled={live || s.noCopy} className="st-keep-copy"'));
+  const more = read('more-panel.js');
+  assert.ok(more.includes('className="st-keep-copy" on={settings.liveCopy && !s.noCopy} disabled={s.live || s.noCopy}'));
   assert.ok(panel.includes('{s.noCopy ? <span className="st-no-copy" role="note">{noCopyText()}</span> : null}'));
   const settings = read('settings-dialog.js');
   assert.ok(settings.includes('<Toggle on={settings.liveCopy && !noCopy}'));

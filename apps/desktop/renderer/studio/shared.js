@@ -39,20 +39,6 @@ export function pictureChoices(settings, change) {
   ];
 }
 
-/** Take Picture: the button, the key, and beside it what it takes and when. */
-export function PictureButton({ s }) {
-  const [menu, setMenu] = useState(null);
-  return (
-    <span className="st-bb-split">
-      <button type="button" className="st-bb st-shoot" data-tip={`${t('studio.shared.take-picture')}${s.pictureKey ? ` (${s.pictureKey})` : ''}`} disabled={s.shotCount != null || !s.settings.folder} onClick={s.takePicture}>
-        <Icon name="picture" size={16} />{s.shotCount != null ? t('studio.shared.in-seconds-s', { seconds: s.shotCount }) : t('common.picture')}
-      </button>
-      <button type="button" className="st-bb icon st-shoot-pick" aria-haspopup="menu" aria-label={t('studio.shared.take-picture-of-what-and-when')} data-tip={t('studio.shared.take-picture-of-what-and-when')} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: Math.max(40, r.top - 4 - 2 * 32 - 8) }); }}><Icon name="chevronDown" size={11} /></button>
-      {menu ? <Menu x={menu.x} y={menu.y} items={pictureChoices(s.settings, s.change)} onClose={() => setMenu(null)} /> : null}
-    </span>
-  );
-}
-
 /** The picture just taken, with what to do with it. */
 export function PictureStrip({ s }) {
   const { picture, shell } = s;

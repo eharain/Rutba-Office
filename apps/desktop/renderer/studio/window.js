@@ -53,17 +53,18 @@ import { StudioSettings } from './settings-dialog.js';
 import { STUDIO_CSS } from './css.js';
 import { SCENE_ROOM_CSS } from './scene-room.js';
 import { createSetupStore, openSetupFile, saveSetupFile, SETUP_FILTERS } from './setups-store.js';
-import { PanelSwitch, NameDialog, ConfirmDialog, Drawn } from './parts.js';
+import { NameDialog, ConfirmDialog, Drawn } from './parts.js';
 import { KeysDialog } from './keys-list.js';
 import { FollowPairDialog, pairChoices } from './follow-pair.js';
 import { pointerAtRisk } from './record-extras.js';
 import { PrompterDialog } from './prompter.js';
 import { PROMPTER_SPEEDS } from '@rutba/studio/intro';
-import { SetupsButton, OpenSetupDialog, KeepSessionDialog, SavedSetupsBand } from './setups-menu.js';
+import { useSetups, OpenSetupDialog, KeepSessionDialog, SavedSetupsBand } from './setups-menu.js';
 import { RecordPanel } from './record-panel.js';
 import { LivePanel } from './live-panel.js';
 import { SetupPanel } from './setup-panel.js';
 import { clock, watchingNow } from './shared.js';
+import { MorePanel, MORE_CSS } from './more-panel.js';
 import { useSpokenRun, STUDIO_SPOKEN_CSS } from './spoken-run.js';
 import { speaksIntoRecording, linesOf } from '@rutba/studio/spoken';
 import { SPOKEN_CSS } from '../spoken/voices.js';
@@ -123,7 +124,7 @@ function stillOf(canvas) {
 /**
  * @param {object} p
  * @param {'recorder'|'broadcast'} p.kind  which app this window is
- * @param {object} [p.live]  Live Broadcast's going live: { LiveBar, LiveDialog, LIVE_CSS, liveBitrate, onAirNow }
+ * @param {object} [p.live]  Live Broadcast's going live: { LiveBar, LiveDialog, WhereToGo, LIVE_CSS, liveBitrate, onAirNow }
  */
 export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live: liveKit = null }) {
   const isLive = kind === 'broadcast' && Boolean(liveKit);
@@ -165,6 +166,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const recorderNow = () => copyProgram.current || program.current;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false); // More, on the top line (S59)
+  const [speechOpen, setSpeechOpen] = useState(false); // Text to speech, opened from More
   const [pairAsk, setPairAsk] = useState(null); // Follow the speaker, not paired yet: { shots, pairs }
   const [sceneMenu, setSceneMenu] = useState(null);
   const [sceneAsk, setSceneAsk] = useState(null); // { what: 'rename' | 'delete', sc }
@@ -1709,9 +1712,11 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const stopTip = keys?.stop ? `${t('common.stop')} (${keys.stop})` : t('common.stop');
   const mainLabel = isLive ? t('common.live') : t('common.record');
 
+  const setups = useSetups({ setup, index, busy: busy || Boolean(setup?.tools), lockedWhy: live ? t('studio.window.locked-while-live') : phase !== 'setup' ? t('studio.window.locked-while') : setup?.tools ? t('studio.window.kept-opened-window') : '', saved: isSaved(setup), openSetup, newSetupNamed, duplicateNamed, renameSetup, deleteSetup, saveToFile, openFromFile, reset: askReset });
+
+  // Two buttons with their words: Arrange, or the way back from it, and More (S59). Guests joins them while people are here.
   const top = (
     <div className="st-top" role="toolbar" aria-label={appName}>
-      <SetupsButton s={{ setup, index, busy: busy || Boolean(setup?.tools), lockedWhy: live ? t('studio.window.locked-while-live') : phase !== 'setup' ? t('studio.window.locked-while') : setup?.tools ? t('studio.window.kept-opened-window') : '', saved: isSaved(setup), openSetup, newSetupNamed, duplicateNamed, renameSetup, deleteSetup, saveToFile, openFromFile, reset: askReset }} />
       {into ? <span className="st-into"><Icon name="record" size={13} />{into.title ? t('studio.window.recording-into-name', { name: into.title }) : t('studio.window.recording-slide')}</span> : null}
       {panel === 'setup' ? (
         <span className="st-undo">
@@ -1720,11 +1725,15 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
         </span>
       ) : null}
       <span className="st-top-gap" />
-      {!loaded ? null : <PanelSwitch value={panel} label={t('common.panels')} onChange={goPanel} options={[['setup', t('studio.window.set-up'), `${t('studio.window.set-up')} (Ctrl+1)`], ['main', mainLabel, `${mainLabel} (Ctrl+2)`]]} />}
-      <span className="st-top-gap" />
       {loaded ? guests.button : null}
-      <button type="button" className="st-keys-btn" data-tip={t('studio.keyboard-keys')} aria-label={t('studio.keyboard-keys')} onClick={() => setKeysOpen(true)}><kbd>?</kbd></button>
-      <button type="button" className="st-gear" data-tip={settingsLabel.replace('…', '')} aria-label={settingsLabel.replace('…', '')} onClick={() => setSettingsOpen(true)}><Icon name="settings" size={16} /></button>
+      {!loaded ? null : (
+        <span className="st-panels">
+          {panel === 'setup'
+            ? <button type="button" className="st-tool-btn st-back" data-panel="main" data-tip={`${mainLabel} (Ctrl+2)`} onClick={() => goPanel('main')}><Icon name="chevronLeft" size={14} />{isLive ? t('studio.window.back-to-live') : t('studio.window.back-to-record')}</button>
+            : <button type="button" className="st-tool-btn st-arrange" data-panel="setup" data-tip={t('studio.window.move-size-add')} onClick={() => goPanel('setup')}><Icon name="layers" size={15} />{t('common.arrange')}</button>}
+        </span>
+      )}
+      <button type="button" className={`st-tool-btn st-more-btn${moreOpen ? ' on' : ''}`} aria-haspopup="dialog" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}><Icon name="more" size={15} />{t('common.more')}</button>
     </div>
   );
 
@@ -1790,10 +1799,10 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     selected, setSelected, selItem, selSound, thumbs, chooseSource, withItem, inFrame, tallOpts, drawing, setClipping, setDrawing,
     tallCropDrawn: (it, p, q) => { const crop = cropDrawn(it, p, q, { aspect: tallAspect(it), frame: TALL_RATIO }); if (crop) cropTo(it.id, crop); }, onAirIds: live ? airStack.items.filter((it) => it.on).map((it) => it.id) : [], clipping, overlay, editFrameRef, onFramePointer, onFrameKey, setGuides,
     fileOpening, setFileOpening, addOpenedFile, chooseFolder, choosePlaceholder, chooseMusic,
-    spoken, toast, guests,
+    spoken, toast, guests, setups, speechOpen, setSpeechOpen, openSettings: () => setSettingsOpen(true), openKeys: () => setKeysOpen(true), toMain: () => goPanel('main'),
     // Asked until there is a stream, or until the person would sooner set up the picture; never in the tools' own session.
     whereTo: isLive && !live && !whereLater && !setup?.tools && liveStreams?.count === 0
-      ? { platforms: liveStreams.platforms, pick: (platform) => liveControl.current?.add(platform), later: () => setWhereLater(true) } : null,
+      ? { WhereToGo: liveKit.WhereToGo, platforms: liveStreams.platforms, pick: (platform) => liveControl.current?.add(platform), later: () => setWhereLater(true) } : null,
     recent,
     // Only where the pointer is written down: a recording for another window that keeps its sources (begin, above).
     pointerRisk: into && into.into !== 'slide' ? pointerAtRisk(airStack) : null, useScreenFor, canUseScreen: (sources || []).some((x) => x.kind === 'screen'),
@@ -1805,6 +1814,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       {brief?.prompter || ownPrompter ? <style>{PROMPTER_CSS}</style> : null}
       <style>{STUDIO_CSS}</style>
       <style>{SCENE_ROOM_CSS}</style>
+      <style>{MORE_CSS}</style>
       <style>{SPOKEN_CSS + STUDIO_SPOKEN_CSS}</style>
       {isLive ? <style>{liveKit.LIVE_CSS}</style> : null}
       {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onStreams={setLiveStreams} bitrateFor={liveKit.liveBitrate} onSmaller={change} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} />, liveBarHost) : null}
@@ -1812,6 +1822,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       <style>{FLIP_CSS}</style>
       <style>{GUESTS_CSS}</style>
       {guests.dialog}
+      {setups?.dialogs}
+      {moreOpen && loaded ? <MorePanel s={s} onClose={() => setMoreOpen(false)} /> : null}
       <style>{TALL_FRAME_CSS}</style>
       {netCamera.dialog}
       {askWeb ? <WebPageDialog allowLoopback={Boolean(window.__rutbaLocalPages)} onClose={() => setAskWeb(false)} onAdd={({ url, name }) => { setAskWeb(false); changeStack((s) => addItem(s, { kind: 'web', ref: url, name, sound: false }).stack); }} /> : null}
