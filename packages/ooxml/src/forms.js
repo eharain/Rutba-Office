@@ -534,6 +534,22 @@ function withContent(xml, content) {
   return xml.slice(0, open.index + open[0].length) + content + xml.slice(close);
 }
 
+/**
+ * The control's words replaced by one run. A control that holds whole
+ * paragraphs (or a cell) keeps its first paragraph's own formatting and takes
+ * the run there; one that holds more than words is left alone.
+ */
+function withWords(xml, content, run) {
+  if (!/<w:p(?=[\s>/])/.test(content)) return withContent(xml, run);
+  if (/<w:(?:tbl|tr|sdt|drawing|pict|object)\b/.test(content)) throw new Error('This content control holds more than words, so it is not filled.');
+  const paragraphs = [...content.matchAll(/<w:p(?:\s[^>]*)?\/>|<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g)];
+  const first = paragraphs[0][0];
+  const last = paragraphs[paragraphs.length - 1];
+  const open = /^<w:p(?:\s[^>]*?)?(?=\/?>)/.exec(first)[0] + '>';
+  const pPr = /<w:pPr\b[^>]*\/>|<w:pPr\b[^>]*>[\s\S]*?<\/w:pPr>/.exec(first)?.[0] ?? '';
+  return withContent(xml, content.slice(0, paragraphs[0].index) + open + pPr + run + '</w:p>' + content.slice(last.index + last[0].length));
+}
+
 /** `w:showingPlcHdr` on or off, where the schema puts it (after the placeholder, before the type). */
 function withShowing(inner, on) {
   const off = inner.replace(/<w:showingPlcHdr\b[^>]*\/>/g, '');
@@ -584,7 +600,7 @@ export function withControlValue(xml, value, { placeholder = null } = {}) {
     next = next.replace(/<w:date\b([^>]*?)(\/?)>/, (whole, a, selfClose) => '<w:date' + a.replace(/\s+w:fullDate="[^"]*"/, '') + (iso ? ' w:fullDate="' + iso + 'T00:00:00Z"' : '') + selfClose + '>');
     if (iso) text = formatControlDate(iso, c.dateFormat, c.lid);
   }
-  return withContent(next, empty ? runOf(PLACEHOLDER_RPR, shown) : runOf(ownRPr, text));
+  return withWords(next, content, empty ? runOf(PLACEHOLDER_RPR, shown) : runOf(ownRPr, text));
 }
 
 /**

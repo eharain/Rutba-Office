@@ -6,7 +6,16 @@
 // a word. Replacing one misspelt word in a header, a footnote or a text box
 // means finding the characters wherever they fell, rewriting the first
 // piece and taking the rest out of the pieces after it, so every run keeps
-// its own look.
+// its own look. A slide's words (DrawingML, `a:`) are split the same way, so
+// the same two functions read and write them with `{ ns: 'a' }`.
+
+const TOKENS = {
+  w: /<w:t\b[^>]*\/>|<w:t\b([^>]*)>([\s\S]*?)<\/w:t>|<w:tab\b[^>]*\/>|<w:br\b[^>]*\/>|<w:cr\b[^>]*\/>|<w:txbxContent\b[\s\S]*?<\/w:txbxContent>/g,
+  // A field's words (a slide number, a date) are worked out, not typed: the whole field is one mark.
+  a: /<a:t\b[^>]*\/>|<a:t\b([^>]*)>([\s\S]*?)<\/a:t>|<a:br\b[^>]*\/>|<a:br\b[^>]*>[\s\S]*?<\/a:br>|<a:fld\b[\s\S]*?<\/a:fld>/g,
+};
+/** What stands for a field in a slide paragraph's text: a character no search is written with. */
+const FIELD_MARK = '\uFFFC';
 
 const decode = (s) => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&');
 const encode = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -52,20 +61,23 @@ export function textBoxesIn(xml) {
 
 /**
  * The paragraph's text and the pieces it came from. Deleted text (a tracked
- * deletion's `w:delText`) and field codes are not text; a tab is a tab and a
- * break a line break, so no two words run together.
+ * deletion's `w:delText`, words moved away) and field codes are not text; a
+ * tab is a tab and a break a line break, so no two words run together.
  */
-export function paragraphText(pXml) {
-  const xml = String(pXml).replace(/<mc:Fallback>[\s\S]*?<\/mc:Fallback>/g, (m) => ' '.repeat(m.length));
+export function paragraphText(pXml, { ns = 'w' } = {}) {
+  const xml = String(pXml)
+    .replace(/<mc:Fallback>[\s\S]*?<\/mc:Fallback>/g, (m) => ' '.repeat(m.length))
+    .replace(/<w:moveFrom\b(?![^>]*\/>)[^>]*>[\s\S]*?<\/w:moveFrom>/g, (m) => ' '.repeat(m.length));
   const pieces = [];
   let text = '';
-  const re = /<w:t\b[^>]*\/>|<w:t\b([^>]*)>([\s\S]*?)<\/w:t>|<w:tab\b[^>]*\/>|<w:br\b[^>]*\/>|<w:cr\b[^>]*\/>|<w:txbxContent\b[\s\S]*?<\/w:txbxContent>/g;
+  const re = new RegExp(TOKENS[ns].source, 'g');
   let m;
   while ((m = re.exec(xml))) {
     const tag = m[0];
     if (tag.startsWith('<w:txbxContent')) continue;
     if (tag.startsWith('<w:tab')) { text += '\t'; continue; }
-    if (tag.startsWith('<w:br') || tag.startsWith('<w:cr')) { text += '\n'; continue; }
+    if (tag.startsWith('<w:br') || tag.startsWith('<w:cr') || tag.startsWith('<a:br')) { text += '\n'; continue; }
+    if (tag.startsWith('<a:fld')) { text += FIELD_MARK; continue; }
     if (m[2] === undefined) continue;
     const decoded = decode(m[2]);
     const contentStart = m.index + tag.indexOf('>') + 1;
@@ -76,8 +88,8 @@ export function paragraphText(pXml) {
 }
 
 /** The paragraph with the characters `[from, to)` replaced by `replacement`. */
-export function replaceInParagraph(pXml, from, to, replacement) {
-  const { pieces } = paragraphText(pXml);
+export function replaceInParagraph(pXml, from, to, replacement, { ns = 'w' } = {}) {
+  const { pieces } = paragraphText(pXml, { ns });
   let xml = String(pXml);
   let placed = false;
   const touched = pieces.filter((p) => p.to > from && p.from < to);
@@ -95,7 +107,8 @@ export function replaceInParagraph(pXml, from, to, replacement) {
   }
   for (const { p, next } of edits.reverse()) {
     const open = xml.slice(p.openStart, p.contentStart);
-    const needsSpace = /^\s|\s$/.test(next) && !/xml:space="preserve"/.test(open);
+    // DrawingML keeps a run's spaces without being told to.
+    const needsSpace = ns === 'w' && /^\s|\s$/.test(next) && !/xml:space="preserve"/.test(open);
     const newOpen = needsSpace ? open.replace(/^<w:t\b/, '<w:t xml:space="preserve"') : open;
     xml = xml.slice(0, p.openStart) + newOpen + encode(next) + xml.slice(p.contentEnd);
   }

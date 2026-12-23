@@ -1664,7 +1664,7 @@ export class DocView {
    *
    * @returns {number} how many occurrences were replaced
    */
-  replaceAll(find, replaceWith, { matchCase = false, matchDiacritics = false } = {}) {
+  replaceAll(find, replaceWith, { matchCase = false, matchDiacritics = false, only = null, author = null } = {}) {
     const needle = String(find ?? '');
     if (needle === '') return 0;
     const replacement = String(replaceWith ?? '');
@@ -1680,7 +1680,17 @@ export class DocView {
       const matches = findAll(b.text, needle, { matchCase, matchDiacritics });
       if (matches.length) found.set(i, matches);
     }
+    // `only`: the places wanted, numbered from 1 in the order of the blocks.
+    if (only) {
+      let n = 0;
+      for (const [i, matches] of [...found]) {
+        const kept = matches.filter(() => only.has(++n));
+        if (kept.length) found.set(i, kept);
+        else found.delete(i);
+      }
+    }
     if (!found.size) return 0;
+    if (author) this._trackAuthor = author;
 
     let count = 0;
     const recording = this.recording;

@@ -846,6 +846,9 @@ export class Spreadsheet {
         if (!ranges.has(k)) this.pending.add(k);
       }
     }
+    // What the last pass worked out, its spill follow-ups with it: a writer of
+    // the file stores new results for these and leaves every other cell's.
+    this.lastScope = _depth ? new Set([...this.lastScope, ...scope]) : scope;
 
     // In-degree within the scope: a dependency outside it already holds its
     // final value, so it imposes no ordering on this pass.

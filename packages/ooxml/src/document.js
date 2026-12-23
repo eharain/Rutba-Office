@@ -6777,7 +6777,7 @@ export class Document {
    * old row's `w:trPr` (repeating a `w:tblHeader` would make the new row a
    * header too).
    */
-  appendTableRow(tableStart) {
+  appendTableRow(tableStart, { texts = null } = {}) {
     const { body } = this._body();
     const at = Number(tableStart);
     if (!Number.isInteger(at) || !/^<w:tbl\b/.test(body.slice(at))) {
@@ -6807,13 +6807,29 @@ export class Document {
     if (!rows.length) throw new Error('the table has no rows to copy');
     const last = rows[rows.length - 1];
 
-    const cells = childElements(last, 'w:tc', 'w:tbl').map((tcXml) => {
+    const lastCells = childElements(last, 'w:tc', 'w:tbl');
+    if (texts && texts.length > lastCells.length) throw new Error('that table has ' + lastCells.length + ' cells in a row, and ' + texts.length + ' values were given');
+    const cells = lastCells.map((tcXml, i) => {
       const tcPr = firstElement(headBefore(tcXml, /<w:(p|tbl)\b/), 'w:tcPr');
       const kept = tcPr ? tcPr.replace(/<w:vMerge\b[^>]*\/?>/g, '') : '';
-      return '<w:tc>' + kept + '<w:p/></w:tc>';
+      return '<w:tc>' + kept + (texts ? paragraphLike(tcXml, texts[i]) : '<w:p/>') + '</w:tc>';
     });
-    this._spliceBody(end, end, '<w:tr>' + cells.join('') + '</w:tr>');
+    // With words in it the new row is a row like the last one (its height, its
+    // "do not split"), but never a second heading row.
+    const trPr = texts ? firstElement(headBefore(last, /<w:tc\b/), 'w:trPr') : null;
+    this._spliceBody(end, end, '<w:tr>' + (trPr ? trPr.replace(/<w:(?:tblHeader|ins|del)\b[^>]*\/>/g, '') : '') + cells.join('') + '</w:tr>');
     return this;
+  }
+
+  /** Paragraphs put at the end of the body, ahead of its section properties. */
+  appendBodyParagraphsXml(xmls = []) {
+    const list = xmls.filter((x) => /^<w:p\b[\s\S]*<\/w:p>$/.test(String(x)));
+    if (!list.length) return 0;
+    const { body } = this._body();
+    const sect = /<w:sectPr\b(?:(?!<\/w:p>)[\s\S])*$/.exec(body);
+    const at = sect ? sect.index : body.length;
+    this._spliceBody(at, at, list.join(''));
+    return list.length;
   }
 
   // ---- restructuring an existing table ------------------------------------
@@ -8072,6 +8088,20 @@ export class Document {
     if (this.dirty) { this._uniqueRevisionIds(); this.pkg.write_(this.mainPart, this.xml); this._flushed = this.xml; }
     return this.pkg.modifiedParts();
   }
+}
+
+/** A paragraph of `text` in the look of a cell's first paragraph: its properties and its first run's. */
+function paragraphLike(tcXml, text) {
+  const first = /<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/.exec(tcXml)?.[0] ?? '';
+  const pPr = (/<w:pPr\b[^>]*>[\s\S]*?<\/w:pPr>/.exec(first)?.[0] ?? '')
+    .replace(/<w:(?:pPrChange|rPrChange|sectPr)\b[\s\S]*?<\/w:(?:pPrChange|rPrChange|sectPr)>/g, '')
+    .replace(/<w:(?:ins|del|moveFrom|moveTo)\b[^>]*\/>/g, '');
+  const run = /<w:r(?:\s[^>]*)?>(?:(?!<\/w:r>)[\s\S])*?<w:t\b/.exec(first)?.[0] ?? '';
+  const rPr = (/<w:rPr\b[^>]*>[\s\S]*?<\/w:rPr>/.exec(run)?.[0] ?? '').replace(/<w:rPrChange\b[\s\S]*?<\/w:rPrChange>/g, '');
+  const words = String(text ?? '');
+  if (!words) return '<w:p>' + pPr + '</w:p>';
+  const body = words.split('\t').map((piece) => (piece ? '<w:t xml:space="preserve">' + esc(piece) + '</w:t>' : '')).join('<w:tab/>');
+  return '<w:p>' + pPr + '<w:r>' + rPr + body + '</w:r></w:p>';
 }
 
 /**
