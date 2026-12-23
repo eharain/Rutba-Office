@@ -173,6 +173,39 @@ async function tallChecks(h, { dir }) {
     check('broadcast tall: with Tall shown, a place, the numbers, the shape and a crop show and change the tall picture, Undo takes them back and the wide picture never moves; with Wide shown they change the wide one and the tall one stays (B185)',
       steps.length === 6 && steps.every(([, right, still]) => right && still) && Math.abs(shownAt.x - layerAt.x * 100) < 0.2 && Math.abs(shownAt.h - layerAt.h * 100) < 0.2 && wideMoved && tallStayed,
       JSON.stringify({ steps, shownAt, layerAt, wideMoved, tallStayed }));
+    // A crop by the mouse itself, in the wide frame and in the tall one: an even drag, and one that goes there in a
+    // single step and lets go at once, as a remote desktop may send it (B192).
+    const wc = win.webContents;
+    const mouseCrop = async (box, quick) => {
+      await click('.st-clip');
+      await until(() => js(`Boolean(document.querySelector('${box}.clipping'))`), 'the crop to draw', 3000);
+      const r = await js(`(() => { const b = document.querySelector('${box}.clipping').getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
+      const at = (f) => ({ x: Math.round(r.x + r.w * f), y: Math.round(r.y + r.h * f), button: 'left' });
+      wc.sendInputEvent({ type: 'mouseMove', x: at(0.2).x, y: at(0.2).y });
+      wc.sendInputEvent({ type: 'mouseDown', ...at(0.2), clickCount: 1 });
+      for (const f of quick ? [0.7] : [0.3, 0.45, 0.6, 0.7]) { if (!quick) await wait(40); wc.sendInputEvent({ type: 'mouseMove', ...at(f), modifiers: ['leftButtonDown'] }); }
+      wc.sendInputEvent({ type: 'mouseUp', ...at(0.7), clickCount: 1 });
+      const cropOf = async () => { const now = (await readSetup(js))?.stack; return (box === '.st-tall-box' ? now.tall?.['screen-camera']?.find((l) => l.id === cam) : now.items.find((x) => x.id === cam))?.crop || null; };
+      // From a fifth of the box to seven tenths of it. The camera fills the box by its height, so across the box only the
+      // middle of the picture is seen: the part is narrower by as much, and as far from the middle.
+      const near = (c) => Boolean(c) && Math.abs(c.h - 0.5) < 0.02 && Math.abs(c.y - 0.2) < 0.02 && c.w > 0.1 && c.w < 0.52 && Math.abs(c.x + c.w / 2 - (0.5 - 0.1 * c.w)) < 0.02;
+      await until(async () => near(await cropOf()), 'the crop', 4000).catch(() => {});
+      const crop = await cropOf();
+      // The whole picture again, for the next.
+      await click('.st-whole');
+      await until(async () => !(await cropOf()), 'the whole picture', 4000).catch(() => {});
+      return { ...crop, right: near(crop) };
+    };
+    const byMouse = { wide: await mouseCrop('.st-box:not(.st-tall-box)', false), wideQuick: await mouseCrop('.st-box:not(.st-tall-box)', true) };
+    await click('.st-frame-shape [data-value="tall"]');
+    await until(() => js(`Boolean(document.querySelector('.st-tall-box'))`), 'the tall frame', 3000);
+    await click('.st-shapes [data-value="rect"]');
+    await wait(300);
+    byMouse.tall = await mouseCrop('.st-tall-box', false);
+    byMouse.tallQuick = await mouseCrop('.st-tall-box', true);
+    check('broadcast tall: a crop dragged with the mouse itself crops the source, in the wide frame and in the tall one, slowly and in a single step (B192)', Object.values(byMouse).every((x) => x.right), JSON.stringify(byMouse));
+    await click('.st-frame-shape [data-value="wide"]');
+
     // As it was, for the streams below.
     await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })), 1`);
     await click('.st-frame-shape [data-value="tall"]');
