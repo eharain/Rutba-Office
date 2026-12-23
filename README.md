@@ -52,8 +52,8 @@ privacy, your old mail, or your patience. This asks for none of those.
   computers for fifteen years.
 - **It works offline.** No account, nothing to sign up for. Every request it
   makes of its own is listed under [Privacy](#privacy); the update check and
-  the daily announcement check are on by default and each has a switch. Unplug
-  the machine and everything in the list above still works.
+  the announcement check (about once a day) are on by default and each has a
+  switch. Unplug the machine and everything in the list above still works.
 - **It does not damage your files.** The engine rewrites only the parts of a
   document it deliberately edited; everything else (charts, pivot caches,
   macros, signatures, embedded media) is returned byte-for-byte as it arrived.
@@ -283,7 +283,7 @@ message offers one.)
 | Voices and languages: their list | When you open the Voices and languages page, with the update check once one is added on this computer or while Office shows Urdu, Arabic or Hindi, once at the first start of this version unless the installer's Languages page was answered, then for the ones ticked there, and at a start where an added voice or language still lacks something it needs: the signed list for this version and, when an update is found, for that version, from the rutba-office-packages releases on GitHub | Nothing about you | About → Check for updates automatically |
 | Voices and languages: adding one | Only when you press Add on the Voices and languages page, at the first start for those ticked on the installer's Languages page, or as one you added takes a newer revision with updates on | The files of that voice or language from the rutba-office-packages releases on GitHub, each checked against the signed list before it is used | Add them from a file instead |
 | Adding an app | Only when you press Add in Add or remove apps | One download of that app's signed file from this version's GitHub release, its signature checked before it is put in place | Add the app from a folder of app files instead |
-| [Announcement](docs/ANNOUNCEMENT.md) | Once a day at most, from the launcher | The version and the operating system. **No identifier of any kind** | About → Show announcements |
+| [Announcement](docs/ANNOUNCEMENT.md) | About once a day, from the launcher | The version and the operating system. **No identifier of any kind** | About → Show announcements |
 | Mail server lookup | Only when you press Add (or Add for several accounts), for an address whose provider is not in the built-in list | The address's domain, asked of that domain's own DNS records (SRV, MX) and its own autoconfig and autodiscover addresses (autoconfig.domain, domain/.well-known, autodiscover.domain), which are also given the whole address so that they can answer for it, then a knock on the servers they name, over https only (a redirect to plain http is refused). No lookup service of anyone else's. A server they name outside the address's own domain, and not in the built-in list, is shown by name and gets the password only if you agree; no server is ever sent it unencrypted | Fill the servers in yourself under Add account → Advanced |
 
 The announcement is also how we know anyone is using this. The server counts

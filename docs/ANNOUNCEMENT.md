@@ -31,8 +31,8 @@ Nothing else. No cookie is sent or stored, no identifier is generated, no
 identifier is persisted, and `credentials` is `omit` so the browser stack cannot
 add one. There is no second request, no beacon, and no body.
 
-**At most once every 20 hours per copy**, and only from the launcher window —
-opening six documents does not make six requests.
+**About once a day per copy**, never within 20 hours of the last time, and only
+from the launcher window: opening six documents does not make six requests.
 
 ## What the server should answer
 

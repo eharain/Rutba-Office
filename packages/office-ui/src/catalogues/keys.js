@@ -2807,7 +2807,7 @@ export default {
   "home.recovered": "Recovered",
   "home.restart-and": "Restart and install",
   "home.runtime": "Runtime",
-  "home.show-announcements": "Show announcements from office.rutba.io \u2014 once a day at most. It sends the version and the operating system, and no identifier of any kind, so what is counted at the other end is \"a copy opened somewhere\", never you. It is also the only way we know the suite is being used at all.",
+  "home.show-announcements": "Show announcements from office.rutba.io, about once a day. It sends the version and the operating system, and no identifier of any kind, so what is counted at the other end is \"a copy opened somewhere\", never you. It is also the only way we know the suite is being used at all.",
   "home.source-code": "Source code",
   "home.start-something": "Start something",
   "home.take-a-picture": "Take a picture",
