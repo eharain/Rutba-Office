@@ -668,6 +668,71 @@ export function decodeJpeg(bytes, { limits, fit = 0 } = {}) {
     return xs;
   });
   const rowOf = (c, y) => Math.min(c.blocksHigh * n - 1, Math.floor((y * c.v) / frame.vmax)) * c.stride;
+  /**
+   * A part kept at half the width, half the height or both is enlarged
+   * smoothly, a row of the picture at a time, as libjpeg does it (its
+   * "fancy upsampling", a triangle filter). A sample stands at the middle
+   * of the two or four pixels it was averaged from, so each pixel is three
+   * parts the sample it lies in and one part the next one on its side, both
+   * ways. At an edge of the picture the nearest sample is used again; what
+   * the padded plane holds past the picture's own samples is never read.
+   * Other samplings are read as they stand, each sample repeated.
+   */
+  const enlarger = (c) => {
+    const wide = frame.hmax === 2 * c.h;
+    const high = frame.vmax === 2 * c.v;
+    if (!(wide || high) || !(wide || frame.hmax === c.h) || !(high || frame.vmax === c.v)) return null;
+    // The samples that are the picture's own, by libjpeg's count.
+    const cw = Math.max(1, Math.min(c.stride, Math.ceil((head.width * c.h * n) / (frame.hmax * 8))));
+    const ch = Math.max(1, Math.min(c.blocksHigh * n, Math.ceil((head.height * c.v * n) / (frame.vmax * 8))));
+    const plane = c.plane;
+    const stride = c.stride;
+    const row = new Uint8Array(width + 2);
+    // Across: the samples that pixels of the picture lie in. The last of them has no neighbour beyond it.
+    const cols = wide ? Math.min(cw, (width + 1) >> 1) : Math.min(cw, width);
+    const fill = (y) => {
+      // Down the picture: the row of samples this row lies in, and the one beside it on the nearer side.
+      const near = Math.min(ch - 1, high ? y >> 1 : y) * stride;
+      if (!high) {
+        // Half the width: quarters, three parts of the sample a pixel lies in and one of its neighbour.
+        let last = plane[near];
+        let here = last;
+        let x = 0;
+        for (let j = 1; j < cols; j++, x += 2) {
+          const next = plane[near + j];
+          row[x] = (3 * here + last + 1) >> 2;
+          row[x + 1] = (3 * here + next + 2) >> 2;
+          last = here;
+          here = next;
+        }
+        row[x] = (3 * here + last + 1) >> 2;
+        row[x + 1] = here;
+        return;
+      }
+      const far = (y & 1 ? Math.min(ch - 1, (y >> 1) + 1) : Math.max(0, Math.min(ch - 1, y >> 1) - 1)) * stride;
+      if (!wide) {
+        // Half the height: the same quarters, down the picture.
+        const bias = y & 1 ? 2 : 1;
+        for (let x = 0; x < cols; x++) row[x] = (3 * plane[near + x] + plane[far + x] + bias) >> 2;
+        for (let x = cols; x < width; x++) row[x] = row[cols - 1];
+        return;
+      }
+      // Both ways: sixteenths, nine parts, three, three and one.
+      let last = 3 * plane[near] + plane[far];
+      let here = last;
+      let x = 0;
+      for (let j = 1; j < cols; j++, x += 2) {
+        const next = 3 * plane[near + j] + plane[far + j];
+        row[x] = (3 * here + last + 8) >> 4;
+        row[x + 1] = (3 * here + next + 7) >> 4;
+        last = here;
+        here = next;
+      }
+      row[x] = (3 * here + last + 8) >> 4;
+      row[x + 1] = (4 * here + 7) >> 4;
+    };
+    return { row, fill };
+  };
   const clamp = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
   const ids = comps.map((c) => c.id).join(',');
   if (comps.length === 1) {
@@ -683,20 +748,30 @@ export function decodeJpeg(bytes, { limits, fit = 0 } = {}) {
     // Three parts are YCbCr unless the file says RGB; four are CMYK, or YCCK when it says so.
     const ycc = comps.length === 3 ? !(adobe === 0 || ids === '82,71,66') : adobe === 2;
     const four = comps.length === 4;
-    const p0 = comps[0].plane;
-    const p1 = comps[1].plane;
-    const p2 = comps[2].plane;
-    const p3 = four ? comps[3].plane : null;
-    const m0 = maps[0];
-    const m1 = maps[1];
-    const m2 = maps[2];
-    const m3 = four ? maps[3] : null;
+    // A part enlarged smoothly is read from its row, pixel for pixel; any other from its plane, by the map.
+    const large = comps.map(enlarger);
+    const straight = large.some(Boolean) ? Uint32Array.from({ length: width }, (_, x) => x) : null;
+    const from = (i) => (large[i] ? large[i].row : comps[i].plane);
+    const by = (i) => (large[i] ? straight : maps[i]);
+    const at = (i, y) => {
+      if (!large[i]) return rowOf(comps[i], y);
+      large[i].fill(y);
+      return 0;
+    };
+    const p0 = from(0);
+    const p1 = from(1);
+    const p2 = from(2);
+    const p3 = four ? from(3) : null;
+    const m0 = by(0);
+    const m1 = by(1);
+    const m2 = by(2);
+    const m3 = four ? by(3) : null;
     const out = new Uint8ClampedArray(rgba.buffer);
     for (let y = 0, o = 0; y < height; y++) {
-      const r0 = rowOf(comps[0], y);
-      const r1 = rowOf(comps[1], y);
-      const r2 = rowOf(comps[2], y);
-      const r3 = four ? rowOf(comps[3], y) : 0;
+      const r0 = at(0, y);
+      const r1 = at(1, y);
+      const r2 = at(2, y);
+      const r3 = four ? at(3, y) : 0;
       for (let x = 0; x < width; x++, o += 4) {
         let r = p0[r0 + m0[x]];
         let g = p1[r1 + m1[x]];
