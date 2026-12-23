@@ -117,6 +117,12 @@ test('the checks that try again say so in their detail, and judge every try by t
     assert.match(src, /if \(!missed\((landed|took)\)\) (return false|break);/, `${file} stops when the handle took the press`);
     assert.match(src, /for \(let n = 1; n <= 3; n\+\+\) \{/, `${file} tries three times at most`);
   }
+  // The picture's corner drag: made again only after a release the check did not send, from the size it had.
+  const word = read('verify-rotate-frame-word.js');
+  assert.match(word, /for \(let n = 1; n <= 3; n\+\+\) \{/);
+  assert.match(word, /if \(resized \|\| !stray\.length \|\| n === 3\) break;/, 'a drag nothing cut is not made again');
+  assert.match(word, /'the cut drag undone'/);
+  assert.match(word, /tries, releases: heard\.length, stray: cut \}/, 'and the detail says what cut it');
   // The library waits on its own list, and no check here waits a fixed time for a file to be read.
   const video = read('verify-video-library.js');
   assert.match(video, /'the clip in the library', SIGNAL_WAIT\)/);
