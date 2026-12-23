@@ -31,6 +31,9 @@ export const TOOL_PACK = {
   crop_picture: 'image',
   turn_picture: 'image',
   convert_picture: 'image',
+  make_video: 'video',
+  video_export_state: 'video',
+  video_export_cancel: 'video',
 };
 
 /**

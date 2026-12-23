@@ -52,6 +52,7 @@ const MAIN_HOMES = [
   [/^ocr\.js$/, 'ocr'],
   [/^pictures\.js$/, 'pictures'],
   [/^image\.js$/, 'image'],
+  [/^video\.js$/, 'video'],
   // The program AI apps run (mcp/node.js) is the core's: it loads AI Tools' pack.
   [/^ai-tools\.js$|^mcp\/(?!node\.js$)/, 'ai'],
   [/^live\.js$/, 'broadcast'],

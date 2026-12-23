@@ -40,11 +40,13 @@ function plan() {
   if (!packaged && process.env.RUTBA_PACK_PUBLIC_KEY) keys.push(fs.readFileSync(process.env.RUTBA_PACK_PUBLIC_KEY, 'utf8'));
   const version = versionOf(app);
   if (dir) installPackResolution({ packsDir: dir, coreFile: fileURLToPath(import.meta.url) });
-  return { version, packs: planPacks({ dir, keys, version }) };
+  // How this copy is started for a render run (Video's export for the AI tools): this same program, as Office, with its packs.
+  const renderLaunch = () => ({ exe: process.execPath, args: packaged ? [] : [app], packsDir: dir });
+  return { version, packs: planPacks({ dir, keys, version }), renderLaunch };
 }
 
 export async function main() {
-  const { version, packs } = plan();
+  const { version, packs, renderLaunch } = plan();
   const ai = await packModule(packs, 'ai');
   if (!ai?.program) {
     process.stderr.write('AI Tools is not installed in Rutba Office on this computer. Add it with Add or remove apps.\n');
@@ -53,6 +55,7 @@ export async function main() {
   let ocr = null;
   let pictures = null;
   let image = null;
+  let video = null;
   await ai.program({
     version,
     // Text recognition, for the tool that reads the words in a picture: from its pack, when it is installed.
@@ -60,6 +63,8 @@ export async function main() {
     // Pictures' and Image's work on pictures, for the tools that find, copy and change them: each from its pack, when it is installed.
     pictures: () => (pictures ||= packService(packs, 'pictures', { unicodeFont }).then((s) => s?.pictures || null)),
     image: () => (image ||= packService(packs, 'image').then((s) => s?.image || null)),
+    // Video's, for the tools that make a video from clips: told how this copy is started, as its export is a run of its own.
+    video: () => (video ||= packService(packs, 'video', { renderLaunch }).then((s) => s?.video || null)),
     unicodeFont,
   });
   process.exit(0);

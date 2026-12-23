@@ -203,6 +203,42 @@ The pictures are worked away from Rutba Office's windows, which stay free
 while a set is done. No setting of its own governs this: the folder's step
 does, as for every file.
 
+### Video
+
+With Video installed, the tools can make a new video from clips you already
+have: the clips in the order given, each whole or from a start to an end in
+seconds, with plain title cards between them where wanted, written as one
+`.mp4` file. The picture is landscape, square or vertical, and a clip of
+another shape either fills it or is shown whole with bars. The sound of the
+clips is kept.
+
+- **The export runs by itself, out of sight.** A second, hidden Rutba Office
+  makes the video, with a profile of its own that is thrown away afterwards:
+  no window opens, no sound plays, and your own profile and its settings are
+  not opened by it. `make_video` answers as soon as the export has started,
+  `video_export_state` says how far it is, and `video_export_cancel` stops it.
+- **One at a time.** A second video is refused while one is being made,
+  whichever AI app asked for the first.
+- **Nothing is in the folder until the video is whole.** It is made in the
+  temporary folder and put in place at the end, never over a file that is
+  there. A stopped export, one that fails, an AI app that closes and Rutba
+  Office closing all leave no half file and no program running.
+- **Room on the disk is looked at first.** When there is plainly too little
+  for the video, the answer says how much is needed and how much is free, and
+  nothing is started.
+- **A computer with no fast encoder** records the video as it plays, so the
+  export takes about as long as the video lasts. The answer says so as soon as
+  it is known, which is before any of the video is written.
+- **Your clips are never changed,** and nothing in a Locker folder is used as
+  a clip or made as a result, as for pictures.
+- **How much in one go.** 200 clips and titles at most, and four hours of
+  video. A title is 200 characters at most and is shown for 1 to 30 seconds.
+  Characters that do not show are refused in a title.
+
+Only clips and plain titles are put together here: no pictures, music,
+captions or effects. A clip that cannot be read when the export reaches it is
+left out, and the answer says how many were.
+
 ### Recorder
 
 With the Recorder set to Record windows and screens, the tools can list the windows and
@@ -260,6 +296,8 @@ Tools."
 | `find_pictures`: pictures by name, day or the words in them | Read on the folder; Pictures installed (and Text recognition, for words) |
 | `copy_pictures_resized`, `make_contact_sheet`: a smaller set in a new folder, a PDF of small copies | Read on the folder of the pictures, Read and prepare on the folder of the new files; Pictures installed |
 | `resize_picture`, `crop_picture`, `turn_picture`, `convert_picture`: a changed copy of one picture | Read on the folder of the picture, Read and prepare on the folder of the copy; Image installed |
+| `make_video`: a new video from clips and titles | Read on the folder of each clip, Read and prepare on the folder of the video; Video installed |
+| `video_export_state`, `video_export_cancel`: how far an export is, and stopping it | Video installed |
 | `recorder_windows`, `recorder_start`, `recorder_stop`, `recorder_state` | Record windows and screens, on the Recorder |
 | `create_draft`: a new message kept as a draft in the account | Read and prepare |
 | `create_reply`: a reply to a message, kept as a draft in the same account, in the message's conversation, with the message quoted under it; never sent | Read and prepare |
@@ -454,7 +492,9 @@ longer exists is refused, and the AI app shows why.
 - **Layers, text and drawing** on a picture.
 - **A PDF of a workbook or a presentation.** Rutba Office draws those in its
   windows, not here.
-- **Video projects.**
+- **Video projects.** `make_video` makes a new video from clips; a project
+  made in Video's window is not opened or changed, and pictures, music and
+  captions are not put into a video here.
 - **Changing the layout, pictures or order** in a presentation.
 - **Working in a document that is open in a window.**
 - **Changing or answering what is already there** in a calendar or an address

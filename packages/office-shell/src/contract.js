@@ -414,6 +414,10 @@ export const METHODS = {
   // only: a window is given none of it, so no method is named here.
   pictures: [],
   image: [],
+  // Video's work for the AI tools (apps/desktop/main/video.js): a new video
+  // made from clips in order, by a hidden run of its own. Asked by the AI
+  // tools in the main process only, so no method is named here either.
+  video: [],
   // Text recognition (apps/desktop/main/ocr.js, @rutba/ocr): read on a pool of
   // threads, never this process's or the window's; nothing leaves the computer.
   ocr: [
@@ -780,6 +784,7 @@ export const NAMESPACE_PACK = {
   ocr: 'ocr',
   pictures: 'pictures',
   image: 'image',
+  video: 'video',
   base: 'base',
   talk: 'talk',
   live: 'broadcast',

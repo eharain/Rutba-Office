@@ -88,6 +88,7 @@ const HELD = {
   send_message: 'here', create_draft: 'here', create_reply: 'here', recorder_start: 'here',
   find_pictures: 'mcp-pictures', copy_pictures_resized: 'mcp-pictures', make_contact_sheet: 'mcp-pictures',
   resize_picture: 'mcp-pictures', crop_picture: 'mcp-pictures', turn_picture: 'mcp-pictures', convert_picture: 'mcp-pictures',
+  make_video: 'mcp-video',
 };
 // The names a file tool takes a file or a folder by. The tools for mail and the rest (reach-tools.js) take a file only to
 // attach it, and the Recorder a folder to record into: "folder" and "to" there are a mail folder and a person.

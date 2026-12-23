@@ -217,7 +217,7 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
         // The tools' modules are loaded the first time the network is chosen, not at every start.
         const { makeTools, INSTRUCTIONS } = await import('./mcp/make-tools.js');
         remote = createRemote({
-          tools: makeTools({ settings: snapshot, dataDir, isAlive: (p) => p === pid, reach: { call: reachCall }, ocr: async () => (services() || {}).ocr || null, pictures: async () => (services() || {}).pictures || null, image: async () => (services() || {}).image || null, unicodeFont }),
+          tools: makeTools({ settings: snapshot, dataDir, isAlive: (p) => p === pid, reach: { call: reachCall }, ocr: async () => (services() || {}).ocr || null, pictures: async () => (services() || {}).pictures || null, image: async () => (services() || {}).image || null, video: async () => (services() || {}).video || null, unicodeFont }),
           version: app.getVersion(),
           instructions: INSTRUCTIONS,
           allowed,

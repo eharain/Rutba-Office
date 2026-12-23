@@ -570,6 +570,8 @@ if (!RENDER_REFUSED) createShell({
       unicodeFont,
       // The in-memory table, for a locked file a pack opens (PDF): its getter, as the table is set at each unlock.
       memoryFiles,
+      // How this copy is started for a render run of its own (Video's export for the AI tools): the same program, with the same packs.
+      renderLaunch: () => ({ exe: process.execPath, args: electron.isPackaged ? [] : [app], packsDir: packsDir() }),
     }, { services, record: (kind, err) => console.error(`${kind}: ${err?.stack || err}`) });
 
     // The watch's own calls, and what Talk, Mail and Calendar know reported to it.

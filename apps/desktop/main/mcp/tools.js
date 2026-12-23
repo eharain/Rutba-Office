@@ -31,6 +31,7 @@ import { folderEntries } from './reach.js';
 import { REACH_TOOL_LIST, REACH_TOOLS } from './reach-tools.js';
 import { CHANGE_HANDLERS, CHANGE_KINDS } from './change-tools.js';
 import { pictureHandlers } from './picture-tools.js';
+import { videoHandlers } from './video-tools.js';
 import { toolOffered, toolRefusal } from '@rutba/office-shell/pack-tools';
 
 const KINDS = {
@@ -423,6 +424,46 @@ export const TOOL_LIST = [
     description: 'Save a picture in another format as a new file: JPEG, PNG, TIFF or BMP, by the new file\'s ending. Reads JPEG, PNG, TIFF and BMP pictures. The original is never changed. Needs Image.',
     inputSchema: pictureSchema({}),
   },
+  {
+    name: 'make_video',
+    description: 'Make a new video (.mp4) from clips in the order given, each whole or from a start to an end, with plain title cards between them where wanted. A new file; the clips are not changed. The export runs on its own, hidden, and can take minutes: this answers as soon as it has started, video_export_state says how far it is, and video_export_cancel stops it. One export at a time. Nothing is put in the folder until the video is whole. On a computer with no fast encoder the export takes about as long as the video lasts, and the answer says so. Needs Video.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          description: 'What the video shows, in order: clips and titles, 200 at most.',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'A clip: a video file (.mp4, .m4v, .mov, .webm or .mkv).' },
+              from: { type: 'number', description: 'Where the clip starts, in seconds from its beginning. Left out: its beginning.' },
+              to: { type: 'number', description: 'Where the clip ends, in seconds from its beginning. Left out: its end.' },
+              title: { type: 'string', description: 'A title card instead of a clip: these words, in light letters on a dark ground. 200 characters at most.' },
+              seconds: { type: 'number', description: 'How long a title card is shown: 1 to 30 seconds, 3 when left out.' },
+            },
+            additionalProperties: false,
+          },
+        },
+        to: { type: 'string', description: 'The new .mp4 file.' },
+        shape: { type: 'string', enum: ['landscape', 'square', 'vertical'], description: 'The shape of the picture: landscape (16:9, as left out), square, or vertical (9:16).' },
+        fit: { type: 'string', enum: ['fill', 'whole'], description: 'A clip of another shape: fill the picture, its edges cut (as left out), or show it whole with bars.' },
+        quality: { type: 'string', enum: ['high', 'medium', 'low'], description: 'High when left out. Lower makes a smaller file.' },
+      },
+      required: ['items', 'to'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'video_export_state',
+    description: 'How far the export started by make_video is: running and how much is done, finished and where the video is, stopped, or failed and why. Needs Video.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'video_export_cancel',
+    description: 'Stop the export started by make_video. Nothing is left in the folder, and nothing is left running. Needs Video.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
 ];
 
 /** The words of a document's bytes, by kind: what an attachment is read with too (reach-tools.js). */
@@ -439,7 +480,7 @@ const CONFIRMED = new Set(['send_message', 'send_invitation', 'answer_invitation
  * the log is kept, and `log(entry)` keeps one call in it; `ocr` the text
  * recognition service (ocr.js) and `pictureToPng(file)` a picture's PNG
  * bytes; `pictures()` and `image()` each app's service for the picture
- * tools, or null when the app is not installed (picture-tools.js); `unicodeFont()` and `renderPdf` the document PDF writer's needs.
+ * tools, or null when the app is not installed (picture-tools.js); `video()` Video's in the same way (video-tools.js); `unicodeFont()` and `renderPdf` the document PDF writer's needs.
  * `reach` answers the tools for mail, calendars, address books and
  * databases (reach-tools.js): in the running copy itself, or through its
  * channel (node.js), throwing { notRunning } when there is none.
@@ -447,7 +488,7 @@ const CONFIRMED = new Set(['send_message', 'send_invitation', 'answer_invitation
  * open and unlocked in a running Rutba Office, or null: then nothing at all
  * is reached, files included.
  */
-export function createTools({ settings, dataDir, ocr = null, pictures = async () => null, image = async () => null, pictureToPng = null, renderPdf = null, openDocx = null, unicodeFont = () => null, isAlive, reach = null, locked = null, log = (entry) => logCall(dataDir, entry) } = {}) {
+export function createTools({ settings, dataDir, ocr = null, pictures = async () => null, image = async () => null, video = async () => null, pictureToPng = null, renderPdf = null, openDocx = null, unicodeFont = () => null, isAlive, reach = null, locked = null, log = (entry) => logCall(dataDir, entry) } = {}) {
   const handlers = {
     list_folders: async (_args, folders, made, steps) => text(steps.length ? steps.map((f) => `${f.path}\t${f.step === 'prepare' ? 'read and make new files' : 'read only'}`).join('\n') : 'No folder is set for the AI tools.'),
 
@@ -536,6 +577,7 @@ export function createTools({ settings, dataDir, ocr = null, pictures = async ()
 
     ...CHANGE_HANDLERS,
     ...pictureHandlers({ pictures, image, ocr }),
+    ...videoHandlers({ video, dataDir }),
 
     combine_pdf_pages: async ({ files, to, title }, folders, made) => {
       if (!Array.isArray(files) || !files.length) return refusal('Name at least one PDF.');
@@ -563,7 +605,7 @@ export function createTools({ settings, dataDir, ocr = null, pictures = async ()
   };
 
   /** Paths a call named, for the log: never a file's contents. */
-  const pathsOf = (args) => [args?.path, args?.to, args?.folder, args?.to_folder, ...(Array.isArray(args?.files) ? args.files.map((f) => f?.path) : []), ...(Array.isArray(args?.pictures) ? args.pictures.slice(0, 30) : [])].filter((p) => typeof p === 'string');
+  const pathsOf = (args) => [args?.path, args?.to, args?.folder, args?.to_folder, ...(Array.isArray(args?.files) ? args.files.map((f) => f?.path) : []), ...(Array.isArray(args?.pictures) ? args.pictures.slice(0, 30) : []), ...(Array.isArray(args?.items) ? args.items.slice(0, 30).map((f) => f?.path) : [])].filter((p) => typeof p === 'string');
   /** Files a reach call attached, for the log; the thing it used is logged beside them. */
   const attachedOf = (args) => (Array.isArray(args?.attachments) ? args.attachments.filter((p) => typeof p === 'string') : []);
 

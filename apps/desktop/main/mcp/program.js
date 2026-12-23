@@ -60,12 +60,12 @@ export function throughChannel({ channel, dataDir, pid = process.pid, started = 
 /**
  * Serves the tools over standard input and output until the AI app closes them.
  * What the core hands over: `version`, this copy's; `ocr()`, text recognition's
- * service when its pack is installed; `pictures()` and `image()`, those of
- * Pictures and Image the same way; `unicodeFont()`, the system font a PDF
+ * service when its pack is installed; `pictures()`, `image()` and `video()`, those of
+ * Pictures, Image and Video the same way; `unicodeFont()`, the system font a PDF
  * is written in.
- * @param {{ version: string, ocr?: () => Promise<object|null>, pictures?: () => Promise<object|null>, image?: () => Promise<object|null>, unicodeFont?: () => any }} core
+ * @param {{ version: string, ocr?: () => Promise<object|null>, pictures?: () => Promise<object|null>, image?: () => Promise<object|null>, video?: () => Promise<object|null>, unicodeFont?: () => any }} core
  */
-export async function program({ version, ocr = async () => null, pictures = async () => null, image = async () => null, unicodeFont = () => null }) {
+export async function program({ version, ocr = async () => null, pictures = async () => null, image = async () => null, video = async () => null, unicodeFont = () => null }) {
   // Standard output carries the protocol and nothing else.
   const toErr = (...a) => process.stderr.write(`${a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}\n`);
   console.log = toErr;
@@ -109,7 +109,7 @@ export async function program({ version, ocr = async () => null, pictures = asyn
     }
     return 'This profile has a password, so the AI tools reach nothing of it, its folders included, unless it is open and unlocked in Rutba Office. Open Rutba Office in this profile and enter its password, then ask again.';
   };
-  const tools = makeTools({ settings, dataDir, reach, locked, log, ocr, pictures, image, unicodeFont });
+  const tools = makeTools({ settings, dataDir, reach, locked, log, ocr, pictures, image, video, unicodeFont });
   // Who is connected, for the AI Tools window and the badge in every window's
   // title bar: what the AI app says it is, from where, since when, its last call.
   const since = new Date().toISOString();
