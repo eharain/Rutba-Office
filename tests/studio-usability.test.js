@@ -63,7 +63,7 @@ const ITEM = { id: 'w1', kind: 'window', ref: '', label: '', box: { x: 0, y: 0, 
 const S = (more = {}) => ({
   selItem: null, selSound: null, isLive: false, clipping: false, spoken: false,
   barAct: { clip: noop, whole: noop, mirror: noop, place: noop, shape: noop, text: noop, change: noop, sound: noop },
-  changeFrame: noop, changeStack: noop, withBox: noop, withItem: noop, chooseSource: noop,
+  changeFrame: noop, changeStack: noop, withBox: noop, withItem: noop, inFrame: (it) => it, chooseSource: noop,
   media: { sizeOf: () => null }, devices: { cameras: [] },
   stack: { placeholder: '', placeholderText: '', music: '', auto: 'off', rotate: { every: 10 } },
   ...more,
