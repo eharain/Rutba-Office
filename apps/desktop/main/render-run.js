@@ -134,6 +134,7 @@ export function readRenderJob(file, { read = (p) => fs.readFileSync(p, 'utf8'), 
   }
   if (!job.export && !job.frames && !job.cover && !job.speak) throw bad('The job asks for nothing: an export, frames, a cover or spoken lines.');
   if (job.pronunciations !== undefined && !Array.isArray(job.pronunciations)) throw bad('The pronunciation list is not a list.');
+  if (job.owner !== undefined && !(Number.isInteger(job.owner) && job.owner > 0)) throw bad('The owner is not the number of a process.');
   const fraction = (v) => Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 1;
   if (job.focus !== undefined && !(job.focus && fraction(job.focus.x) && fraction(job.focus.y))) throw bad('The focus is not a point across and down, each 0 to 1.');
   return job;
@@ -146,6 +147,15 @@ export function renderLine(message) {
     return JSON.parse(message.slice(RENDER_MARK.length));
   } catch {
     return null;
+  }
+}
+
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
   }
 }
 
@@ -163,7 +173,7 @@ function writeOut(s) {
  * written out, and the process ended with the code its last line gives.
  * `windows` is the shell's; `exit(code)` ends the run.
  */
-export function startRender({ windows, jobFile, write = writeOut, exit, onJob = null }) {
+export function startRender({ windows, jobFile, write = writeOut, exit, onJob = null, alive = processAlive, every = 2000 }) {
   const say = (o) => write(`${JSON.stringify(o)}\n`);
   let ended = false;
   const end = (code) => {
@@ -181,6 +191,17 @@ export function startRender({ windows, jobFile, write = writeOut, exit, onJob = 
     return;
   }
   say({ event: 'start', pid: process.pid, job: jobFile });
+  // A run started for another program (job.owner, its process) ends when that program has gone, so none is left running.
+  if (job.owner) {
+    const watch = setInterval(() => {
+      if (ended) return clearInterval(watch);
+      if (alive(job.owner)) return undefined;
+      clearInterval(watch);
+      say({ event: 'end', code: 'CANCELLED', exit: 6, reason: 'The program that started this run has gone.' });
+      return end(6);
+    }, every);
+    watch.unref?.();
+  }
   // What the run's profile is to hold before the window asks for it: the pronunciation list (S32).
   onJob?.(job);
   const win = windows.open({ app: 'video', query: { render: JSON.stringify(job) } });

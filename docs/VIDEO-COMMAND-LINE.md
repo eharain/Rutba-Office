@@ -92,7 +92,10 @@ machine for an encoder), `sound-encode`, `file`, `frames` (the film itself,
 with `progress`), `finish`, `keep` (moving the film into place), then
 `still` for stills and the cover, and `speak` for spoken lines.
 
-Other events: `missing` (sources the project names that are not there),
+Other events: `format` (how the film will be written, said before any of it
+is: its ending as `ext`, and `fast` false when this computer has no fast
+encoder and the film is recorded as it plays, which takes as long as the
+film lasts), `missing` (sources the project names that are not there),
 `again` (the film is being made again: on the processor after the graphics
 encoder stalled, `"on":"part"` with a new graphics encoder from the last
 finished part, or lower to fit a size), `resume` (going on from a finished
@@ -121,7 +124,7 @@ The last line is always `end`, and the command's exit code is its `exit`:
 | 3 | `STALLED` | A step stopped answering; `step` names it and `reason` says for how long. |
 | 4 | `NO_ENCODER` | This computer has no encoder Office can write a film with. |
 | 5 | `NO_PICTURE` | The film came out with sound and no picture, twice. |
-| 6 | `CANCELLED` | The run was stopped (Ctrl+C). |
+| 6 | `CANCELLED` | The run was stopped (Ctrl+C), or the program that started it has gone. |
 
 ## The figures file
 

@@ -98,6 +98,8 @@ export async function runRenderJob({ shell, media, job, say = (o) => sayLine(o) 
       if (job.export) {
         const format = await exportFormat();
         if (!format) throw Object.assign(new Error('This computer has no encoder to write a film with.'), { code: EXPORT_CODES.NO_ENCODER });
+        // How the film will be written, before any of it is: a recording (fast: false) takes as long as the film lasts.
+        say({ event: 'format', ext: format.ext, fast: Boolean(format.fast), hardware: Boolean(format.hardware) });
         let shown = 0;
         const watch = {
           onStep,

@@ -89,12 +89,15 @@ test('the main process takes the job from its flag and checks it before any wind
   refused({ project, frames: { times: [-1], dir: here } }, /no times/);
   refused({ project }, /asks for nothing/);
   refused({ speak: { lines: [], dir: here } }, /no lines/);
+  refused({ project, export: { to: film }, owner: 'me' }, /owner/);
+  refused({ project, export: { to: film }, owner: 0 }, /owner/);
+  assert.equal(check({ project, export: { to: film }, owner: 4242 }).owner, 4242);
   assert.throws(() => readRenderJob('job.json', { read: () => '{' }), /could not be read/);
   assert.deepEqual(renderLine(`${RENDER_MARK}{"event":"end","exit":0}`), { event: 'end', exit: 0 });
   assert.equal(renderLine('something else'), null);
 });
 
-function fakeRun(job, { gone = false } = {}) {
+function fakeRun(job, { gone = false, ...more } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-run-'));
   const jobFile = path.join(dir, 'job.json');
   fs.writeFileSync(jobFile, JSON.stringify(job));
@@ -104,7 +107,7 @@ function fakeRun(job, { gone = false } = {}) {
   const said = [];
   let exit = null;
   const done = new Promise((resolve) => {
-    startRender({ windows, jobFile, write: (s) => said.push(JSON.parse(s)), exit: (code) => { exit = code; resolve(); } });
+    startRender({ windows, jobFile, write: (s) => said.push(JSON.parse(s)), exit: (code) => { exit = code; resolve(); }, ...more });
   });
   return { contents, opened, said, done, exitCode: () => exit, dir };
 }
@@ -139,6 +142,38 @@ test('the run opens Video hidden with the job, passes on its lines and ends with
   assert.equal(badJob.exitCode(), 2);
   assert.equal(badJob.opened.length, 0, 'no window for a job that cannot be done');
   fs.rmSync(badJob.dir, { recursive: true, force: true });
+});
+
+test('a run started for another program ends, cancelled, once that program has gone', async () => {
+  const project = path.join(os.tmpdir(), `render-owner-${process.pid}.rvid`);
+  fs.writeFileSync(project, 'x');
+  // The run's own watch does not hold a program open; this test waits for it.
+  const hold = setInterval(() => {}, 1000);
+  try {
+    let there = true;
+    const asked = [];
+    const run = fakeRun({ project, export: { to: path.resolve(here, 'a.mp4') }, owner: 4242 }, { alive: (pid) => { asked.push(pid); return there; }, every: 20 });
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(run.exitCode(), null, 'it goes on while its owner is there');
+    assert.equal(asked[0], 4242);
+    there = false;
+    await run.done;
+    assert.equal(run.exitCode(), 6);
+    assert.deepEqual([run.said.at(-1).event, run.said.at(-1).code, run.said.at(-1).exit], ['end', 'CANCELLED', 6]);
+    assert.match(run.said.at(-1).reason, /has gone/);
+    fs.rmSync(run.dir, { recursive: true, force: true });
+    // A run with no owner asks after nobody.
+    const own = fakeRun({ project, export: { to: path.resolve(here, 'a.mp4') } }, { alive: () => { asked.push('none'); return false; }, every: 20 });
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(own.exitCode(), null);
+    assert.ok(!asked.includes('none'));
+    own.contents.emit('console-message', { message: `${RENDER_MARK}{"event":"end","code":"DONE","exit":0}` });
+    await own.done;
+    fs.rmSync(own.dir, { recursive: true, force: true });
+  } finally {
+    clearInterval(hold);
+    fs.rmSync(project, { force: true });
+  }
 });
 
 test('a film\'s figures: length, size, frame, and its sound\'s length and level (S27)', () => {
