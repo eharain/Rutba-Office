@@ -17,6 +17,9 @@
 export const TOOL_PACK = {
   create_document: 'word',
   export_pdf: 'word',
+  change_document: 'word',
+  change_workbook: 'sheets',
+  change_presentation: 'slides',
   create_workbook: 'sheets',
   create_presentation: 'slides',
   combine_pdf_pages: 'pdf',

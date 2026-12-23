@@ -67,7 +67,7 @@ test('the packs the build makes pass: each alone holds nothing of another app, a
   assert.equal(mail.inCore.files, 3);
   assert.deepEqual(mail.loaded, ['mail']);
   assert.ok(mail.fileTypes > 0 && mail.tiles === 1);
-  assert.deepEqual(r.packs.find((p) => p.id === 'word').tools.sort(), ['create_document', 'export_pdf']);
+  assert.deepEqual(r.packs.find((p) => p.id === 'word').tools.sort(), ['change_document', 'create_document', 'export_pdf']);
   assert.ok(r.packs.find((p) => p.id === 'ai').tools.includes('list_folders'));
 });
 

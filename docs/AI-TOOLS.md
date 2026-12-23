@@ -87,18 +87,72 @@ this computer only stops being the default.
   and pages turned.
 - **Read the words in a PNG picture,** using Rutba Office's own text
   recognition on this computer.
+- **Change a copy** of a Word document, a workbook or a presentation, as
+  described below.
+- **Record** a window or a screen with the Recorder, when you allow it.
 
 The tools work only in the folders you chose. A path outside them is refused,
 and so is a path that leads out through a link. They never overwrite or delete
 a file: a file they make must have a name of its own. That leaves nothing to
 undo and nothing to confirm.
 
+### Changing a copy
+
+The tools can change a Word document (`.docx`), a workbook (`.xlsx`) or a
+presentation (`.pptx`) and save the result as a new file. The original is only
+read. A file already at the new path is left as it is, also one that appears
+while the copy is being made. All the changes of a call are made, or none: if
+one cannot be made, no file is written and the answer says which and why. What
+the changes do not name is kept as it was. The copy is made from the file as it
+was last saved, so words typed in an open window and not yet saved are not in
+it.
+
+| Kind | What can be changed |
+| :-- | :-- |
+| Word document | Replace words, everywhere or in one place given by its number, also in tables, headers, footers, notes and text boxes. Fill content controls by title or tag. Add paragraphs after a named heading or at the end, add items to a list, add rows to a table. |
+| Workbook | Set cells by sheet and address, to a value or a formula. Add rows under the last used row. Add a sheet. A cell keeps its number format and style, and formulas that depend on a changed cell are worked out again. |
+| Presentation | Replace words in shapes, tables and speaker notes, on one slide or all. |
+
+Words split over several runs are found, and the new words take the look of the
+first. Where a document shows words from a field or from its own data, Word may
+put the old words back when it updates them.
+
+With tracked changes on in a Word document, replaced words and added paragraphs
+are written as tracked changes by "AI app". Filling a content control and
+adding table rows cannot be written so, and are refused, as is replacing words
+that also stand in a header, a footer, a note or a paragraph Rutba Office does
+not rewrite.
+
+A change is refused, with the reason:
+
+- on a file with a password, a signed file, a file marked as final or locked
+  for editing, a file with macros, or a file over 50 MB;
+- in a workbook, on a protected sheet, inside merged cells anywhere but the
+  first of them, in part of an array formula, on a column heading of a table,
+  or in a workbook with a what-if data table;
+- in a workbook where a formula would have to be worked out again and Rutba
+  Office cannot do it, or where it cannot read a formula at all, and so cannot
+  tell whether the change reaches it.
+
+Words on a presentation's layouts and masters, and in charts and SmartArt, are
+not changed.
+
+### Recorder
+
+With the Recorder set to Record windows and screens, the tools can list the windows and
+screens it can record, with their titles, record one into a folder they may
+make files in, stop and keep the recording, and say what the Recorder is doing.
+The computer's sound is recorded, the microphone and camera only when asked
+for, and there is no countdown. Going live is not a tool: only you start a live
+stream.
+
 ## What the tools may reach
 
 Beyond the folders, the tools can work with mail, calendars, contacts, Data
-Files databases and Live Broadcast. Each mail account, archive, calendar,
-address book, database and folder has its own setting, as does Live Broadcast,
-and everything is **Off** until you choose. The setting is kept with the thing itself and shown in two places:
+Files databases, the Recorder and Live Broadcast. Each mail account, archive,
+calendar, address book, database and folder has its own setting, as do the
+Recorder and Live Broadcast, and everything but a folder you add is **Off**
+until you choose. The setting is kept with the thing itself and shown in two places:
 in its own app's settings, and in AI Tools under **What the tools may reach**.
 A change in either place shows in the other at once.
 
@@ -119,6 +173,7 @@ Where each setting is:
 | Address book | Contacts, **Accounts** | All four. |
 | Data Files database | Data Files, **AI tools** in the side panel | All four, and for a protected database the role the tools work as. The setting is kept on this computer, not in the file. |
 | Folder | AI Tools, under Folders | Off, Read only, or Read and prepare. Folders chosen before this version keep what they allowed: Read and prepare. |
+| Recorder | AI Tools, under Recorder | Off, or Record windows and screens. |
 | Live Broadcast | AI Tools, under Live Broadcast | Off, Read only, or Read and prepare. There is no step that goes live. |
 
 Nothing the tools do deletes or moves anything, at any step. A refusal names
@@ -133,6 +188,8 @@ Tools."
 | :-- | :-- |
 | `list_allowed`: what is not Off, and what each allows | |
 | `search_mail`, `list_mail_folders`, `list_messages`, `read_message`, `read_attachment` | Read |
+| `change_document`, `change_workbook`, `change_presentation`: a changed copy of a file | Read on the folder of the file, Read and prepare on the folder of the copy |
+| `recorder_windows`, `recorder_start`, `recorder_stop`, `recorder_state` | Record windows and screens, on the Recorder |
 | `create_draft`: a new message kept as a draft in the account | Read and prepare |
 | `create_reply`: a reply to a message, kept as a draft in the same account, in the message's conversation, with the message quoted under it; never sent | Read and prepare |
 | `edit_draft`: a draft already in Drafts, whoever made it, changed in place (only the fields given; attachments and a reply's conversation kept; no second copy). A draft open in Compose is left alone | Read and prepare |
@@ -267,6 +324,7 @@ longer exists is refused, and the AI app shows why.
 - **A PDF of a workbook or a presentation.** Rutba Office draws those in its
   windows, not here.
 - **Video projects.**
+- **Changing the layout, pictures or order** in a presentation.
 - **Working in a document that is open in a window.**
 - **Changing or answering what is already there** in a calendar or an address
   book, beyond answering an invitation. The tools add new events and contacts.

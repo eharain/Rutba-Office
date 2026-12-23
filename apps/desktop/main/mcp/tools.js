@@ -28,6 +28,7 @@ import { assemble, parsePageRange } from '@rutba/pdf/assemble';
 import { openNow, foldersOf, resolveIn, newFileIn, logCall, FOLDERS_KEY } from './access.js';
 import { folderEntries } from './reach.js';
 import { REACH_TOOL_LIST, REACH_TOOLS } from './reach-tools.js';
+import { CHANGE_HANDLERS, CHANGE_KINDS } from './change-tools.js';
 import { toolOffered, toolRefusal } from '@rutba/office-shell/pack-tools';
 
 const KINDS = {
@@ -137,6 +138,29 @@ export function presentationFrom({ title = '', subtitle = '', slides = [] }) {
 /* ── the tools ───────────────────────────────────────────────────────── */
 
 const FILE = { type: 'string', description: 'A file name or path inside one of the folders the person gave the AI tools. A name alone goes in the first folder.' };
+
+/** What the three change tools take: the file to start from, the new one, and the named changes. */
+function changeSchema(kind, properties) {
+  const { ext, changes } = CHANGE_KINDS[kind];
+  return {
+    type: 'object',
+    properties: {
+      path: { ...FILE, description: `The ${ext} file to start from. ${FILE.description}` },
+      to: { ...FILE, description: `The new file. It must end in ${ext} and not exist yet, in a folder set to read and make new files.` },
+      changes: {
+        type: 'array',
+        description: 'What to change, in order.',
+        items: { type: 'object', properties: { do: { type: 'string', enum: changes }, ...properties }, required: ['do'], additionalProperties: false },
+      },
+    },
+    required: ['path', 'to', 'changes'],
+    additionalProperties: false,
+  };
+}
+const SCALAR = { type: ['string', 'number', 'boolean', 'null'] };
+const LINES = { type: 'array', items: { type: 'string' } };
+const FROM_ONE = { type: 'integer', minimum: 1 };
+const CHANGE_RULES = 'The original is only read; the result is a new file, and nothing is overwritten. All the changes are made or none: if one cannot be made, no file is written and the answer says why.';
 
 export const TOOL_LIST = [
   {
@@ -260,6 +284,45 @@ export const TOOL_LIST = [
     },
   },
   {
+    name: 'change_document',
+    description: `Change a Word document and save it as a new copy. replace_words (find, with; every place, or one by occurrence; match_case is true unless set false); fill_field (a content control by title or tag, value); add_paragraphs (paragraphs, after_heading or at the end); add_list_items (items, after_heading or to the last list); add_table_rows (table by number, rows). With tracked changes on, the change is written as a tracked change where that can be done and refused where not. ${CHANGE_RULES}`,
+    inputSchema: changeSchema('document', {
+      find: { type: 'string' },
+      with: { type: 'string' },
+      occurrence: FROM_ONE,
+      match_case: { type: 'boolean' },
+      field: { type: 'string', description: 'For fill_field: the title or tag of the content control.' },
+      value: { type: ['string', 'number', 'boolean'] },
+      paragraphs: LINES,
+      items: LINES,
+      after_heading: { type: 'string', description: 'The words of the heading to add after.' },
+      table: { ...FROM_ONE, description: 'For add_table_rows: which table of the body, from 1.' },
+      rows: { type: 'array', items: LINES },
+    }),
+  },
+  {
+    name: 'change_workbook',
+    description: `Change an Excel workbook and save it as a new copy. set_cell (sheet, cell, value: a value, or a formula starting with =); add_rows (sheet, rows, under the last used row; column to start in); add_sheet (name, rows). Formulas that depend on a changed cell are worked out again. ${CHANGE_RULES}`,
+    inputSchema: changeSchema('workbook', {
+      sheet: { type: 'string' },
+      cell: { type: 'string', description: 'Such as B4.' },
+      value: SCALAR,
+      rows: { type: 'array', items: { type: 'array', items: SCALAR } },
+      column: { type: 'string', description: 'For add_rows: the column letter to start in; the first used column when left out.' },
+      name: { type: 'string', description: 'For add_sheet: the new sheet\'s name.' },
+    }),
+  },
+  {
+    name: 'change_presentation',
+    description: `Replace words in a PowerPoint presentation's shapes, tables and notes, on one slide or all, and save it as a new copy. replace_words (find, with, slide; match_case is true unless set false). No layout, picture or order changes. ${CHANGE_RULES}`,
+    inputSchema: changeSchema('presentation', {
+      find: { type: 'string' },
+      with: { type: 'string' },
+      slide: { ...FROM_ONE, description: 'The slide, from 1; every slide when left out.' },
+      match_case: { type: 'boolean' },
+    }),
+  },
+  {
     name: 'read_text_in_picture',
     description: 'Read the words in a PNG picture, on this computer, with Rutba Office\'s text recognition. Languages: eng (English), urd (Urdu), ara (Arabic), hin (Hindi), chi_sim (Chinese), jpn (Japanese).',
     inputSchema: { type: 'object', properties: { path: FILE, languages: { type: 'array', items: { type: 'string' }, description: 'eng when left out.' } }, required: ['path'], additionalProperties: false },
@@ -370,6 +433,8 @@ export function createTools({ settings, dataDir, ocr = null, pictureToPng = null
       return text(`Made ${file}${pages ? `, ${pages} ${pages === 1 ? 'page' : 'pages'}` : ''}.`);
     },
 
+    ...CHANGE_HANDLERS,
+
     combine_pdf_pages: async ({ files, to, title }, folders, made) => {
       if (!Array.isArray(files) || !files.length) return refusal('Name at least one PDF.');
       const items = [];
@@ -424,8 +489,9 @@ export function createTools({ settings, dataDir, ocr = null, pictureToPng = null
       const started = Date.now();
       const isReach = REACH_TOOLS.has(name);
       const entry = { at: new Date(started).toISOString(), tool: String(name), paths: isReach ? attachedOf(args) : pathsOf(args), ...(ctx.where ? { where: String(ctx.where).slice(0, 64) } : {}) };
-      const done = async (result) => {
-        await log({ ...entry, ok: !result.isError, ms: Date.now() - started, ...(result.isError ? { error: result.content?.[0]?.text?.slice(0, 300) } : {}) });
+      // `logged` stands in the log for a refusal whose words may quote a file.
+      const done = async (result, logged) => {
+        await log({ ...entry, ok: !result.isError, ms: Date.now() - started, ...(result.isError ? { error: (logged ?? result.content?.[0]?.text)?.slice(0, 300) } : {}) });
         return result;
       };
       const s = await settings();
@@ -446,7 +512,7 @@ export function createTools({ settings, dataDir, ocr = null, pictureToPng = null
       try {
         return done(await handler(args || {}, read, made, folderEntries(s[FOLDERS_KEY]).filter((f) => f.step !== 'off')));
       } catch (err) {
-        return done(refusal(err?.message || String(err)));
+        return done(refusal(err?.message || String(err)), err?.forLog);
       }
     },
   };
