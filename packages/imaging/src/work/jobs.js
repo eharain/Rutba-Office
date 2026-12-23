@@ -85,7 +85,19 @@ function localDate(ms) {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
 
-const hasCamera = (exif) => !!(exif && (exif.make || exif.model || exif.lens || exif.dateTimeOriginal || exif.software || exif.artist || exif.fNumber || exif.exposureTime));
+/**
+ * Camera details are the camera, how the photo was taken, the day and the
+ * person. The name of the program that wrote a file is not one of them.
+ */
+const hasCamera = (exif) => !!(exif && (exif.make || exif.model || exif.lens || exif.dateTimeOriginal || exif.dateTimeDigitized || exif.dateTime
+  || exif.artist || exif.copyright || exif.fNumber || exif.exposureTime || exif.iso || exif.focalLength));
+/**
+ * Whether a file holds camera details. A block of them in a JPEG, PNG, WebP
+ * or HEIF picture was put there with the photo, and may hold more than is
+ * named here, so the block counts by being there. A TIFF picture is such a
+ * block from end to end, so there only what it says counts.
+ */
+const holdsCamera = (format, bytes, exif) => hasCamera(exif) || (format !== 'tiff' && !!exifBlockOf(bytes));
 const hasPlace = (exif) => !!exif && exif.latitude != null;
 
 /**
@@ -389,7 +401,7 @@ export function make({ from, to, crop = null, turn = 0, size = null, format = nu
     height = target.height;
   }
   let bytes = out === 'jpeg' ? encodeJpeg(rgba, width, height, { quality: Math.min(100, Math.max(1, Math.round(Number(quality) || 85))) }) : encodePicture(rgba, width, height, out);
-  const had = { camera: hasCamera(pic.meta.exif) || !!exifBlockOf(pic.bytes), place: hasPlace(pic.meta.exif) };
+  const had = { camera: holdsCamera(pic.format, pic.bytes, pic.meta.exif), place: hasPlace(pic.meta.exif) };
   if (details !== 'none' && EXIF_FORMATS.includes(out)) {
     bytes = keepExif(bytes, out, pic.bytes, { orientation: 1, width, height, location: details === 'all', thumbnail: false });
   }
@@ -401,7 +413,8 @@ export function make({ from, to, crop = null, turn = 0, size = null, format = nu
     if (parts && jpegProfileSpace(parts) === 'RGB ') bytes = jpegWithProfileParts(bytes, parts);
   }
   const back = readMetadata(bytes).exif || {};
-  const kept = { camera: hasCamera(back) || !!exifBlockOf(bytes), place: hasPlace(back) };
+  // A copy holds no more than its original did: a block made only to carry the way up is not camera details.
+  const kept = { camera: had.camera && holdsCamera(out, bytes, back), place: hasPlace(back) };
   writeNew(to, bytes, writing);
   return { format: out, width, height, bytes: bytes.length, from: { format: pic.format, width: pic.fullWidth, height: pic.fullHeight }, had, kept };
 }

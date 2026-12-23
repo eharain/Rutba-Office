@@ -186,6 +186,34 @@ test('a colour profile goes with a copy only when it is for the colours the copy
   assert.equal(jpegProfileParts(fs.readFileSync(shortCopy)), null);
 });
 
+test('the name of the program that wrote a plain TIFF is not camera details; a date or a person is', () => {
+  // The fixture is as a simple TIFF writer makes it: its only words are the program's name.
+  const plain = plainTiff(4, 3);
+  assert.equal(readMetadata(plain).exif.software > '', true);
+  for (const ext of ['.tif', '.jpg', '.png']) {
+    for (const details of ['none', 'camera', 'all']) {
+      const out = make({ from: put('plain-details.tif', plain), to: fresh(ext), details });
+      assert.deepEqual(out.had, { camera: false, place: false }, `${ext}, ${details}`);
+      assert.deepEqual(out.kept, { camera: false, place: false }, `${ext}, ${details}`);
+    }
+  }
+  // The same file with that entry as the person who made it (Artist), then as the day (DateTime).
+  const dv = new DataView(plain.buffer, plain.byteOffset, plain.byteLength);
+  const dirAt = dv.getUint32(4, true);
+  const count = dv.getUint16(dirAt, true);
+  let entry = -1;
+  for (let i = 0; i < count; i++) if (dv.getUint16(dirAt + 2 + i * 12, true) === 0x0131) entry = dirAt + 2 + i * 12;
+  assert.ok(entry > 0);
+  for (const [tag, name] of [[0x013b, 'artist'], [0x0132, 'dateTime']]) {
+    const named = Uint8Array.from(plain);
+    new DataView(named.buffer).setUint16(entry, tag, true);
+    assert.ok(readMetadata(named).exif[name], name);
+    const from = put(`plain-${name}.tif`, named);
+    assert.equal(make({ from, to: fresh('.jpg'), details: 'none' }).had.camera, true, name);
+    assert.equal(make({ from, to: fresh('.tif'), details: 'camera' }).had.camera, true, name);
+  }
+});
+
 test('a format that holds no details says none were kept', () => {
   const from = put('side-3.jpg', sidePhoto());
   const out = make({ from, to: fresh('.bmp'), details: 'all' });
