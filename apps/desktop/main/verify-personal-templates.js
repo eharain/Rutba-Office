@@ -27,18 +27,20 @@ export async function verifyPersonalTemplates({ open, check, until, wait, errors
     const said = [];
     const error = console.error;
     console.error = (...args) => { said.push(args.map(String).join(' ')); error(...args); };
+    let first = null;
     try {
-      const first = await open('home');
+      first = await open('home');
       await until(() => first.webContents.executeJavaScript(`Boolean(document.querySelector('.home-template'))`), 'Home', 8000);
       // Again, as Home reads the folder each time it has the focus.
       await first.webContents.executeJavaScript(`window.dispatchEvent(new Event('focus')), 1`);
       await wait(600);
-      first.destroy();
     } finally { console.error = error; }
     check('templates: Home with no folder of templates yet looks for it first and logs no failure', !fs.existsSync(path.dirname(template)) && !said.some((s) => /Custom Office Templates/.test(s)), said.join(' | ').slice(0, 300));
 
     fs.writeFileSync(file, buildDocx({ styles: true, paragraphs: [{ text: 'Rutba Letterhead', style: 'Heading1' }, { text: 'Template words, kept for every letter.' }] }));
     const win = await open('word', file);
+    // Only now: with no window left Office ends.
+    first.destroy();
     const js = (code) => win.webContents.executeJavaScript(code);
     await until(() => js(`Boolean(document.querySelector('.wd-page [data-block="1"]'))`), 'the paragraphs', 8000);
     await js(`document.querySelector('.rw-appmark').click(), 1`);
