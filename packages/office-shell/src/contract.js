@@ -408,6 +408,12 @@ export const METHODS = {
     'redact',       // ({ pages: [{ source, page, rotate }], path, images, title }) -> { path, size, removed: { glyphs, pictures, images, annotations, pages }, elsewhere: { [kind]: count }, words, unpainted: [{ page, count }] }: the marks applied, the marked words taken out of everything else, written whole as a new file
     'redactPreview', // ({ pages, images, title }) -> { removed, elsewhere, words, unpainted, size }: what applying would do, nothing written
   ],
+  // Pictures' and Image's work for the AI tools (apps/desktop/main/pictures.js,
+  // image.js): a picture's facts, a resized copy, a sheet of small copies, a
+  // changed copy as a new file. Asked by the AI tools in the main process
+  // only: a window is given none of it, so no method is named here.
+  pictures: [],
+  image: [],
   // Text recognition (apps/desktop/main/ocr.js, @rutba/ocr): read on a pool of
   // threads, never this process's or the window's; nothing leaves the computer.
   ocr: [
@@ -772,6 +778,8 @@ export const NAMESPACE_PACK = {
   contacts: 'contacts',
   pdf: 'pdf',
   ocr: 'ocr',
+  pictures: 'pictures',
+  image: 'image',
   base: 'base',
   talk: 'talk',
   live: 'broadcast',

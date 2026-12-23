@@ -51,10 +51,15 @@ export async function main() {
     process.exit(1);
   }
   let ocr = null;
+  let pictures = null;
+  let image = null;
   await ai.program({
     version,
     // Text recognition, for the tool that reads the words in a picture: from its pack, when it is installed.
     ocr: () => (ocr ||= packService(packs, 'ocr').then((s) => s?.ocr || null)),
+    // Pictures' and Image's work on pictures, for the tools that find, copy and change them: each from its pack, when it is installed.
+    pictures: () => (pictures ||= packService(packs, 'pictures', { unicodeFont }).then((s) => s?.pictures || null)),
+    image: () => (image ||= packService(packs, 'image').then((s) => s?.image || null)),
     unicodeFont,
   });
   process.exit(0);

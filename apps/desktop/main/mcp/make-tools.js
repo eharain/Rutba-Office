@@ -19,10 +19,12 @@ export const INSTRUCTIONS = 'Rutba Office makes and reads documents (.docx), wor
  * `locked()` refuses everything while a protected profile is not open (tools.js).
  * `ocr()` answers text recognition's service when it is installed: Text
  * recognition is a pack of its own, so its code is reached through what the
- * core hands over, never imported here. `unicodeFont()` is the system font a
+ * core hands over, never imported here. `pictures()` and `image()` answer
+ * Pictures' and Image's services in the same way, for the picture tools.
+ * `unicodeFont()` is the system font a
  * PDF is written in, the core's too.
  */
-export function makeTools({ settings, dataDir, isAlive, reach = null, locked = null, log, ocr = async () => null, unicodeFont = () => null }) {
+export function makeTools({ settings, dataDir, isAlive, reach = null, locked = null, log, ocr = async () => null, pictures = async () => null, image = async () => null, unicodeFont = () => null }) {
   return createTools({
     settings,
     dataDir,
@@ -33,7 +35,10 @@ export function makeTools({ settings, dataDir, isAlive, reach = null, locked = n
     renderPdf,
     openDocx,
     unicodeFont,
+    pictures,
+    image,
     ocr: {
+      available: async () => Boolean(await ocr()),
       recognize: async (args) => {
         const service = await ocr();
         if (!service) throw new Error('Text recognition is not installed on this computer. Add it in Rutba Office with Add or remove apps.');
