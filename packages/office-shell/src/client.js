@@ -179,4 +179,9 @@ export function boot() {
   return hasShell() ? bridge().boot() : { app: 'home', file: null, platform: 'web', arch: '', versions: {} };
 }
 
-export default { ...namespaces, app, win, fs, dialog, shell, store, doc, mail, oauth, present, update, announce, defaults, discover, print, clipboard, calendar, contacts, dav, thumbs, capture, pdf, ocr, ai, live, talk, base, profiles, packs, on, boot, pathOf, hasShell, installedPacks, isInstalled, refusedPacks, packWindows };
+/** The pictures the main process shares from the graphics card, `handler(picture, about)`: drawn at once, closed after. Without a shell that has them, none come. */
+export function onTexture(handler) {
+  return bridge().onTexture?.(handler) ?? (() => {});
+}
+
+export default { ...namespaces, app, win, fs, dialog, shell, store, doc, mail, oauth, present, update, announce, defaults, discover, print, clipboard, calendar, contacts, dav, thumbs, capture, pdf, ocr, ai, live, talk, base, profiles, packs, on, onTexture, boot, pathOf, hasShell, installedPacks, isInstalled, refusedPacks, packWindows };

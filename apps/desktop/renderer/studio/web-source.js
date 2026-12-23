@@ -1,11 +1,13 @@
 // The window's half of a web page source (main/web-source.js renders the page
-// out of sight): a canvas per page, painted from the frames the main process
+// out of sight): a canvas per page, painted from the pictures the main process
 // sends, which the program draws from as it draws a camera.
 //
-// Only the part of a page that changed comes across, so the canvas is kept and
-// painted over. The page's pixels arrive BGRA and premultiplied, as Chromium
-// keeps them, and a canvas wants RGBA and straight: a page with a transparent
-// background (?bg=none) keys over the camera properly because of that.
+// A picture comes shared from the graphics card, whole, and is drawn there. On a
+// computer that cannot share it, only the part of a page that changed comes
+// across as pixels, so the canvas is kept and painted over. Those pixels arrive
+// BGRA and premultiplied, as Chromium keeps them, and a canvas wants RGBA and
+// straight: a page with a transparent background (?bg=none) keys over the camera
+// properly because of that.
 //
 // A page is laid out at 1920 × 1080, or 1080 × 1920 for the tall picture, as the
 // store's show pages expect.
@@ -24,9 +26,16 @@ export function pageLoops(url) {
 
 /** BGRA premultiplied, in place, to RGBA straight. */
 export function toStraightRgba(px) {
+  // A pixel at a time where it can be: most of a page has no see-through part.
+  const whole = px.byteOffset % 4 === 0 ? new Uint32Array(px.buffer, px.byteOffset, px.length >> 2) : null;
   for (let i = 0; i < px.length; i += 4) {
-    const b = px[i];
     const a = px[i + 3];
+    if (whole && (a === 255 || a === 0)) {
+      const v = whole[i >> 2];
+      whole[i >> 2] = (v & 0xff00ff00) | ((v & 0xff) << 16) | ((v >>> 16) & 0xff);
+      continue;
+    }
+    const b = px[i];
     if (a === 255 || a === 0) {
       px[i] = px[i + 2];
       px[i + 2] = b;
@@ -52,6 +61,7 @@ export class WebSources {
     // address#shape -> { canvas, ctx, state }
     this.pages = new Map();
     this.offFrame = shell.on('web:frame', (f) => this.frame(f));
+    this.offTexture = shell.onTexture?.((picture, f) => this.texture(picture, f));
     this.offState = shell.on('web:state', (s) => this.state(s));
   }
 
@@ -95,12 +105,28 @@ export class WebSources {
     this.changed();
   }
 
+  /** The page's picture shared from the graphics card: the whole of it, with what it lets show through. */
+  texture(picture, { id }) {
+    const page = this.pages.get(id);
+    if (!page) return;
+    page.ctx.globalCompositeOperation = 'copy';
+    page.ctx.drawImage(picture, 0, 0);
+    page.ctx.globalCompositeOperation = 'source-over';
+    this.drawn(page);
+  }
+
+  /** The part of the page that changed, as pixels; the next comes once this one is drawn. */
   frame({ id, x, y, w, h, bytes }) {
     const page = this.pages.get(id);
     if (!page) return;
     const px = new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     toStraightRgba(px);
     page.ctx.putImageData(new ImageData(px, w, h), x, y);
+    this.drawn(page);
+    this.shell.capture.webDrawn({ id }).catch(() => {});
+  }
+
+  drawn(page) {
     page.canvas.dataUrl = null;
     // The list's small picture is made when the window draws: once more after a flip's frame has come.
     if (!page.painted || page.stale) { page.painted = true; page.stale = false; this.changed(); }
@@ -150,6 +176,7 @@ export class WebSources {
 
   dispose() {
     this.offFrame?.();
+    this.offTexture?.();
     this.offState?.();
     for (const id of this.pages.keys()) this.shell.capture.webClose({ id }).catch(() => {});
     this.pages.clear();

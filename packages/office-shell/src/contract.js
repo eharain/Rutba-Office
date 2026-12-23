@@ -678,10 +678,11 @@ export const METHODS = {
     'pointer',      // ({ on, id, fps, paused }) -> on: { tracking } | off: { samples, clicks, keys, hits }   the pointer over the source being recorded, a sample a frame, as fractions of it; keys [t, 'Ctrl+S'] the shortcuts pressed (never typing), hits [t, what] what a click hit
     'remoteListen', // ({ on }) -> void   the Recorder window takes the AI tools' requests (capture:command 'remote'), or no longer does
     'remoteReply',  // ({ reply, result, error }) -> { delivered }   its answer to one of them
-    'webOpen',      // ({ id, url, width, height, sound, loop }) -> state   a web page opened out of sight, https only (or, the same page, asked to send its picture again)
+    'webOpen',      // ({ id, url, width, height, sound, loop, pixels }) -> state   a web page opened out of sight, https only (or, the same page, asked to send its picture again); `pixels`: its picture always as web:frame, never shared from the graphics card
     'webClose',     // ({ id }) -> { closed }
     'webFlip',      // ({ id, verb: 'next' | 'previous' | 'first' | 'last' | 'go' | 'nextPicture' | 'previousPicture', index? }) -> { sent, via }
     'webSound',     // ({ id, on }) -> { on }   the page's own sound, off until turned on
+    'webDrawn',     // ({ id }) -> void   the last web:frame of the page is drawn: the next may come
     'webPages',     // () -> [state]
     'cameraList',   // () -> [{ id, name, url, user, hasPassword, trusted?, certificate?, changed? }]   the network cameras added on this computer; never a password; `certificate` is one waiting for the person's yes
     'cameraSave',   // ({ id?, name?, url?, user?, password? }) -> { ok: true, camera, cameras } | { ok: false, reason: 'address' | 'no-keystore' }   the password goes to the keystore and is not handed back
@@ -734,7 +735,7 @@ export const EVENTS = [
   'ai:pending',       // [{ id, kind, thing, fields, body, draft }]   what the AI tools asked to do, waiting for the person's press
   'update:state',     // { state, version, available, percent, automatic, snoozed, snoozedVersion, arrived }
   'capture:command',  // { command: 'stop' | 'pause' | 'battery' }   a recording's global key or tray icon was used
-  'web:frame',        // { id, x, y, w, h, width, height, bytes }   the part of a web page source that changed
+  'web:frame',        // { id, x, y, w, h, width, height, bytes }   the part of a web page source that changed, where its picture cannot be shared from the graphics card; answered by webDrawn
   'web:state',        // { id, status, reported, index, count, title, loop, width, height, sound }   what a web page source is showing
   'camera:frame',     // { id, key, timestamp, bytes, codec?, width?, height? }   one H.264 frame of a network camera source (Annex B; a key frame names its codec)
   'camera:state',     // { id, status: 'connecting' | 'live' | 'waiting' | 'failed', code, width, height, sound }   what has become of a network camera source

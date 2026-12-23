@@ -9,10 +9,15 @@
 // nothing else: window.rutbaShow.state, as the store's show pages expect
 // (consumer's show-deck.ts).
 //
-// The frames go to the studio window as they are painted. Only the part that
-// changed is sent, so a page that sits still costs nothing and a flip costs one
-// picture. A page that does not answer (a 404, or 503 while the store is down)
-// is "Not available" and tried again; its error page is never shown on air.
+// The page's picture stays on the graphics card: Chromium shares the texture it
+// painted, and the studio window draws from it, so no pixel is copied by the
+// processor (B188). Where a texture cannot be shared (no graphics card in use,
+// or a hand-over that fails) the part that changed is sent as pixels instead.
+// Either way one picture is on its way at a time and only the newest waits
+// behind it: a window that is busy misses pictures of the page, and never falls
+// behind it. A page that sits still costs nothing. A page that does not answer
+// (a 404, or 503 while the store is down) is "Not available" and tried again;
+// its error page is never shown on air.
 //
 // Flipping: a page that reports its state is sent the contract's messages. One
 // that has never reported is sent the arrow keys, and the strip then has only
@@ -24,14 +29,22 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { sendEvent } from '@rutba/office-shell/electron/main';
+import { SharedPicture, PixelPicture } from './page-picture.js';
 
-const { BrowserWindow, session } = electron;
+const { app, BrowserWindow, session, sharedTexture } = electron;
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const VERBS = new Set(['next', 'previous', 'first', 'last', 'go', 'nextPicture', 'previousPicture']);
 const PICTURE_VERBS = new Set(['nextPicture', 'previousPicture']);
 /** How long to wait before trying a page again that did not answer, in seconds. */
 const RETRY_S = [5, 10, 20, 30];
+/** How long a page that has loaded may go without a texture before it is painted as pixels, in ms. */
+const NO_TEXTURE_MS = 5000;
+
+/** Whether pages can be shared from the graphics card on this computer. */
+function canShare() {
+  try { return Boolean(sharedTexture) && app.getGPUFeatureStatus().gpu_compositing === 'enabled'; } catch { return false; }
+}
 
 /** Why an address cannot be a source, or null. `allowLoopback` is for the checks' local page. */
 export function refuseAddress(raw, { allowLoopback = false } = {}) {
@@ -46,11 +59,13 @@ export function refuseAddress(raw, { allowLoopback = false } = {}) {
  * The address a page opens at, with its options kept. Tall pages use the same
  * address: the store's show pages lay themselves out for 1080 × 1920.
  */
-export function createWebSources({ allowLoopback = false, frameRate = 30 } = {}) {
+export function createWebSources({ allowLoopback = false, frameRate = 30, share = canShare } = {}) {
   /** id -> the page's state */
   const pages = new Map();
   /** The windows whose pages are let go when they close or reload. */
   const watched = new WeakSet();
+  /** Whether textures are shared, asked at the first page; no longer once a hand-over has failed. */
+  let sharing = null;
 
   const tell = (page, event, payload) => {
     if (!page.win.isDestroyed()) sendEvent(page.owner, event, { id: page.id, ...payload });
@@ -71,7 +86,31 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
     page.retry = setTimeout(() => { if (!page.closed && !page.win.isDestroyed()) page.win.webContents.loadURL(page.url).catch(() => {}); }, wait * 1000);
   }
 
-  function open({ id, url, width = 1920, height = 1080, sound = false, loop = false }, owner) {
+  /** The page opened again, painted as pixels: a window's way of painting is chosen when it is made. */
+  function asPixels(page) {
+    if (page.closed) return;
+    const { id, url, width, height, sound, loop, owner } = page;
+    sharing = false;
+    close({ id });
+    open({ id, url, width, height, sound, loop }, owner);
+  }
+
+  /** Hands a texture to the window that shows the page. */
+  function handOver(page, info, done) {
+    const { codedSize, colorSpace, handle, pixelFormat, timestamp } = info;
+    // At some display scales the window comes out a pixel larger than it was asked for: that pixel is left out.
+    const visibleRect = { x: 0, y: 0, width: Math.min(page.width, codedSize.width), height: Math.min(page.height, codedSize.height) };
+    const frame = page.owner.webContents.mainFrame;
+    const shared = sharedTexture.importSharedTexture({ textureInfo: { codedSize, colorSpace, handle, pixelFormat, timestamp, visibleRect }, allReferencesReleased: done });
+    return sharedTexture.sendSharedTexture({ frame, importedSharedTexture: shared }, { id: page.id, width: page.width, height: page.height }).finally(() => shared.release());
+  }
+
+  /** The page's picture once more, whole. */
+  function showAgain(page) {
+    if (page.shared) page.frames.again(); else page.win.webContents.invalidate();
+  }
+
+  function open({ id, url, width = 1920, height = 1080, sound = false, loop = false, pixels = false }, owner) {
     const refused = refuseAddress(url, { allowLoopback });
     if (refused) throw new Error(refused === 'not-https' ? 'A web page source must start https://.' : 'That is not a web address.');
     if (owner && !watched.has(owner)) {
@@ -82,7 +121,7 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
     const was = pages.get(id);
     if (was && was.url === url && was.width === width && was.height === height) {
       was.owner = owner;
-      if (!was.win.isDestroyed()) { was.win.webContents.invalidate(); tellState(was); }
+      if (!was.win.isDestroyed()) { showAgain(was); tellState(was); }
       return stateOf(was);
     }
     if (was) close({ id });
@@ -98,6 +137,8 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
       callback({ cancel: !ok });
     });
 
+    sharing ??= share();
+    const shared = sharing && !pixels;
     const win = new BrowserWindow({
       show: false,
       width,
@@ -111,7 +152,7 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
       paintWhenInitiallyHidden: true,
       backgroundColor: '#00000000',
       webPreferences: {
-        offscreen: true,
+        offscreen: shared ? { useSharedTexture: true } : true,
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -132,7 +173,10 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
     wc.setAudioMuted(!sound);
     wc.setFrameRate(frameRate);
 
-    const page = { id, url, width, height, sound, loop, win, owner, closed: false, status: 'loading', reported: false, index: 0, count: 0, title: '', picture: 0, pictures: null, tries: 0, retry: null, painted: false, partition };
+    const page = { id, url, width, height, sound, loop, win, owner, closed: false, status: 'loading', reported: false, index: 0, count: 0, title: '', picture: 0, pictures: null, tries: 0, retry: null, partition, shared, frames: null, textured: false, wait: null };
+    page.frames = shared
+      ? new SharedPicture({ send: (info, done) => handOver(page, info, done), ready: () => page.status !== 'unavailable', onCannot: () => asPixels(page) })
+      : new PixelPicture({ send: (f) => tell(page, 'web:frame', { ...f, width: page.width, height: page.height }) });
     pages.set(id, page);
 
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -154,6 +198,8 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
 
     wc.on('did-navigate', (_e, _url, code) => {
       if (code >= 400) { page.badResponse = true; unavailable(page); } else page.badResponse = false;
+      // Whatever was painted before this was another page.
+      if (page.shared) page.frames.forget();
     });
     wc.on('did-fail-load', (_e, code, _desc, _url, mainFrame) => {
       if (mainFrame && code !== -3) unavailable(page);
@@ -163,25 +209,28 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
       if (page.badResponse) return;
       page.status = 'ready';
       page.tries = 0;
-      wc.invalidate();
+      showAgain(page);
+      if (page.shared && !page.textured) page.wait = setTimeout(() => { if (!page.textured) asPixels(page); }, NO_TEXTURE_MS);
       tellState(page);
       // The page has its state by now, or says so when asked.
       wc.send('rutba-show:command', { rutbaShow: 'report' });
     });
 
-    // Only the rectangle that changed; while the page is an error page, nothing.
-    wc.on('paint', (_e, dirty, image) => {
+    // While the page is an error page, nothing.
+    wc.on('paint', (e, dirty, image) => {
+      if (page.shared) {
+        // The first paint of a page can come with no texture, and so do all of them once the graphics card is no longer in use.
+        // One painted while a page that failed loads again is kept until it has loaded.
+        if (!e.texture) { if (!page.closed && !share()) setImmediate(() => asPixels(page)); return; }
+        page.textured = true;
+        if (page.closed || page.badResponse) e.texture.release(); else page.frames.painted(e.texture);
+        return;
+      }
       if (page.closed || page.status === 'unavailable' || page.badResponse) return;
       // At some display scales the window comes out a pixel larger than it was asked for: that pixel is left out.
       const area = { x: dirty.x, y: dirty.y, width: Math.min(dirty.width, page.width - dirty.x), height: Math.min(dirty.height, page.height - dirty.y) };
       if (area.width <= 0 || area.height <= 0) return;
-      // A rectangle can come with no picture in it, while the page is being resized or closed.
-      const piece = image.crop(area);
-      const bytes = piece.toBitmap();
-      if (!bytes.length) return;
-      const { width: w, height: h } = piece.getSize();
-      page.painted = true;
-      tell(page, 'web:frame', { x: area.x, y: area.y, w, h, width: page.width, height: page.height, bytes: new Uint8Array(bytes) });
+      page.frames.painted(image, area);
     });
 
     wc.loadURL(url).catch(() => {});
@@ -193,6 +242,8 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
     if (!page) return { closed: false };
     page.closed = true;
     clearTimeout(page.retry);
+    clearTimeout(page.wait);
+    page.frames.close();
     pages.delete(id);
     if (!page.win.isDestroyed()) page.win.destroy();
     session.fromPartition(page.partition, { cache: false }).clearStorageData().catch(() => {});
@@ -235,7 +286,7 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
   }
 
   return {
-    /** ({ id, url, width, height, sound, loop }, win) -> state: opened (or, the same page, asked to send its picture again) */
+    /** ({ id, url, width, height, sound, loop, pixels }, win) -> state: opened (or, the same page, asked to send its picture again) */
     webOpen: open,
     /** ({ id }) -> { closed } */
     webClose: close,
@@ -243,6 +294,8 @@ export function createWebSources({ allowLoopback = false, frameRate = 30 } = {})
     webFlip: flip,
     /** ({ id, on }) -> { on } */
     webSound: sound,
+    /** ({ id }) -> void: the last web:frame is drawn */
+    webDrawn: ({ id }) => { const page = pages.get(id); if (page && !page.shared) page.frames.drawn(); },
     /** () -> [state] for the checks */
     webPages: () => [...pages.values()].map((p) => ({ id: p.id, ...stateOf(p) })),
     closeAll,

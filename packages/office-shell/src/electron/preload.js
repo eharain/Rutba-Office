@@ -12,7 +12,7 @@
 // Should the request ever go unanswered, the window is offered the core's
 // methods alone, never every pack's.
 
-import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { contextBridge, ipcRenderer, sharedTexture, webUtils } from 'electron';
 import { CHANNEL_PREFIX, CONTRACT_CHANNEL, WORDS_CHANNEL, coreMethods, coreEvents } from '../contract.js';
 
 function askContract() {
@@ -58,6 +58,28 @@ api.pathOf = (file) => {
   } catch {
     return null;
   }
+};
+
+// A picture the main process shares from the graphics card (a web page source),
+// as a VideoFrame with what was said of it. A handler draws it at once: it is
+// closed when they have all returned. The call answered lets go of the handler.
+const onTexture = new Set();
+api.onTexture = (handler) => {
+  if (!sharedTexture) return () => {};
+  if (!onTexture.size) {
+    sharedTexture.setSharedTextureReceiver(async ({ importedSharedTexture }, about) => {
+      let picture = null;
+      try {
+        picture = importedSharedTexture.getVideoFrame();
+        for (const fn of onTexture) fn(picture, about);
+      } finally {
+        picture?.close();
+        importedSharedTexture.release();
+      }
+    });
+  }
+  onTexture.add(handler);
+  return () => { onTexture.delete(handler); };
 };
 
 // The window's own identity, handed over at creation time so the renderer knows

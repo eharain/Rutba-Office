@@ -81,6 +81,7 @@ import { verifyBroadcastLive } from './verify-broadcast-live.js';
 import { verifyLiveTools } from './verify-live-tools.js';
 import { verifyTalkTools } from './verify-talk-tools.js';
 import { verifyWebSource } from './verify-web-source.js';
+import { verifyWebCost } from './verify-web-cost.js';
 import { verifyBroadcastTall } from './verify-broadcast-tall.js';
 import { verifyBroadcastGuests } from './verify-broadcast-guests.js';
 import { verifyRecorderGuests } from './verify-recorder-guests.js';
@@ -5479,6 +5480,8 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('live-tools')) await verifyLiveTools({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('talk-tools')) await verifyTalkTools({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('web-source')) await verifyWebSource({ open, check, until, wait, errorsIn });
+    // What a web page source costs the processor: asked for by name only, never part of the full run.
+    if (only.includes('web-cost')) await verifyWebCost({ open, check, until, wait }, { dir });
     if (only.includes('broadcast-tall')) await verifyBroadcastTall({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('broadcast-guests')) await verifyBroadcastGuests({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('recorder-guests')) await verifyRecorderGuests({ open, check, until, wait, errorsIn }, { dir });

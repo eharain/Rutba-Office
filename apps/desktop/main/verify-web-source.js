@@ -7,11 +7,13 @@
 // server what it could reach. The colour is read back from the program's own
 // canvas, so a flip is seen to arrive where the viewers would see it. Nothing
 // leaves this computer's loopback.
-// Run alone with RUTBA_VERIFY_ONLY=web-source.
+// Run alone with RUTBA_VERIFY_ONLY=web-source; with RUTBA_WEB_PIXELS=1 as well,
+// every page is sent as pixels, as on a computer with no graphics card in use.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import { app } from 'electron';
 import { emptyStack, addItem } from '@rutba/studio/stack';
 import { seedSetup, restoreSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { labelKeyed, drawnAs } from './verify-keys.js';
@@ -84,7 +86,7 @@ function startStore() {
     const page = (code, body) => { res.writeHead(code, { 'content-type': 'text/html' }); res.end(body); };
     if (u.pathname === '/show/products/deck') page(200, deckPage);
     else if (u.pathname === '/plain') page(200, plainPage);
-    else if (u.pathname === '/corners') page(200, cornersPage);
+    else if (u.pathname === '/corners') page(200, u.search === '?clear' ? cornersPage.replace(css(COLOURS[2]), 'transparent') : cornersPage);
     else if (u.pathname === '/locked') page(200, lockedPage);
     else if (u.pathname === '/flaky') page(store.flaky, store.flaky === 200 ? deckPage : '<h1>The store is down</h1>');
     else if (u.pathname === '/missing') page(404, '<h1>No such group</h1>');
@@ -254,33 +256,48 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
     check('web source: an address the store does not know (404) shows Not available', gone, JSON.stringify(await strip()));
 
     // A page is painted whole at the size it is asked for, whatever the screen is (B187): wide, tall, and larger than a
-    // screen of a laptop. Its frames are put together here as the window puts them, and the four corners are read back.
+    // screen of a laptop. It comes shared from the graphics card where this computer has one in use, and as pixels where
+    // it has none (B188): both ways are looked at, put together here as the window puts them, and read back at the four
+    // corners and where the page lets the picture behind it through.
+    const shares = app.getGPUFeatureStatus().gpu_compositing === 'enabled' && !process.env.RUTBA_WEB_PIXELS;
     const whole = await js(`(async () => {
       const out = {};
-      for (const [name, width, height] of [['wide', 1920, 1080], ['tall', 1080, 1920], ['large', 3840, 2400]]) {
+      for (const way of ['shared', 'pixels']) for (const [name, width, height] of [['wide', 1920, 1080], ['tall', 1080, 1920], ['large', 3840, 2400]]) {
+        const id = 'check-' + way + '-' + name;
         const c = document.createElement('canvas');
         c.width = width + 8; c.height = height + 8;
         const cx = c.getContext('2d', { willReadFrequently: true });
         let outside = 0;
-        const off = window.rutbaOffice.on('web:frame', (f) => {
-          if (f.id !== 'check-' + name) return;
+        const by = new Set();
+        const offs = [window.rutbaOffice.onTexture((picture, f) => {
+          if (f.id !== id) return;
+          by.add('shared');
+          if (picture.displayWidth > width || picture.displayHeight > height) outside += 1;
+          cx.globalCompositeOperation = 'copy';
+          cx.drawImage(picture, 0, 0);
+        }), window.rutbaOffice.on('web:frame', (f) => {
+          if (f.id !== id) return;
+          by.add('pixels');
           if (f.x + f.w > width || f.y + f.h > height) outside += 1;
           const px = new Uint8ClampedArray(f.bytes);
           for (let i = 0; i < px.length; i += 4) { const b = px[i]; px[i] = px[i + 2]; px[i + 2] = b; }
           cx.putImageData(new ImageData(px, f.w, f.h), f.x, f.y);
-        });
-        await window.rutbaOffice.capture.webOpen({ id: 'check-' + name, url: ${JSON.stringify(`${base}/corners`)}, width, height });
-        const red = (x, y) => { const d = cx.getImageData(x, y, 1, 1).data; return d[0] === ${COLOURS[0][0]} && d[2] === ${COLOURS[0][2]}; };
+          window.rutbaOffice.capture.webDrawn({ id });
+        })];
+        await window.rutbaOffice.capture.webOpen({ id, url: ${JSON.stringify(`${base}/corners?clear`)}, width, height, pixels: way === 'pixels' });
+        const at = (x, y) => cx.getImageData(x, y, 1, 1).data;
+        // A graphics card may round a colour by one or two.
+        const red = (x, y) => { const d = at(x, y); return Math.abs(d[0] - ${COLOURS[0][0]}) < 4 && Math.abs(d[2] - ${COLOURS[0][2]}) < 4 && d[3] === 255; };
         const corners = () => [red(10, 10), red(width - 10, 10), red(10, height - 10), red(width - 10, height - 10)];
         for (let i = 0; i < 80 && !corners().every(Boolean); i++) await new Promise((r) => setTimeout(r, 100));
-        out[name] = { corners: corners(), outside };
-        off();
-        await window.rutbaOffice.capture.webClose({ id: 'check-' + name });
+        out[way + ' ' + name] = { by: [...by].join(), corners: corners(), middle: at(width / 2, height / 2)[3], outside };
+        offs.forEach((off) => off());
+        await window.rutbaOffice.capture.webClose({ id });
       }
       return out;
     })()`);
-    check('web source: a page is painted whole at the size it is asked for, 1920 x 1080, 1080 x 1920 and 3840 x 2400, however small the screen, and nothing outside that size is sent',
-      Object.values(whole).length === 3 && Object.values(whole).every((x) => x.corners.every(Boolean) && x.outside === 0), JSON.stringify(whole));
+    check('web source: a page is painted whole at the size it is asked for, 1920 x 1080, 1080 x 1920 and 3840 x 2400, however small the screen, see-through where it is, and nothing outside that size is sent; shared from the graphics card where there is one, and as pixels too',
+      Object.keys(whole).length === 6 && Object.entries(whole).every(([way, x]) => x.corners.every(Boolean) && x.middle === 0 && x.outside === 0 && x.by === (way.startsWith('shared') && shares ? 'shared' : 'pixels')), JSON.stringify({ shares, ...whole }));
 
     // In the tall picture a page is as tall as the frame: it fills it, with the camera over its lower part (B186).
     await clearStack();
