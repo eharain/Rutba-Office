@@ -123,6 +123,17 @@ export function shownAs(english, values = {}) {
   return words.replace(/\{(\w+)\}/g, (whole, name) => (Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : whole));
 }
 
+/**
+ * The words the window draws for a label now: as shownAs(), and for a label the
+ * English copy does not carry yet (a new one, until the copy is made for the
+ * release) the words of its key's name, which is what the window draws then.
+ */
+export function drawnAs(english, values = {}) {
+  const key = keys().get(String(english ?? ''));
+  if (!key || copyWords().has(definitions[key].source)) return shownAs(english, values);
+  return key.slice(key.lastIndexOf('.') + 1).replace(/-/g, ' ');
+}
+
 /** A CSS selector for the elements carrying that label's key, as their label (and with { tip: true } their tip), or null. */
 export function keySelector(english, { tip = false, start = false } = {}) {
   const p = keyParts(english, { start });

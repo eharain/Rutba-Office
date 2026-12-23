@@ -14,7 +14,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { emptyStack } from '@rutba/studio/stack';
 import { seedSetup, restoreSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
-import { labelKeyed } from './verify-keys.js';
+import { labelKeyed, drawnAs } from './verify-keys.js';
 
 const COLOURS = [[200, 30, 30], [30, 180, 60], [30, 60, 200]];
 const css = (c) => `rgb(${c.join(',')})`;
@@ -193,6 +193,7 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
     };
 
     // The older page says nothing of pictures: no buttons for them, and it is not asked.
+    const isAt = (text, n, count) => Boolean(text?.includes(drawnAs('Picture {n} of {count}', { n, count })));
     const pics = () => js(`(() => { const s = document.querySelector('.st-flip-pics'); return s && { text: s.textContent, prev: s.querySelector('.st-flip-pic-prev').disabled, next: s.querySelector('.st-flip-pic-next').disabled }; })()`);
     const older = { pics: await pics(), sent: await js(`window.rutbaOffice.capture.webFlip({ id: ${JSON.stringify((await pages())[0]?.id)}, verb: 'nextPicture' }).then((r) => r.sent)`) };
     await clearStack();
@@ -200,18 +201,18 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
 
     // A page that says how many pictures its item has: they are stepped without leaving the item.
     await addPage(`${base}/show/products/deck?pictures`);
-    await ok(until(async () => /Picture 1 of 3/.test((await pics())?.text) && (await shownColour()) === 0, 'the first picture', 15000));
+    await ok(until(async () => isAt((await pics())?.text, 1, 3) && (await shownColour()) === 0, 'the first picture', 15000));
     const onePicture = await pics();
     await click('.st-flip-pic-next');
-    const stepped = await ok(until(async () => /Picture 2 of 3/.test((await pics()).text) && (await shownColour()) === 1, 'the second picture on the program', 8000));
+    const stepped = await ok(until(async () => isAt((await pics()).text, 2, 3) && (await shownColour()) === 1, 'the second picture on the program', 8000));
     const sameItem = /1 of 3Blue lawn kurta/.test((await strip()).text);
     await capture('web-strip-pictures.png');
     await click('.st-flip-pic-prev');
-    await until(async () => /Picture 1 of 3/.test((await pics()).text), 'the first picture again', 8000).catch(() => {});
+    await until(async () => isAt((await pics()).text, 1, 3) && (await shownColour()) === 0, 'the first picture again', 8000).catch(() => {});
     await click('.st-flip-pic-prev');
-    const round = await ok(until(async () => /Picture 3 of 3/.test((await pics()).text) && (await shownColour()) === 2, 'the last picture on the program', 8000));
+    const round = await ok(until(async () => isAt((await pics()).text, 3, 3) && (await shownColour()) === 2, 'the last picture on the program', 8000));
     await click('.st-flip-next');
-    const alone = await ok(until(async () => { const x = await pics(); return /Picture 1 of 1/.test(x.text) && x.prev && x.next; }, 'the next item, with one picture', 8000));
+    const alone = await ok(until(async () => { const x = await pics(); return isAt(x.text, 1, 1) && x.prev && x.next; }, 'the next item, with one picture', 8000));
     check('web source: a page that says how many pictures its item has is stepped through them from the strip, on the program and without leaving the item; an older page has no such buttons and is not asked',
       older.pics === null && older.sent === false && onePicture?.next === false && stepped && sameItem && round && alone, JSON.stringify({ older, onePicture, stepped, sameItem, round, alone, last: await pics() }));
 
