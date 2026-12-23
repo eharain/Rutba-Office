@@ -252,6 +252,22 @@ async function checks(h, { dir }) {
     check('studio setups: a camera that is gone opens Set up, says Not found under its name, and Choose puts one there and keeps it',
       toSetup && /Not found/.test(says) && /Gone camera/.test(says) && chosen && camNow?.ref && camNow.ref !== 'gone-camera', JSON.stringify({ toSetup, says, chosen, ref: camNow?.ref?.slice(0, 12) }));
 
+    /* ── a camera nobody chose (B191) ── */
+    // Chromium's stand-in default microphone is a device of its own, so which one is behind it cannot be told here:
+    // the microphone is in tests/studio-started-device.test.js.
+    s = { ...emptyStack(), sounds: SOUNDS };
+    s = addItem(s, { kind: 'camera', ref: '', name: '', on: true, live: true }).stack;
+    await seedSetup(js, { app: 'recorder', stack: s, studio: { size: 720, fps: 30, countdown: 0, folder, minimise: false } });
+    await win.webContents.reload();
+    await until(() => js(`Boolean(document.querySelector('.st-panels'))`), 'the Recorder with no camera chosen', 15000);
+    const seededStack = async () => (await get(STORE.setup(CHECK_SETUP)))?.stack || {};
+    const cameraKept = await ok(until(async () => Boolean((await seededStack()).items?.[0]?.ref), 'the camera kept', 12000));
+    const keptStack = await seededStack();
+    const there = await js(`navigator.mediaDevices.enumerateDevices().then((l) => l.map((d) => ({ kind: d.kind, id: d.deviceId, name: d.label })))`);
+    const real = there.some((d) => d.kind === 'videoinput' && d.id === keptStack.items?.[0]?.ref && d.name === keptStack.items[0].name);
+    check('studio setups: a camera nobody chose is kept with its source, by id and name, once it has started',
+      cameraKept && real, JSON.stringify({ cameraKept, camera: keptStack.items?.[0]?.name, there: there.map((d) => d.name) }));
+
     await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', ctrlKey: true, bubbles: true })), 1`);
     const k2 = await ok(until(() => js(IN_PANEL('record')), 'Ctrl+2', 3000));
     await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '1', ctrlKey: true, bubbles: true })), 1`);

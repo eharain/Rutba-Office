@@ -217,6 +217,26 @@ export function setupId(taken, now = Date.now()) {
     }
 }
 
+/* ── the device a source started with ───────────────────────────────────── */
+
+/**
+ * The camera or microphone a source with none chosen started with, kept with
+ * it by id and name, so it is the same one at the next start and in another
+ * window whatever the computer lists first. `d` is { kind: 'camera'|'mic', id,
+ * name, sound }, `sound` the id of the sound that started. One already chosen
+ * is left alone, and a stack with nothing to fill in is given back as it is.
+ */
+export function keepDevice(stack, d) {
+    if (!stack || !d?.id) return stack;
+    const take = (x) => ({ ...x, ref: d.id, name: d.name || x.name });
+    if (d.kind === 'camera') {
+        if (!stack.items.some((it) => it.kind === 'camera' && !it.ref)) return stack;
+        return { ...stack, items: stack.items.map((it) => (it.kind === 'camera' && !it.ref ? take(it) : it)) };
+    }
+    if (!stack.sounds.some((s) => s.id === d.sound && s.kind === 'mic' && !s.ref)) return stack;
+    return { ...stack, sounds: stack.sounds.map((s) => (s.id === d.sound && s.kind === 'mic' && !s.ref ? take(s) : s)) };
+}
+
 /* ── undo and redo ─────────────────────────────────────────────────────── */
 
 const HISTORY_MAX = 200;
@@ -227,6 +247,11 @@ export const emptyHistory = () => ({ back: [], ahead: [] });
 /** The stack as it was before a change, kept to undo to. Whatever was undone cannot be redone after a new change. */
 export function historyPush(history, before) {
     return { back: [...history.back, before].slice(-HISTORY_MAX), ahead: [] };
+}
+
+/** Every stack kept to go back or on to, changed by `fn`: for what is not arranging, as the device a source started with. */
+export function historyMap(history, fn) {
+    return { back: history.back.map(fn), ahead: history.ahead.map(fn) };
 }
 
 /** Answers { history, stack } one change back, or null when there is nothing to undo. */

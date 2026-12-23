@@ -83,11 +83,35 @@ function levelOf(analyser, bins) {
 /** The key one capture is shared by: its kind and what it is of. */
 export const sourceKey = (item) => `${item.kind === 'window' ? 'screen' : item.kind}:${item.ref}`;
 
+/** The capture of a camera with none chosen: whichever one the computer gives. */
+const ANY_CAMERA = 'camera:';
+
+/** The key a capture's last picture is kept by: the camera's own once it is known. */
+const stillKey = (key, cap) => (cap?.device ? `camera:${cap.device}` : key);
+
+/**
+ * The device a track with none chosen came from, as the list names it: { id,
+ * name }, or null when it cannot be told. A microphone may answer 'default',
+ * which is the computer's choice and not a device: the one behind it is of the
+ * same group, and its name ends the default's.
+ */
+export function startedDevice(kind, track, devices) {
+  const { deviceId = '', groupId = '' } = track?.getSettings?.() || {};
+  const list = (kind === 'camera' ? devices?.cameras : devices?.mics) || [];
+  const label = track?.label || '';
+  const same = list.find((d) => d.id === deviceId);
+  const group = groupId ? list.filter((d) => d.group === groupId) : [];
+  const found = same || group.find((d) => label.endsWith(d.name)) || (group.length === 1 ? group[0] : null) || list.find((d) => label && label.endsWith(d.name)) || null;
+  return found?.id ? { id: found.id, name: found.name } : null;
+}
+
 export class StudioMedia {
-  /** @param {{ shell, onChange?: () => void }} o */
-  constructor({ shell, onChange = null }) {
+  /** @param {{ shell, onChange?: () => void, onStarted?: (d: { kind: 'camera'|'mic', sound: string, id: string, name: string }) => void }} o */
+  constructor({ shell, onChange = null, onStarted = null }) {
     this.shell = shell;
     this.onChange = onChange;
+    // Told of the device a camera or microphone with none chosen started with (settle).
+    this.onStarted = onStarted;
     this.disposed = false;
     // key -> { stream, video, error, opening, opts }
     this.captures = new Map();
@@ -95,7 +119,7 @@ export class StudioMedia {
     this.stills = new Map();
     // path -> { img, url }
     this.images = new Map();
-    // sound id -> { stream, src, gain, analyser, key, error }
+    // sound id -> { stream, src, gain, analyser, kind, ref, device, error }
     this.sounds = new Map();
     this.ctx = null;
     this.out = null;
@@ -126,6 +150,30 @@ export class StudioMedia {
 
   changed() { if (!this.disposed) this.onChange?.(); }
 
+  /**
+   * A camera or microphone with none chosen has started: which one it is, told
+   * once, so the source keeps it (setup.js keepDevice). Whichever the computer
+   * lists first may be another one, and a different one tomorrow.
+   */
+  async settle(kind, track, sound = null) {
+    if (!track || !this.onStarted) return;
+    const d = startedDevice(kind, track, await StudioMedia.devices());
+    if (!d || this.disposed || track.readyState === 'ended') return;
+    if (sound) {
+      const n = this.sounds.get(sound);
+      if (n?.stream?.getAudioTracks()[0] !== track) return;
+      n.device = d.id;
+    }
+    this.onStarted({ kind, sound, ...d });
+  }
+
+  /** The key an item's capture is held by: a camera now known by its id is still the one opened with none chosen. */
+  keyOf(item) {
+    const key = sourceKey(item);
+    if (item.kind === 'camera' && item.ref && !this.captures.has(key) && this.captures.get(ANY_CAMERA)?.device === item.ref) return ANY_CAMERA;
+    return key;
+  }
+
   /* ── pictures ──────────────────────────────────────────────────────── */
 
   /**
@@ -142,12 +190,12 @@ export class StudioMedia {
       if (it.kind === 'picture' && it.path) this.loadImage(it.path);
       if (!it.live || !['screen', 'window', 'camera'].includes(it.kind)) continue;
       if (it.kind !== 'camera' && !it.ref) continue;
-      want.set(sourceKey(it), it);
+      want.set(this.keyOf(it), it);
     }
     for (const [key, cap] of this.captures) {
       if (want.has(key)) continue;
       const still = grab(cap.video);
-      if (still) this.stills.set(key, still);
+      if (still) this.stills.set(stillKey(key, cap), still);
       this.close(key);
     }
     for (const [key, it] of want) {
@@ -155,7 +203,7 @@ export class StudioMedia {
       const cap = this.captures.get(key);
       if (cap && cap.opts === opts) continue;
       if (cap) this.close(key);
-      this.open(key, it, { fps, size, opts });
+      this.open(sourceKey(it), it, { fps, size, opts });
     }
   }
 
@@ -203,13 +251,17 @@ export class StudioMedia {
     cap.video = playing(stream);
     cap.opening = false;
     cap.since = performance.now();
-    this.stills.delete(key);
     const track = stream.getVideoTracks()[0];
+    if (key === ANY_CAMERA) {
+      cap.device = track?.getSettings?.().deviceId || '';
+      this.settle('camera', track);
+    }
+    this.stills.delete(stillKey(key, cap));
     track?.addEventListener('ended', () => {
       if (this.captures.get(key) !== cap) return;
       // The window went away: its last picture stands in, and the capture is not tried again until it is found.
       const still = grab(cap.video);
-      if (still) this.stills.set(key, still);
+      if (still) this.stills.set(stillKey(key, cap), still);
       cap.ended = true;
       cap.error = item.kind === 'window' ? t('studio.media.window-closed') : t('studio.media.name-closed-stopped', { name: item.name || t('studio.media.the-screen') });
       this.changed();
@@ -240,8 +292,8 @@ export class StudioMedia {
       if (cap.ended || this.captures.get(key) !== cap) continue;
       const frameless = cap.video && !cap.video.videoWidth && cap.since && performance.now() - cap.since > framelessWaitMs(cap.reopened);
       if (frameless && cap.reopened < reopenLimit(cap.camera)) {
-        const it = stack.items.find((x) => sourceKey(x) === key);
-        if (it) { this.close(key); this.open(key, it, { ...opts, opts: cap.opts, reopened: cap.reopened + 1 }); }
+        const it = stack.items.find((x) => this.keyOf(x) === key);
+        if (it) { this.close(key); this.open(sourceKey(it), it, { ...opts, opts: cap.opts, reopened: cap.reopened + 1 }); }
       } else if (cap.video?.paused) {
         cap.video.play().catch(() => {});
       }
@@ -254,10 +306,9 @@ export class StudioMedia {
     if (item.kind === 'web') return this.web.statusOf(item) === 'unavailable' ? null : this.web.drawable(item);
     if (item.kind === 'netcam') return this.cams.drawable(item);
     if (item.kind === 'guest') return this.guests.drawable(item);
-    const key = sourceKey(item);
-    const v = this.captures.get(key)?.video;
+    const v = this.captures.get(this.keyOf(item))?.video;
     if (v?.videoWidth) return v;
-    return this.stills.get(key) || null;
+    return this.stills.get(sourceKey(item)) || null;
   }
 
   /** The picture's own size, for Place and the clip, or null. */
@@ -270,7 +321,7 @@ export class StudioMedia {
   }
 
   /** The live stream of an item's source, for its preview in the list, or null. */
-  streamOf(item) { return item.kind === 'guest' ? this.guests.streamOf(item) : this.captures.get(sourceKey(item))?.stream || null; }
+  streamOf(item) { return item.kind === 'guest' ? this.guests.streamOf(item) : this.captures.get(this.keyOf(item))?.stream || null; }
 
   /** A still of an item's source, as a data URL for its preview when stopped, or null. */
   stillOf(item) {
@@ -293,7 +344,7 @@ export class StudioMedia {
     if (item.kind === 'web') return { ready: 'live', loading: 'opening', unavailable: 'error', off: 'off' }[this.web.statusOf(item)] || 'off';
     if (item.kind === 'netcam') return this.cams.rowState(item);
     if (item.kind === 'guest') return this.guests.stateOf(item);
-    const cap = this.captures.get(sourceKey(item));
+    const cap = this.captures.get(this.keyOf(item));
     if (!cap) return this.stills.has(sourceKey(item)) ? 'stopped' : 'off';
     if (cap.error) return 'error';
     if (cap.opening || !cap.video?.videoWidth) return 'opening';
@@ -303,7 +354,7 @@ export class StudioMedia {
   errorOf(item) {
     if (item.kind === 'web') return this.web.statusOf(item) === 'unavailable' ? t('studio.not-available') : null;
     if (item.kind === 'netcam') return netCameraTrouble(this.cams.codeOf(item));
-    return this.captures.get(sourceKey(item))?.error || null;
+    return this.captures.get(this.keyOf(item))?.error || null;
   }
 
   /** A picture file read and kept, once per path. */
@@ -356,13 +407,14 @@ export class StudioMedia {
     }
     for (const [id, n] of this.sounds) {
       const s = stack.sounds.find((x) => x.id === id);
-      if (!s || !s.live || n.key !== JSON.stringify([s.kind, s.ref])) this.unplug(id);
+      // A microphone now known by its id is still the one opened with none chosen.
+      if (!s || !s.live || n.kind !== s.kind || (n.ref !== s.ref && !(n.device && n.device === s.ref))) this.unplug(id);
     }
     for (const s of stack.sounds) {
       if (!s.live) continue;
       let n = this.sounds.get(s.id);
       if (!n) {
-        n = { key: JSON.stringify([s.kind, s.ref]), system: s.kind === 'system', stream: null, error: null, gain: ctx.createGain(), analyser: ctx.createAnalyser(), src: null, opening: true };
+        n = { kind: s.kind, ref: s.ref, device: '', system: s.kind === 'system', stream: null, error: null, gain: ctx.createGain(), analyser: ctx.createAnalyser(), src: null, opening: true };
         n.analyser.fftSize = 2048;
         n.gain.connect(n.analyser);
         this.sounds.set(s.id, n);
@@ -412,6 +464,7 @@ export class StudioMedia {
       n.src.connect(n.gain);
     }
     this.changed();
+    if (s.kind === 'mic' && !s.ref) this.settle('mic', track, s.id);
   }
 
   unplug(id) {
@@ -604,8 +657,8 @@ export class StudioMedia {
       return {
         // Before the first permission the devices have no names, and nothing can be said to be missing.
         labelled: all.every((d) => Boolean(d.label)),
-        cameras: all.filter((d) => d.kind === 'videoinput').map((d, i) => ({ id: d.deviceId, name: d.label || t('studio.camera-n', { n: i + 1 }) })),
-        mics: all.filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => ({ id: d.deviceId, name: d.label || t('studio.media.microphone-n', { n: i + 1 }) })),
+        cameras: all.filter((d) => d.kind === 'videoinput').map((d, i) => ({ id: d.deviceId, name: d.label || t('studio.camera-n', { n: i + 1 }), group: d.groupId || '' })),
+        mics: all.filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => ({ id: d.deviceId, name: d.label || t('studio.media.microphone-n', { n: i + 1 }), group: d.groupId || '' })),
       };
     } catch {
       return { cameras: [], mics: [], labelled: false };

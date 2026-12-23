@@ -29,7 +29,7 @@ import {
 import {
   SETUP_EXT, SETUP_KEYS, GLOBAL_KEYS, setupSettings, globalSettings, joinSettings, newSetup, duplicateSetup, migrate, rematch, sceneMissing,
   setupId, uniqueName, menuOrder, emptyHistory, historyPush, historyUndo, historyRedo, cleanSetup, isSaved, firstStart, CHECK_SETUP,
-  LAST_LIVE_ON, rememberedStreams,
+  LAST_LIVE_ON, rememberedStreams, keepDevice, historyMap,
 } from '@rutba/studio/setup';
 import { takeFileName, bytesPerSecond, diskState, regionCrop } from '@rutba/studio/recorder';
 import { AppFrame, useAppMenu } from '../shell.js';
@@ -210,7 +210,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const pauseRef = useRef(null);
   const warned = useRef(false);
   const fadeNext = useRef(0);
-  const media = useMemo(() => new StudioMedia({ shell, onChange: () => setTick((n) => n + 1) }), [shell]);
+  const media = useMemo(() => new StudioMedia({ shell, onChange: () => setTick((n) => n + 1), onStarted: (d) => startedRef.current?.(d) }), [shell]);
+  const startedRef = useRef(null);
   const program = useRef(null);
   const previewProgram = useRef(null);
   // Spoken lines (D-2026-11-13-31): a title's lines read aloud into the output, each shown on its band; the lines read while recording, timed from its start.
@@ -302,6 +303,16 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
 
   /** An arrangement changed in Set up: the frame goes with the scene it shows. */
   const changeFrame = useCallback((fn, keep = true) => changeStack((s) => followFrame(fn(s)), keep), [changeStack]);
+
+  // A camera or microphone nobody chose has started: the source keeps the one it started with, and so does
+  // what is held on air and what Undo goes back to. It is not a change the person made.
+  startedRef.current = (d) => {
+    const keep = (s) => keepDevice(s, d);
+    history.current = historyMap(history.current, keep);
+    if (pendingBefore.current) pendingBefore.current = keep(pendingBefore.current);
+    setAir((a) => (a ? keep(a) : a));
+    if (keep(stackRef.current) !== stackRef.current) changeStack(keep, true, { record: false });
+  };
 
   const undo = useCallback(() => {
     const r = historyUndo(history.current, stackRef.current);
