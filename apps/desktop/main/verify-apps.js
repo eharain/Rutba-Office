@@ -396,7 +396,8 @@ const READY_IN = {
   mail: '.ml-row, .ml-list, .ml-compose-cta',
   base: '.bs-start, .bs-app',
   recorder: '.st-canvas',
-  broadcast: '.st-canvas',
+  // With no stream yet it asks where to go live first, and the picture is under that answer (S59).
+  broadcast: '.st-canvas, .lv-where',
   // Its calendars come a moment after its first view: the month or the day's hours drawn means they are in.
   calendar: '.cal-month-grid, .cal-time',
 };

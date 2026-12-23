@@ -19,7 +19,7 @@ import { buildDocx } from '@rutba/ooxml/build';
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { STORE } from '@rutba/studio/setup';
 import { withScreenStandIn } from './verify-recorder.js';
-import { seedSetup, restoreSetup, readSetup, CHECK_SETUP, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, readSetup, CHECK_SETUP, PANEL, IN_PANEL, IN_MORE, EXACT_PLACE, SETUP_OPEN } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { SIGNAL_WAIT } from './verify-waits.js';
 import { shownAs } from './verify-keys.js';
@@ -57,7 +57,7 @@ async function checks(h, { dir }) {
     const get = (key) => js(`window.rutbaOffice.store.get({ key: ${JSON.stringify(key)}, fallback: null })`);
     const menuPick = (re) => js(`[...document.querySelectorAll('[role^="menuitem"]')].find((n) => ${re}.test(n.textContent))?.click(), 1`);
     const openMenu = async () => {
-      await js(`document.querySelector('.st-setup-btn')?.click(), 1`);
+      await js(IN_MORE('.st-setup-btn'));
       await until(() => js(`document.querySelectorAll('[role^="menuitem"]').length > 0`), 'the setups menu', 4000).catch(() => {});
     };
 
@@ -75,7 +75,7 @@ async function checks(h, { dir }) {
     await until(() => js(`Boolean(document.querySelector('.st-panels'))`), 'the Recorder window', 15000);
     const firstSetup = await ok(until(() => js(IN_PANEL('setup')), 'Set up the first time', 8000));
     const quick = await js(`[...document.querySelectorAll('.st-scene[data-scene]')].map((n) => n.dataset.scene).join(' ')`);
-    const sayName = await js(`document.querySelector('.st-setup-btn')?.textContent || ''`);
+    const sayName = await js(SETUP_OPEN);
     // A window not chosen yet reads as waiting for a choice, not as broken (1ab2a3ba, S18 point 2): its row
     // keeps its name, says it is chosen when first shown, offers Choose, and is not marked missing.
     const unchosen = await js(`(() => {
@@ -92,7 +92,7 @@ async function checks(h, { dir }) {
     const currentId = async () => (await index())?.current?.recorder;
     const stack = async () => (await get(STORE.setup(await currentId())))?.stack || null;
     const menuWords = () => js(`[...document.querySelectorAll('[role^="menuitem"]')].map((n) => n.textContent).join(' | ')`);
-    const setupWord = () => js(`document.querySelector('.st-setup-btn')?.textContent || ''`);
+    const setupWord = () => js(SETUP_OPEN);
     const typeName = async (name) => {
       await until(() => js(`Boolean(document.querySelector('.st-name-input'))`), 'the name box', 3000).catch(() => {});
       await js(`(() => { const n = document.querySelector('.st-name-input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, ${JSON.stringify(name)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
@@ -138,6 +138,7 @@ async function checks(h, { dir }) {
     check('studio setups: a source dragged near the middle is pulled to it, with guides drawn while it moves', props && dragged >= 1 && centred, JSON.stringify({ props, dragged, moved }));
 
     const ratio = moved.w / moved.h;
+    await js(EXACT_PLACE);
     await js(`(() => { const n = document.querySelector('.st-box-w'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, '20'); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     const typed = await ok(until(async () => Math.abs((await cam()).box.w - 0.2) < 0.002, 'the width typed', 3000));
     const after = (await cam()).box;
@@ -193,7 +194,7 @@ async function checks(h, { dir }) {
     const secondId = await currentId();
     const onValue = (cls) => js(`document.querySelector('.${cls} [aria-checked="true"]')?.dataset.value || ''`);
     const settingsOpen = async () => {
-      await js(`document.querySelector('.st-gear')?.click(), 1`);
+      await js(IN_MORE('.st-gear'));
       return ok(until(() => js(`Boolean(document.querySelector('.st-quality'))`), 'the settings', 4000));
     };
     const settingsDone = async () => {
