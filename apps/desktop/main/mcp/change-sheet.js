@@ -6,6 +6,7 @@
 
 import { Workbook, parseRef, makeRef, colToIndex } from '@rutba/ooxml/workbook';
 import { toSpreadsheet, writeCachedValue } from '@rutba/ooxml/recalc';
+import { coerceInput } from '@rutba/sheet-view';
 
 const MAX_ROW = 1048576;
 const MAX_COL = 16384;
@@ -109,15 +110,17 @@ function write(state, name, row, col, value, { like = null } = {}) {
   const ref = makeRef(row, col);
   const had = part.getCell(row, col);
   const formula = typeof value === 'string' && value.startsWith('=');
+  // A leading apostrophe does what it does typed into Sheets: the rest are words.
+  const quoted = typeof value === 'string' && value.startsWith("'");
   if (formula) {
     if (OTHER_FILE.test(value.replace(/"(?:[^"]|"")*"/g, '""'))) throw new Error('the formula for ' + ref + ' reads another file.');
     calc.setCell(name, row, col, value);
     if (!calc.cell(name, row, col)?.ast) throw new Error('the formula for ' + ref + ' cannot be read.');
   } else {
-    // Words that start with an apostrophe go in quoted, so the engine keeps it.
-    calc.setCell(name, row, col, typeof value === 'string' && value.startsWith("'") ? "'" + value : value);
+    calc.setCell(name, row, col, quoted ? coerceInput(value) : value);
   }
-  wb.setCell(name, ref, value);
+  // As words, so that "'=x" is the words =x in the file and never a formula.
+  wb.setCell(name, ref, !quoted ? value : value.length > 1 ? { text: value.slice(1) } : '');
   if (!had?.style) {
     const look = part.rowStyle(row) ?? part.colStyle(col) ?? (like === null ? null : part.getCell(like, col)?.style ?? null);
     if (look !== null) wb.setCellStyle(name, ref, Number(look));
@@ -187,6 +190,7 @@ const CHANGES = {
   add_sheet(state, change) {
     if (state.wb.workbookProtection().structure) throw new Error('the workbook\'s structure is protected, so no sheet can be added.');
     const rows = change.rows === undefined ? [] : list(change.rows, '"rows"');
+    if (change.name === undefined || change.name === null) throw new Error('Give the new sheet\'s name as "name".');
     const { name } = state.wb.addSheet(change.name);
     state.calc.addSheet(name);
     state.blocks.set(name, []);

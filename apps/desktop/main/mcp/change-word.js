@@ -21,7 +21,8 @@ export const AUTHOR = 'AI app';
 /** Characters XML cannot hold at all. */
 const UNWRITABLE = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
 const words = (value, what) => {
-  const s = String(value ?? '').replace(UNWRITABLE, '');
+  if (!['string', 'number', 'boolean'].includes(typeof value)) throw new Error('Give ' + what + ' as words.');
+  const s = String(value).replace(UNWRITABLE, '');
   if (/[\t\n\r]/.test(s)) throw new Error(what + ' is one line of words: no line breaks or tabs.');
   return s;
 };
@@ -64,20 +65,33 @@ function boxesIn(xml) {
   return { boxes, twins };
 }
 
-/** Every place the words stand, numbered from 1: the body and its boxes first, then the other parts. */
+/** The content controls of one part whose words are locked against editing. */
+const lockedIn = (controls) => controls.filter((c) => readControl(c.xml).noEdit);
+
+/**
+ * Every place the words stand, numbered from 1: the body and its boxes first,
+ * then the other parts. A place with any of its letters inside a content
+ * control is marked, and says too whether that control is locked. A locked
+ * place keeps its number.
+ */
 function placesOf(doc, find, matchCase) {
   const places = [];
-  const look = (part, box, paragraphs) => paragraphs.forEach((p, i) => {
-    for (const m of findAll(paragraphText(p.xml).text, find, { matchCase })) places.push({ part, box, paragraph: i, from: m.start, to: m.end });
+  const look = (part, box, paragraphs, controls, offset) => paragraphs.forEach((p, i) => {
+    const { text, pieces } = paragraphText(p.xml);
+    for (const m of findAll(text, find, { matchCase })) {
+      const within = (ranges) => ranges.length > 0 && pieces.some((x) => x.to > m.start && x.from < m.end
+        && ranges.some((c) => offset + p.start + x.openStart > c.start && offset + p.start + x.openStart < c.end));
+      places.push({ part, box, paragraph: i, from: m.start, to: m.end, control: within(controls.all), locked: within(controls.locked) });
+    }
   });
   const parts = stories(doc);
   const read = (part) => (part === doc.mainPart ? doc.xml : doc.pkg.text(part));
-  look(parts[0], null, paragraphsIn(read(parts[0])));
-  boxesIn(read(parts[0])).boxes.forEach((b, k) => look(parts[0], k, b.paragraphs));
-  for (const part of parts.slice(1)) {
+  for (const part of parts) {
     const xml = read(part);
-    look(part, null, paragraphsIn(xml));
-    boxesIn(xml).boxes.forEach((b, k) => look(part, k, b.paragraphs));
+    const all = controlsIn(xml);
+    const controls = { all, locked: lockedIn(all) };
+    look(part, null, paragraphsIn(xml), controls, 0);
+    boxesIn(xml).boxes.forEach((b, k) => look(part, k, b.paragraphs, controls, b.start));
   }
   return places;
 }
@@ -131,15 +145,23 @@ const nothing = (find, occurrence, count) => new Error(
 function replaceWords(bytes, change) {
   const find = words(change.find, '"find"');
   if (!find) throw new Error('Give the words to find.');
-  const replacement = words(change.with, '"with"');
+  const replacement = words(change.with, '"with" (empty words to remove what is found)');
   const matchCase = change.match_case !== false;
   const occurrence = change.occurrence === undefined ? null : Number(change.occurrence);
   if (occurrence !== null && !(Number.isInteger(occurrence) && occurrence >= 1)) throw new Error('"occurrence" is a whole number from 1.');
   const doc = Document.open(bytes);
   const all = placesOf(doc, find, matchCase);
-  const chosen = occurrence === null ? all : all.slice(occurrence - 1, occurrence);
-  if (!chosen.length) throw nothing(find, occurrence, all.length);
-  if (recording(doc)) return replaceRecorded(bytes, { find, replacement, matchCase, occurrence, all, mainPart: doc.mainPart });
+  const asked = occurrence === null ? all : all.slice(occurrence - 1, occurrence);
+  if (!asked.length) throw nothing(find, occurrence, all.length);
+  const chosen = asked.filter((p) => !p.locked);
+  if (!chosen.length) {
+    throw new Error((occurrence === null ? 'every place reading "' + find + '" is' : 'place ' + occurrence + ' of "' + find + '" is')
+      + ' inside a content control locked against editing, so nothing is changed there.');
+  }
+  const left = asked.length - chosen.length;
+  const note = !left ? null : left + (left === 1 ? ' place' : ' places') + ' reading "' + find + '" '
+    + (left === 1 ? 'is inside a content control locked against editing and was left as it was.' : 'are inside content controls locked against editing and were left as they were.');
+  if (recording(doc)) return { ...replaceRecorded(bytes, { find, replacement, matchCase, chosen, all, mainPart: doc.mainPart }), note };
 
   for (const part of new Set(chosen.map((p) => p.part))) {
     const mine = chosen.filter((p) => p.part === part);
@@ -150,21 +172,24 @@ function replaceWords(bytes, change) {
       doc.pkg.write_(part, replacedPart(doc.pkg.text(part), mine, replacement));
     }
   }
-  return { bytes: doc.save(), places: chosen.length };
+  return { bytes: doc.save(), places: chosen.length, note };
 }
 
 /** The replacement as a tracked change, or a refusal where one of the places cannot be written so. */
-function replaceRecorded(bytes, { find, replacement, matchCase, occurrence, all, mainPart }) {
+function replaceRecorded(bytes, { find, replacement, matchCase, chosen, all, mainPart }) {
   const view = openDocx(bytes);
   const reached = view.blocks.reduce((n, _, i) => {
     const block = view.block(i);
     return block.structural ? n : n + findAll(block.text, find, { matchCase }).length;
   }, 0);
-  const unreachable = all.filter((p) => p.part !== mainPart).length;
-  if (unreachable || reached !== all.length || !view.recording) {
+  // The editor reads no words inside a content control, so its places are the
+  // body's places outside every control, numbered in the same order.
+  const open = all.filter((p) => p.part === mainPart && !p.control);
+  if (reached !== open.length || chosen.some((p) => !open.includes(p)) || !view.recording) {
     throw new Error('tracked changes are on, and not every place reading "' + find + '" can be written as a tracked change (a header, footer, note or a paragraph the editor does not rewrite).');
   }
-  const places = view.replaceAll(find, replacement, { matchCase, author: AUTHOR, only: occurrence === null ? null : new Set([occurrence]) });
+  const only = chosen.length === open.length ? null : new Set(chosen.map((p) => open.indexOf(p) + 1));
+  const places = view.replaceAll(find, replacement, { matchCase, author: AUTHOR, only });
   return { bytes: view.save(), places };
 }
 
@@ -197,6 +222,9 @@ function fillField(bytes, change) {
       return title === field || tag === field;
     });
     if (!found.length) continue;
+    if (lockedIn(controlsIn(xml)).some((outer) => found.some((c) => outer.start < c.start && c.end <= outer.end))) {
+      throw new Error('the control "' + field + '" stands inside a content control locked against editing.');
+    }
     if (found.some((c, i) => found.slice(0, i).some((o) => c.start < o.end))) throw new Error('one control named "' + field + '" stands inside another of that name, so neither is filled.');
     const edits = found.map((c) => {
       const view = doc.controlView(c.xml);
@@ -265,7 +293,7 @@ function newParagraphs(doc, texts, { pPr, rPr }) {
 }
 
 function addParagraphs(bytes, change) {
-  const texts = list(change.paragraphs, '"paragraphs"').map((t) => words(t, 'Each paragraph'));
+  const texts = list(change.paragraphs, '"paragraphs"').map((t) => words(t, 'each paragraph'));
   const doc = Document.open(bytes);
   const paragraphs = bodyParagraphs(doc);
   const plain = (p) => !p.heading && !p.numbering && p.text;
@@ -283,7 +311,7 @@ function addParagraphs(bytes, change) {
 }
 
 function addListItems(bytes, change) {
-  const texts = list(change.items, '"items"').map((t) => words(t, 'Each item'));
+  const texts = list(change.items, '"items"').map((t) => words(t, 'each item'));
   const doc = Document.open(bytes);
   const paragraphs = bodyParagraphs(doc);
   const isItem = (p) => p.numbering && !p.heading;
@@ -317,7 +345,8 @@ function addListItems(bytes, change) {
 }
 
 function addTableRows(bytes, change) {
-  const rows = list(change.rows, '"rows"').map((row) => list(row, 'each row').map((v) => words(v, 'Each cell')));
+  // A cell given as null is an empty cell.
+  const rows = list(change.rows, '"rows"').map((row) => list(row, 'each row').map((v) => (v === null ? '' : words(v, 'each cell'))));
   const table = change.table === undefined ? 1 : Number(change.table);
   if (!Number.isInteger(table) || table < 1) throw new Error('"table" is a whole number from 1.');
   const doc = Document.open(bytes);
@@ -328,6 +357,7 @@ function addTableRows(bytes, change) {
     if (m && !starts.includes(Number(m[1]))) starts.push(Number(m[1]));
   }
   starts.sort((a, z) => a - z);
+  if (change.table === undefined && starts.length > 1) throw new Error('the body of the document has ' + starts.length + ' tables: say which as "table".');
   if (table > starts.length) throw new Error('there is no table ' + table + ': the body of the document has ' + starts.length + '.');
   for (const texts of rows) doc.appendTableRow(starts[table - 1], { texts });
   return { bytes: doc.save(), places: rows.length };
@@ -345,16 +375,18 @@ export const WORD_CHANGES = Object.keys(CHANGES);
 /** The changes made one after another. Returns { bytes, counts }; throws, naming the change, when one cannot be made. */
 export function changeDocument(bytes, changes) {
   let out = bytes;
+  const notes = [];
   const counts = changes.map((change, i) => {
     const run = Object.hasOwn(CHANGES, change?.do) ? CHANGES[change.do] : null;
     if (!run) throw new Error('Change ' + (i + 1) + ': "do" is one of ' + WORD_CHANGES.join(', ') + '.');
     try {
       const made = run(out, change);
       out = made.bytes;
+      if (made.note) notes.push('Change ' + (i + 1) + ': ' + made.note);
       return { do: change.do, places: made.places };
     } catch (err) {
       throw new Error('Change ' + (i + 1) + ' (' + change.do + '): ' + err.message);
     }
   });
-  return { bytes: out, counts, notes: [] };
+  return { bytes: out, counts, notes };
 }

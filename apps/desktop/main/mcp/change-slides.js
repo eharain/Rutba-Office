@@ -10,7 +10,8 @@ import { paragraphText, replaceInParagraph } from '@rutba/proofing/wordml';
 /** Characters XML cannot hold at all. */
 const UNWRITABLE = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
 const words = (value, what) => {
-  const s = String(value ?? '').replace(UNWRITABLE, '');
+  if (!['string', 'number', 'boolean'].includes(typeof value)) throw new Error('Give ' + what + ' as words.');
+  const s = String(value).replace(UNWRITABLE, '');
   if (/[\t\n\r]/.test(s)) throw new Error(what + ' is one line of words: no line breaks or tabs.');
   return s;
 };
@@ -53,7 +54,7 @@ function slidesOf(pkg) {
 function replaceWords(pkg, change) {
   const find = words(change.find, '"find"');
   if (!find) throw new Error('Give the words to find.');
-  const replacement = words(change.with, '"with"');
+  const replacement = words(change.with, '"with" (empty words to remove what is found)');
   const matchCase = change.match_case !== false;
   let slides = slidesOf(pkg);
   if (change.slide !== undefined) {

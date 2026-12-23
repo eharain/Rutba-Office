@@ -285,7 +285,7 @@ export const TOOL_LIST = [
   },
   {
     name: 'change_document',
-    description: `Change a Word document and save it as a new copy. replace_words (find, with; every place, or one by occurrence; match_case is true unless set false); fill_field (a content control by title or tag, value); add_paragraphs (paragraphs, after_heading or at the end); add_list_items (items, after_heading or to the last list); add_table_rows (table by number, rows). With tracked changes on, the change is written as a tracked change where that can be done and refused where not. ${CHANGE_RULES}`,
+    description: `Change a Word document and save it as a new copy. replace_words (find, with; "with" is required, empty words remove what is found; every place, or one by occurrence; match_case is true unless set false. Places are counted from 1: the text of the body with its tables, then the body's text boxes, then headers, footers, footnotes and endnotes. A place inside a content control locked against editing is counted and never changed); fill_field (a content control by title or tag, value); add_paragraphs (paragraphs, after_heading or at the end); add_list_items (items, after_heading or to the last list); add_table_rows (table by number, needed when there is more than one; rows). With tracked changes on, the change is written as a tracked change where that can be done and refused where not. ${CHANGE_RULES}`,
     inputSchema: changeSchema('document', {
       find: { type: 'string' },
       with: { type: 'string' },
@@ -302,7 +302,7 @@ export const TOOL_LIST = [
   },
   {
     name: 'change_workbook',
-    description: `Change an Excel workbook and save it as a new copy. set_cell (sheet, cell, value: a value, or a formula starting with =); add_rows (sheet, rows, under the last used row; column to start in); add_sheet (name, rows). Formulas that depend on a changed cell are worked out again. ${CHANGE_RULES}`,
+    description: `Change an Excel workbook and save it as a new copy. set_cell (sheet, cell, value: a value, or a formula starting with =; "value" is required, null or empty words empty the cell; as typed into Sheets, a leading apostrophe makes the rest words, so '=x is the words =x); add_rows (sheet, rows, under the last used row; column to start in); add_sheet (name, rows). Formulas that depend on a changed cell are worked out again. ${CHANGE_RULES}`,
     inputSchema: changeSchema('workbook', {
       sheet: { type: 'string' },
       cell: { type: 'string', description: 'Such as B4.' },
@@ -314,7 +314,7 @@ export const TOOL_LIST = [
   },
   {
     name: 'change_presentation',
-    description: `Replace words in a PowerPoint presentation's shapes, tables and notes, on one slide or all, and save it as a new copy. replace_words (find, with, slide; match_case is true unless set false). No layout, picture or order changes. ${CHANGE_RULES}`,
+    description: `Replace words in a PowerPoint presentation's shapes, tables and notes, on one slide or all, and save it as a new copy. replace_words (find, with, slide; "with" is required, empty words remove what is found; match_case is true unless set false). No layout, picture or order changes. ${CHANGE_RULES}`,
     inputSchema: changeSchema('presentation', {
       find: { type: 'string' },
       with: { type: 'string' },

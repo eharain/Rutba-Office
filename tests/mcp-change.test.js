@@ -439,3 +439,178 @@ test('the folders and the names: the source read, the new file made only where n
   const ok = await call({ path: held, to: 'fine.docx' });
   assert.equal(ok.isError, undefined, textOf(ok));
 });
+
+/** The letter sample with words put at the start of its body. */
+const withBody = (xml, source = 'corpus-public/docx/letter.docx') => altered(sample(source), 'word/document.xml', (s) => s.replace('<w:body>', () => '<w:body>' + xml));
+
+/** One call on bytes made here: the answer and what was written, if anything. */
+async function changeBytes(ctx, tool, bytes, changes, name) {
+  const from = ctx.put('made-' + name, bytes);
+  const result = await ctx.tools.call(tool, { path: from, to: name, changes });
+  const written = fs.existsSync(path.join(ctx.work, name)) ? ctx.get(name) : null;
+  return { result, text: textOf(result), written };
+}
+
+const run = (t) => '<w:r><w:t xml:space="preserve">' + t + '</w:t></w:r>';
+const para = (t) => '<w:p>' + run(t) + '</w:p>';
+const control = (tag, lock, content) => '<w:sdt><w:sdtPr><w:tag w:val="' + tag + '"/>' + (lock ? '<w:lock w:val="' + lock + '"/>' : '') + '</w:sdtPr><w:sdtContent>' + content + '</w:sdtContent></w:sdt>';
+const cellXml = (t) => '<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>' + para(t) + '</w:tc>';
+const tableXml = (t) => '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr>' + cellXml(t) + '</w:tr></w:tbl>';
+
+/** Six places of one word, of which 2, 3 and 6 stand in controls locked against editing. */
+const LOCKED_BODY = para('zorb one')
+  + control('a', 'contentLocked', para('zorb two'))
+  + '<w:p>' + run('Beta ') + control('b', 'sdtContentLocked', run('zorb three')) + run(' and zorb four') + '</w:p>'
+  + control('c', 'sdtLocked', para('zorb five'))
+  + control('outer', 'sdtContentLocked', control('inner', null, para('zorb six')));
+
+test('a field left out is refused by name and nothing is written; an empty one given on purpose still empties', async () => {
+  const ctx = setup();
+  const doc = withBody(para('zorb stays'));
+  const deck = 'corpus-public/pptx/office-showcase.pptx';
+  for (const change of [{ do: 'replace_words', find: 'zorb' }, { do: 'replace_words', find: 'zorb', with: null }]) {
+    const word = await changeBytes(ctx, 'change_document', doc, [change], 'no-with.docx');
+    assert.equal(word.result.isError, true, word.text);
+    assert.match(word.text, /"with"/);
+    assert.equal(word.written, null);
+  }
+  const slides = await changeBytes(ctx, 'change_presentation', sample(deck), [{ do: 'replace_words', find: 'North' }], 'no-with.pptx');
+  assert.equal(slides.result.isError, true, slides.text);
+  assert.match(slides.text, /"with"/);
+  assert.equal(slides.written, null);
+
+  const removed = await changeBytes(ctx, 'change_document', doc, [{ do: 'replace_words', find: 'zorb ', with: '' }], 'removed.docx');
+  assert.equal(removed.result.isError, undefined, removed.text);
+  assert.ok(paragraphs(removed.written).includes('stays'));
+  const emptied = await changeBytes(ctx, 'change_presentation', sample(deck), [{ do: 'replace_words', find: 'North', with: '' }], 'removed.pptx');
+  assert.equal(emptied.result.isError, undefined, emptied.text);
+  assert.ok(!presentationText(emptied.written).includes('North'));
+
+  const book = sample('corpus-public/xlsx/office-showcase.xlsx');
+  const sheet = Workbook.open(book).sheetNames()[0];
+  const noValue = await changeBytes(ctx, 'change_workbook', book, [{ do: 'set_cell', sheet, cell: 'B2' }], 'no-value.xlsx');
+  assert.equal(noValue.result.isError, true, noValue.text);
+  assert.match(noValue.text, /"value"/);
+  assert.equal(noValue.written, null);
+  for (const [value, name] of [[null, 'null.xlsx'], ['', 'blank.xlsx']]) {
+    const r = await changeBytes(ctx, 'change_workbook', book, [{ do: 'set_cell', sheet, cell: 'B2', value }], name);
+    assert.equal(r.result.isError, undefined, r.text);
+    assert.equal(cellsOf(r.written).get(sheet + '!B2')?.value ?? '', '');
+  }
+});
+
+test('a misspelt field, a list entry that is nothing and a table not named among several are refused, not guessed', async () => {
+  const ctx = setup();
+  const doc = withBody(para('zorb zorb') + tableXml('first') + para('between') + tableXml('second'));
+  for (const [change, names] of [
+    [{ do: 'replace_words', find: 'zorb', with: 'x', occurence: 2 }, /"occurence"/],
+    [{ do: 'add_paragraphs', paragraphs: ['a'], after_headng: 'Terms' }, /"after_headng"/],
+    [{ do: 'add_paragraphs', paragraphs: ['a', null] }, /paragraph/i],
+    [{ do: 'add_paragraphs', paragraphs: [{ text: 'a' }] }, /paragraph/i],
+    [{ do: 'add_list_items', items: [null] }, /item/i],
+    [{ do: 'add_table_rows', rows: [['a']] }, /"table"/],
+    [{ do: 'add_table_rows', table: 1, rows: [[{ text: 'a' }]] }, /cell/i],
+  ]) {
+    const r = await changeBytes(ctx, 'change_document', doc, [change], 'refused.docx');
+    assert.equal(r.result.isError, true, JSON.stringify(change) + ': ' + r.text);
+    assert.match(r.text, names, JSON.stringify(change));
+    assert.equal(r.written, null);
+  }
+  const named = await changeBytes(ctx, 'change_document', doc, [{ do: 'add_table_rows', table: 2, rows: [['third']] }], 'named.docx');
+  assert.equal(named.result.isError, undefined, named.text);
+  const only1 = await changeBytes(ctx, 'change_document', withBody(tableXml('first')), [{ do: 'add_table_rows', rows: [['third']] }], 'only.docx');
+  assert.equal(only1.result.isError, undefined, only1.text);
+
+  const slide = await changeBytes(ctx, 'change_presentation', sample('corpus-public/pptx/office-showcase.pptx'), [{ do: 'replace_words', find: 'North', with: 'x', slide_number: 2 }], 'refused.pptx');
+  assert.equal(slide.result.isError, true, slide.text);
+  assert.match(slide.text, /"slide_number"/);
+  const book = sample('corpus-public/xlsx/office-showcase.xlsx');
+  const sheet = Workbook.open(book).sheetNames()[0];
+  for (const [change, names] of [
+    [{ do: 'add_rows', sheet, rows: [['a']], colum: 'C' }, /"colum"/],
+    [{ do: 'add_sheet', rows: [['a']] }, /"name"/],
+  ]) {
+    const r = await changeBytes(ctx, 'change_workbook', book, [change], 'refused.xlsx');
+    assert.equal(r.result.isError, true, r.text);
+    assert.match(r.text, names);
+    assert.equal(r.written, null);
+  }
+});
+
+test('a Word document: words and rows inside controls locked against editing are left alone, counted and said', async () => {
+  const ctx = setup();
+  const doc = withBody(LOCKED_BODY);
+  const all = await changeBytes(ctx, 'change_document', doc, [{ do: 'replace_words', find: 'zorb', with: 'QQ' }], 'all.docx');
+  assert.equal(all.result.isError, undefined, all.text);
+  assert.match(all.text, /Change 1 \(replace_words\): 3 places/);
+  assert.match(all.text, /3 places .*locked against editing/);
+  const read = paragraphs(all.written).join('\n');
+  for (const kept of ['zorb two', 'zorb three', 'zorb six']) assert.ok(read.includes(kept) || documentText(all.written).includes(kept), 'kept: ' + kept);
+  for (const made of ['QQ one', 'and QQ four', 'QQ five']) assert.ok(documentText(all.written).includes(made), made);
+
+  // A locked place keeps its number: the fourth place is the one a person counts as fourth.
+  const fourth = await changeBytes(ctx, 'change_document', doc, [{ do: 'replace_words', find: 'zorb', with: 'QQ', occurrence: 4 }], 'fourth.docx');
+  assert.equal(fourth.result.isError, undefined, fourth.text);
+  assert.ok(documentText(fourth.written).includes('and QQ four'));
+  assert.equal(documentText(fourth.written).match(/QQ/g).length, 1);
+
+  for (const change of [
+    { do: 'replace_words', find: 'zorb', with: 'QQ', occurrence: 2 },
+    { do: 'replace_words', find: 'zorb two', with: 'QQ' },
+    { do: 'replace_words', find: 'Beta zorb', with: 'QQ' },
+    { do: 'fill_field', field: 'inner', value: 'new' },
+    { do: 'fill_field', field: 'a', value: 'new' },
+  ]) {
+    const r = await changeBytes(ctx, 'change_document', doc, [change], 'locked.docx');
+    assert.equal(r.result.isError, true, JSON.stringify(change) + ': ' + r.text);
+    assert.match(r.text, /locked/, JSON.stringify(change));
+    assert.equal(r.written, null);
+  }
+
+  const table = await changeBytes(ctx, 'change_document', withBody(control('t', 'contentLocked', tableXml('kept'))), [{ do: 'add_table_rows', rows: [['new']] }], 'table.docx');
+  // A table held in a content control is not one of the numbered tables, so no row reaches it.
+  assert.equal(table.result.isError, true, table.text);
+  assert.equal(table.written, null);
+
+  // With tracked changes on, the locked places are left alone the same way. A
+  // place in a control that is not locked cannot be written as a tracked
+  // change, so it still refuses.
+  const refused = await changeBytes(ctx, 'change_document', withSetting(doc, '<w:trackRevisions/>'), [{ do: 'replace_words', find: 'zorb', with: 'QQ' }], 'refused.docx');
+  assert.equal(refused.result.isError, true, refused.text);
+  assert.match(refused.text, /tracked change/);
+  assert.equal(refused.written, null);
+  const plain = withSetting(withBody(para('zorb one') + control('a', 'contentLocked', para('zorb two'))
+    + '<w:p>' + run('Beta ') + control('b', 'sdtContentLocked', run('zorb three')) + run(' and zorb four') + '</w:p>'
+    + control('outer', 'sdtContentLocked', control('inner', null, para('zorb six'))) + para('zorb seven')), '<w:trackRevisions/>');
+  const seventh = await changeBytes(ctx, 'change_document', plain, [{ do: 'replace_words', find: 'zorb', with: 'QQ', occurrence: 6 }], 'seventh.docx');
+  assert.equal(seventh.result.isError, undefined, seventh.text);
+  assert.ok(Document.open(seventh.written).trackedChanges().length === 2, 'one removal and one insertion');
+  assert.match(OoxmlPackage.read(seventh.written).text('word/document.xml'), /QQ[\s\S]*seven|seven[\s\S]*QQ/);
+  const tracked = await changeBytes(ctx, 'change_document', plain, [{ do: 'replace_words', find: 'zorb', with: 'QQ' }], 'tracked.docx');
+  assert.equal(tracked.result.isError, undefined, tracked.text);
+  assert.match(tracked.text, /3 places .*locked against editing/);
+  const kept = OoxmlPackage.read(tracked.written).text('word/document.xml');
+  for (const lockedWords of ['zorb two', 'zorb three', 'zorb six']) assert.ok(kept.includes('>' + lockedWords + '<'), lockedWords);
+  const rejected = Document.open(tracked.written);
+  assert.ok(rejected.trackedChanges().length >= 3 && rejected.trackedChanges().every((c) => c.author === 'AI app'));
+  rejected.rejectAllChanges();
+  assert.equal(documentText(rejected.save()), documentText(plain));
+});
+
+test('a workbook: a leading apostrophe does what it does typed into Sheets: the rest are words', async () => {
+  const ctx = setup();
+  const book = sample('corpus-public/xlsx/office-showcase.xlsx');
+  const sheet = Workbook.open(book).sheetNames()[0];
+  const r = await changeBytes(ctx, 'change_workbook', book, [
+    { do: 'set_cell', sheet, cell: 'H1', value: "'=x" },
+    { do: 'set_cell', sheet, cell: 'H2', value: "'abc" },
+    { do: 'set_cell', sheet, cell: 'H3', value: "''quoted" },
+    { do: 'add_sheet', name: 'Added', rows: [["'=1+1", "it's"]] },
+  ], 'apostrophe.xlsx');
+  assert.equal(r.result.isError, undefined, r.text);
+  const cells = cellsOf(r.written);
+  for (const [at, words] of [[sheet + '!H1', '=x'], [sheet + '!H2', 'abc'], [sheet + '!H3', "'quoted"], ['Added!A1', '=1+1'], ['Added!B1', "it's"]]) {
+    assert.equal(cells.get(at).value, words, at);
+    assert.equal(cells.get(at).formula, null, at);
+  }
+});

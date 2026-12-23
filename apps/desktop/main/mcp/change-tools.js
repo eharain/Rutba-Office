@@ -38,6 +38,13 @@ const KINDS = {
     macro: '.docm',
     changes: WORD_CHANGES,
     run: changeDocument,
+    fields: {
+      replace_words: ['find', 'with', 'occurrence', 'match_case'],
+      fill_field: ['field', 'value'],
+      add_paragraphs: ['paragraphs', 'after_heading'],
+      add_list_items: ['items', 'after_heading'],
+      add_table_rows: ['table', 'rows'],
+    },
     locked(pkg, bytes) {
       if (hasPasswordToChange(textOf(pkg, 'word/settings.xml'), 'writeProtection')) return true;
       const lock = Document.open(bytes).documentProtection();
@@ -49,6 +56,7 @@ const KINDS = {
     macro: '.xlsm',
     changes: SHEET_CHANGES,
     run: changeWorkbook,
+    fields: { set_cell: ['sheet', 'cell', 'value'], add_rows: ['sheet', 'rows', 'column'], add_sheet: ['name', 'rows'] },
     locked: (pkg) => hasPasswordToChange(textOf(pkg, 'xl/workbook.xml'), 'fileSharing'),
   },
   presentation: {
@@ -56,6 +64,7 @@ const KINDS = {
     macro: '.pptm',
     changes: SLIDE_CHANGES,
     run: changePresentation,
+    fields: { replace_words: ['find', 'with', 'slide', 'match_case'] },
     locked: (pkg) => hasPasswordToChange(textOf(pkg, 'ppt/presentation.xml'), 'modifyVerifier'),
   },
 };
@@ -109,15 +118,29 @@ export function writeOnce(file, bytes) {
 
 const PLACES = { replace_words: 'place', fill_field: 'place', add_paragraphs: 'paragraph', add_list_items: 'item', add_table_rows: 'row', set_cell: 'cell', add_rows: 'row', add_sheet: 'sheet' };
 
+/**
+ * A field a change does not take is refused: a misspelt "occurrence" or
+ * "table" left unread would change every place, or the wrong table.
+ */
+function knownFields(changes, fields) {
+  changes.forEach((c, i) => {
+    if (!Object.hasOwn(fields, c?.do)) return;
+    const odd = Object.keys(c).find((k) => k !== 'do' && c[k] !== undefined && !fields[c.do].includes(k));
+    if (odd === undefined) return;
+    throw new Error(`Change ${i + 1} (${c.do}): there is no "${odd}" here: ${c.do} takes ${fields[c.do].join(', ')}.`);
+  });
+}
+
 function change(kind) {
   return async (args, folders, made) => {
-    const { ext, run } = KINDS[kind];
+    const { ext, run, fields } = KINDS[kind];
     if (!Array.isArray(args.changes) || !args.changes.length) throw new Error('Give "changes" as a list with at least one change in it.');
     const source = resolveIn(folders, args.path);
     const target = made(args.to, [ext]);
     const bytes = readToChange(source, kind);
     let out;
     try {
+      knownFields(args.changes, fields);
       out = run(bytes, args.changes);
     } catch (err) {
       // The reason may quote the file (a sheet's name, the words looked for): the caller is told, the log is not.

@@ -123,6 +123,21 @@ adding table rows cannot be written so, and are refused, as is replacing words
 that also stand in a header, a footer, a note or a paragraph Rutba Office does
 not rewrite.
 
+Nothing is guessed. A change with a field left out, such as the new words or a
+cell's new value, is refused, and so is a field the change does not take, a
+list entry that is nothing, and rows for a table not named where a document has
+several. Empty words given on purpose remove what is found, and an empty value
+or null empties a cell.
+
+Words inside a content control locked against editing are never changed. The
+answer says how many places were left. If every place is locked, nothing is
+written. Places are numbered as they stand: the text of the body with its
+tables, then the body's text boxes, then headers, footers, footnotes and
+endnotes. A locked place keeps its number.
+
+In a workbook, a value starting with an apostrophe is taken as it is when typed
+into Sheets: the rest is words, so `'=x` puts the words `=x` in the cell.
+
 A change is refused, with the reason:
 
 - on a file with a password, a signed file, a file marked as final or locked
