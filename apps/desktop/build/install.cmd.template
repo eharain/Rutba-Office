@@ -222,8 +222,8 @@ exit /b 1
 echo This copy of the script is not whole: the part at its end that checks the
 echo signature is missing or cut short, so the file was not run.
 call :tidy
-echo Nothing was installed. Get the zip again from https://office.rutba.io/download
-echo It holds the whole script.
+echo Nothing was installed. Use the zip of the script, which holds it whole,
+echo or the download button at https://office.rutba.io/download
 exit /b 1
 
 :not_signed

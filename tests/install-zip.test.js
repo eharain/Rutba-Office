@@ -343,7 +343,7 @@ test('run on Windows: a copy without the whole signature check says it is not wh
     const r = results[i];
     assert.equal(r.code, 1, `${name}: ${r.out}`);
     assert.match(r.out, /This copy of the script is not whole/, name);
-    assert.match(r.out, /Get the zip/, name);
+    assert.match(r.out, /Use the zip of the script/, name);
     assert.doesNotMatch(r.out, /not signed by the makers|START \[/, name);
     assert.deepEqual(r.left, [], `${name}: nothing left behind`);
   });
