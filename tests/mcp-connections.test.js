@@ -11,10 +11,11 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { CONNECTIONS_FILE, writeConnection, readConnections, endConnection, sameProcess, connectionKeeper } from '../apps/desktop/main/mcp/access.js';
+import { CONNECTIONS_FILE, writeConnection, readConnections, endConnection, sameProcess, connectionKeeper, connectionList } from '../apps/desktop/main/mcp/access.js';
 import { describeProcesses, isToolsCommand } from '../apps/desktop/main/mcp/processes.js';
 import { createChannelServer, createChannelClient } from '../apps/desktop/main/mcp/channel.js';
 import { createRemote, SESSION_QUIET, SESSION_REPLACED, SESSION_IDLE } from '../apps/desktop/main/mcp/remote.js';
+import { createAnswers } from '../apps/desktop/renderer/ai-tools-answers.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const access = pathToFileURL(path.join(root, 'apps/desktop/main/mcp/access.js')).href;
@@ -297,4 +298,75 @@ test('over the network Disconnect ends the session: its id is not known after', 
   assert.equal((await net.call(one)).status, 404);
   assert.equal((await net.call(two)).status, 200);
   assert.ok(await net.join(), 'the app may connect again');
+});
+
+test('over the network Clear all ends a session that is off the list too', async (t) => {
+  const net = await network(t);
+  const quiet = await net.join();
+  net.pass(SESSION_QUIET + 1000);
+  const shown = await net.join('Other app');
+  assert.deepEqual(net.remote.sessions().map((s) => s.id), [shown]);
+  net.remote.endAll();
+  assert.equal(net.remote.sessions().length, 0);
+  assert.equal(net.on.size, 0);
+  assert.equal((await net.call(quiet)).status, 404, 'the quiet one does not come back');
+  assert.equal((await net.call(shown)).status, 404);
+});
+
+test('the list is answered at once while the system is slow to say, and an ended entry does not come back with a late answer', async () => {
+  const dir = temp();
+  const made = { started: 1_800_000_000_000 };
+  writeConnection(dir, 11, entry(made));
+  writeConnection(dir, 12, entry(made));
+  const asked = [];
+  const list = connectionList(dir, { isAlive: () => true, describe: () => new Promise((resolve) => asked.push(resolve)) });
+  const answer = () => asked.shift()(new Map([[11, made], [12, made]]));
+  const pids = (l) => l.map((c) => c.pid).sort();
+
+  // The system has not answered: at once still does, with what was last read.
+  assert.deepEqual(await list.atOnce(), []);
+  const first = list.read();
+  answer();
+  assert.deepEqual(pids(await first), [11, 12]);
+  // Both checked just now, so nothing has to be asked.
+  assert.deepEqual(pids(await list.atOnce()), [11, 12]);
+  assert.equal(asked.length, 0);
+
+  // A reading begun before one was ended answers after it: the ended one stays off.
+  writeConnection(dir, 13, entry(made));
+  const late = list.read();
+  writeConnection(dir, 11, null);
+  list.drop([11]);
+  asked.shift()(new Map([[13, made]]));
+  await late;
+  assert.deepEqual(pids(await list.atOnce()), [12, 13]);
+});
+
+test('an answer asked for before a press, or before it was answered, is not shown', async () => {
+  const answers = createAnswers();
+  const held = () => { let done; const got = new Promise((r) => { done = r; }); return { fn: () => got, done }; };
+
+  const before = held();
+  const early = answers.ask(before.fn);
+  const off = held();
+  const pressed = answers.press(off.fn);
+  const during = held();
+  const meanwhile = answers.ask(during.fn);
+  off.done('off');
+  assert.equal(await pressed, 'off');
+  before.done('always, as it was');
+  during.done('the app just disconnected');
+  assert.equal(await early, null);
+  assert.equal(await meanwhile, null);
+  assert.equal(await answers.ask(async () => 'now'), 'now');
+
+  // Of two presses the later one is shown, whichever answers last.
+  const one = held();
+  const two = held();
+  const first = answers.press(one.fn);
+  const second = answers.press(two.fn);
+  two.done('second');
+  one.done('first');
+  assert.equal(await second, 'second');
+  assert.equal(await first, null);
 });

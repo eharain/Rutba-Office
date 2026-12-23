@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Dialog, Button, Icon, Input, Select, useToast, formatWhen, t } from '@rutba/office-ui';
 import { MODES, REACH, STEP_NAMES, STEP_NOTES, GROUPS, thingName, StepSelect } from './ai-tools.js';
 import { copyAndSay } from './copy-out.js';
+import { createAnswers } from './ai-tools-answers.js';
 /** The lines an AI app's settings take to start the tools (MCP), as most of them write it. */
 export function connectJson(connect) {
   if (!connect) return '';
@@ -23,19 +24,29 @@ export function remoteJson(remote) {
 export function AiToolsDialog({ shell, onClose }) {
   const toast = useToast();
   const [state, setState] = useState(null);
-  const load = useCallback(() => shell.ai.state().then(setState).catch((err) => toast(err.message, { tone: 'bad' })), [shell, toast]);
+  const [answers] = useState(createAnswers);
+  const load = useCallback(() => answers.ask(() => shell.ai.state()).then((next) => { if (next) setState(next); }, (err) => toast(err.message, { tone: 'bad' })), [answers, shell, toast]);
   useEffect(() => { load(); }, [load]);
-  // Apps come and go while the window is open: the list is asked for again.
+  // A setting changed in another app's own settings (Mail's accounts, Data Files) shows here too.
   useEffect(() => {
-    const again = setInterval(() => shell.ai.state().then(setState, () => {}), 4000);
+    if (!shell.on) return undefined;
+    const offs = [shell.on('ai:changed', load), shell.on('dav:changed', load)];
+    return () => offs.forEach((off) => off?.());
+  }, [shell, load]);
+  // Apps come and go while the window is open: the list and the log are asked for again, nothing else.
+  useEffect(() => {
+    const look = () => answers.ask(() => shell.ai.connections()).then((now) => { if (now) setState((s) => s && { ...s, ...now }); }, () => {});
+    const again = setInterval(look, 4000);
     return () => clearInterval(again);
-  }, [shell]);
+  }, [answers, shell]);
 
   const act = async (fn) => {
     try {
-      setState(await fn());
+      const next = await answers.press(fn);
+      if (next) setState(next);
     } catch (err) {
       toast(err.message, { tone: 'bad', ms: 6000 });
+      load();
     }
   };
   /** A folder the person chooses for the tools; null when they cancel. */

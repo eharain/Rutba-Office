@@ -234,6 +234,8 @@ export function createRemote({ tools, version, instructions, allowed, key, onSes
     sessions: () => [...sessions].filter(([, s]) => s.listed).map(([id, s]) => ({ id, ...s.entry })),
     /** The person's Disconnect: whether there was such a session. */
     end,
+    /** The person's Clear all: every session, one quiet long enough to be off the list too. */
+    endAll: () => { for (const id of [...sessions.keys()]) end(id); },
     sweep,
   };
 }

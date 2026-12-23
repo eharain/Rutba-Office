@@ -26,7 +26,7 @@ import path from 'node:path';
 import { app, BrowserWindow } from 'electron';
 import { settledProfile } from '@rutba/office-shell/electron/profile-choice';
 import { heldBlob, releaseBlob } from '@rutba/office-shell/electron/main';
-import { MODE_KEY, SESSION_KEY, FOLDERS_KEY, MODES, foldersOf, readLog, readConnections, openNow, logCall, connectionKeeper, endConnection } from './mcp/access.js';
+import { MODE_KEY, SESSION_KEY, FOLDERS_KEY, MODES, foldersOf, readLog, openNow, logCall, connectionKeeper, connectionList, endConnection } from './mcp/access.js';
 import { mcpCommand as commandFor } from './mcp/command.js';
 import { createRemote, REACH_KEY, REACHES, REMOTE_KEY, REMOTE_PORT_KEY, DEFAULT_PORT, newKey, addresses } from './mcp/remote.js';
 import { LOADED_KEY } from '@rutba/office-shell/pack-tools';
@@ -236,12 +236,10 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
   };
   // Who is connected from this computer. The entries of processes that have gone are taken out of
   // the file as the list is read, and once when Office starts.
-  const seen = new Map();
-  let listing = null;
-  const connected = () => (listing ||= readConnections(dataDir, { held: keeper.held, seen }).finally(() => { listing = null; }));
+  const listed = connectionList(dataDir, { held: keeper.held });
 
   app.whenReady().then(() => {
-    connected().catch(() => {});
+    listed.read().catch(() => {});
     return sync();
   });
   app.on('will-quit', () => { remote?.stop(); channel.stop(); });
@@ -342,7 +340,8 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
     folders: folders(),
     connect: mcpCommand(),
     log: readLog(dataDir, 60),
-    connections: [...await connected(), ...remoteSessions.values()],
+    // Never waited for: a change of mode or reach is answered while the system is still being asked.
+    connections: [...await listed.atOnce(), ...remoteSessions.values()],
     reach: reachOf(),
     remote: reachOf() === 'remote'
       ? { port: remote?.listening()?.port ?? port(), key: key(), addresses: addresses(), listening: Boolean(remote?.listening()), error: remoteError }
@@ -352,6 +351,9 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
 
   return {
     state,
+
+    /** () -> { connections, log }: what changes by itself, for the window to ask again while it is open. */
+    connections: async () => ({ connections: [...await listed.read(), ...remoteSessions.values()], log: readLog(dataDir, 60) }),
 
     /**
      * ({ mode }) -> state. On needs a folder the person chose first (owner,
@@ -418,23 +420,27 @@ export function createAiToolsService({ stores, dataDir = app.getPath('userData')
     disconnect: async ({ id } = {}) => {
       const network = /^net-(.+)$/.exec(String(id || ''));
       if (network) remote?.end(network[1]);
-      else await endConnection(dataDir, Number(id));
-      listing = null;
+      else {
+        await endConnection(dataDir, Number(id));
+        listed.drop([id]);
+      }
       return state();
     },
 
     /** () -> state: every entry of the list disconnected, as disconnect does one. */
     clearConnections: async () => {
-      for (const s of remote?.sessions() || []) remote.end(s.id);
+      remote?.endAll();
       let failed = null;
-      for (const c of await connected()) {
+      const ended = [];
+      for (const c of await listed.read()) {
         try {
           await endConnection(dataDir, c.pid);
+          ended.push(c.pid);
         } catch (err) {
           failed ||= err;
         }
       }
-      listing = null;
+      listed.drop(ended);
       if (failed) throw failed;
       return state();
     },
