@@ -88,7 +88,7 @@ export function RecordPanel({ s }) {
             </button>
           </>
         ) : (
-          <button type="button" className="st-rec st-record rec" data-tip={s.recordLabel} disabled={!s.canRecord} onClick={s.record}>
+          <button type="button" className="st-rec st-record rec" data-tip={s.recordTip} disabled={!s.canRecord} onClick={s.record}>
             <i className="st-dot" />{s.recordLabel}
           </button>
         )}

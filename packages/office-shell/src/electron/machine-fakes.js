@@ -73,3 +73,26 @@ export function fakeShortcuts() {
     registered() { return [...keys.keys()]; },
   };
 }
+
+/**
+ * What holds a computer awake, held only in this process: a check run never
+ * keeps the person's computer awake, nor asks whether it is on its battery.
+ */
+export function fakePower({ battery = false } = {}) {
+  const held = new Map();
+  const heard = [];
+  let last = 0;
+  let on = battery;
+  return {
+    kind: 'fake',
+    start(type) { last += 1; held.set(last, type); return last; },
+    stop(id) { return held.delete(id); },
+    onBattery: () => on,
+    whenOnBattery(fn) { heard.push(fn); },
+    /** What is held just now. */
+    types: () => [...held.values()],
+    /** The plug pulled out. */
+    unplug() { on = true; for (const fn of heard) fn(); },
+    plug() { on = false; },
+  };
+}

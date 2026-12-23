@@ -15,8 +15,9 @@ import { drawablePicture, setPictureDecoder } from '@rutba/office-formats/pictur
 import { decodePicture } from '@rutba/imaging/decode';
 import { useClipboard, memoryClipboard, uncollectedClipboard } from '@rutba/office-shell/electron/clipboard';
 import { useShortcuts } from '@rutba/office-shell/electron/shortcuts';
+import { awake } from '@rutba/office-shell/electron/awake';
 import { addonFileUrl } from '@rutba/office-shell/electron/addon-files';
-import { fakeShortcuts } from '@rutba/office-shell/electron/machine-fakes';
+import { fakePower, fakeShortcuts } from '@rutba/office-shell/electron/machine-fakes';
 
 // A check run keeps to a clipboard and global shortcuts of its own, so the
 // gate's check processes can run side by side and none touches the person's;
@@ -47,6 +48,7 @@ const CHECK_RUN = Boolean(process.env.RUTBA_OFFICE_VERIFY_EDIT || process.env.RU
 if (CHECK_RUN && process.env.RUTBA_VERIFY_LANE !== 'machine') {
   useClipboard(memoryClipboard());
   useShortcuts(fakeShortcuts());
+  awake.use({ power: globalThis.__rutbaPower = fakePower() });
 } else if (CHECK_RUN) {
   // The machine lane uses the computer's clipboard: what its checks write stays out of the person's clipboard history.
   useClipboard(uncollectedClipboard);
@@ -520,6 +522,8 @@ if (!RENDER_REFUSED) createShell({
         openWindows: () => (shellWindows ? shellWindows.all().map((w) => shellWindows.infoFor(w)) : []),
         // Heard by the watch too: an update that comes down while Office sits by the clock is installed then (watch.js).
         broadcast: told,
+        // Its notice waits while a window is on air or recording, and shows afterwards (S51).
+        occupied: awake,
         // A newer signed template set is looked for with Office's own update (template-sets.js).
         templates: templateSets(),
         // A download shows on every window's taskbar button while it runs.

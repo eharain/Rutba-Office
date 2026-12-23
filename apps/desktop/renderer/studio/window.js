@@ -1272,13 +1272,22 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   pauseRef.current = togglePause;
   useEffect(() => () => { if (pointerOn.current) shell.capture.pointer({ on: false }).catch(() => {}); }, [shell]);
 
+  // The computer is held awake while something goes out or is recorded, the screen too unless it is sound alone (B134).
+  const onBattery = useCallback(() => toast(t('studio.window.computer-battery-plug'), { ms: 9000 }), [toast]);
+  const awakeFor = live || (phase !== 'setup' && recKind !== 'sound') ? 'picture' : phase !== 'setup' ? 'sound' : null;
+  useEffect(() => {
+    shell.capture.awake?.({ kind: awakeFor }).then((r) => { if (r?.battery) onBattery(); }).catch(() => {});
+  }, [shell, awakeFor, onBattery]);
+  useEffect(() => () => { shell.capture.awake?.({ kind: null }).catch(() => {}); }, [shell]);
+
   const pictureRef = useRef(null);
   useEffect(() => shell.on('capture:command', ({ command, ...request } = {}) => {
     if (command === 'remote') remoteRef.current?.(request);
     else if (command === 'stop') stopRef.current?.();
     else if (command === 'pause') pauseRef.current?.();
     else if (command === 'picture') pictureRef.current?.();
-  }), [shell]);
+    else if (command === 'battery') onBattery();
+  }), [shell, onBattery]);
   // Take Picture's key, from anywhere while this window is open.
   const [pictureKey, setPictureKey] = useState('');
   useEffect(() => {
@@ -1676,6 +1685,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const viewers = live ? liveStatus.reduce((n, d) => (Number.isFinite(d.viewers) ? (n ?? 0) + d.viewers : n), null) : null;
   const liveRateText = live && liveRate?.kbps && liveRate.kbps < liveRate.target ? `${t('studio.window.n-kb-s', { n: liveRate.kbps })} ${t('studio.window.lowered-keep-upload')}` : '';
   const recordLabel = recKind === 'sound' ? t('studio.window.record-sound') : t('common.record');
+  const recordTip = `${recordLabel}. ${t('studio.window.computer-stays-awake')}`;
   const stopTip = keys?.stop ? `${t('common.stop')} (${keys.stop})` : t('common.stop');
   const mainLabel = isLive ? t('common.live') : t('common.record');
 
@@ -1751,7 +1761,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     into, brief, setPrompterSpeed, ownPrompter, editPrompter: () => setPrompterAsk(true),
     shell, media, program: program.current, canvases, isLive, stack, named, scenes, sources, devices, settings, setup, missing, loaded,
     holding, air, airStack, onAirKey: airStack.scene, nextKey: stack.scene, anyShown,
-    phase, recording, paused, elapsed, count, busy, canRecord, recordLabel, stopTip, record, stop, togglePause,
+    phase, recording, paused, elapsed, count, busy, canRecord, recordLabel, recordTip, stopTip, record, stop, togglePause,
     saved, setSaved, picture, takePicture, copyPicture, pictureKey, shotCount, overlayShared,
     live, airNow, livePhase, liveFor, liveBarHost, setLiveOpen, frameShape, setFrameShape, noCopy,
     change, changeStack, changeFrame, act, barAct, take, togglePreview, setAuto, startFollow, startRotate,

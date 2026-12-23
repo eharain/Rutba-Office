@@ -201,6 +201,9 @@ async function liveChecks(h, { dir }) {
     const airSays = () => js(`({ label: document.querySelector('.st-pane.on-air .st-pane-label')?.textContent, tag: document.querySelector('.st-tag.air')?.textContent, badge: Boolean(document.querySelector('.st-live-badge')), status: document.querySelector('.st-status')?.textContent || '' })`);
     const offAir = (x) => x.label === 'Showing' && x.tag === 'SHOWING' && !x.badge && /Showing: /.test(x.status) && !/On air|Live/.test(x.status);
     const airBefore = await airSays();
+    // What this check run holds instead of the computer's own power (machine-fakes.js), and whether an update's notice waits.
+    const awakeNow = async () => ({ held: globalThis.__rutbaPower.types(), waits: await js(`window.rutbaOffice.update.state().then((u) => u.waits)`) });
+    const awakeBefore = await awakeNow();
 
     // Live on one of two: the ingest is given the key, the metadata, both configurations and a key frame first, then frames.
     await until(() => js(`(() => { const b = document.querySelector('.lv-go'); return Boolean(b) && !b.disabled; })()`), 'Go live ready', 8000).catch(() => {});
@@ -219,6 +222,10 @@ async function liveChecks(h, { dir }) {
     const recordingCopy = await js(`document.querySelector('.st-status')?.dataset.phase === 'recording'`);
     const badge = await js(`document.querySelector('.st-live-badge')?.textContent || ''`);
     const airDuring = await airSays();
+    const awakeDuring = await awakeNow();
+    globalThis.__rutbaPower.unplug();
+    const saidBattery = await ok(until(() => js(`/on its battery/.test(document.body.textContent)`), 'the battery said', 4000));
+    globalThis.__rutbaPower.plug();
     const barLive = await js(`({ air: document.querySelector('.lv-air')?.textContent, end: document.querySelector('.lv-end')?.textContent, go: Boolean(document.querySelector('.lv-go')), tip: document.querySelector(${JSON.stringify(tile(a))})?.textContent })`);
     await capture('live-bar-live.png');
     check('broadcast live: live on the one stream that is on, the other left alone; the metadata, the H.264 and AAC configurations (well formed: an avcC record, AAC-LC) and a key frame first, every frame whole NAL units, frames on a rising clock, sound alongside, a copy recording, LIVE on the picture and the bar, and the one button is End broadcast',
@@ -376,6 +383,12 @@ async function liveChecks(h, { dir }) {
       JSON.stringify({ askedEnd, ended, unpublished, copies, probe: probe ? { v: probe.hasVideo, a: probe.hasAudio, d: probe.duration } : null }));
     const airAfter = await airSays();
     check('broadcast live: with the broadcast ended nothing says On air any more', offAir(airAfter), JSON.stringify(airAfter));
+
+    const awakeAfter = await awakeNow();
+    const still = (x) => x.held.length === 0 && x.waits === false;
+    check('broadcast live: while on air the computer and its screen are held awake, the battery is said and an update\'s notice waits; all of it is let go when the broadcast ends',
+      still(awakeBefore) && awakeDuring.held.join() === 'prevent-display-sleep' && awakeDuring.waits === true && saidBattery && still(awakeAfter),
+      JSON.stringify({ awakeBefore, awakeDuring, saidBattery, awakeAfter }));
 
     const complaints = await errorsIn(win);
     check('broadcast live: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');

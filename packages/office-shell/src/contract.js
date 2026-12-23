@@ -671,6 +671,7 @@ export const METHODS = {
     'withhold',     // ({ on, protect }) -> { on, protected }   the asking window holds a call or a meeting: no source in any list, never chosen or grabbed; with protect its contents are kept out of a capture of the screen where the system can
     'withheld',     // () -> { count }   how many windows are kept out of `sources` that way, for a list to say so
     'controls',     // ({ on, paused, minimise }) -> { stop, pause, tray }   while recording: a global Stop and Pause key and a tray icon, sent back as capture:command; off releases them
+    'awake',        // ({ kind: 'picture' | 'sound' | null }) -> { held, battery }   while this window is on air or recording: the computer is held awake, the screen too for a picture; null, a closed window or a crashed one lets go. battery: it runs on its battery, answered once a hold (later: capture:command 'battery')
     'pictureKey',   // ({ on }) -> { key }   while Recorder is open: a global key for Take Picture, sent back as capture:command 'picture'
     'space',        // ({ path }) -> { free, total }   bytes on the disk that holds path
     'take',         // ({ dir, name }) -> { path }   a new file in dir for a recording, written to by fs.append and let go of by fs.dropTemp
@@ -732,7 +733,7 @@ export const EVENTS = [
   'ai:changed',       // { kind, id, step }    a thing's AI tools setting changed, in its own app or in AI Tools
   'ai:pending',       // [{ id, kind, thing, fields, body, draft }]   what the AI tools asked to do, waiting for the person's press
   'update:state',     // { state, version, available, percent, automatic, snoozed, snoozedVersion, arrived }
-  'capture:command',  // { command: 'stop' | 'pause' }   a recording's global key or tray icon was used
+  'capture:command',  // { command: 'stop' | 'pause' | 'battery' }   a recording's global key or tray icon was used
   'web:frame',        // { id, x, y, w, h, width, height, bytes }   the part of a web page source that changed
   'web:state',        // { id, status, reported, index, count, title, loop, width, height, sound }   what a web page source is showing
   'camera:frame',     // { id, key, timestamp, bytes, codec?, width?, height? }   one H.264 frame of a network camera source (Annex B; a key frame names its codec)

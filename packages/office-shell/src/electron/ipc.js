@@ -9,7 +9,7 @@
 // Every handler receives the calling window, because almost everything an
 // office app asks for is about *this* document window, not about the app.
 
-import { app, BrowserWindow, dialog, shell, nativeTheme, desktopCapturer, screen, nativeImage, session, Tray, Menu } from 'electron';
+import { app, BrowserWindow, dialog, shell, nativeTheme, desktopCapturer, screen, nativeImage, session, Tray, Menu, powerMonitor, powerSaveBlocker } from 'electron';
 import fsp from 'node:fs/promises';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,6 +19,7 @@ import { METHODS, CHANNEL_PREFIX, CONTRACT_CHANNEL } from '../contract.js';
 import { liveRemote } from './live-remote.js';
 import { recorderRemote } from './recorder-remote.js';
 import { withheld } from './withheld.js';
+import { awake, powerOf } from './awake.js';
 import { blobOwner } from './blobs.js';
 import { runsWhenOpened, markFromInternet } from '../runs.js';
 import { writeWhole } from '../write-whole.js';
@@ -782,6 +783,9 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
     return out;
   };
 
+  // On the battery in the middle of a broadcast or a recording: its window says so, once (awake.js).
+  awake.use({ system: powerOf({ powerMonitor, powerSaveBlocker }), tell: (win) => win.webContents.send(`${CHANNEL_PREFIX}/event/capture:command`, { command: 'battery' }) });
+
   impl.capture = {
     pointer: async ({ on = false, id = '', fps = 30, paused = undefined } = {}) => {
       if (!on) return stopTracking() || { samples: [], clicks: [], keys: [], hits: [] };
@@ -892,6 +896,7 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
     // Each remote asks only its own app's window, and a request's name is its remote's, so both are told and the one that asked takes the answer.
     remoteListen: ({ on = true } = {}, win) => { recorderRemote.listening(win, Boolean(on)); liveRemote.listening(win, Boolean(on)); },
     remoteReply: ({ reply, result = null, error = null } = {}) => ({ delivered: recorderRemote.answer({ reply, result, error }) || liveRemote.answer({ reply, result, error }) }),
+    awake: ({ kind = null } = {}, win) => awake.set(win, kind),
     pictureKey: ({ on = false }, win) => {
       const release = () => {
         if (!pictureHeld) return;

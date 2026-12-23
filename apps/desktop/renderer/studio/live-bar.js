@@ -360,7 +360,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
           </button>
         </>
       ) : phase === 'off' || phase === 'starting' ? (
-        <button type="button" className={`lv-go${model.canGo ? '' : ' no'}`} disabled={phase === 'starting' || !model.canGo || blocked} title={model.canGo ? t('common.go-live') : t('studio.live-bar.turn-stream-go')} onClick={press}>
+        <button type="button" className={`lv-go${model.canGo ? '' : ' no'}`} disabled={phase === 'starting' || !model.canGo || blocked} title={model.canGo ? `${t('common.go-live')}. ${t('studio.live-bar.computer-stays-awake')}` : t('studio.live-bar.turn-stream-go')} onClick={press}>
           <i />{phase === 'starting' ? t('studio.live-bar.starting') : t('common.go-live')}
         </button>
       ) : (

@@ -247,6 +247,8 @@ async function appChecks(h, { dir }) {
     const recording = await ok(until(() => js(`(() => { const b = document.querySelector('.st-record'); return Boolean(b) && !b.disabled && b.classList.contains('on') && b.getAttribute('aria-pressed') === 'true' && /\\d:\\d\\d/.test(b.textContent); })()`), 'the recording to start', 15000));
     // The check's own clock of what was recorded: from here to Stop, less the pause.
     const recordedFrom = Date.now();
+    const held = () => globalThis.__rutbaPower.types().join();
+    const awake = { picture: held() };
     const files = (re = /\.webm$/) => { try { return fs.readdirSync(folder).filter((n) => re.test(n)).map((n) => ({ name: n, size: fs.statSync(path.join(folder, n)).size })); } catch { return []; } };
     const grew = await ok(until(() => files().some((f) => f.size > 5000), 'the recording on disk', 8000));
     await wait(1000);
@@ -275,6 +277,7 @@ async function appChecks(h, { dir }) {
     const made = files();
     const probe = made.length === 1 ? probeMedia(new Uint8Array(fs.readFileSync(path.join(folder, made[0].name))), { complete: true }) : null;
     const offAgain = await js(`!document.querySelector('.st-record')?.classList.contains('on')`);
+    awake.stopped = held();
     check('recorder app: Record pressed again stops and keeps one recording, named Recording and the time, with picture and sound, 1280 by 720, as long as it recorded and not the pause',
       saved && offAgain && made.length === 1 && /^Recording .*\.webm$/.test(made[0].name) && probe?.hasVideo && probe?.hasAudio && probe.width === 1280 && probe.height === 720 && probe.duration > 2.2 && Math.abs(probe.duration - recordedFor) < 1 && pausedFor >= 2.5,
       JSON.stringify({ saved, offAgain, made, recorded: Math.round(recordedFor * 100) / 100, paused: Math.round(pausedFor * 100) / 100, probe: probe ? { video: probe.hasVideo, audio: probe.hasAudio, w: probe.width, h: probe.height, duration: probe.duration } : null }));
@@ -300,6 +303,7 @@ async function appChecks(h, { dir }) {
     const saysSound = await ok(until(() => js(`/sound/i.test(document.querySelector('.st-record')?.textContent || '')`), 'Record sound', 4000));
     await js(`document.querySelector('.st-record')?.click(), 1`);
     const soundOn = await ok(until(() => js(`document.querySelector('.st-record')?.classList.contains('on')`), 'recording sound', 15000));
+    awake.sound = held();
     await wait(2200);
     await js(`document.querySelector('.st-record')?.click(), 1`);
     await until(() => files(/^Sound .*\.weba$/).length === 1, 'the sound file', 20000).catch(() => {});
@@ -347,6 +351,7 @@ async function appChecks(h, { dir }) {
     const beforeClose = files(/^Sound .*\.weba$/);
     await js(`document.querySelector('.st-record')?.click(), 1`);
     const takeOn = await ok(until(() => js(`document.querySelector('.st-record')?.classList.contains('on')`), 'recording to close', 15000));
+    awake.closing = held();
     await wait(2200);
     win.close();
     const STOP_AND_CLOSE = `((list) => list.find((n) => ${labelKeyed("Stop and close")}(n)) || list.find((n) => n.textContent.trim() === 'Stop and close'))([...document.querySelectorAll('button')])`;
@@ -355,6 +360,9 @@ async function appChecks(h, { dir }) {
     await capture('record-close-asks.png');
     if (asked) await js(`${STOP_AND_CLOSE}.click(), 1`);
     const closed = await ok(until(() => win.isDestroyed(), 'the window to close', 30000));
+    awake.closed = held();
+    check('recorder app: the computer is held awake while it records, its screen too when there is a picture, and let go when it stops and when the window closes',
+      awake.picture === 'prevent-display-sleep' && awake.stopped === '' && awake.sound === 'prevent-app-suspension' && awake.closing === 'prevent-app-suspension' && awake.closed === '', JSON.stringify(awake));
     const kept2 = files(/^Sound .*\.weba$/);
     const newest = kept2.find((f) => !beforeClose.some((s) => s.name === f.name));
     const lastProbe = newest ? probeMedia(new Uint8Array(fs.readFileSync(path.join(folder, newest.name))), { complete: true }) : null;
