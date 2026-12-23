@@ -345,11 +345,13 @@ export function decodeJpeg(bytes, { limits, fit = 0 } = {}) {
       const o1 = a1 * K3 - a3 * K7 - a5 * K1 - a7 * K5;
       const o2 = a1 * K5 - a3 * K1 + a5 * K7 + a7 * K3;
       const o3 = a1 * K7 - a3 * K5 + a5 * K3 - a7 * K1;
-      // A clamped array holds each to 0..255; the half added above rounds it.
-      plane[row] = e0 + o0; plane[row + 7] = e0 - o0;
-      plane[row + 1] = e1 + o1; plane[row + 6] = e1 - o1;
-      plane[row + 2] = e2 + o2; plane[row + 5] = e2 - o2;
-      plane[row + 3] = e3 + o3; plane[row + 4] = e3 - o3;
+      // The half added above and the fraction dropped here round each to the nearest whole number, a half
+      // upwards, as libjpeg does. The clamped array then only holds it to 0..255: left to round by itself
+      // it would round a second time, and every sample would lie half a level high.
+      plane[row] = (e0 + o0) | 0; plane[row + 7] = (e0 - o0) | 0;
+      plane[row + 1] = (e1 + o1) | 0; plane[row + 6] = (e1 - o1) | 0;
+      plane[row + 2] = (e2 + o2) | 0; plane[row + 5] = (e2 - o2) | 0;
+      plane[row + 3] = (e3 + o3) | 0; plane[row + 4] = (e3 - o3) | 0;
     }
   };
   const toSamples = (coef, at, c, px, py) => {
@@ -358,7 +360,7 @@ export function decodeJpeg(bytes, { limits, fit = 0 } = {}) {
     if (n === 8) { whole(coef, at, c.qs, plane, stride, px, py); return; }
     const q = c.q;
     if (n === 1) {
-      plane[py * stride + px] = (coef[at] * q[0]) / 8 + 128.5;
+      plane[py * stride + px] = ((coef[at] * q[0]) / 8 + 128.5) | 0;
       return;
     }
     // Columns first: each column of coefficients to n samples.
@@ -376,7 +378,7 @@ export function decodeJpeg(bytes, { limits, fit = 0 } = {}) {
       for (let x = 0; x < n; x++) {
         let s = 0;
         for (let u = 0; u < n; u++) s += t[x * n + u] * tmp[y * n + u];
-        plane[row + x] = s + 128.5;
+        plane[row + x] = (s + 128.5) | 0;
       }
     }
   };

@@ -52,6 +52,49 @@ test('a block comes out as the specification sums it', () => {
   }
 });
 
+test('a sample is the nearest whole number to the sum, at every size a picture is read at', () => {
+  // Blocks of chosen coefficients against the plain sum: the same number, not one near it, and not higher on the whole.
+  const frame = shape(8, 8, [[1, 1]]);
+  let over = 0;
+  let count = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const coefs = coefficients(frame, seed);
+    const got = decodeJpeg(writeJpeg(frame, coefs, { quant: QUANT }));
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        let s = 0;
+        for (let v = 0; v < 8; v++) {
+          for (let u = 0; u < 8; u++) {
+            s += (u ? 1 : Math.SQRT1_2) * (v ? 1 : Math.SQRT1_2) * coefs[0][v * 8 + u] * QUANT[v * 8 + u]
+              * Math.cos(((2 * x + 1) * u * Math.PI) / 16) * Math.cos(((2 * y + 1) * v * Math.PI) / 16);
+          }
+        }
+        const exact = s / 4 + 128;
+        if (exact < 0.5 || exact > 254.5) continue;
+        const read = got.rgba[(y * 8 + x) * 4];
+        over += read - exact;
+        count++;
+        // A half goes upwards, as libjpeg rounds; a sum within a hair of a half may fall either way.
+        if (Math.abs(exact - Math.floor(exact) - 0.5) > 1e-6) assert.equal(read, Math.floor(exact + 0.5), `seed ${seed}, ${x},${y}: ${read} for ${exact}`);
+      }
+    }
+  }
+  assert.ok(Math.abs(over / count) < 0.1, `the samples lie ${over / count} above the sums on the whole`);
+
+  // A flat picture a quarter of a level above or below a whole number, read whole and at a half, a quarter and an eighth.
+  const flat = shape(64, 64, [[1, 1]]);
+  for (const [first, want] of [[2, 128], [6, 129], [-2, 128], [-6, 127]]) {
+    const coefs = [new Int16Array(64 * 64)];
+    for (let i = 0; i < 64; i++) coefs[0][i * 64] = first;
+    const file = writeJpeg(flat, coefs, { quant: new Array(64).fill(1) });
+    for (const fit of [0, 32, 16, 8]) {
+      const d = decodeJpeg(file, fit ? { fit } : {});
+      assert.equal(d.width, fit || 64);
+      assert.ok(d.rgba.every((v, i) => (i % 4 === 3 ? v === 255 : v === want)), `${128 + first / 8} read at ${d.width} pixels is ${d.rgba[0]}`);
+    }
+  }
+});
+
 test('a picture written and read again is the picture', () => {
   for (const [w, h] of [[64, 48], [203, 131], [17, 9], [1, 1], [8, 33]]) {
     const rgba = picture(w, h);
