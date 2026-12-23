@@ -79,12 +79,83 @@ export function startIngest() {
           if (kind === 'config') sound = m.body[5] === 1 && [66, 77, 100].includes(m.body[6]);
           else { let at = 5; let units = 0; while (at + 4 <= m.body.length) { const n = m.body.readUInt32BE(at); at += 4 + n; units += 1; } sound = at === m.body.length && units > 0; }
           conn.video.push({ ts: m.timestamp, kind, size: m.body.length, sound, at: Date.now(), avcc: kind === 'config' ? Buffer.from(m.body) : null });
-        } else if (m.type === 8) conn.audio.push({ ts: m.timestamp, kind: m.body[1] === 0 ? 'config' : 'frame', sound: m.body[0] === 0xaf && (m.body[1] !== 0 || (m.body[2] >> 3) === 2) });
+        } else if (m.type === 8) conn.audio.push({ ts: m.timestamp, kind: m.body[1] === 0 ? 'config' : 'frame', sound: m.body[0] === 0xaf && (m.body[1] !== 0 || (m.body[2] >> 3) === 2), sum: sumOf(m.body.subarray(2)) });
       }
     });
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port, seen, cut: () => { for (const s of seen.sockets) s.destroy(); } })));
 }
+
+/** A piece of sound by its bytes, the same sum in the page and here, to know it again at the ingest. */
+const sumOf = (bytes) => { let n = bytes.length; for (const b of bytes) n = (Math.imul(n, 31) + b) >>> 0; return n; };
+
+/**
+ * Put in the page before Go live: writes down what goes in and out of the
+ * page's own encoders, and changes nothing. The sound that goes in has the
+ * track's stamp, which says when it was heard; a picture says where the
+ * picture's clock starts.
+ */
+const NOTE_SOUND = `(() => {
+  const sumOf = ${sumOf};
+  const seen = window.__heard = { t0: Infinity, took: [], made: [] };
+  const Sound = window.AudioEncoder;
+  window.AudioEncoder = class extends Sound {
+    constructor(init) {
+      super({ ...init, output: (chunk, meta) => {
+        const bytes = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(bytes);
+        seen.made.push({ counted: chunk.timestamp / 1000, sum: sumOf(bytes) });
+        init.output(chunk, meta);
+      } });
+    }
+    encode(data) {
+      seen.took.push({ stamp: data.timestamp / 1000, length: (data.numberOfFrames * 1000) / data.sampleRate, now: performance.now() });
+      super.encode(data);
+    }
+  };
+  const Pictures = window.VideoEncoder;
+  window.VideoEncoder = class extends Pictures {
+    encode(frame, how) {
+      seen.t0 = Math.min(seen.t0, performance.now() - frame.timestamp / 1000);
+      super.encode(frame, how);
+    }
+  };
+  return 1;
+})()`;
+
+/**
+ * For each piece of sound that arrived: when it was heard on the picture's
+ * clock, how far the stamp it left with is from that, and how far the
+ * encoder's own count would have been. Pieces are known by their bytes; one
+ * the stream did not send is passed over. When a piece arrived is not looked
+ * at here: that says how busy the computer is, not whether the sound is right.
+ */
+function heardBeside({ t0, took, made }, arrived) {
+  const base = took.reduce((n, x) => Math.min(n, x.now - x.stamp), Infinity) - t0;
+  const starts = [];
+  let taken = 0;
+  for (const x of took) { starts.push(taken); taken += x.length; }
+  const first = took[0]?.stamp ?? 0;
+  const frames = arrived.filter((x) => x.kind === 'frame');
+  // Six the same in a row, or all that are left: quiet pieces can have the same bytes as one another.
+  const fits = (i, k) => { for (let n = 0; n < 6 && i + n < frames.length; n += 1) if (made[k + n]?.sum !== frames[i + n].sum) return false; return true; };
+  const out = [];
+  let k = 0;
+  let unknown = 0;
+  let j = 0;
+  for (let i = 0; i < frames.length; i += 1) {
+    let at = made[k]?.sum === frames[i].sum && i > 0 ? k : -1;
+    for (let n = k; at < 0 && n < made.length; n += 1) if (fits(i, n)) at = n;
+    if (at < 0) { unknown += 1; continue; }
+    k = at + 1;
+    const counted = made[at].counted - first;
+    while (j + 1 < took.length && starts[j + 1] <= counted + 0.5) j += 1;
+    const heard = took[j].stamp + (counted - starts[j]) + base;
+    out.push({ heard, off: frames[i].ts - heard, byCount: counted + first + base - heard });
+  }
+  return { pieces: out, unknown };
+}
+const farthest = (list) => Math.round(list.reduce((n, x) => Math.max(n, Math.abs(x)), 0));
 
 /**
  * @param {object} h the harness: open, check, until, wait, errorsIn
@@ -268,6 +339,7 @@ async function liveChecks(h, { dir }) {
 
     // Live on one of two: the ingest is given the key, the metadata, both configurations and a key frame first, then frames.
     await until(() => js(`(() => { const b = document.querySelector('.lv-go'); return Boolean(b) && !b.disabled; })()`), 'Go live ready', 8000).catch(() => {});
+    await js(NOTE_SOUND);
     await click('.lv-go');
     const went = await ok(until(async () => (await tileState(a)) === 'live', 'the stream live', 30000));
     // Until the ingest has been sent the frames the check reads, not a fixed
@@ -305,17 +377,30 @@ async function liveChecks(h, { dir }) {
     check('broadcast live: Take Picture takes one while live, and the stream goes on', pictured && stillLive, JSON.stringify({ pictured, stillLive, pictures: pictures() }));
 
     // The window held up for two and a half seconds: the samples lost meanwhile are a step in the sound's time, so
-    // the sound stays with the picture (B195). The encoder's own count would leave it two seconds out for good.
-    const apart = () => { const c = ingest.seen.connections[0]; return Math.round(c.video.at(-1).ts - c.audio.at(-1).ts); };
-    const apartBefore = apart();
+    // the sound stays with the picture (B195). The encoder's own count would leave it behind for good. Judged by the
+    // stamp each piece left with beside when it was heard, from a second in, when the sound's clock has settled. How
+    // far the last sound to arrive is behind the last picture is only told: on a busy computer the sound encoder
+    // falls behind, and every piece is still stamped right.
+    const STAMP_MS = 150;
+    const lag = () => Math.round(c1.video.at(-1).ts - c1.audio.at(-1).ts);
+    const lagBefore = lag();
     const hadSound = c1.audio.length;
-    await js(`(() => { const end = performance.now() + 2500; while (performance.now() < end); return 1; })()`);
-    await until(() => c1.audio.length > hadSound + 60, 'sound after the window was held up', 20000).catch(() => {});
-    await wait(1500);
-    const apartAfter = apart();
+    const heldTo = await js(`(() => { const end = performance.now() + 2500; while (performance.now() < end); return performance.now() - window.__heard.t0; })()`);
+    const lagAtOnce = lag();
+    let stamps = { pieces: [], unknown: 0 };
+    const afterHold = () => stamps.pieces.filter((x) => x.heard > heldTo);
+    await until(async () => { stamps = heardBeside(await js('window.__heard'), c1.audio); return afterHold().length >= 60; }, 'sound heard after the window was held up', 40000).catch(() => {});
+    const settled = stamps.pieces.filter((x) => x.heard > (stamps.pieces[0]?.heard ?? 0) + 1000);
+    const told = {
+      pieces: stamps.pieces.length, unknown: stamps.unknown, after: afterHold().length, sinceHold: c1.audio.length - hadSound,
+      firstSecond: farthest(stamps.pieces.filter((x) => !settled.includes(x)).map((x) => x.off)), before: farthest(settled.filter((x) => x.heard <= heldTo).map((x) => x.off)), afterwards: farthest(afterHold().map((x) => x.off)),
+      farthestAt: Math.round(settled.reduce((n, x) => (Math.abs(x.off) > Math.abs(n?.off ?? 0) ? x : n), null)?.heard - (stamps.pieces[0]?.heard ?? 0)),
+      byCount: farthest(afterHold().map((x) => x.byCount)), lagBefore, lagAtOnce, lagAfter: lag(),
+    };
     const soundUp = c1.audio.slice(1).every((x, i, l) => i === 0 || x.ts >= l[i - 1].ts);
-    check('broadcast live: a window held up for some seconds does not leave the sound behind the picture, and its time never goes back',
-      Math.abs(apartAfter) < 600 && soundUp, JSON.stringify({ apartBefore, apartAfter, soundUp, audio: c1.audio.length - hadSound }));
+    // The count must be well out by now, or no sound was lost and nothing was tried.
+    check('broadcast live: with the window held up for some seconds and sound lost, each piece of sound still leaves with the time it was heard, on the picture\'s clock, and that time never goes back',
+      told.after >= 60 && told.unknown === 0 && farthest(settled.map((x) => x.off)) < STAMP_MS && told.byCount > 600 && soundUp, JSON.stringify({ ...told, soundUp }));
 
     // The line cut: retrying, then back, with the configurations again first.
     ingest.cut();
