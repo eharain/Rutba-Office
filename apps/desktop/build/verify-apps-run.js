@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { GATE_PACKS_ENV, GATE_SPEECH_PACKS, installGatePacks, speechWanted, speechReleaseKeys } from '../main/gate-packs.js';
 import { runContract } from '../main/addons-wiring.js';
+import { outputEnded, runVerdict, totalReader } from './run-verdict.js';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // With a space in its path, as a Windows user folder such as C:\Users\Sam Khan
@@ -58,11 +59,14 @@ const child = spawn(electron, [app, `--user-data-dir=${profile}`], {
 });
 
 // The run's own verdict is the code its main process ends on, and it says so
-// on its last line. Read it on the way through.
+// on its last line. Read it on the way through, with the total it printed:
+// a run that ended with 0 and no total did not finish (run-verdict.js).
+const totals = totalReader();
 let verdict = null;
 let tail = '';
 child.stdout.on('data', (chunk) => {
   process.stdout.write(chunk);
+  totals.read(chunk.toString());
   tail = (tail + chunk.toString()).slice(-2000);
   const m = /\[exit\] the process ended with (\d+)/.exec(tail);
   if (m) verdict = Number(m[1]);
@@ -87,7 +91,7 @@ function stopLeftovers() {
   }
 }
 
-child.on('exit', (code, signal) => {
+child.on('exit', async (code, signal) => {
   let result = code ?? 1;
   if (code !== 0) console.log(`     [exit] Electron ended with code ${code}${signal ? `, signal ${signal}` : ''}`);
   // A code the run never chose, after the run had already said its verdict:
@@ -98,6 +102,10 @@ child.on('exit', (code, signal) => {
   }
   const stopped = stopLeftovers();
   if (stopped) console.log(`     [exit] stopped ${stopped} Electron process(es) the run left behind`);
+  await outputEnded(child.stdout);
+  const judged = runVerdict({ code: result, total: totals.total(), gate: Boolean(process.env.RUTBA_VERIFY_PARTS) });
+  if (judged.said) console.log(`     [exit] ${judged.said}`);
+  result = judged.code;
   try {
     fs.rmSync(profile, { recursive: true, force: true });
   } catch {

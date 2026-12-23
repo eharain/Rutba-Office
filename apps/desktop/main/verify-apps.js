@@ -980,8 +980,10 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   // The full run keeps itself alive with the windows its first sections open,
   // which a run of some apps, or of some parts or not others, does not open: a hidden window does it instead,
   // or the last block's windows closing would end the application mid-run (a run of
-  // RUTBA_VERIFY_PART_IDS alone ended after its first part, found by the speech session, 14 Nov).
-  if (appsOnly.length || partIds.length || skipIds.length || lane === 'machine') {
+  // RUTBA_VERIFY_PART_IDS alone ended after its first part, found by the speech session, 14 Nov). The same for
+  // the blocks RUTBA_VERIFY_ONLY names: talk-notify closed its windows and talk-settings never ran (B173).
+  const only = (process.env.RUTBA_VERIFY_ONLY || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (only.length || appsOnly.length || partIds.length || skipIds.length || lane === 'machine') {
     const { BrowserWindow } = await import('electron');
     new BrowserWindow({ show: false, width: 200, height: 200 });
   }
@@ -5223,7 +5225,6 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   // RUTBA_VERIFY_ONLY=pages,grips,panes,float,polish,shapes,fill,pics,ruler,columns,update,viewer,slideshow,links,home,home-sets,recent,freeze,errors,watch,sparklines,fit,sections,hidden,background,effects,bookmarks,xref,captions,providers,signature,deckfind,sendlater,ooo,arrange,deckfx,toc,track,outline,datatools,equations,transitions,animations,evaluate,comments,views,mailmerge,labels,themes,master,deckcomments,deckmath,protect,layoutviews,analysis,a11y,spelling,textbox,wordarrange,slicers,encrypted,sheetarrange,hyphen,citations,restrict,wordindex,figures,sheetthemes,cfdraw,deckdraw,zoom,image-edits,video-editor,sidebyside,recorder,image-layers,pwfast,intro-video,image-tools,pdf-app,templates,qrcode,mail-archive,ocr-pdf,ocr-picture,ocr-sheet,ribbon,soon,gallery-fold,video-split,panels,pdf-annot,pdf-forms,pdf-redact,pdf-outline,pdf-export,calendar-month,sheet-dark,pdf-find-mark,pdf-password,dark-pass,video-mp4,recorder-screen,recorder-tools,live-tools,app-menu,image-selection-save,image-mask-transform,image-text-edit,rotate-frame-deck,rotate-frame-word,rotate-frame-sheet,rotate-frame-image,video-stage,video-tracks,mail-links,mail-sync,keystore,ai-tools,ai-reach,profiles,exif-location,pictures-ratings,windows-codec,metafile-drawn,pictures-tiff,image-formats,pictures-formats,image-open,pictures-drawn,studio-setups,profile-switch: those blocks alone, for working on them.
   // video-fit: Video's Compact and Small presets and Fit under a size, each file read back.
   // ai-video: the AI tools' video tools with the real render run: an export stopped, and one made to its end.
-  const only = (process.env.RUTBA_VERIFY_ONLY || '').split(',').map((s) => s.trim()).filter(Boolean);
   if (only.length) {
     if (only.includes('pages')) await wordPages();
     if (only.includes('sidebyside')) await wordPagesAcross();
