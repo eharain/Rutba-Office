@@ -81,7 +81,8 @@ test('point 10: one word for cropping, Crop, with Remove crop beside it, greyed 
   const cropped = await drawProps(S({ selItem: { ...ITEM, crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 } } }));
   assert.doesNotMatch(cropped.match(/<button[^>]*st-whole[^>]*>/)[0], /disabled/);
   // The box drawn over the frame while cropping says the same word.
-  assert.match(studio('window.js'), /st-drawn[^\n]*t\('common\.crop'\)/);
+  assert.match(studio('parts.js'), /st-drawn[^\n]*t\('common\.crop'\)/);
+  for (const frame of ['window.js', 'tall-frame.js']) assert.match(studio(frame), /<Drawn drawing=\{drawing\} \/>/, `${frame} draws that box`);
 });
 
 test('point 11: the no-voice message says where a voice is added', async () => {
