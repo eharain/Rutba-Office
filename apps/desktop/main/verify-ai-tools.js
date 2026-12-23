@@ -193,8 +193,11 @@ export async function verifyAiTools(h) {
     child.stdin.end();
     await new Promise((r) => { child.once('exit', r); setTimeout(r, 5000); });
     child = null;
-    await wait(300);
-    const left = (await js(`window.rutbaOffice.ai.state()`)).connections?.length ?? -1;
+    // The list is asked until the app is off it, with a limit: on a busy computer the news that a
+    // process has ended can take longer than any fixed pause.
+    const listedNow = async () => (await js(`window.rutbaOffice.ai.state()`)).connections?.length ?? -1;
+    await until(async () => (await listedNow()) === 0 || null, 'the app to leave the list', 5000).catch(() => {});
+    const left = await listedNow();
     check('ai tools: an AI app that goes is no longer listed as connected', left === 0, `${left} listed`);
 
     // Disconnect and Clear all, in the window: two apps on this computer and one on the network. A
