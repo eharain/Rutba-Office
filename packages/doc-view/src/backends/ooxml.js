@@ -136,6 +136,26 @@ export class OoxmlBackend {
     const numIds = new Set(Object.keys(this.doc.numberingDefs() || {}));
     return this.doc.insertParagraphsXml(index, xmls.map((x) => fitParagraph(x, { styles, charStyles, numIds })), options);
   }
+  // ---- a paste with its formatting: office-formats/html-paste.js -------------
+  addPicture(bytes, contentType) { return this.doc.addPicture(bytes, contentType); }
+  addLinks(urls) { return this.doc.addLinks(urls); }
+  addNumbering(write) { this.doc.addNumbering(write); return this; }
+  headingStyleId(n, fallback) { return this.doc.headingStyleId(n, fallback); }
+  nextDrawingId() { return this.doc._nextDrawingId(); }
+  textRoom() { return this.doc.textRoom(); }
+  insertBlocksXml(index, xml, options) { return this.doc.insertBlocksXml(index, xml, options); }
+  /** A paragraph for each of `lines`, like `xml` with the line for its word `mark`, or `blank` where the line is empty. */
+  linesLike(xml, mark, lines, blank) {
+    // Word's own id of a paragraph is for one paragraph only.
+    const [like, none] = [xml, blank].map((one) => one.replace(/^<w:p\b[^>]*>/, (open) => open.replace(/\s[\w]+:(?:paraId|textId)="[^"]*"/g, '')));
+    const runs = parseRuns(like);
+    const first = like.search(/<w:(?:r|ins|hyperlink)\b(?![^>]*\/>)/);
+    const start = like.indexOf('</w:pPr>') >= 0 ? like.indexOf('</w:pPr>') + 8 : first;
+    return lines.map((line) => (line === '' ? none
+      : like.slice(0, start) + renderRuns(runs.map((r) => (r.text === mark ? { ...r, text: line } : r))) + '</w:p>')).join('');
+  }
+  /** Does this paragraph end a section? It then cannot be put away. */
+  endsSection(index) { return /<w:sectPr\b/.test(this.doc.editParagraph(index)?.pPr ?? ''); }
   /** Append a row to the table whose container key starts `t<tableStart>`. */
   appendTableRow(tableStart) { this.doc.appendTableRow(tableStart); return this; }
   /** Restructure an existing table — the contextual Table tab. */

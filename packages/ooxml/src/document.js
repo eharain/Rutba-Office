@@ -3481,6 +3481,112 @@ export class Document {
     return this;
   }
 
+  /* ── what a paste brings into the package (office-formats/html-paste.js) ── */
+
+  /** A picture's bytes made a part of the package, and the id of the relationship to it. */
+  addPicture(bytes, contentType) {
+    const ext = IMAGE_EXTENSIONS[contentType];
+    if (!ext) throw new Error('unsupported image type: ' + contentType + ' (png, jpeg, gif, bmp or webp)');
+    let n = 1;
+    while (this.pkg.has('word/media/rutba' + n + '.' + ext)) n += 1;
+    this.pkg.addPart('word/media/rutba' + n + '.' + ext, bytes, contentType);
+    return this._addRel(IMAGE_REL_TYPE, 'media/rutba' + n + '.' + ext);
+  }
+
+  /** A link token (see `makeLink`) for each address, all written at once: address → token. */
+  addLinks(urls) {
+    const out = new Map();
+    const rels = [];
+    let next = 0;
+    for (const url of new Set([...urls].map(String))) {
+      if (!next) {
+        const token = this.makeLink(url);
+        out.set(url, token);
+        next = Number(/r:id="rId(\d+)"/.exec(token)[1]) + 1;
+        continue;
+      }
+      if (!/^(https?:\/\/|mailto:)/i.test(url)) throw new Error('a link must start http://, https:// or mailto:, not ' + url);
+      const id = 'rId' + next++;
+      rels.push('<Relationship Id="' + id + '" Type="' + HYPERLINK_REL_TYPE + '" Target="' + esc(url) + '" TargetMode="External"/>');
+      out.set(url, ' r:id="' + id + '" w:history="1"');
+    }
+    if (rels.length) {
+      const relsPath = OoxmlPackage.relsPathFor(this.mainPart);
+      this.pkg.write_(relsPath, this.pkg.text(relsPath).replace('</Relationships>', () => rels.join('') + '</Relationships>'));
+    }
+    // A minimal document may not have declared the prefix the links are written with.
+    const open = /<w:document\b[^>]*>/.exec(this.xml);
+    if (out.size && open && !/\bxmlns:r=/.test(open[0])) {
+      this.xml = this.xml.slice(0, open.index) + open[0].replace(/^<w:document\b/, () => '<w:document xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"') + this.xml.slice(open.index + open[0].length);
+      this.dirty = true;
+    }
+    return out;
+  }
+
+  /**
+   * List definitions put in beside the document's own. `write` is given the
+   * first abstract list and the first list number that are free, and returns
+   * the xml of its `{ abstracts, nums }`.
+   */
+  addNumbering(write) {
+    const part = 'word/numbering.xml';
+    const has = this.pkg.has(part);
+    const xml = has ? this.pkg.text(part) : null;
+    const found = this._classifyNumbering(xml);
+    const { abstracts, nums } = write({ abstract: found.maxAbstract + 1, num: found.maxNum + 1 });
+    if (has) this.pkg.write_(part, this._spliceNumbering(xml, abstracts, nums));
+    else {
+      this.pkg.addPart(part, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        + '<w:numbering xmlns:w="' + WORD_NS + '">' + abstracts + nums + '</w:numbering>', NUMBERING_CT);
+    }
+    this._ensureNumberingRel();
+    return this;
+  }
+
+  /**
+   * The id of this document's own style for a heading of level `n`, whatever
+   * its language calls the id. One the document has not got is added as Word
+   * adds a built-in style the first time it is used: the standard one, or
+   * `fallback` for a level the standard catalogue leaves out.
+   */
+  headingStyleId(n, fallback) {
+    this.ensureParagraphStyles();
+    const styles = this.paragraphStyles();
+    const own = Object.keys(styles).find((id) => String(styles[id]?.name ?? '').toLowerCase() === 'heading ' + n);
+    if (own) return own;
+    const id = 'Heading' + n;
+    const part = 'word/styles.xml';
+    const xml = this.pkg.text(part);
+    if (!styleElementOf(xml, id)) {
+      const style = styleElementOf(STANDARD_STYLES_XML, id)?.[0] ?? fallback;
+      this.pkg.write_(part, xml.replace('</w:styles>', () => style + '</w:styles>'));
+    }
+    return id;
+  }
+
+  /** The room a page leaves for its text: { width, height } in twips. */
+  textRoom() {
+    const { body } = this._body();
+    const sectPr = mainSectPr(body)?.[0] ?? null;
+    const sz = sectPr ? attrs(firstElement(sectPr, 'w:pgSz') ?? '') : {};
+    const mar = sectPr ? attrs(firstElement(sectPr, 'w:pgMar') ?? '') : {};
+    const at = (name) => Math.abs(Number(mar['w:' + name] ?? 1440)) || 0;
+    return { width: this._contentWidthTwips(), height: Math.max(1440, (Number(sz['w:h']) || 16838) - at('top') - at('bottom')) };
+  }
+
+  /**
+   * Whole paragraphs and tables given as their XML, put in after paragraph
+   * `index`, before it, or in its place. Returns how many more paragraphs
+   * there are for it, the ones in table cells among them.
+   */
+  insertBlocksXml(index, xml, { before = false, replace = false } = {}) {
+    const p = this.editParagraph(index);
+    if (!p) throw new Error('no paragraph at index ' + index);
+    const was = this.editParagraphs().length;
+    this._spliceBody(before || replace ? p.start : p.end, replace ? p.end : before ? p.start : p.end, xml);
+    return this.editParagraphs().length - was;
+  }
+
   /** The next free `wp:docPr` id — Word wants them unique within the document. */
   _nextDrawingId() {
     let max = 0;
@@ -4135,10 +4241,7 @@ export class Document {
     const p = this.editParagraph(index);
     if (!p) throw new Error('no paragraph at index ' + index);
 
-    let n = 1;
-    while (this.pkg.has('word/media/rutba' + n + '.' + ext)) n += 1;
-    this.pkg.addPart('word/media/rutba' + n + '.' + ext, bytes, contentType);
-    const rId = this._addRel(IMAGE_REL_TYPE, 'media/rutba' + n + '.' + ext);
+    const rId = this.addPicture(bytes, contentType);
 
     const cx = w * PX_TO_EMU;
     const cy = h * PX_TO_EMU;
