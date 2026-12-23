@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn as spawnChild, execFile, execFileSync } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
+import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import { probeMedia } from '@rutba/media/probe';
 import { emptyProject, addMedia, addTitle, trimStart, trimEnd, clipById, projectDuration } from '@rutba/studio/project';
 import { writeRvid } from '@rutba/studio/rvid';
@@ -238,10 +239,9 @@ function stopTree(child, wait = false) {
  * so and is swept later.
  */
 function removeFolder(folder, tries = 3) {
-  const how = { recursive: true, force: true, maxRetries: tries, retryDelay: 100 };
   try {
-    for (const name of fs.readdirSync(folder)) if (name !== 'owner') fs.rmSync(path.join(folder, name), how);
-    fs.rmSync(folder, how);
+    for (const name of fs.readdirSync(folder)) if (name !== 'owner') removeTree(path.join(folder, name), { retries: tries });
+    removeTree(folder, { retries: tries });
     return true;
   } catch (err) {
     return err?.code === 'ENOENT';

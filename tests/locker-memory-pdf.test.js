@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './temp-dirs.js';
+import { codeOnly } from '../tools/check-recursive-removals.mjs';
 import { createPdfService } from '../apps/desktop/main/pdf.js';
 import { register } from '../apps/desktop/main/pdf-pack.js';
 import { createMemoryFiles, setMemoryFiles, memoryFiles } from '../apps/desktop/main/memory-files.js';
@@ -60,10 +61,34 @@ test('pages from a PDF in the Locker are saved only back into it', async () => {
   assert.ok(!fs.existsSync(path.join(home, 'out')));
 });
 
+/** The names at the top of the context object that main.js hands registerPacks, whatever its other entries hold. */
+function contextNames(src) {
+  const code = codeOnly(src);
+  const from = code.indexOf('await registerPacks(plan, {');
+  if (from < 0) return [];
+  let top = '';
+  let depth = 0;
+  for (let i = code.indexOf('{', from); i < code.length; i++) {
+    if ('({['.includes(code[i])) depth += 1;
+    else if (')}]'.includes(code[i])) {
+      depth -= 1;
+      if (depth === 0) break;
+    } else if (depth === 1) top += code[i];
+  }
+  return top.split(',').map((entry) => /^\s*([\w$]+)/.exec(entry)?.[1]).filter(Boolean);
+}
+
 test('the PDF pack reaches the in-memory table through the context the core hands it, not by importing the core', () => {
   // A pack that imports a file staying in the core cannot move into its pack, and the release build stops (14 Nov 2026).
   const src = fs.readFileSync(path.join(HERE, '..', 'apps', 'desktop', 'main', 'pdf.js'), 'utf8');
   assert.doesNotMatch(src, /from '\.\/memory-files\.js'/);
   // And the core hands it: main.js puts the table's getter in the context registerPacks hands the packs.
-  assert.match(fs.readFileSync(path.join(HERE, '..', 'apps', 'desktop', 'main', 'main.js'), 'utf8'), /await registerPacks\(plan, \{[^}]*\bmemoryFiles,[^}]*\}, \{ services/);
+  const main = fs.readFileSync(path.join(HERE, '..', 'apps', 'desktop', 'main', 'main.js'), 'utf8');
+  assert.ok(contextNames(main).includes('memoryFiles'), contextNames(main).join());
+  // Taken out, or only named inside another entry, it is missed.
+  const call = main.slice(main.indexOf('await registerPacks(plan, {'));
+  const without = call.replace(/^\s*memoryFiles,\r?\n/m, '');
+  assert.notEqual(without, call);
+  assert.deepEqual(contextNames(without), contextNames(main).filter((n) => n !== 'memoryFiles'));
+  assert.deepEqual(contextNames('await registerPacks(plan, { a, b: () => ({ memoryFiles, c }), d: [memoryFiles] }, { services })'), ['a', 'b', 'd']);
 });
