@@ -1525,11 +1525,140 @@ export class DocView {
   _pasteText(text) {
     const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
     this.insertText(lines[0]);
+    if (lines.length > 10 && this.takesBlocks) return this._pasteManyLines(lines);
     for (let i = 1; i < lines.length; i++) {
       this.splitParagraph();
       this.insertText(lines[i]);
     }
     return this;
+  }
+
+  /**
+   * The lines of a long paste after its first. Each step of typing reads the
+   * whole document again, so typed line by line a few hundred of them take
+   * minutes. One line with words and one without are typed as ever, and the
+   * others written from those two in one go.
+   */
+  _pasteManyLines(lines) {
+    const mark = '\uE0F1';
+    const middle = lines.slice(1, -1);
+    this.splitParagraph();
+    const at = this.focus.block;
+    this.splitParagraph();
+    this.insertText(mark);
+    this.splitParagraph();
+    this.insertText(lines[lines.length - 1]);
+    const { offset } = this.focus;
+    const blank = this.block(at).xml;
+    const xml = this.doc.linesLike(this.block(at + 1).xml, mark, middle, blank);
+    this.doc.insertBlocksXml(at + 1, xml, { replace: true });
+    this.doc.insertBlocksXml(at, '', { replace: true });
+    this._invalidate();
+    this.collapseTo({ block: at + middle.length, offset });
+    return this;
+  }
+
+  /** Can this document take a paste as paragraphs and tables? An email body cannot. */
+  get takesBlocks() { return typeof this.doc.insertBlocksXml === 'function'; }
+
+  /**
+   * Paragraphs and tables from elsewhere put in at the caret, one undo step.
+   *
+   * `build` is called once the selection is gone, with where the paste is
+   * going, `{ doc, room, inCell, meta }`: the document, the width and height
+   * there are for it in twips, whether that is a table cell or a text box, and
+   * what a tracked insertion is recorded as. It returns the blocks in order,
+   * `{ xml, plain, bare }`: `plain` for a paragraph that is only words, with no
+   * list, heading or picture of its own, `bare` for one that has no place on
+   * the page of its own either.
+   *
+   * A paste of one plain paragraph goes into the caret's paragraph. Of
+   * several, a plain first one ends the words before the caret and a plain
+   * last one begins the words after it; the rest stand between them whole.
+   */
+  pasteBlocks(build, { styles = false } = {}) {
+    if (!this.takesBlocks) throw new Error('this document backend does not take paragraphs');
+    if (styles) this.doc.prepareStyleEdit();
+    this.doc.willEditPart('word/numbering.xml');
+    return this._edit('paste', null, () => {
+      try {
+        this._editable(this.focus.block);
+        if (!this.collapsed) this.deleteSelection();
+        this._pasteBlocks(build);
+      } catch (error) {
+        // Nothing of a paste that could not be finished is left behind.
+        if (this._editDepth === 1) this.undo();
+        throw error;
+      } finally {
+        this._docStyles = undefined;
+        this._styleCatalogue = undefined;
+        this._invalidate();
+      }
+      return this;
+    });
+  }
+
+  _pasteBlocks(build) {
+    const { block: at, offset } = this.focus;
+    const b = this._editable(at);
+    const meta = this.recording ? this._trackMeta(null) : null;
+    const lengthOf = (runs) => runs.reduce((n, r) => n + (r.text ?? '').length, 0);
+    const length = lengthOf(b.runs);
+    const inCell = this._containerOf(at) !== null;
+    const blocks = build({ doc: this.doc, room: this.doc.textRoom(), inCell, meta });
+    if (!blocks.length) return;
+    const runsOf = (one) => this.doc.runsOfXml(one.xml).map((r) => (meta ? { ...r, ins: meta } : r));
+    const isTable = (one) => /^<w:tbl\b/.test(one.xml);
+    // An empty paragraph with nothing of its own to keep gives its place up.
+    const spare = length === 0 && !b.runs.some((r) => r.del || r.control || r.noteRef) && !b.images?.length && !b.textBoxes?.length && !b.groups?.length
+      && !this.recording && !this.doc.endsSection(at);
+    const own = Boolean(b.numbering) || (b.style && b.style !== 'Normal');
+
+    if (blocks.length === 1 && blocks[0].plain && (blocks[0].bare || !spare || own)) {
+      const runs = runsOf(blocks[0]);
+      this.doc.setParagraphRuns(at, coalesce([...sliceRuns(b.runs, 0, offset), ...runs, ...sliceRuns(b.runs, offset, Infinity)]));
+      this._invalidate();
+      this.collapseTo({ block: at, offset: offset + lengthOf(runs) });
+      return;
+    }
+
+    const last = blocks[blocks.length - 1];
+    const joinsHead = blocks[0].plain && blocks.length > 1 && (offset > 0 || (length === 0 && own));
+    if (length === 0 && !joinsHead && spare) {
+      // A table is followed by a paragraph: the empty one stays there to be it.
+      const keep = isTable(last);
+      const n = this.doc.insertBlocksXml(at, blocks.map((one) => one.xml).join(''), keep ? { before: true } : { replace: true });
+      this._invalidate();
+      const end = at + n;
+      this.collapseTo({ block: end, offset: keep ? 0 : lengthOf(this.block(end).runs) });
+      return;
+    }
+
+    const between = joinsHead ? blocks.slice(1) : blocks.slice();
+    const headRuns = joinsHead ? runsOf(blocks[0]) : [];
+    // Words after the caret, or a paste that ends in a table, leave a
+    // paragraph after what goes in.
+    const tail = offset < length || (length === 0 && !joinsHead) || isTable(last);
+    const joinsTail = tail && last.plain;
+    if (joinsTail) between.pop();
+    const before = offset === 0 && !joinsHead;
+    if (headRuns.length) {
+      this.doc.setParagraphRuns(at, coalesce([...sliceRuns(b.runs, 0, offset), ...headRuns, ...sliceRuns(b.runs, offset, Infinity)]));
+      this._invalidate();
+      this.collapseTo({ block: at, offset: offset + lengthOf(headRuns) });
+    }
+    if (tail && !before) this._splitParagraph();
+    let after = before ? at : at + 1;
+    const lastRuns = joinsTail ? runsOf(last) : [];
+    if (joinsTail) {
+      this.doc.setParagraphRuns(after, coalesce([...lastRuns, ...this.block(after).runs]));
+      this._invalidate();
+    }
+    const n = between.length ? this.doc.insertBlocksXml(at, between.map((one) => one.xml).join(''), { before }) : 0;
+    this._invalidate();
+    after += n;
+    if (joinsTail || isTable(last)) this.collapseTo({ block: after, offset: lengthOf(lastRuns) });
+    else this.collapseTo({ block: after - 1, offset: lengthOf(this.block(after - 1).runs) });
   }
 
   /**
