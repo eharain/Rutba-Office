@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { Icon, Menu, t } from '@rutba/office-ui';
 import { Meter } from './parts.js';
+import { soundOn, soundTurned } from './list.js';
 
 const at = (e) => { const r = e.currentTarget.getBoundingClientRect(); return { x: r.left, y: r.top - 4, above: true }; };
 
@@ -17,7 +18,8 @@ export function BottomBar({ s, children }) {
   const system = named.sounds.find((x) => x.kind === 'system') || null;
   const camera = named.items.find((x) => x.kind === 'camera') || null;
   const micLive = Boolean(mic?.live && media.soundState(mic.id) === 'live' && !mic.muted);
-  const micOn = Boolean(mic?.live) && !mic.muted;
+  const micOn = soundOn(mic);
+  const systemOn = soundOn(system);
   const cameraOn = Boolean(camera) && !named.cameraOff;
   // Which one it is: the one set, or the first there is, as the source itself takes.
   const which = (source, list) => source.name || (list.find((d) => d.id === source.ref) || (source.ref ? null : list[0]))?.name || t('studio.bottom-bar.choose');
@@ -35,7 +37,7 @@ export function BottomBar({ s, children }) {
     <div className="st-dock" role="group" aria-label={t('studio.bottom-bar.sound-and-camera')}>
       {mic ? (
         <span className="st-bb-split">
-          <button type="button" className={`st-bb st-mic-mute${micOn ? ' on' : ''}${mic.muted ? ' off' : ''}`} aria-pressed={micOn} data-tip={micOn ? t('studio.bottom-bar.mute-the') : t('studio.bottom-bar.unmute-the')} onClick={() => s.act.sound(mic.id, { muted: micOn, live: true })}>
+          <button type="button" className={`st-bb st-mic-mute${micOn ? ' on' : ''}${mic.muted ? ' off' : ''}`} aria-pressed={micOn} data-tip={micOn ? t('studio.bottom-bar.mute-the') : t('studio.bottom-bar.unmute-the')} onClick={() => s.act.sound(mic.id, soundTurned(mic))}>
             <Icon name={mic.muted ? 'micOff' : 'mic'} size={16} /><span>{t('common.microphone')}: {onOff(micOn)}</span>
             <Meter media={media} id={mic.id} live={micLive} />
           </button>
@@ -45,8 +47,8 @@ export function BottomBar({ s, children }) {
         </span>
       ) : null}
       {system ? (
-        <button type="button" className={`st-bb st-system${system.live ? ' on' : ''}`} aria-pressed={system.live} data-tip={t('studio.bottom-bar.record-sound-computer')} onClick={() => s.act.sound(system.id, { live: !system.live })}>
-          <Icon name="speaker" size={16} />{system.live ? t('studio.bottom-bar.computer-sound-on') : t('studio.bottom-bar.computer-sound-off')}
+        <button type="button" className={`st-bb st-system${systemOn ? ' on' : ''}`} aria-pressed={systemOn} data-tip={t('studio.bottom-bar.record-sound-computer')} onClick={() => s.act.sound(system.id, soundTurned(system))}>
+          <Icon name="speaker" size={16} />{systemOn ? t('studio.bottom-bar.computer-sound-on') : t('studio.bottom-bar.computer-sound-off')}
         </button>
       ) : null}
       {camera ? (

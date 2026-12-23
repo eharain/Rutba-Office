@@ -164,7 +164,7 @@ test('Microphone, Computer sound and Camera are one line, each with its name and
   assert.match(textOf(off), /Microphone: Off/);
   assert.doesNotMatch(textOf(off), /Computer sound|Camera/, 'none that the setup does not have');
   // Off, or stopped in Arrange: one press has it heard again.
-  assert.match(studio('bottom-bar.js'), /s\.act\.sound\(mic\.id, \{ muted: micOn, live: true \}\)/);
+  assert.match(studio('bottom-bar.js'), /s\.act\.sound\(mic\.id, soundTurned\(mic\)\)/);
 });
 
 test('the rest is behind More, each with its name and a line on what it does', async () => {

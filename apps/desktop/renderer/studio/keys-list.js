@@ -14,15 +14,15 @@ import { Button, Dialog, t } from '@rutba/office-ui';
 export function studioKeys({ isLive, stopKey = '' }) {
   const main = isLive ? t('common.live') : t('common.record');
   return [
-    { keys: 'Ctrl+1', what: t('studio.keys-list.open-set-up'), where: t('studio.keys-list.anywhere') },
+    { keys: 'Ctrl+1', what: t('studio.keys-list.open-arrange'), where: t('studio.keys-list.anywhere') },
     { keys: 'Ctrl+2', what: t('studio.keys-list.open-panel-panel', { panel: main }), where: t('studio.keys-list.anywhere') },
     { keys: '1 … 9', what: t('studio.keys-list.put-scene-1'), where: main },
     ...(isLive ? [
       { keys: 'B', what: t('studio.back-soon'), where: main },
       { keys: t('common.space'), what: t('studio.keys-list.take-put-scene'), where: t('studio.keys-list.panel-click-puts', { panel: main }) },
     ] : []),
-    { keys: 'Ctrl+Z', what: t('studio.keys-list.undo-change-made'), where: t('studio.window.set-up') },
-    { keys: 'Ctrl+Y', what: t('studio.keys-list.redo-change-made'), where: t('studio.window.set-up') },
+    { keys: 'Ctrl+Z', what: t('studio.keys-list.undo-change-made-arrange'), where: t('common.arrange') },
+    { keys: 'Ctrl+Y', what: t('studio.keys-list.redo-change-made-arrange'), where: t('common.arrange') },
     ...(stopKey ? [{ keys: stopKey, what: t('studio.keys-list.stop-the-recording'), where: t('studio.keys-list.anywhere-while') }] : []),
   ];
 }
