@@ -67,17 +67,17 @@ export function safeEntryFor(list, address) {
  * How a message opens.
  *
  * @param {object} message as the store keeps it
- * @param {{ marked?: boolean, safe?: string[], blocked?: string[] }} o its mark, and the account's two sender lists
+ * @param {{ marked?: boolean, safe?: string[], blocked?: string[], names?: string[] }} o its mark, the account's two sender lists, and its server's learnt names
  * @returns {{ off: boolean, why: null|'message'|'sender', held: null|'none'|'failed'|'other', sender: string, entry: string|null }}
  *   `held` says why a safe sender's message keeps Safety on; `entry` is the
  *   Safe Senders entry covering its sender, which is blocked by none.
  */
-export function safetyFor(message, { marked = false, safe = [], blocked = [] } = {}) {
+export function safetyFor(message, { marked = false, safe = [], blocked = [], names = [] } = {}) {
   const sender = addressOf(message);
   const entry = onList(blocked, sender) ? null : safeEntryFor(safe, sender);
   if (marked) return { off: true, why: 'message', held: null, sender, entry };
   if (!entry) return { off: false, why: null, held: null, sender, entry };
-  const vouched = senderVouched(message);
+  const vouched = senderVouched(message, names);
   if (vouched.ok) return { off: true, why: 'sender', held: null, sender, entry };
   return { off: false, why: null, held: vouched.why, sender, entry };
 }

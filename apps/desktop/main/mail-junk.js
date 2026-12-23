@@ -278,12 +278,13 @@ export function serverSaysJunk(message) {
  *
  * @param {object} message as the store keeps it
  * @param {object} settings `junkSettings(...)`
- * @param {{ isContact?: (address: string) => boolean, isSafeMessage?: (message: object) => boolean }} [o]
+ * @param {{ isContact?: (address: string) => boolean, isSafeMessage?: (message: object) => boolean, names?: string[] }} [o]
+ *   `names`: those learnt for the account's server (mail-server.js).
  * @returns {{ junk: boolean, why: string|null, score: number|null }}
  *   `why` is 'blocked', 'safeMessage' (marked safe, mail-safe.js), 'safe', 'safeRecipient', 'contact', 'blockedTld',
  *   'blockedEncoding', 'server', 'notSafe' or 'filter'.
  */
-export function junkVerdict(message, settings, { isContact = null, isSafeMessage = null } = {}) {
+export function junkVerdict(message, settings, { isContact = null, isSafeMessage = null, names = [] } = {}) {
   const { address } = senderOf(message);
   if (onList(settings.blocked, address)) return { junk: true, why: 'blocked', score: null };
   // Marked safe by the person, that message itself.
@@ -292,7 +293,7 @@ export function junkVerdict(message, settings, { isContact = null, isSafeMessage
   // junk is let in on a Safe Sender's, a Safe Recipient's or a contact's
   // name only when that server's checks vouch for the From's own domain, the
   // rule that turns Safety off for a safe sender.
-  const trusted = !serverSaysJunk(message) || senderVouched(message).ok;
+  const trusted = !serverSaysJunk(message) || senderVouched(message, names).ok;
   if (trusted && onList(settings.safe, address)) return { junk: false, why: 'safe', score: null };
   // Safe Recipients: mail sent to a group or a mailing list kept safe.
   if (trusted && (settings.safeRecipients || []).length && recipientsOf(message).some((a) => onList(settings.safeRecipients, a))) return { junk: false, why: 'safeRecipient', score: null };

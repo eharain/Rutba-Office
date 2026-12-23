@@ -22,6 +22,7 @@ import { scan, read as readArchive, identify } from '@rutba/mailbox/import';
 import { writeMbox } from '@rutba/mailbox/mbox';
 import { markFromInternet } from '@rutba/office-shell/runs';
 import { insightFor, unsubscribeOffer } from './mail-insight.js';
+import { createServerNames } from './mail-server.js';
 import { isMarkedSafe, markSafeMessage, forgetSafeMessage, senderVouched, safeEntryFor, safetyFor } from './mail-safe.js';
 import { oneClickUnsubscribe } from './mail-unsubscribe.js';
 import { createArchiveDesk, isArchive } from './mail-archive.js';
@@ -515,6 +516,12 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
     },
     // Rules, the junk filter and automatic replies, over what arrived, before the connection closes.
     arrived: async (accountId, arrived) => {
+      // Before the junk filter reads what came; a failure here must not stop it.
+      try {
+        await serverNames.learn(accountId);
+      } catch (err) {
+        console.error('Learning the mail server\'s name failed:', err.message);
+      }
       let filed = null;
       let autoReplied = 0;
       let junked = 0;
@@ -751,6 +758,8 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
    * whoever made them wrote, so no sender is vouched for there: only the
    * message itself can be safe.
    */
+  // Which headers each account's own server writes, learnt from the mail fetched from it.
+  const serverNames = createServerNames({ settings: stores.settings, store, account: (id) => live(id), now });
   const safeMarks = () => stores.settings.get('mail.safeMessages', null) || {};
   const keepMarks = (marks) => stores.settings.set('mail.safeMessages', marks);
   const hasSenders = (accountId) => !isArchive(accountId) && !isOpened(accountId);
@@ -761,7 +770,7 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
   let frames = 0;
   const safetyOf = (accountId, message) => {
     const { safe, blocked } = hasSenders(accountId) ? junk(accountId) : { safe: [], blocked: [] };
-    return safetyFor(message, { marked: isMarkedSafe(safeMarks(), accountId, message), safe, blocked });
+    return safetyFor(message, { marked: isMarkedSafe(safeMarks(), accountId, message), safe, blocked, names: serverNames.namesFor(accountId) });
   };
   /**
    * The messages marked safe and, with `sender`, their senders: only one the
@@ -782,7 +791,7 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       const blocked = onList(settings.blocked, address);
       if (blocked && !unblock) { held = 'blocked'; continue; }
       if (!blocked && onList(settings.safe, address)) continue;
-      const vouched = senderVouched(message);
+      const vouched = senderVouched(message, serverNames.namesFor(accountId));
       if (!vouched.ok) { held = vouched.why; continue; }
       const next = listJunkSender(settings, address, 'safe');
       // The whole domain is blocked: that stands until it is taken off by hand.
@@ -900,12 +909,13 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       const isContact = (address) => isKnownContact(contacts, address);
       const marks = safeMarks();
       const isSafeMessage = (message) => isMarkedSafe(marks, accountId, message);
+      const names = serverNames.namesFor(accountId);
       const to = folderFor(accountId, 'junk') || 'Junk';
       const kept = [];
       const notes = new Map();
       for (const row of rows) {
         const message = store.get(accountId, folder, row.id);
-        const verdict = message ? junkVerdict(message, settings, { isContact, isSafeMessage }) : { junk: false };
+        const verdict = message ? junkVerdict(message, settings, { isContact, isSafeMessage, names }) : { junk: false };
         if (!verdict.junk) {
           kept.push(row);
           continue;
@@ -1973,7 +1983,7 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
      */
     insight: ({ accountId, folder, id }) => {
       const message = store.get(accountId, folder, id);
-      return message ? { ...insightFor(message), safety: safetyOf(accountId, message), junk: roleOf(accountId, folder) === 'junk' } : null;
+      return message ? { ...insightFor(message, { names: serverNames.namesFor(accountId) }), safety: safetyOf(accountId, message), junk: roleOf(accountId, folder) === 'junk' } : null;
     },
 
     /**
@@ -2713,6 +2723,8 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
           flush();
           batchFolder = folder;
         }
+        // Its headers are the file's, not a server's (mail-server.js).
+        message.imported = true;
         batch.push(message);
         if (!seenFolders.has(folder)) seenFolders.set(folder, classify(folder));
         if (batch.length >= 100) flush();
@@ -2930,7 +2942,7 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
 
   // Archives opened in place answer for their own ids (mail-archive.js):
   // the window reads them as it reads an account, and nothing changes them.
-  const desk = createArchiveDesk({ stores, store, broadcast, holdBlob, insightFor: (message, accountId) => ({ ...insightFor(message), safety: safetyOf(accountId, message) }), classify, accounts, smime, unicodeFont: () => unicodeFont() });
+  const desk = createArchiveDesk({ stores, store, broadcast, holdBlob, insightFor: (message, accountId) => ({ ...insightFor(message, { names: serverNames.namesFor(accountId) }), safety: safetyOf(accountId, message) }), classify, accounts, smime, unicodeFont: () => unicodeFont() });
   for (const name of ['folders', 'messages', 'message', 'insight', 'attachment', 'attachmentText']) {
     const own = service[name];
     service[name] = (args = {}) => (isArchive(args.accountId) ? desk[name](args) : own(args));

@@ -22,6 +22,8 @@
 // contacts anybody, and the unsubscribe is only ever *offered* — the person
 // presses it, we never leave a list on their behalf.
 
+import { bare, isImported, resultHeaders, trustedHeaders } from './mail-server.js';
+
 /**
  * Tracking networks worth naming.
  *
@@ -244,16 +246,18 @@ export function unsubscribeOffer(message) {
  * by the server that accepted the message, and re-checking it here months later
  * against rotated keys would say nothing useful. Where no Authentication-Results
  * header exists — every imported archive, most old mail — the answer is
- * "unknown", which is stated rather than shaded into "pass".
+ * "unknown", which is stated rather than shaded into "pass". With `names`
+ * learnt for the account's server (mail-server.js), only its headers are read.
  */
-export function authenticationReport(message) {
-  const rows = (message?.headers || []).filter((h) => (h.key || h.name || '').toLowerCase() === 'authentication-results');
+export function authenticationReport(message, names = []) {
+  const rows = names.length ? trustedHeaders(message, names) : resultHeaders(message);
   if (!rows.length) return { known: false, spf: null, dkim: null, dmarc: null, summary: 'Not recorded' };
 
   const text = rows.map((r) => r.value).join('; ');
   const verdict = (what) => {
-    const m = new RegExp(`\\b${what}\\s*=\\s*([a-z]+)`, 'i').exec(text);
-    return m ? m[1].toLowerCase() : null;
+    const all = [...text.matchAll(new RegExp(`\\b${what}\\s*=\\s*([a-z]+)`, 'gi'))].map((m) => m[1].toLowerCase());
+    // From the server itself, a failed DMARC check anywhere counts.
+    return (what === 'dmarc' && names.length ? all.find((v) => v !== 'pass' && v !== 'none') : null) ?? all[0] ?? null;
   };
 
   const spf = verdict('spf');
@@ -278,25 +282,6 @@ const fromList = (message) => (Array.isArray(message?.from) ? message.from : mes
 export const addressOf = (message) => String(fromList(message)[0]?.address || '').trim().toLowerCase();
 const domainOf = (value) => String(value || '').trim().toLowerCase().split('@').pop().replace(/\.+$/, '');
 
-/** A header's value without its comments and quoted words, which may hold anything. */
-function bare(value) {
-  let out = '';
-  let depth = 0;
-  let quoted = false;
-  const text = String(value || '');
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '\\') { i++; continue; }
-    if (quoted) { if (c === '"') quoted = false; continue; }
-    if (c === '(') depth++;
-    else if (c === ')' && depth) depth--;
-    else if (depth) continue;
-    else if (c === '"') quoted = true;
-    else out += c;
-  }
-  return out;
-}
-
 /** Whether a domain a check vouched for is the From's: itself, one under it, or one above it. */
 const aligned = (checked, from) => checked === from
   || checked.endsWith('.' + from)
@@ -311,19 +296,23 @@ const aligned = (checked, from) => checked === from
  * signature or SPF sender of that domain. A pass for another domain says
  * nothing about who the From is.
  *
+ * With `names` learnt for the account's server, only its own header counts
+ * (mail-server.js). Mail brought in from a file is never vouched for.
+ *
  * @returns {{ ok: boolean, why: null|'none'|'failed'|'other' }}
  *   'none' when the server recorded no check, 'failed' when one did not pass,
  *   'other' when what passed was not this sender's.
  */
-export function senderVouched(message) {
-  const report = authenticationReport(message);
+export function senderVouched(message, names = []) {
+  if (isImported(message)) return { ok: false, why: 'none' };
+  const report = authenticationReport(message, names);
   if (!report.known) return { ok: false, why: 'none' };
   if (!report.ok) return { ok: false, why: 'failed' };
   const address = addressOf(message);
   const from = domainOf(address);
   if (fromList(message).length !== 1 || !address.includes('@') || !from) return { ok: false, why: 'other' };
-  const top = (message.headers || []).find((h) => String(h.key || h.name || '').toLowerCase() === 'authentication-results');
-  for (const clause of bare(top?.value).split(';')) {
+  const read = names.length ? trustedHeaders(message, names) : resultHeaders(message).slice(0, 1);
+  for (const clause of read.flatMap((h) => bare(h.value).split(';'))) {
     const result = /^\s*(spf|dkim|dmarc)\s*=\s*([a-z]+)/i.exec(clause);
     if (!result || result[2].toLowerCase() !== 'pass') continue;
     const method = result[1].toLowerCase();
@@ -347,10 +336,10 @@ export function senderVouched(message) {
  * Everything the reader should know about a message before trusting it,
  * assembled in one pass so the window makes one call.
  */
-export function insightFor(message) {
+export function insightFor(message, { names = [] } = {}) {
   const trackers = trackerReport(message);
   const unsubscribe = unsubscribeOffer(message);
-  const auth = authenticationReport(message);
+  const auth = authenticationReport(message, names);
 
   // A bulk message is worth marking, because the actions that suit it —
   // unsubscribe, block, sweep the sender — are not the actions that suit a

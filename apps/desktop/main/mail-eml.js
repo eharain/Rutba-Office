@@ -164,7 +164,8 @@ export function createEmlDesk(ctx) {
         continue;
       }
       const { message, marks } = read;
-      const id = store.put(accountId, to, { ...message, ...marks }, { force: true, flush: true });
+      // Its headers are the file's, not a server's (mail-server.js).
+      const id = store.put(accountId, to, { ...message, ...marks, imported: true }, { force: true, flush: true });
       if (!id) {
         skipped++;
         continue;
