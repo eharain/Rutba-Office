@@ -595,12 +595,12 @@ export const METHODS = {
     'saveDestination',  // ({ id?, platform, name?, url?, on?, shape?, key? }) -> destinations   a key given replaces the one kept; a new stream is off
     'removeDestination',// ({ id }) -> destinations
     'setOn',            // ({ ids }) -> destinations   which streams are on
-    'start',            // ({ ids?, video: { width, height, fps, kbps }, tall?, audio: { kbps, sampleRate, channels } }) -> { started: [id], skipped: [{ id, name, reason }] }   a broadcast opened, staying open with nothing going
+    'start',            // ({ ids?, video: { width, height, fps, kbps }, tall?, audio: { kbps, sampleRate, channels }, trying? }) -> { started: [id], skipped: [{ id, name, reason }] }   a broadcast opened, staying open with nothing going; trying: to a receiver on this computer alone, with no stream and no key
     'startOne',         // ({ id, how? }) -> status   one stream joins the open broadcast; how: { why, asked, held, listed, keyless }, what asked for it, written down in the live log
     'stopOne',          // ({ id, how? }) -> status   one stream leaves it
     'send',             // ({ kind: 'video' | 'audio', shape?, timestamp, data, key, config }) -> { live }   one encoded piece, to every live stream of that shape; kind 'fault' with a message is an encoder's error, written down
-    'status',           // () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, since, reconnects }], kbps, target, rates }
-    'stop',             // () -> status
+    'status',           // () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, since, reconnects }], kbps, target, rates, trying? }
+    'stop',             // () -> status   after a trial, with tried: { seen: { pictures, keyPictures, soundPieces, bytes, first, last }, dropped }
   ],
   // Profiles (D-2026-10-26-02): which profile a window belongs to, the others, and managing them.
   // A password is set, changed and taken away from the profile's own windows only.

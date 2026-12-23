@@ -291,6 +291,7 @@ export const STUDIO_CSS = `
 .st-saved-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .st-shot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; border-radius: var(--r-2); background: var(--surface); border: 1px solid var(--line-soft); box-shadow: var(--shadow-1); color: var(--ink); max-width: 100%; }
 .st-saved-name, .st-shot-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
+.st-tried p { margin: 4px 0 0; }
 .st-saved-meta, .st-shot-meta { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .st-shot img { width: 64px; height: 36px; object-fit: contain; background: var(--sunken); border-radius: 4px; }
 

@@ -18,7 +18,7 @@ const ENOUGH = 0.85;
 /** Sound that is on and gives nothing at all for this long is said too: an unplugged microphone gives no error. */
 export const QUIET_MS = 20000;
 /** Quieter than any microphone that is really open. */
-const NOTHING = 1e-5;
+export const NOTHING = 1e-5;
 
 /** One notice: said once it has lasted, held until it has been over for some time. */
 class Held {

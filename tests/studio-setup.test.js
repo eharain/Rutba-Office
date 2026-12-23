@@ -94,7 +94,7 @@ test('settings part into those of the setup and those of every setup, and come b
   const own = setupSettings(studio);
   const all = globalSettings(studio);
   assert.deepEqual(own, { size: 720, fps: 24, quality: 'high', folder: 'D:/x', liveCopy: false, liveCopyShape: 'wide', isolated: true });
-  assert.deepEqual(all, { countdown: 5, minimise: true, shot: 'selected', shotTimer: 3 });
+  assert.deepEqual(all, { countdown: 5, minimise: true, shot: 'selected', shotTimer: 3, showControl: true });
   const joined = joinSettings(own, all);
   assert.equal(joined.size, 720);
   assert.equal(joined.countdown, 5);
@@ -289,7 +289,7 @@ test('the first start: the Recorder\'s and Live Broadcast\'s kept stacks become 
   assert.equal(rec.settings.folder, 'D:/rec');
   assert.deepEqual(live.stack.scenes.map((s) => s.key), ['cam:camera-1', 'cam:camera-2', 'wide']);
   assert.equal(live.settings.fps, 60);
-  assert.deepEqual(r.global, { countdown: 5, minimise: false, shot: 'program', shotTimer: 3 });
+  assert.deepEqual(r.global, { countdown: 5, minimise: false, shot: 'program', shotTimer: 3, showControl: true });
   assert.equal(openingSetup(r.index, 'recorder'), rec.id);
   assert.equal(openingSetup(r.index, 'broadcast'), live.id);
 });
@@ -307,6 +307,17 @@ test('the first start: Live Broadcast that was the same as the Recorder shares i
   const onlySettings = migrate({ recorderStudio: { scene: 'camera', camera: true, title: 'Hi', titleOn: true } });
   assert.equal(onlySettings.setups[0].name, 'My recording setup');
   assert.ok(onlySettings.setups[0].stack.items.some((it) => it.kind === 'camera'));
+});
+
+test('Show control is off for someone new alone: anything kept, or settings from before it was there, has it on', () => {
+  assert.equal(migrate({ screen: screen1 }).global.showControl, false, 'someone new');
+  assert.equal(migrate({ broadcastStudio: { fps: 60 } }).global.showControl, true, 'settings kept');
+  assert.equal(migrate({ recorderStack: { items: [{ id: 'camera-1', kind: 'camera', ref: '', on: true }] } }).global.showControl, true, 'a stack kept');
+  // The settings of every setup as 2.29.0 wrote them say nothing of it: it cannot be told, so it stays.
+  assert.equal(globalSettings({ countdown: 3, minimise: false, shot: 'program', shotTimer: 0 }).showControl, true);
+  // Chosen off, it stays off, and a setup carries none of it to anyone else.
+  assert.equal(globalSettings({ showControl: false }).showControl, false);
+  assert.equal('showControl' in setupSettings({ showControl: false }), false);
 });
 
 test('materialised scenes carry the keys Auto named them by', () => {

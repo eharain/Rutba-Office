@@ -8,12 +8,18 @@
 // sends to whatever is on, and End broadcast, which stops everything whatever
 // the icons say. Every icon off is offline with the broadcast still open.
 //
+// Try it first (S47) goes the whole way with nothing sent out: the same session,
+// to a receiver on this computer. It is held apart from a broadcast (`trial`,
+// never `session`), so nothing that changes streams on air can reach it, and
+// while it runs the bar says that nobody can see it, never Live or On air.
+//
 // Stands alone. The rules are @rutba/stream/bar; the encoders are LiveSession.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dialog, Icon, t } from '@rutba/office-ui';
 import { barModel, groupStops, pressedSince, pressOf, reconcileOn, toggleGroup, toggleStream, uploadMbps } from '@rutba/stream/bar';
-import { LiveNotices } from '@rutba/stream/notices';
+import { LiveNotices, NOTHING } from '@rutba/stream/notices';
+import { trialResult } from '@rutba/stream/trial';
 import { LiveDialog, Logo, platformName } from '../apps/broadcast/live-dialog.js';
 import { LiveSession } from '../apps/broadcast/live-session.js';
 import { whyNotLive, SMALLER } from '../apps/broadcast/live.js';
@@ -26,6 +32,9 @@ const clock = (ms) => {
   const ss = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 };
+
+/** Pictures given up before they were sent, as the encoders could not keep up. */
+const droppedBy = (session) => [...(session?.encoders.values() || [])].reduce((n, e) => n + (e.stats?.dropped || 0), 0);
 
 const NO_NOTICES = { line: null, computer: false, sound: null };
 
@@ -133,17 +142,18 @@ function Group({ group, named, label, said, platforms, onToggleGroup, onToggle, 
  * @param {number} [p.countdown]  seconds counted down after Go live is pressed, with Cancel (S18 point 20); 0 goes at once
  * @param {string[]} [p.on]  which streams are on, when a setup holds that; with `p.onChangeOn`. Left out, they are kept with the streams.
  * @param {(ids: string[]) => void} [p.onChangeOn]
- * @param {(phase: 'off'|'starting'|'live'|'ending', since: number) => void} [p.onPhase]  told as the broadcast opens and ends
+ * @param {(phase: 'off'|'starting'|'live'|'ending', since: number, trial: { result?: object }|null) => void} [p.onPhase]  told as the broadcast opens and ends; `trial` when it is Try it first, with how it went at its end
+ * @param {boolean} [p.tryHere]  whether Try it first is offered in the bar: not while the question where to go live offers it
  * @param {number} [p.size]  the studio's output size, 720 or 1080: what the tall picture is made at
  * @param {(() => object|null)} [p.makeTall]  a tall picture's Program, in place of the one made here
  * @param {string} [p.rateText]  said when the picture's bitrate has been lowered
  * @param {number|null} [p.viewers]  how many are watching, when a platform says
- * @param {{ current: object }} [p.control]  filled with { end, setList, ready, add, phase, dropped }: the window ends the broadcast when it closes, tells the bar of a change made in My streams from the settings, and asks for a platform's key
+ * @param {{ current: object }} [p.control]  filled with { end, setList, ready, add, try, phase, dropped }: the window ends the broadcast when it closes, tells the bar of a change made in My streams from the settings, and asks for a platform's key
  * @param {(o: { count: number, platforms: object|null }) => void} [p.onStreams]  told how many streams there are, once they are read, and the platforms
  * @param {(size: number, fps: number) => number} [p.bitrateFor]  the bitrate of a picture of another size
  * @param {(o: { size: number, fps: number }) => void} [p.onSmaller]  the person took the smaller picture this computer can make
  */
-export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, onStreams = null, bitrateFor = null, onSmaller = null }) {
+export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, onStreams = null, tryHere = true, bitrateFor = null, onSmaller = null }) {
   const [streams, setStreams] = useState([]);
   const [platforms, setPlatforms] = useState(null);
   const [onKept, setOnKept] = useState([]);
@@ -156,6 +166,10 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   const [count, setCount] = useState(null); // seconds left before going live, while counting down
   const [, setTick] = useState(0);
   const session = useRef(null);
+  // Try it first: its session, and whether it is on from the press to its end.
+  const trial = useRef(null);
+  const [trying, setTrying] = useState(false);
+  const tryingRef = useRef(false);
   const memory = useRef({});
   const loaded = useRef(false);
   const phaseRef = useRef(phase);
@@ -171,10 +185,17 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   onRef.current = on;
   const streamsRef = useRef(streams);
   streamsRef.current = streams;
-  const open = phase !== 'off';
+  const running = phase !== 'off';
+  const open = running && !trying;
   const model = useMemo(() => barModel({ streams, on, status: status.destinations, open }), [streams, on, status, open]);
 
-  const setPhase = useCallback((p, at = 0) => { setPhaseState(p); onPhase?.(p, at); }, [onPhase]);
+  const setPhase = useCallback((p, at = 0) => { setPhaseState(p); onPhase?.(p, at, null); }, [onPhase]);
+  const setTrialPhase = useCallback((p, result = null) => {
+    tryingRef.current = p !== 'off';
+    setTrying(tryingRef.current);
+    setPhaseState(p);
+    onPhase?.(p, 0, result ? { result } : {});
+  }, [onPhase]);
   const said = useMemo(() => new Map(status.destinations.map((x) => [x.id, x])), [status]);
 
   // A stream that stops for good is said once, with the way to mend it (S18 point 26).
@@ -212,6 +233,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   useEffect(() => { if (read) onStreams?.({ count: streams.length, platforms }); }, [read, streams.length, platforms, onStreams]);
 
   useEffect(() => shell.on('live:status', (payload = {}) => {
+    if (payload.trying) { trial.current?.onStatus(payload); return; }
     setStatus({ destinations: payload.destinations || [], rates: payload.rates || {} });
     session.current?.onStatus(payload);
   }), [shell]);
@@ -219,13 +241,13 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   // Gone while live: the broadcast ends with the window.
   // A broadcast still starting is ended too: the window it would run in has gone.
   const starting = useRef(null);
-  useEffect(() => () => { (session.current || starting.current)?.end().catch(() => {}); session.current = null; starting.current = null; }, []);
+  useEffect(() => () => { (session.current || trial.current || starting.current)?.end().catch(() => {}); session.current = null; trial.current = null; starting.current = null; }, []);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!running) return undefined;
     const timer = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(timer);
-  }, [open]);
+  }, [running]);
 
   // What is said in plain words of the line, this computer and the sound (B196): while live, and of the
   // sound before Go live as well. It stops nothing. The sounds are looked at once the setup is open.
@@ -240,8 +262,8 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
       const live = phaseRef.current === 'live';
       const next = notices.look({
         now: performance.now(), open: live, fps,
-        destinations: statusRef.current.destinations,
-        encoders: [...(session.current?.encoders || [])].map(([shape, e]) => ({ shape, frames: e.stats?.frames || 0 })),
+        destinations: session.current ? statusRef.current.destinations : [],
+        encoders: [...((session.current || trial.current)?.encoders || [])].map(([shape, e]) => ({ shape, frames: e.stats?.frames || 0 })),
         // With no stream on, nothing is about to go out: nothing is said of its sound.
         ...(live || canGoRef.current ? { heard: media.heard(), level: media.sentLevel() } : { heard: true }),
       });
@@ -279,7 +301,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     memory.current = next.memory;
     choose(next.on, 'group pressed');
   }, [choose]);
-  const now = () => ({ streams: streamsRef.current, on: onNow(), open: phaseRef.current !== 'off' });
+  const now = () => ({ streams: streamsRef.current, on: onNow(), open: phaseRef.current !== 'off' && !tryingRef.current });
   const onToggle = useCallback((id) => { if (pressOf(id, now()) === 'ask') setPressed({ ids: [id], shape: null }); else turn(id); }, [turn]);
   const onToggleGroup = useCallback((shape) => {
     const ids = groupStops(shape, now());
@@ -332,11 +354,59 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   }, [size, fps, kbps, bitrateFor]);
   /** Streams that can go out from now are on straight away. Not while a broadcast is open: nothing goes out that was not turned on. */
   const ready = useCallback((ids) => {
-    if (session.current || phaseRef.current !== 'off') return;
+    if (session.current || (phaseRef.current !== 'off' && !tryingRef.current)) return;
     const fresh = ids.filter((id) => !onRef.current.includes(id));
     if (fresh.length) choose([...onRef.current, ...fresh], 'stream added');
-    canStream();
+    if (!tryingRef.current) canStream();
   }, [choose, canStream]);
+
+  // Try it first: asked whether this computer can, then the same way out as Go live, to this computer alone.
+  const checking = useRef(false);
+  const heardIn = useRef(false);
+  const tryIt = useCallback(async () => {
+    const free = () => phaseRef.current === 'off' && countRef.current == null && program.current;
+    if (checking.current || !free()) return;
+    checking.current = true;
+    const can = await canStream();
+    checking.current = false;
+    if (!can || !free()) return;
+    heardIn.current = false;
+    setSince(0);
+    setTrialPhase('starting');
+    const s = new LiveSession({ shell, media, program: program.current, fps, kbps });
+    starting.current = s;
+    try {
+      await s.open({ trying: true });
+      if (starting.current !== s) return;
+      starting.current = null;
+      trial.current = s;
+      setSince(Date.now());
+      setTrialPhase('live');
+    } catch (err) {
+      if (starting.current === s) starting.current = null;
+      await s.end().catch(() => {});
+      setTrialPhase('off');
+      toast(err?.message || String(err), { tone: 'bad', ms: 8000 });
+    }
+  }, [canStream, program, shell, media, fps, kbps, setTrialPhase, toast]);
+
+  // Whether anything is heard in what is sent, looked at often enough that a word is not missed.
+  useEffect(() => {
+    if (!trying || phase !== 'live') return undefined;
+    const timer = setInterval(() => { if (media.sentLevel() > NOTHING) heardIn.current = true; }, 40);
+    return () => clearInterval(timer);
+  }, [trying, phase, media]);
+
+  const endTrial = useCallback(async () => {
+    const s = trial.current;
+    if (!s) return;
+    trial.current = null;
+    const until = performance.now() - s.t0;
+    setTrialPhase('ending');
+    const dropped = droppedBy(s);
+    const end = await s.end().catch(() => null);
+    setTrialPhase('off', end?.tried ? trialResult({ fps, seen: end.tried.seen, until, dropped: dropped + end.tried.dropped, heard: heardIn.current }) : null);
+  }, [fps, setTrialPhase]);
 
   // Go live counts down first, as Record does, so a click can still be taken back (S18 point 20).
   const goRef = useRef(goLive);
@@ -353,6 +423,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
 
   const endBroadcast = useCallback(async () => {
     setAsking(false);
+    if (trial.current) { await endTrial(); return; }
     const s = session.current;
     if (!s) return;
     setPhase('ending');
@@ -361,7 +432,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     setPhase('off');
     setStatus({ destinations: [], rates: {} });
     toast(t('studio.live-bar.stream-ended'), { ms: 4000 });
-  }, [setPhase, toast]);
+  }, [setPhase, toast, endTrial]);
 
   useEffect(() => {
     if (!control) return undefined;
@@ -372,17 +443,20 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
       setList,
       ready,
       add: (platform) => setDialog({ start: { add: true, platform } }),
-      phase: () => (countRef.current != null ? 'counting' : phaseRef.current),
-      dropped: () => [...(session.current?.encoders.values() || [])].reduce((n, e) => n + (e.stats?.dropped || 0), 0),
+      try: tryIt,
+      phase: () => (countRef.current != null ? 'counting' : tryingRef.current ? 'trying' : phaseRef.current),
+      dropped: () => droppedBy(session.current || trial.current),
     };
     return () => { control.current = null; };
-  }, [control, endBroadcast, setList, ready]);
+  }, [control, endBroadcast, setList, ready, tryIt]);
 
   const rate = (shape) => status.rates?.[shape]?.kbps || kbps;
   const upload = uploadMbps(model.tiles, { wide: kbps, tall: kbps });
   const copyWord = copy ? ` · ${t('studio.live-bar.keeping-a-copy')}` : '';
+  const elapsed = running && since ? clock(Date.now() - since) : '';
   let note;
-  if (!open) note = model.canGo ? t('studio.live-bar.goes-count-about', { count: model.count, mbps: upload.toFixed(1) }) : t('studio.live-bar.turn-stream-go');
+  if (trying) note = elapsed;
+  else if (!open) note = model.canGo ? t('studio.live-bar.goes-count-about', { count: model.count, mbps: upload.toFixed(1) }) : t('studio.live-bar.turn-stream-go');
   else if (model.air === 'offline') note = `${t('studio.live-bar.nothing-going-out')}${copyWord}`;
   else {
     const parts = [];
@@ -390,8 +464,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     if (model.tall.on) parts.push(t('studio.live-bar.tall-mbps-mb', { mbps: mbps(rate('tall')) }));
     note = `${parts.join(' · ')}${copyWord}`;
   }
-  const elapsed = open && since ? clock(Date.now() - since) : '';
-  const airWord = { ready: t('common.ready'), live: `${t('studio.live')} ${elapsed}`, offline: `${t('studio.live-bar.offline')} ${elapsed}`, connecting: t('common.connecting') }[model.air];
+  const airWord = trying ? t('studio.trying-nobody-see') : { ready: t('common.ready'), live: `${t('studio.live')} ${elapsed}`, offline: `${t('studio.live-bar.offline')} ${elapsed}`, connecting: t('common.connecting') }[model.air];
 
   const names = says.line ? says.line.ids.map((id) => streams.find((d) => d.id === id)?.name).filter(Boolean).join(', ') : '';
   const words = [
@@ -404,8 +477,8 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
 
   return (
     <>
-    <div className="lv-bar" role="group" aria-label={t('studio.live-bar.where-it-goes')} data-air={model.air}>
-      <span className={`lv-air ${model.air}`}>{model.air === 'live' ? <i /> : null}{airWord}</span>
+    <div className="lv-bar" role="group" aria-label={t('studio.live-bar.where-it-goes')} data-air={trying ? 'trying' : model.air}>
+      <span className={`lv-air ${trying ? 'trying' : model.air}`} role={trying ? 'status' : undefined}>{model.air === 'live' ? <i /> : null}{airWord}</span>
       <div className="lv-bar-streams">
         <Group group={model.wide} named={model.tall.tiles.length > 0} label={t('studio.live-bar.wide-streams')} said={said} platforms={platforms} onToggleGroup={onToggleGroup} onToggle={onToggle} onAddKey={(id) => setDialog({ start: { id } })} />
         {model.wide.tiles.length && model.tall.tiles.length ? <span className="lv-sep" aria-hidden="true" /> : null}
@@ -415,9 +488,14 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
         <Icon name="plus" size={18} />{t('common.my-streams')}
       </button>
       <span className="lv-note">{note}</span>
+      {tryHere && phase === 'off' && count == null ? (
+        <button type="button" className="lv-try" disabled={blocked} title={t('broadcast.live-dialog.same-going-live')} onClick={tryIt}><Icon name="play" size={16} />{t('broadcast.live-dialog.try-it-first')}</button>
+      ) : null}
       {rateText && model.air !== 'offline' ? <span className="st-live-rate">{rateText}</span> : null}
       {open && viewers != null ? <span className="st-viewers" data-tip={t('studio.live-bar.watching-now')}><Icon name="eye" size={13} />{viewers}</span> : null}
-      {count != null && phase === 'off' ? (
+      {trying ? (
+        <button type="button" className="lv-stop-try" disabled={phase !== 'live'} onClick={endTrial}>{t('studio.live-bar.stop-trying')}</button>
+      ) : count != null && phase === 'off' ? (
         <>
           <button type="button" className="lv-cancel" onClick={() => setCount(null)}>{t('common.cancel')}</button>
           <button type="button" className="lv-go counting" disabled aria-live="assertive" data-count={count}>
@@ -476,6 +554,7 @@ export const LIVE_BAR_CSS = `
 .lv-air { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lv-air i { width: 9px; height: 9px; border-radius: 50%; background: #fff; display: block; }
 .lv-air.ready { background: var(--n-10, #eceef1); color: var(--ink-2); }
+.lv-air.trying { background: var(--accent-fill, #dbe7ff); color: var(--ink); letter-spacing: 0; }
 .lv-air.connecting { background: var(--n-10, #eceef1); color: #8a4b05; }
 .lv-air.live { background: #c42b31; color: #fff; }
 .lv-air.offline { background: #454b55; color: #fff; }
@@ -505,6 +584,9 @@ export const LIVE_BAR_CSS = `
 .lv-go.no { background: var(--n-20, #e1e4e9); color: var(--ink-3); cursor: default; }
 .lv-go.counting { cursor: default; font-variant-numeric: tabular-nums; }
 .lv-go.counting i { animation: rec-blink 1s infinite; }
+.lv-try, .lv-stop-try { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.lv-try:hover, .lv-stop-try:hover { background: var(--hover, rgba(0,0,0,.05)); }
+.lv-try:disabled, .lv-stop-try:disabled { opacity: 0.55; cursor: default; }
 .lv-cancel { flex: none; height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .lv-go.no i { background: var(--n-40, #8d949f); }
 .lv-end { flex: none; display: inline-flex; align-items: center; height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #d93a40; background: var(--surface); color: #b42329; font: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer; }

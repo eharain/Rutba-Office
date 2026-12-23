@@ -36,7 +36,7 @@ function screens() {
           "export { RecordPanel } from './apps/desktop/renderer/studio/record-panel.js';",
           "export { BottomBar } from './apps/desktop/renderer/studio/bottom-bar.js';",
           "export { MorePanel } from './apps/desktop/renderer/studio/more-panel.js';",
-          "export { EndCard, nameToChange, renamedTo } from './apps/desktop/renderer/studio/end-card.js';",
+          "export { EndCard, nameToChange, renamedTo, trialLines } from './apps/desktop/renderer/studio/end-card.js';",
         ].join('\n'),
         resolveDir: root,
         loader: 'js',
@@ -71,7 +71,7 @@ test('Live Broadcast with no stream asks where to go live, in the main space', a
   assert.match(textOf(html), /Set up the picture first/, 'and the picture is one press away');
   assert.match(textOf(draw(WhereToGo, { platforms: PLATFORMS, onPick() {}, onLater() {}, onTry() {} })), /Try it first/);
   // Asked only once the streams are read and there is none, not while live, not in the tools' own session.
-  assert.match(studio('window.js'), /whereTo: isLive && !live && !whereLater && !setup\?\.tools && liveStreams\?\.count === 0/);
+  assert.match(studio('window.js'), /whereTo: isLive && !running && !whereLater && !setup\?\.tools && liveStreams\?\.count === 0/);
 });
 
 test('a platform chosen there leaves only its key to give', async () => {
@@ -91,7 +91,7 @@ test('a stream is on from the moment it has a key, one just changed is left as i
   assert.deepEqual(nowReady([wide, tall], [wide, { ...tall, hasKey: true }]), ['b'], 'given its key later');
   assert.deepEqual(nowReady([wide], [{ ...wide, name: 'New name' }]), []);
   const bar = studio('live-bar.js');
-  assert.match(bar, /if \(session\.current \|\| phaseRef\.current !== 'off'\) return;\s*const fresh = ids\.filter/, 'nothing joins a broadcast that is open without being pressed');
+  assert.match(bar, /if \(session\.current \|\| \(phaseRef\.current !== 'off' && !tryingRef\.current\)\) return;\s*const fresh = ids\.filter/, 'nothing joins a broadcast that is open without being pressed');
   assert.match(studio('window.js'), /onReady=\{\(ids\) => liveControl\.current\?\.ready\(ids\)\}/, 'the same from My streams in the menu');
 });
 
@@ -127,9 +127,10 @@ test('a computer that cannot go live is told why and what to do', async () => {
   assert.match(none.text, /H\.264.*driver of its graphics card.*Media Feature Pack/);
   assert.doesNotMatch((await whyNotLive(big, { video: no, audio: yes, windows: false })).text, /Windows/);
   assert.match((await whyNotLive(big, { video: yes, audio: no, windows: true })).text, /AAC.*Media Feature Pack/);
-  // Asked when a stream is added, never as the program opens.
+  // Asked when a stream is added and at Try it first, never as the program opens.
   const bar = studio('live-bar.js');
-  assert.equal(bar.match(/canStream\(\)/g).length, 1);
+  assert.equal(bar.match(/canStream\(\)/g).length, 2);
+  assert.match(bar, /const tryIt = useCallback\(async \(\) => \{[^}]*const can = await canStream\(\);/s);
   assert.doesNotMatch(bar, /useEffect\([^;]*canStream/);
 });
 
@@ -172,7 +173,7 @@ test('the rest is behind More, each with its name and a line on what it does', a
   const more = (s) => draw(MorePanel, { s: { ...studioState(), guests: { enabled: true, show() {} }, setups: { items: [], locked: false, saved: false, name: 'x' }, ...s }, onClose() {} });
   const names = (html) => [...html.matchAll(/class="st-more-text"><b[^>]*>([^<]+)<\/b><small>([^<]+)<\/small>/g)].map((m) => m[1]);
   assert.deepEqual(names(more({ isLive: false })), ['Take a picture', 'Text to speech', 'Teleprompter', 'Guests', 'Keep sources apart', 'Recordings', 'Saved setups', 'Settings', 'Keyboard keys']);
-  assert.deepEqual(names(more({ isLive: true })), ['Take a picture', 'Text to speech', 'Guests', 'Keep a copy', 'Saved setups', 'Settings', 'Keyboard keys']);
+  assert.deepEqual(names(more({ isLive: true })), ['Take a picture', 'Text to speech', 'Guests', 'Keep a copy', 'Show control', 'Saved setups', 'Settings', 'Keyboard keys']);
   // Where to go live is asked first: only what can be used then.
   assert.deepEqual(names(more({ isLive: true, whereTo: {} })), ['Saved setups', 'Settings', 'Keyboard keys']);
   const first = draw(RecordPanel, { s: studioState() });
@@ -193,6 +194,21 @@ test("Recorder's first screen: what to record, the picture, the sound and camera
   assert.ok(words.length + 2 <= 14, `${words.length + 2} controls`);
   const recording = draw(RecordPanel, { s: studioState({ phase: 'recording', recording: true, elapsed: 1000 }) });
   assert.match(textOf(recording), /Pause/);
+});
+
+test('Show control: Next, Take, Cut and Fade, and Auto are on the Live screen when it is on, and not when it is off', async () => {
+  const { LivePanel } = await screens();
+  const live = (more) => draw(LivePanel, { s: studioState({ isLive: true, stack: { follow: {}, rotate: { keys: [], every: 20 }, auto: 'off', transition: 'cut' }, ...more }) });
+  const off = live({ showControl: false });
+  assert.doesNotMatch(off, /st-preview-btn|st-transition|st-auto|st-take/);
+  assert.match(off, /st-scenes-area/, 'the scenes are there');
+  const on = live({ showControl: true });
+  for (const name of ['st-preview-btn', 'st-transition', 'st-auto']) assert.match(on, new RegExp(name), name);
+  assert.match(live({ showControl: true, holding: true }), /st-take-btn/);
+  // In use, it is in view whatever was chosen; put away, what it was doing stops.
+  const win = studio('window.js');
+  assert.match(win, /const showControl = settings\.showControl \|\| controlInUse;/);
+  assert.match(win, /if \(!on\) \{\s+if \(stackRef\.current\.previewFirst\) togglePreview\(\);\s+if \(stackRef\.current\.auto !== 'off'\) setAuto\('off'\);/);
 });
 
 test('the end is one card over the picture, with the scenes still under it', async () => {
@@ -217,6 +233,29 @@ test('the end is one card over the picture, with the scenes still under it', asy
   // Live Broadcast draws the same one, and only a broadcast that went out ends with it.
   assert.match(studio('live-panel.js'), /\{s\.ending \? <EndCard s=\{s\} \/> : /);
   assert.match(studio('window.js'), /if \(p === 'off' && wasOut\.current != null\) \{ setEnded\(/);
+});
+
+test('a trial ends on the same card, with how it went in plain words and never as a broadcast', async () => {
+  const { EndCard, trialLines } = await screens();
+  const good = { seconds: 12, enough: true, fps: 29.8, asked: 30, held: true, mbps: 4.46, dropped: 0, sound: 'heard' };
+  const card = (tried) => draw(EndCard, { s: { ...studioState({ clearEnd() {} }), saved: null, ended: { seconds: tried.seconds, tried } } });
+  const html = card(good);
+  const text = textOf(html);
+  assert.match(text, /Trial ended · 12 s/);
+  assert.match(text, /The speed held: 30 of 30 pictures a second, at 4\.5 Mb\/s\./);
+  assert.match(text, /Pictures dropped: 0/);
+  assert.match(text, /Sound was heard\./);
+  assert.match(text, /Nothing left this computer/);
+  assert.doesNotMatch(text, /[Bb]roadcast|[Oo]n air|No copy/);
+  assert.match(html, /st-again/);
+  assert.match(trialLines({ ...good, held: false, fps: 14.2 })[0], /did not hold: 14 of 30/);
+  assert.match(trialLines({ ...good, sound: 'silent' })[2], /nothing was heard/);
+  assert.match(trialLines({ ...good, sound: 'none' })[2], /No sound was sent/);
+  assert.deepEqual(trialLines({ ...good, enough: false }).length, 1);
+  // Nothing in the window calls it live.
+  assert.match(studio('window.js'), /const live = running && !trying;/);
+  assert.match(studio('live-bar.js'), /const airWord = trying \? t\('studio\.trying-nobody-see'\)/);
+  assert.match(studio('live-bar.js'), /const open = running && !trying;/);
 });
 
 test('choosing a window or a screen is on the picture itself, on Next while the picture on air is held', async () => {

@@ -53,6 +53,26 @@ function fakeShell(ms = 20) {
 const STREAMS = [{ id: 'a', shape: 'wide', hasKey: true }, { id: 'b', shape: 'wide', hasKey: true }, { id: 'c', shape: 'wide', hasKey: true }];
 const program = { canvas: { width: 1280, height: 720 } };
 
+test('Try it first opens the wide picture alone, asks for no stream, and its end is handed back', async () => {
+  const { LiveSession } = await loadSession();
+  const shell = fakeShell();
+  const asked = [];
+  shell.live.start = async (o) => { asked.push(o); return { started: ['try'], skipped: [] }; };
+  shell.live.stop = async () => ({ live: false, tried: { seen: { pictures: 3 }, dropped: 0 } });
+  const s = new LiveSession({ shell, media: {}, program, fps: 30, kbps: 4500, makeTall: () => ({ canvas: { width: 720, height: 1280 } }) });
+  await s.open({ trying: true });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].trying, true);
+  assert.equal(asked[0].tall, null);
+  assert.deepEqual(asked[0].ids, []);
+  assert.deepEqual([...s.encoders.keys()], ['wide']);
+  assert.equal((await s.end()).tried.seen.pictures, 3);
+  // A broadcast never says that it is a trial.
+  const real = new LiveSession({ shell, media: {}, program, fps: 30, kbps: 4500 });
+  await real.open({ ids: ['a'], streams: STREAMS });
+  assert.ok(!('trying' in asked[1]));
+});
+
 test('a second stream turned on while the first change is still being made leaves the first going', async () => {
   const { LiveSession } = await loadSession();
   const shell = fakeShell();

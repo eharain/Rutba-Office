@@ -106,6 +106,10 @@ export function MorePanel({ s, onClose }) {
               {settings.liveCopy && !s.noCopy ? <Seg value={settings.liveCopyShape} options={[['wide', t('common.wide')], ['tall', t('common.tall')]]} label={t('studio.live-panel.shape-copy')} className="st-copy-shape" disabled={s.live} onChange={(v) => s.change({ liveCopyShape: v })} /> : null}
             </div>
           ) : null}
+          {s.isLive ? (
+            <SwitchRow icon="sliders" className="st-control" on={s.showControl} onChange={s.setShowControl}
+              name={t('studio.more-panel.show-control')} note={t('studio.more-panel.next-take-cut')} />
+          ) : null}
           <hr />
         </>
       )}

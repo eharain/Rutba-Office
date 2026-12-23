@@ -13,17 +13,23 @@
 // sends each piece here; the same bytes go to every stream of that shape.
 //
 // Nothing connects until the person presses Go live, and only to the servers
-// they set up. Nothing here listens.
+// they set up. Try it first (S47) is the same broadcast with one stream of its
+// own, to a receiver opened for it on this computer's own address and closed
+// with it (@rutba/stream/receiver). While that runs no real stream can join.
 
 import crypto from 'node:crypto';
 import { RtmpPublisher, parseRtmpUrl, maskKey, PLATFORMS } from '@rutba/stream';
 import { Broadcast } from '@rutba/stream/broadcast';
+import { openReceiver } from '@rutba/stream/receiver';
 import { cleanWords, shortId } from './live-notes.js';
 
 const LIST_KEY = 'live.destinations';
 const keyName = (id) => `live.key.${id}`;
 // What can have asked for a change, as the window says it; anything else is written as 'other'.
 const WHYS = ['stream pressed', 'group pressed', 'pressed while starting', 'started again', 'stream removed'];
+/** The one stream of a trial. Never one of the person's own. */
+const TRIAL = 'try';
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const shapeName = (s) => (s === 'tall' ? 'tall' : 'wide');
 
 /**
@@ -45,19 +51,23 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
   // The open broadcast, and the window it answers.
   let broadcast = null;
   let window = null;
+  // Try it first: the receiver the broadcast goes to in place of a platform; null in a real one.
+  let trial = null;
+  let opening = false;
 
   const empty = () => ({ live: false, destinations: [], kbps: 0, target: 0, rates: {} });
-  const statusNow = () => (broadcast ? broadcast.status() : empty());
+  const marked = (status) => (trial ? { ...status, trying: true } : status);
+  const statusNow = () => (broadcast ? marked(broadcast.status()) : empty());
 
   // Written down (B136), with no name, address or key in it: a stream is its platform and the start of its id.
   const hidden = () => read().flatMap((d) => {
     const at = parseRtmpUrl(d.url);
     // A server's app is a common word ("live2") unless it is long, when it may be as good as a key.
     return [secrets.get(keyName(d.id)), d.url, d.name, at?.app?.length > 8 ? at.app : '', at?.host];
-  }).filter(Boolean);
+  }).concat(trial ? [trial.key, trial.url] : []).filter(Boolean);
   const note = (what, { id, name, detail, ...more } = {}) => {
     try {
-      const line = { at: new Date().toISOString(), what };
+      const line = { at: new Date().toISOString(), what, ...(trial ? { trying: true } : {}) };
       if (id) { line.stream = shortId(id); line.platform = read().find((d) => d.id === id)?.platform; }
       if (detail) line.detail = cleanWords(detail, hidden());
       write({ ...line, ...more });
@@ -72,6 +82,39 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
 
   const join = (d, key) => {
     broadcast.add({ id: d.id, name: d.name, url: d.url, key, shape: shapeName(d.shape), maxKbps: PLATFORMS[d.platform]?.maxKbps || 0 });
+  };
+
+  /** A broadcast opened for a window, and told to it. It ends with that window: nobody is left to end it or to see it fail. */
+  const openFor = (win, { video, tall, audio }) => {
+    window = win;
+    win?.once?.('closed', () => {
+      if (window !== win) return;
+      window = null;
+      if (broadcast?.running) broadcast.close('window closed');
+      trial?.close();
+      trial = null;
+    });
+    broadcast = new Broadcast({
+      video, tall, audio, makePublisher: trial ? (o) => new RtmpPublisher(o) : makePublisher,
+      onChange: (status) => { if (window) send(window, 'live:status', marked(status)); }, onNote: note,
+    });
+  };
+
+  /** What is still on its way to the receiver is let in, for a second at most. */
+  const letIn = async (at) => {
+    for (let n = 0, was = -1; n < 10 && at.seen().bytes !== was; n += 1) { was = at.seen().bytes; await wait(100); }
+  };
+
+  /** The trial's end: the broadcast closed, the receiver with it, and what reached it handed over. */
+  const endTrial = async () => {
+    const at = trial;
+    if (broadcast?.running) await letIn(at);
+    if (trial !== at) return empty(); // its window went meanwhile, and closed it
+    const dropped = broadcast.status().destinations.reduce((n, d) => n + (d.dropped || 0), 0);
+    const status = marked(broadcast.close('ended'));
+    trial = null;
+    await at.close();
+    return { ...status, tried: { seen: at.seen(), dropped } };
   };
 
   return {
@@ -132,16 +175,27 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
      * -> { started: [id], skipped: [{ id, name, reason }] }: a broadcast opened,
      * each chosen stream that has a key connecting. Without `ids`, the streams
      * that are on. It stays open with none going: nothing here refuses that.
+     * With `trying`, the wide picture goes to a receiver on this computer and
+     * nowhere else: no stream is read, no key is used.
      */
-    start: async ({ ids, video = {}, tall = null, audio = {} } = {}, win) => {
-      if (broadcast?.running) throw new Error('Already live.');
+    start: async ({ ids, video = {}, tall = null, audio = {}, trying = false } = {}, win) => {
+      if (broadcast?.running || opening) throw new Error('Already live.');
+      if (trying) {
+        opening = true;
+        try {
+          const at = await openReceiver();
+          // The window went while it opened.
+          if (win?.isDestroyed?.()) { await at.close(); return { started: [], skipped: [] }; }
+          trial = at;
+        } finally { opening = false; }
+        openFor(win, { video, tall: null, audio });
+        broadcast.add({ id: TRIAL, name: TRIAL, url: trial.url, key: trial.key, shape: 'wide' });
+        return { started: [TRIAL], skipped: [] };
+      }
       const all = read();
       const wanted = new Set(ids || []);
       const chosen = ids ? all.filter((d) => wanted.has(d.id)) : all.filter((d) => d.on);
-      window = win;
-      // Nobody left to end it or to see it fail: the broadcast ends with the window that began it.
-      win?.once?.('closed', () => { if (window === win) { window = null; if (broadcast?.running) broadcast.close('window closed'); } });
-      broadcast = new Broadcast({ video, tall, audio, makePublisher, onChange: (status) => { if (window) send(window, 'live:status', status); }, onNote: note });
+      openFor(win, { video, tall, audio });
       const started = [];
       const skipped = [];
       for (const d of chosen) {
@@ -159,6 +213,7 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
      */
     startOne: ({ id, how } = {}) => {
       if (!broadcast?.running) throw new Error('There is no broadcast open.');
+      if (trial) throw new Error('This is a trial: nothing goes out until Go live is pressed.');
       const d = read().find((x) => x.id === id);
       const key = secrets.get(keyName(id));
       note('asked to join', { id, ...howFrom(how) });
@@ -169,7 +224,7 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
 
     /** ({ id, how? }) -> status: one stream leaves; the broadcast and the others carry on. */
     stopOne: ({ id, how } = {}) => {
-      broadcast?.remove(id, howFrom(how));
+      if (!trial) broadcast?.remove(id, howFrom(how));
       return statusNow();
     },
 
@@ -185,7 +240,7 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
       return { live: 0 };
     },
 
-    /** () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, since, reconnects }], kbps, target, rates } */
+    /** () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, since, reconnects }], kbps, target, rates, trying? } */
     status: () => statusNow(),
 
     /**
@@ -194,7 +249,7 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
      */
     keys: () => read().map((d) => secrets.get(keyName(d.id))).filter(Boolean),
 
-    /** () -> status: every stream closed, nothing tried again. */
-    stop: () => (broadcast ? broadcast.close('ended') : empty()),
+    /** () -> status: every stream closed, nothing tried again. After a trial, with `tried`: { seen, dropped }, what reached the receiver. */
+    stop: async () => (trial ? endTrial() : broadcast ? broadcast.close('ended') : empty()),
   };
 }

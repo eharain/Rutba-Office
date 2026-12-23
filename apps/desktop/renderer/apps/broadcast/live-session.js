@@ -11,6 +11,10 @@
 // waits for it, so two changes never work from the same starting list and
 // undo each other.
 //
+// Try it first (S47) is the same session opened with `trying`: the wide picture
+// and the sound, encoded and sent as they would be, to a receiver on this
+// computer in place of the streams (main/live.js).
+//
 // `wanted` is the list the last change asked for, set the moment it is asked.
 // While the broadcast is open, an icon's click is worked out from it, not from
 // the window's own list (B6): what the window holds can fall behind or be put
@@ -76,8 +80,8 @@ export class LiveSession {
     return this.tallProgram;
   }
 
-  /** Check what this computer can encode, then open: throws a sentence when it cannot. */
-  async open({ ids, streams }) {
+  /** Check what this computer can encode, then open: throws a sentence when it cannot. With `trying`, to this computer alone. */
+  async open({ ids = [], streams = [], trying = false }) {
     this.know(streams);
     this.on = [...ids];
     this.wanted = [...ids];
@@ -85,12 +89,13 @@ export class LiveSession {
     await LiveEncoder.check(this.videoFor('wide'));
     if (this.ended) return { skipped: [] };
     this.t0 = performance.now();
-    const shapes = shapesOn(streams, ids);
+    const shapes = trying ? ['wide'] : shapesOn(streams, ids);
     const started = await this.shell.live.start({
       ids,
       video: this.videoFor('wide'),
-      tall: this.makeTall ? this.videoFor('tall') : null,
+      tall: this.makeTall && !trying ? this.videoFor('tall') : null,
       audio: { kbps: AUDIO_KBPS, sampleRate: 48000, channels: 2 },
+      ...(trying ? { trying } : {}),
     });
     // Ended while it started (the window closed): nothing more starts, and the streams close.
     if (this.ended) { await this.shell.live.stop().catch(() => {}); return started; }
@@ -175,7 +180,7 @@ export class LiveSession {
     for (const shape of keyFor) this.encoders.get(shape)?.askKey();
   }
 
-  /** The end: encoders and sound stopped, every stream closed. */
+  /** The end: encoders and sound stopped, every stream closed. Gives back what the broadcast said at its end, with `tried` after a trial. */
   async end() {
     this.ended = true;
     // A change still being made finishes first (it stops at the next step), so nothing it starts is left behind.
@@ -183,6 +188,6 @@ export class LiveSession {
     for (const shape of [...this.encoders.keys()]) await this.retire(shape).catch(() => {});
     await this.sound?.stop().catch(() => {});
     this.sound = null;
-    await this.shell.live.stop().catch(() => {});
+    return this.shell.live.stop().catch(() => null);
   }
 }

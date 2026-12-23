@@ -1,7 +1,8 @@
 // The end (S59 point 5): one card over the picture, the same in the Recorder
 // and in Live Broadcast, with what was made and what to do with it. The scenes
 // stay where they are under it. A broadcast with no copy kept says so, and has
-// no buttons for a file that is not there.
+// no buttons for a file that is not there. After Try it first (S47) it says how
+// that went, in plain words.
 
 import React from 'react';
 import { Button, Icon, basename, dirname, formatBytes, t } from '@rutba/office-ui';
@@ -28,9 +29,22 @@ export function renamedTo(file, typed) {
   return { name: `${stem}${ending}`, path: `${file.slice(0, file.length - name.length)}${stem}${ending}` };
 }
 
-/** What was just saved, or the broadcast that just ended, over the picture. */
+/** How a trial went (@rutba/stream/trial), a line for each thing: the speed, the pictures lost, the sound, and what it did not try. */
+export function trialLines(r) {
+  if (!r.enough) return [t('studio.end-card.too-short-say')];
+  const speed = { made: Math.min(r.asked, Math.round(r.fps)), asked: r.asked, mbps: r.mbps.toFixed(1) };
+  return [
+    r.held ? t('studio.end-card.speed-held-made', speed) : t('studio.end-card.speed-did-not', speed),
+    t('studio.end-card.pictures-dropped-n', { n: r.dropped }),
+    r.sound === 'heard' ? t('studio.end-card.sound-was-heard') : r.sound === 'silent' ? t('studio.end-card.sound-sent-nothing') : t('studio.end-card.no-sound-sent'),
+    t('studio.end-card.nothing-left-computer'),
+  ];
+}
+
+/** What was just saved, or the broadcast or trial that just ended, over the picture. */
 export function EndCard({ s }) {
   const { saved, ended } = s;
+  const tried = ended?.tried;
   const file = saved?.path || '';
   const again = <Button icon="refresh" label={t('studio.end-card.again')} className="st-again" data-tip={t('studio.end-card.back-picture-ready')} onClick={s.clearEnd} />;
   return (
@@ -39,13 +53,14 @@ export function EndCard({ s }) {
         <div className="st-saved-top">
           {file ? <div className="st-saved-pic">{saved.thumb ? <img src={saved.thumb} alt="" /> : <Icon name="video" size={24} />}</div> : null}
           <div className="st-saved-text">
-            <div className="st-saved-kicker">{ended ? t('studio.end-card.broadcast-ended') : t('studio.record-panel.saved')}{ended ? ` · ${spokenLength(ended.seconds)}` : ''}</div>
+            <div className="st-saved-kicker">{tried ? t('studio.end-card.trial-ended') : ended ? t('studio.end-card.broadcast-ended') : t('studio.record-panel.saved')}{ended ? ` · ${spokenLength(ended.seconds)}` : ''}</div>
             {file ? (
               <>
                 <div className="st-saved-name" data-tip={file}>{basename(file)}</div>
                 <div className="st-saved-meta">{spokenLength(saved.seconds)} · {formatBytes(saved.written)} · {dirname(file).split('/').slice(-2).join('\\')}{saved.takes?.length ? ` · ${t('studio.record-panel.n-sources-kept', { n: saved.takes.length })}` : ''}</div>
               </>
-            ) : <div className="st-saved-meta">{t('studio.end-card.no-copy-kept')}</div>}
+            ) : tried ? <div className="st-saved-meta st-tried" data-held={tried.held ? '1' : '0'} data-sound={tried.sound}>{trialLines(tried).map((line) => <p key={line}>{line}</p>)}</div>
+              : <div className="st-saved-meta">{t('studio.end-card.no-copy-kept')}</div>}
           </div>
         </div>
         <div className="st-saved-btns">

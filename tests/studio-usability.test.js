@@ -252,8 +252,11 @@ test('point 25: Back soon is reached from its scene card and from any source in 
   const setup = await drawStrip({ editing: true, isLive: true, menuFor: (sc) => (sc.back || sc.own ? [{ label: 'x' }] : []) });
   assert.match(setup, /data-tip="Set up Back soon"/);
   // With a source selected in Live, Properties offers the way to Back soon and Auto.
-  const live = await drawProps(S({ selItem: ITEM, isLive: true, setSelected: noop }));
+  const live = await drawProps(S({ selItem: ITEM, isLive: true, showControl: true, setSelected: noop }));
   assert.match(textOf(live), /Back soon and Auto/);
+  const without = await drawProps(S({ selItem: ITEM, isLive: true, showControl: false, setSelected: noop }));
+  assert.match(textOf(without), /Back soon/);
+  assert.doesNotMatch(textOf(without), /Auto/, 'Auto is part of Show control');
   assert.match(live, /st-to-extras/);
   const rec = await drawProps(S({ selItem: ITEM, isLive: false }));
   assert.doesNotMatch(rec, /st-to-extras/, 'the Recorder has no Back soon');
@@ -350,7 +353,7 @@ test('point 8: the locked Saved setups says on the screen why its menu is gone',
   assert.doesNotMatch(open, /disabled=""/);
   // The words come from what is going on.
   const win = studio('window.js');
-  assert.match(win, /lockedWhy: live \? t\('studio\.window\.locked-while-live'\) : phase !== 'setup' \? t\('studio\.window\.locked-while'\) : setup\?\.tools \? t\('studio\.window\.kept-opened-window'\) : ''/);
+  assert.match(win, /lockedWhy: live \? t\('studio\.window\.locked-while-live'\) : trying \? t\('studio\.window\.locked-while-try'\) : phase !== 'setup' \? t\('studio\.window\.locked-while'\) : setup\?\.tools \? t\('studio\.window\.kept-opened-window'\) : ''/);
   const { t } = await screens();
   assert.equal(t('studio.window.locked-while'), 'locked while recording');
   assert.equal(t('studio.window.kept-opened-window'), 'kept for what opened this window');
@@ -534,7 +537,7 @@ test('points 21, 22: where a click on a scene goes is one plain choice, and Keep
   // .st-preview-btn, clicked as the window checks do, still turns it the other way.
   assert.match(panel, /<span className="st-preview-btn" data-on=\{stack\.previewFirst \? '1' : '0'\} onClick=\{\(e\) => \{ if \(e\.target === e\.currentTarget\) s\.togglePreview\(\); \}\}>/);
   // What a click goes on with stays apart, after the gap.
-  assert.ok(panel.indexOf('st-click-to') < panel.indexOf('st-dock-gap') && panel.indexOf('st-dock-gap') < panel.indexOf('{!holding ? transition : null}'));
+  assert.ok(panel.indexOf('st-click-to') < panel.indexOf('st-dock-gap') && panel.indexOf('st-dock-gap') < panel.indexOf('{showControl && !holding ? transition : null}'));
   // Keep a copy and its shape in one group.
   const live = await drawMore({ isLive: true, settings: { ...SETTINGS, liveCopy: true, liveCopyShape: 'wide' } });
   assert.match(live, /class="st-more-pair st-copy-group on">[\s\S]*?st-keep-copy"[\s\S]*?class="[^"]*st-copy-shape"[\s\S]*?Wide[\s\S]*?Tall/);

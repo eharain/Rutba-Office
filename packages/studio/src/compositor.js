@@ -51,6 +51,8 @@ export const STUDIO_DEFAULTS = Object.freeze({
     // Take Picture: of the program as shown, the screen or the camera; after a few seconds or at once.
     shot: 'program',
     shotTimer: 0,
+    // Live's Next, Take, Cut and Fade, and Auto. In view unless it is known that they were never used: only a first start says no (setup.js, migrate).
+    showControl: true,
 });
 
 const pick = (v, list, fallback) => (list.includes(v) ? v : fallback);
@@ -89,6 +91,7 @@ export function normaliseStudio(raw) {
         isolated: bool('isolated'),
         shot: pick(r.shot, ['program', 'screen', 'camera', 'selected'], d.shot),
         shotTimer: pick(Number(r.shotTimer), [0, 3, 5, 10], d.shotTimer),
+        showControl: bool('showControl'),
     };
 }
 
