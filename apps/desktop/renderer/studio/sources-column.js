@@ -100,7 +100,7 @@ export function SourcesColumn({ s, thumbs }) {
           {it.kind === 'netcam' && !miss && state === 'error' && media.cams?.certificateOf?.(it) ? <button type="button" className="st-src-choose st-cam-check" onClick={(e) => { e.stopPropagation(); act.cameraDetails(it); }}>{t('studio.sources-column.check-certificate')}</button> : null}
           {miss || unset ? <button type="button" className="st-src-choose" data-tip={t('studio.sources-column.choose-show')} onClick={(e) => { e.stopPropagation(); setMenu({ ...place(e), items: choices(it) }); }}>{t('common.choose')}</button> : null}
         </span>
-        <button type="button" className={`st-pv-btn st-eye${it.on ? ' on' : ''}`} aria-pressed={it.on} data-tip={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} aria-label={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} onClick={(e) => { e.stopPropagation(); act.show(it.id, !it.on); }}><Icon name={it.on ? 'eye' : 'eyeOff'} size={15} /></button>
+        <button type="button" className={`st-pv-btn st-eye${it.on ? ' on' : ''}`} data-tip={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} aria-label={it.on ? t('studio.sources-column.take-off') : t('studio.sources-column.show-frame')} onClick={(e) => { e.stopPropagation(); act.show(it.id, !it.on); }}><Icon name={it.on ? 'eye' : 'eyeOff'} size={15} /></button>
         <button type="button" className="st-pv-btn st-more" aria-haspopup="menu" data-tip={t('common.more')} aria-label={t('common.more')} onClick={(e) => { e.stopPropagation(); setMenu({ ...place(e), items: rowMenu(it) }); }}><Icon name="more" size={14} /></button>
       </div>
     );
