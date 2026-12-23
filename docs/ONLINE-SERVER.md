@@ -175,7 +175,7 @@ Signing in at the provider is not enough by itself. `people.who` says who may co
 | `who` | Who |
 | --- | --- |
 | `"invited"` | Only people you invited. This is what you get when you say nothing |
-| `"claim"` | Those who have the claim `claim` with the value `value`, in the ID token or in what the provider says at its userinfo address. A list in either will do when one matches |
+| `"claim"` | Those who have the claim `claim` with the value `value`, in the ID token or in what the provider says at its userinfo address. A list in either will do when one matches. While somebody works, the provider is asked again every 15 minutes, and once the claim is gone they are signed out. When the provider cannot confirm it, because it is down or answers with an error, they stay in and it is asked again every minute, for four hours at most. An outage longer than that signs out everybody let in by a claim who is using Office |
 | `"anybody"` | Everybody the provider signs in. With a public provider that is anybody at all |
 
 Somebody who signs in and may not come in is told so, with the name they signed in

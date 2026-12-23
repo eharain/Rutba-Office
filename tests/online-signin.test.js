@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import { openIdSignIn, ownAddress } from '@rutba/office-online/signin';
-import { openPeople } from '../packages/office-online/src/people.js';
+import { hashOf, openPeople } from '../packages/office-online/src/people.js';
 import { openStore } from '../packages/office-online/src/store.js';
 import { openIdProvider } from '../packages/office-online/src/oidc.js';
 import { addressOf, trustedProxies } from '../packages/office-online/src/rate.js';
@@ -340,6 +340,128 @@ test('by claim: only those with the value come in, and one who loses it goes', a
   s.p.extra = { exp: Math.floor(Date.now() / 1000) + 7200 };
   await settled(async () => (await b.who()) === null);
   assert.deepEqual(s.ended, ['anna']);
+});
+
+/** Let in by a claim that only the userinfo address tells, and signed in. `later(minutes)` is a page asked for then, and what came of the renewal. */
+async function byUserinfo() {
+  const s = await site({ people: { who: 'claim', claim: 'groups', value: 'staff' } });
+  s.p.forge = (token) => { delete token.says.groups; };
+  s.p.extra = { exp: Math.floor(Date.now() / 1000) + 24 * 3600 };
+  const b = s.browser();
+  assert.equal((await b.in('anna')).status, 303);
+  const asked = () => s.p.asked.filter((a) => a === 'GET /me').length;
+  const failed = () => s.logged.filter((l) => /could not be renewed/.test(l)).length;
+  /** One renewal that goes wrong at the provider, begun by a page asked for at that minute. */
+  const fails = async (minutes) => {
+    const before = failed();
+    s.clock.ahead = minutes * 60 * 1000;
+    assert.equal(await b.who(), 'Anna Bell', `${minutes} minutes`);
+    await settled(() => failed() > before);
+  };
+  /** One renewal that goes well, to its end. */
+  const goesWell = async (minutes) => {
+    s.clock.ahead = minutes * 60 * 1000;
+    const hash = hashOf(b.jar.get('__Host-office-session'));
+    await settled(async () => { await b.who(); return s.signIn.people.session(hash).checked > Date.now() + s.clock.ahead - 60 * 1000; });
+  };
+  return { s, b, asked, fails, goesWell };
+}
+
+test('by claim: an error in place of an answer signs nobody out, and the provider is asked again a minute later', async () => {
+  const { s, b, asked, fails, goesWell } = await byUserinfo();
+  let minutes = 0;
+  for (const broken of [[500, { error: 'server_error' }], [503, 'down'], [429, {}], [401, {}], [200, 'not what was asked'], [200, {}]]) {
+    s.p.broken = { '/me': broken };
+    await fails(minutes += 16);
+    assert.equal(await b.who(), 'Anna Bell', `after ${broken[0]}`);
+    const before = asked();
+    s.p.broken = {};
+    await goesWell(minutes += 2);
+    assert.ok(asked() > before);
+    assert.equal(await b.who(), 'Anna Bell');
+  }
+  assert.deepEqual(s.ended, []);
+});
+
+test('by claim: one that is truly gone ends the session, also when an error came first', async () => {
+  for (const gone of [(claims) => { claims.groups = ['choir']; }, (claims) => { delete claims.groups; }]) {
+    const { s, b, fails } = await byUserinfo();
+    gone(s.p.people.anna.claims);
+    s.p.broken = { '/me': [500, {}] };
+    await fails(16);
+    assert.equal(await b.who(), 'Anna Bell');
+    s.p.broken = {};
+    s.clock.ahead = 18 * 60 * 1000;
+    await settled(async () => (await b.who()) === null);
+    assert.deepEqual(s.ended, ['anna']);
+  }
+});
+
+test('by claim: errors keep nobody in for more than four hours, whichever address they come from', async () => {
+  for (const at of ['/me', '/token']) {
+    const { s, b, fails, goesWell } = await byUserinfo();
+    // An answer in between begins the time anew.
+    s.p.broken = { [at]: [500, {}] };
+    await fails(16);
+    s.p.broken = {};
+    await goesWell(100);
+    s.p.broken = { [at]: [500, {}] };
+    for (const minutes of [120, 200, 280, 355]) await fails(minutes);
+    assert.deepEqual(s.ended, []);
+    s.clock.ahead = 362 * 60 * 1000;
+    await settled(async () => (await b.who()) === null);
+    assert.deepEqual(s.ended, ['anna']);
+  }
+});
+
+test('without a rule by claim, errors at the provider end no session', async () => {
+  const s = await site();
+  const b = s.browser();
+  await b.in('anna');
+  s.p.broken = { '/token': [500, {}] };
+  for (let minutes = 16; minutes < 600; minutes += 60) {
+    const before = s.logged.length;
+    s.clock.ahead = minutes * 60 * 1000;
+    assert.equal(await b.who(), 'Anna Bell');
+    await settled(() => s.logged.length > before);
+  }
+  assert.equal(await b.who(), 'Anna Bell');
+});
+
+test('the new refresh token is kept although the provider\'s keys cannot be read just then', async () => {
+  const s = await site();
+  const b = s.browser();
+  await b.in('anna');
+  s.p.rotate('two');
+  s.p.broken = { '/keys': [500, {}] };
+  s.p.extra = { exp: Math.floor(Date.now() / 1000) + 7200 };
+  s.clock.ahead = 16 * 60 * 1000;
+  assert.equal(await b.who(), 'Anna Bell');
+  await settled(() => s.logged.some((l) => /keys could not be read/.test(l)));
+  s.p.broken = {};
+  const before = s.p.tokenAnswers;
+  s.clock.ahead = 18 * 60 * 1000;
+  await settled(async () => { await b.who(); return s.p.tokenAnswers > before; });
+  await settled(() => s.p.asked.at(-1) === 'GET /keys');
+  s.clock.ahead = 34 * 60 * 1000;
+  await settled(async () => { await b.who(); return s.p.tokenAnswers > before + 1; });
+  assert.equal(await b.who(), 'Anna Bell');
+  assert.deepEqual(s.ended, []);
+});
+
+test('an error at the userinfo address while signing in: only who needs the claim from there is asked to try again', async () => {
+  const s = await site({ people: { who: 'claim', claim: 'groups', value: 'staff' } });
+  s.p.broken = { '/me': [500, {}] };
+  s.p.forge = (token) => { delete token.says.groups; };
+  const no = await s.browser().in('anna');
+  assert.equal(no.status, 503);
+  assert.match(no.text, /cannot be reached/);
+  const open = await site();
+  open.p.broken = { '/me': [500, {}] };
+  open.p.forge = (token) => { delete token.says.name; };
+  const b = open.browser();
+  assert.equal((await b.in('anna')).status, 303);
+  assert.equal(await b.who(), 'Somebody');
 });
 
 test('a changed rule asks everybody to sign in again, and an unchanged one does not', async () => {

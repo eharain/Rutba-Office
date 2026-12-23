@@ -281,6 +281,19 @@ describe('the online server', { concurrency: 4 }, () => {
     await assert.rejects(createOnlineOffice({ data: path.join(base, 'x'), ...parts, identity: { who: async () => null } }), /origin must be given/);
   });
 
+  test('a call refused on its way here holds up none of those after it, and is not done if it comes after all', async () => {
+    const at = await start('refused');
+    const win = await windowFor(at);
+    const doc = await win.ok('doc.new', { kind: 'word' });
+    const placed = (place, name, payload) => ask(at, 'POST', `/api/call/doc/${name}`, { headers: { 'x-office-window': win.id, 'content-type': PARCEL, 'x-office-turn': place }, body: Buffer.from(pack({ id: doc.id, ...payload })) });
+    assert.equal((await placed('2 heard 0', 'meta')).status, 425);
+    assert.equal((await placed('2 heard 0 without 1', 'meta')).status, 200);
+    assert.equal((await placed('1 heard 0', 'apply', { ops: [{ op: 'insertText', text: 'Too late. ' }] })).status, 409);
+    assert.doesNotMatch(JSON.stringify((await win.ok('doc.model', { id: doc.id }))), /Too late/);
+    assert.equal((await placed('3 heard 2', 'apply', { ops: [{ op: 'insertText', text: 'In time. ' }] })).status, 200);
+    assert.match(JSON.stringify((await win.ok('doc.model', { id: doc.id }))), /In time/);
+  });
+
   test('one file, one call or one person cannot take the server from the rest', async () => {
     const at = await start('small', { limits: { file: MB, call: MB, windows: 2, documents: 2, engines: 1, unpack: { total: 2 * MB, part: MB } } });
     assert.equal((await put(at, 'big.docx', Buffer.alloc(MB + 1)).catch(() => ({ status: 413 }))).status, 413);

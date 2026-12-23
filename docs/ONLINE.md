@@ -168,7 +168,14 @@ Each call that a window makes carries its place in the row, `X-Office-Turn`, so
 that a call sent again after a dropped connection is not done twice and two calls
 are never done in the wrong order. A call that overtakes another is answered 425
 (`early`) after 2 seconds and the page sends it again. After a dropped connection the
-page sends its calls again in their order, and new ones wait behind them.
+page sends its calls again in their order, and new ones wait behind them. While the
+line is down, one call at a time tries it. The others follow as soon as the server
+answers, or after a second when the one that tries it is a long one.
+
+A call can be refused before it reaches the server, for example with 413 by a proxy
+that takes less than the server does. That call fails with a message and is not sent
+again. The calls after it name it (`X-Office-Turn: 12 heard 9 without 11`), so the
+server does not wait for it. If it arrives after all, it is not done.
 
 Answers can overtake each other as well. An answer that changes a document carries
 the document as it was then, so an older one shown after a newer one would hide the
@@ -443,7 +450,10 @@ http.createServer(async (req, res) => {
 - **A session** ends twelve hours after it was last used and seven days after the
   sign-in, unless configured otherwise. Where the provider gives a refresh token,
   the server renews with it every quarter of an hour of use. A provider that says no
-  ends the session; one that does not answer does not.
+  ends the session. One that does not answer, or answers with an error, does not: it
+  is asked again after a minute. Where people come in by a claim, that goes on for
+  four hours at most. A session whose claim could not be confirmed for so long ends,
+  so that nobody who lost the claim stays in behind errors.
 - **Signing out** ends the session here, then `onEnd` is called if it was the
   person's last, then the browser is sent to the provider's own sign-out. A
   provider that calls `/auth/logout-frame` when a person signs out there ends the
@@ -646,8 +656,9 @@ release({ person, id, lease })   -> nothing
 
 **When a lease is lost** (`renew` answers null, or a save is refused with
 `lease-lost`) nothing is thrown away. The window says who has the document, or
-that the person may no longer change it (it asks `access` again first), Save is refused, and Save As makes a new file with the work in it. A renewal that
-*fails* is not a loss: the server tries again until `until` has passed.
+that the person may no longer change it (the server asks `storage.stat` first). Save is
+refused, and Save As makes a new file with the work in it. A renewal that *fails* is
+not a loss: the server tries again until `until` has passed.
 
 ### `settings`
 
