@@ -74,7 +74,8 @@ export const LIVE_CHANGES = new Set(['live_make_scene', 'live_rename_scene', 'li
 const NAME = 'Live Broadcast';
 const NOT_OPEN = 'Live Broadcast is not open. Open it, and ask again.';
 const ON_AIR = 'Live Broadcast is on air, so the AI tools only read it. Nothing was changed.';
-const PHASE = { off: 'no', counting: 'about to: it is counting down to going live', starting: 'starting', live: 'yes', ending: 'ending' };
+const TRYING = 'Live Broadcast is being tried on this computer, so the AI tools only read it. Nothing was changed.';
+const PHASE = { off: 'no', counting: 'about to: it is counting down to going live', starting: 'starting', live: 'yes', ending: 'ending', trying: 'no: it is being tried on this computer, and nobody can see it' };
 
 const refusal = (message, step) => Object.assign(new Error(message), { refusal: true, log: { kind: 'live', name: NAME, step } });
 const text = (value) => ({ content: [{ type: 'text', text: value }] });
@@ -105,7 +106,8 @@ export function createLiveTools({ live, need }) {
 
   /** A change: refused while on air, and with Live not open; the window refuses again for itself. */
   async function change(op, args) {
-    if (live.service.status()?.live) throw refusal(ON_AIR, 'prepare');
+    const now = live.service.status();
+    if (now?.live) throw refusal(now.trying ? TRYING : ON_AIR, 'prepare');
     const done = await live.remote.ask(op, args);
     if (!done) throw refusal(NOT_OPEN, 'prepare');
     return done;
@@ -117,7 +119,7 @@ export function createLiveTools({ live, need }) {
     const view = await live.remote.ask('state');
     const going = new Map((status.destinations || []).map((d) => [d.id, d]));
     const ticked = view?.ticked ? new Set(view.ticked) : null;
-    const phase = view?.phase && view.phase !== 'off' ? view.phase : status.live ? 'live' : 'off';
+    const phase = view?.phase && view.phase !== 'off' ? view.phase : status.trying ? 'trying' : status.live ? 'live' : 'off';
     const lines = [`Live Broadcast\t${view ? 'open' : 'not open'}`, `on air\t${PHASE[phase] || 'no'}`];
     if (view) {
       lines.push('', 'scenes (number, name; * is the one on)');
@@ -141,7 +143,7 @@ export function createLiveTools({ live, need }) {
       lines.push(parts.join('\t'));
     }
     if (!saved.length) lines.push('none saved');
-    if (status.live) {
+    if (status.live && !status.trying) {
       lines.push('');
       // A speed for each picture that is going somewhere, not for one with no stream of its shape.
       const out = new Set((status.destinations || []).map((d) => (d.shape === 'tall' ? 'tall' : 'wide')));

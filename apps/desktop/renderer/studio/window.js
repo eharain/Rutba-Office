@@ -187,6 +187,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const [liveStatus, setLiveStatus] = useState([]);
   // On air only from the first stream that is really live until the last one ends; Showing otherwise (B153).
   const [wentOut, setWentOut] = useState(false);
+  // Try it first (S47): the bar's phases run as in a broadcast, and nothing goes out.
+  const [trying, setTrying] = useState(false);
   const [liveSince, setLiveSince] = useState(0);
   const [liveOpen, setLiveOpen] = useState(false);
   // How many streams there are, once the bar has read them: with none, the Live panel asks where to go live (S59).
@@ -670,7 +672,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       setAir((a) => (a && !liveRef.current ? normaliseStack(updateItem(a, it.id, patch)) : a));
       setMissing((list) => list.filter((m) => m.id !== it.id));
     };
-    if (it.kind === 'camera' && livePhase !== 'off' && airStack.items.some((o) => o.id === it.id && o.on)) setCameraAsk({ ...x, apply });
+    if (it.kind === 'camera' && liveRef.current && airStack.items.some((o) => o.id === it.id && o.on)) setCameraAsk({ ...x, apply });
     else apply();
   };
   /** A window source made the screen it is on, so the pointer is written down (S18 point 17). */
@@ -692,7 +694,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   };
   const useCamera = (c) => {
     const shown = airStack.items.some((it) => it.id === camera?.id && it.on);
-    if (livePhase !== 'off' && shown) setCameraAsk(c);
+    if (liveRef.current && shown) setCameraAsk(c);
     else setCameraTo(c);
   };
   const useMic = (m) => changeStack((s) => {
@@ -878,7 +880,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     change({ showControl: on });
   };
 
-  const live = livePhase !== 'off';
+  // Running while anything is encoded and sent, a trial included; live only when it is a real broadcast.
+  const running = livePhase !== 'off';
+  const live = running && !trying;
   const airNow = live && wentOut;
   const liveRef = useRef(live);
   liveRef.current = live;
@@ -1321,7 +1325,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
 
   // The computer is held awake while something goes out or is recorded, the screen too unless it is sound alone (B134).
   const onBattery = useCallback(() => toast(t('studio.window.computer-battery-plug'), { ms: 9000 }), [toast]);
-  const awakeFor = live || (phase !== 'setup' && recKind !== 'sound') ? 'picture' : phase !== 'setup' ? 'sound' : null;
+  const awakeFor = running || (phase !== 'setup' && recKind !== 'sound') ? 'picture' : phase !== 'setup' ? 'sound' : null;
   useEffect(() => {
     shell.capture.awake?.({ kind: awakeFor }).then((r) => { if (r?.battery) onBattery(); }).catch(() => {});
   }, [shell, awakeFor, onBattery]);
@@ -1421,7 +1425,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
 
   // The bitrate the slowest destination can carry: the encoder follows it, and the bar says so.
   const [liveRate, setLiveRate] = useState(null);
-  useEffect(() => (isLive ? shell.on('live:status', ({ destinations = [], kbps, target } = {}) => {
+  useEffect(() => (isLive ? shell.on('live:status', ({ destinations = [], kbps, target, trying: trial } = {}) => {
+    if (trial) return;
     setLiveStatus(destinations);
     setWentOut((was) => liveKit.onAirNow(was, { status: destinations, open: true }));
     if (wasOut.current == null && liveKit.onAirNow(false, { status: destinations, open: true })) wasOut.current = Date.now();
@@ -1430,8 +1435,16 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const kbps = isLive ? liveKit.liveBitrate(settings.size, settings.fps) : 0;
 
   // The bar on top of the Live panel runs the broadcast; here a copy is kept as it goes.
-  const barPhase = useCallback((p, since) => {
+  const barPhase = useCallback((p, since, trial = null) => {
     setLivePhase(p);
+    setTrying(Boolean(trial) && p !== 'off');
+    if (trial) {
+      if (p === 'starting') { setSaved(null); setEnded(null); }
+      // From here the picture is what matters, not the question where to go live.
+      if (p === 'live') setWhereLater(true);
+      if (trial.result) setEnded({ seconds: trial.result.seconds, tried: trial.result });
+      return;
+    }
     // Each broadcast begins with nothing out, whatever the last one ended with.
     if (p === 'off') { setWentOut(false); setLiveStatus([]); }
     // The end card says how long it was out, whether a copy was kept or not. One that never went out has no card.
@@ -1723,7 +1736,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       { label: t('studio.window.recordings-folder'), icon: 'folderOpen', run: () => { if (settings.folder) shell.shell.openPath({ path: settings.folder }).catch(() => {}); } },
       { label: t('studio.window.recent-recordings'), icon: 'clock', items: recent.length ? recent.map((f) => ({ label: f.name, icon: 'video', title: f.path, run: () => shell.win.create({ app: 'video', file: f.path }) })) : [{ label: t('studio.window.no-recordings-yet'), disabled: true }] },
       // Left out while recording, live or in the tools' hands, as the Setups button is locked then.
-      ...(phase !== 'setup' || live || !setup || setup.tools ? [] : [{ label: t('studio.reset-new-session'), icon: 'refresh', run: askReset }]),
+      ...(phase !== 'setup' || running || !setup || setup.tools ? [] : [{ label: t('studio.reset-new-session'), icon: 'refresh', run: askReset }]),
       { label: settingsLabel, icon: 'settings', run: () => setSettingsOpen(true) },
       { label: t('studio.keyboard-keys'), icon: 'info', run: () => setKeysOpen(true) },
     ],
@@ -1732,7 +1745,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   /* ── the window ────────────────────────────────────────────────────── */
 
   const recording = phase === 'recording' || phase === 'stopping';
-  const busy = phase !== 'setup' || live;
+  const busy = phase !== 'setup' || running;
   busyRef.current = busy || Boolean(setup?.tools);
   // Guests from Talk (guests.js): not in a Recorder opened for another window, nor in the tools' own session.
   const guests = useGuests({
@@ -1755,7 +1768,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const stopTip = keys?.stop ? `${t('common.stop')} (${keys.stop})` : t('common.stop');
   const mainLabel = isLive ? t('common.live') : t('common.record');
 
-  const setups = useSetups({ setup, index, busy: busy || Boolean(setup?.tools), lockedWhy: live ? t('studio.window.locked-while-live') : phase !== 'setup' ? t('studio.window.locked-while') : setup?.tools ? t('studio.window.kept-opened-window') : '', saved: isSaved(setup), openSetup, newSetupNamed, duplicateNamed, renameSetup, deleteSetup, saveToFile, openFromFile, reset: askReset });
+  const setups = useSetups({ setup, index, busy: busy || Boolean(setup?.tools), lockedWhy: live ? t('studio.window.locked-while-live') : trying ? t('studio.window.locked-while-try') : phase !== 'setup' ? t('studio.window.locked-while') : setup?.tools ? t('studio.window.kept-opened-window') : '', saved: isSaved(setup), openSetup, newSetupNamed, duplicateNamed, renameSetup, deleteSetup, saveToFile, openFromFile, reset: askReset });
 
   // Two buttons with their words: Arrange, or the way back from it, and More (S59). Guests joins them while people are here.
   const top = (
@@ -1784,7 +1797,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   // What happens now and the time left on the disk; the size, frames, quality and folder are said once, in Settings.
   const status = (
     <span className="st-status" data-phase={phase}>
-      {airNow ? `${t('common.live')} ${clock(liveFor)} · ` : ''}
+      {airNow ? `${t('common.live')} ${clock(liveFor)} · ` : trying ? `${t('studio.trying-nobody-see')} · ` : ''}
       {auto === 'follow' ? `${t('studio.window.following-the')} · ` : auto === 'rotate' ? `${t('studio.window.new-shot-every', { n: stack.rotate.every })} · ` : ''}
       {isLive && airName ? `${airNow ? t('studio.window.on-air-name', { name: airName }) : t('studio.window.showing-name', { name: airName })} · ` : ''}
       {recording ? `${paused ? t('common.paused') : t('common.recording')} · ${clock(elapsed)}` : saved ? t('common.saved-name', { name: basename(saved.path) }) : t('common.ready')}
@@ -1834,8 +1847,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     shell, media, program: program.current, canvases, isLive, stack, named, scenes, sources, devices, settings, setup, missing, loaded,
     holding, air, airStack, onAirKey: airStack.scene, nextKey: stack.scene, anyShown,
     phase, recording, paused, elapsed, count, busy, canRecord, recordLabel, recordTip, stopTip, record, stop, togglePause,
-    ending: phase === 'setup' && !live && Boolean(saved || ended), saved, ended, clearEnd, askRename: () => setRenaming(true), picture, takePicture, copyPicture, pictureKey, shotCount, overlayShared,
-    live, airNow, livePhase, liveFor, liveBarHost, setLiveOpen, frameShape, setFrameShape: (v) => { setClipping(false); setFrameShape(v); }, noCopy,
+    ending: phase === 'setup' && !running && Boolean(saved || ended), saved, ended, clearEnd, askRename: () => setRenaming(true), picture, takePicture, copyPicture, pictureKey, shotCount, overlayShared,
+    live, trying, airNow, livePhase, liveFor, liveBarHost, setLiveOpen, frameShape, setFrameShape: (v) => { setClipping(false); setFrameShape(v); }, noCopy,
     change, changeStack, changeFrame, act, barAct, take, togglePreview, showControl, setShowControl, setAuto, startFollow, startRotate,
     pickScene, sceneLost, unsetScene, openSetupAt, sceneMenu, setSceneMenu, sceneMenuItems, moveSceneBy, saveAsScene,
     pickRow, setPickRow, choosePick, useMic, useCamera, toggleCamera,
@@ -1844,15 +1857,15 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     fileOpening, setFileOpening, addOpenedFile, chooseFolder, choosePlaceholder, chooseMusic,
     spoken, toast, guests, setups, speechOpen, setSpeechOpen, openSettings: () => setSettingsOpen(true), openKeys: () => setKeysOpen(true), toMain: () => goPanel('main'),
     // Asked until there is a stream, or until the person would sooner set up the picture; never in the tools' own session.
-    whereTo: isLive && !live && !whereLater && !setup?.tools && liveStreams?.count === 0
-      ? { WhereToGo: liveKit.WhereToGo, platforms: liveStreams.platforms, pick: (platform) => liveControl.current?.add(platform), later: () => setWhereLater(true) } : null,
+    whereTo: isLive && !running && !whereLater && !setup?.tools && liveStreams?.count === 0
+      ? { WhereToGo: liveKit.WhereToGo, platforms: liveStreams.platforms, pick: (platform) => liveControl.current?.add(platform), try: () => liveControl.current?.try(), later: () => setWhereLater(true) } : null,
     recent,
     // Only where the pointer is written down: a recording for another window that keeps its sources (begin, above).
     pointerRisk: into && into.into !== 'slide' ? pointerAtRisk(airStack) : null, useScreenFor, canUseScreen: (sources || []).some((x) => x.kind === 'screen'),
   };
 
   return (
-    <AppFrame app={app} shell={shell} title={airNow ? `${t('common.live')} ${clock(liveFor)}` : recording ? `${paused ? t('common.paused') : t('common.recording')} ${clock(elapsed)}` : appName} menu={appMenu} ribbon={top} status={status}>
+    <AppFrame app={app} shell={shell} title={airNow ? `${t('common.live')} ${clock(liveFor)}` : trying ? t('studio.trying-nobody-see') : recording ? `${paused ? t('common.paused') : t('common.recording')} ${clock(elapsed)}` : appName} menu={appMenu} ribbon={top} status={status}>
       <style>{RECORDER_CSS}</style>
       {brief?.prompter || ownPrompter ? <style>{PROMPTER_CSS}</style> : null}
       <style>{STUDIO_CSS}</style>
@@ -1860,7 +1873,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       <style>{MORE_CSS}</style>
       <style>{SPOKEN_CSS + STUDIO_SPOKEN_CSS}</style>
       {isLive ? <style>{liveKit.LIVE_CSS}</style> : null}
-      {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onStreams={setLiveStreams} bitrateFor={liveKit.liveBitrate} onSmaller={change} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} />, liveBarHost) : null}
+      {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onStreams={setLiveStreams} tryHere={!s.whereTo} bitrateFor={liveKit.liveBitrate} onSmaller={change} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} />, liveBarHost) : null}
       {isLive && liveOpen ? <liveKit.LiveDialog shell={shell} toast={toast} onChanged={(list) => liveControl.current?.setList(list)} onReady={(ids) => liveControl.current?.ready(ids)} onClose={() => setLiveOpen(false)} /> : null}
       <style>{FLIP_CSS}</style>
       <style>{GUESTS_CSS}</style>

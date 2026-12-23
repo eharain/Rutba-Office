@@ -18,6 +18,7 @@ export function SetupPanel({ s }) {
   return (
     <div className="st-panel" data-panel="setup">
       {s.savedBand}
+      {s.trying ? <div className="st-band rec trying">{t('studio.trying-nobody-see')}</div> : null}
       {s.live ? <div className="st-band live">{t('studio.setup-panel.live-changes-go')}</div> : null}
       {s.recording && !s.live ? <div className="st-band rec">{t('studio.setup-panel.recording-changes-show')}</div> : null}
       <div className="st-setup-grid">

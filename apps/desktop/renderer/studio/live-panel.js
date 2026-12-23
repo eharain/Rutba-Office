@@ -38,7 +38,7 @@ export function LivePanel({ s }) {
     <div className="st-panel" data-panel="live">
       {s.savedBand}
       <LiveBarSlot host={s.liveBarHost} />
-      <WhereToGo platforms={s.whereTo.platforms} onPick={s.whereTo.pick} onLater={s.whereTo.later} />
+      <WhereToGo platforms={s.whereTo.platforms} onPick={s.whereTo.pick} onTry={s.whereTo.try} onLater={s.whereTo.later} />
     </div>
   );
 }

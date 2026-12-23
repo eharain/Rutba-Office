@@ -14,7 +14,9 @@
     "./adapt": "./src/adapt.js",
     "./broadcast": "./src/broadcast.js",
     "./bar": "./src/bar.js",
-    "./notices": "./src/notices.js"
+    "./notices": "./src/notices.js",
+    "./receiver": "./src/receiver.js",
+    "./trial": "./src/trial.js"
   },
   "sideEffects": false
 }

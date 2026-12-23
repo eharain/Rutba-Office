@@ -196,6 +196,24 @@ test('on air the tools only read: every change is refused with why, and the wind
   assert.equal(live.asked.length, 0);
 });
 
+test('while it is only being tried nothing is called on air, and every change is refused with why', async () => {
+  const status = { live: true, trying: true, destinations: [{ id: 'try', name: 'try', shape: 'wide', state: 'live', dropped: 0, refused: false }], rates: { wide: { kbps: 3900, target: 4000 } } };
+  for (const view of [{ ...VIEW, phase: 'trying' }, null]) {
+    const { live, call } = setup('prepare', { status, view });
+    const state = await call('live_state');
+    assert.match(state.text, /on air\tno: it is being tried on this computer, and nobody can see it/);
+    assert.doesNotMatch(state.text, /speed, wide/);
+    live.asked.length = 0;
+    for (const [name, args] of CHANGE_CALLS) {
+      const got = await call(name, args);
+      assert.equal(got.refused, true, name);
+      assert.match(got.text, /being tried on this computer, so the AI tools only read it/, name);
+    }
+    assert.equal(live.asked.length, 0);
+  }
+  await assert.rejects(answerLive('makeScene', { name: 'x' }, fakeView({ phase: 'trying' })), /being tried/);
+});
+
 test('a marked stream key is in no answer and in no log, from wherever it could come', async () => {
   const KEY = 'sk-MARKEDKEY-4321';
   const PASS = 'MARKEDPASS';

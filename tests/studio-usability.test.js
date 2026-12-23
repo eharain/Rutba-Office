@@ -353,7 +353,7 @@ test('point 8: the locked Saved setups says on the screen why its menu is gone',
   assert.doesNotMatch(open, /disabled=""/);
   // The words come from what is going on.
   const win = studio('window.js');
-  assert.match(win, /lockedWhy: live \? t\('studio\.window\.locked-while-live'\) : phase !== 'setup' \? t\('studio\.window\.locked-while'\) : setup\?\.tools \? t\('studio\.window\.kept-opened-window'\) : ''/);
+  assert.match(win, /lockedWhy: live \? t\('studio\.window\.locked-while-live'\) : trying \? t\('studio\.window\.locked-while-try'\) : phase !== 'setup' \? t\('studio\.window\.locked-while'\) : setup\?\.tools \? t\('studio\.window\.kept-opened-window'\) : ''/);
   const { t } = await screens();
   assert.equal(t('studio.window.locked-while'), 'locked while recording');
   assert.equal(t('studio.window.kept-opened-window'), 'kept for what opened this window');

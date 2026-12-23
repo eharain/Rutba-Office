@@ -7,6 +7,9 @@
 import { saveScene, renameScene, moveScene } from '@rutba/studio/stack';
 
 const ON_AIR = 'Live Broadcast is on air, so the AI tools only read it. Nothing was changed.';
+const TRYING = 'Live Broadcast is being tried on this computer, so the AI tools only read it. Nothing was changed.';
+/** Why nothing is changed just now; null when it may be. */
+const heldWhy = (view) => { const at = view.phase(); return at === 'off' ? null : at === 'trying' ? TRYING : ON_AIR; };
 const STILL_OPENING = 'Live Broadcast is still opening. Ask again in a moment.';
 const CAPTURED = new Set(['screen', 'window', 'camera', 'web', 'netcam', 'guest']);
 
@@ -106,7 +109,7 @@ const CHANGES = {
     if (view.recording()) throw new Error('Live Broadcast is recording, so no source is added now. Nothing was changed.');
     const { sources, devices } = await view.fresh();
     // It may have gone on air while the list was read.
-    if (view.phase() !== 'off') throw new Error(ON_AIR);
+    if (heldWhy(view)) throw new Error(heldWhy(view));
     const list = choices(view.stack(), sources, devices);
     let found = list.filter((x) => x.ref === source);
     if (!found.length) found = list.filter((x) => String(x.name).toLowerCase() === source.toLowerCase());
@@ -146,8 +149,8 @@ function stateOf(view) {
  *
  * @param {'state'|'sources'|'makeScene'|'renameScene'|'moveScene'|'addSource'|'chooseStreams'} op
  * @param {object} args
- * @param {object} view  the window: loaded(), phase() ('off', 'counting', 'starting', 'live' or
- * 'ending'), recording(), stack(), air(), fixed() (Office's own scenes), itemName(item),
+ * @param {object} view  the window: loaded(), phase() ('off', 'counting', 'starting', 'live',
+ * 'ending' or 'trying'), recording(), stack(), air(), fixed() (Office's own scenes), itemName(item),
  * soundName(sound), level(id), ticked(), dropped(), fresh() (the sources and devices read again),
  * changeStack(fn), addSpare(spare), addSound(spare), choose(ids)
  */
@@ -161,6 +164,6 @@ export async function answerLive(op, args, view) {
     return choices(view.stack(), sources, devices).map((x) => ({ id: x.ref, kind: kindWord(x.kind), name: x.name }));
   }
   if (!Object.hasOwn(CHANGES, op)) throw new Error('Live Broadcast does not take that request.');
-  if (view.phase() !== 'off') throw new Error(ON_AIR);
+  if (heldWhy(view)) throw new Error(heldWhy(view));
   return CHANGES[op](args || {}, view);
 }
