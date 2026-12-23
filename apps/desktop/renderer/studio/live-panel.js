@@ -75,7 +75,7 @@ function LiveRoom({ s }) {
             <>
               <div className="st-pane st-next-pane">
                 <span className="st-pane-label">{t('common.next')}</span>
-                <div className="st-pane-frame"><Frame canvas={s.canvases.next} className="st-next" label={t('common.next')} /></div>
+                <div className="st-pane-frame"><Frame canvas={s.canvases.next} className="st-next" label={t('common.next')}><PickRow s={s} /></Frame></div>
               </div>
               <div className="st-take">
                 <button type="button" className="st-act primary st-take-btn" data-tip={t('studio.live-panel.take-send-next')} onClick={() => s.take(stack.transition)}><Icon name="chevronRight" size={16} />{t('studio.live-panel.take')}</button>
@@ -90,7 +90,7 @@ function LiveRoom({ s }) {
               <Frame canvas={s.canvases.air} className={`st-air${airNow ? ' live' : ''}`} label={onAirLabel}>
                 {airNow ? <span className="st-live-badge" data-phase={s.livePhase}><i />{t('studio.live')} {clock(s.liveFor)}</span> : null}
                 {s.overlayShared}
-                {s.ending ? <EndCard s={s} /> : null}
+                {s.ending ? <EndCard s={s} /> : holding ? null : <PickRow s={s} />}
               </Frame>
             </div>
           </div>
@@ -117,7 +117,6 @@ function LiveRoom({ s }) {
             </div>
             <SceneStrip s={s} />
           </div>
-          <PickRow s={s} />
           <PictureStrip s={s} />
         </div>
       </div>

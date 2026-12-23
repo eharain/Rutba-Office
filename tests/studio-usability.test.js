@@ -141,7 +141,13 @@ test('point 2: a window not chosen yet reads as waiting for a choice, not as bro
   assert.match(textOf(row), /Choose/);
   assert.doesNotMatch(row, /class="[^"]*\bmiss\b/, 'not marked as missing');
   const { PickRow } = await screens();
-  const pick = renderToStaticMarkup(React.createElement(PickRow, { s: { pickRow: { kind: 'window', item: 'w1', current: '' }, sources: [], choosePick: noop, setPickRow: noop } }));
+  const drawPick = (sources) => renderToStaticMarkup(React.createElement(PickRow, { s: { pickRow: { kind: 'window', item: 'w1', current: '' }, sources, choosePick: noop, setPickRow: noop } }));
+  assert.match(textOf(drawPick([])), /Which window to show\?/, 'said with no window to choose too');
+  const pick = drawPick([{ id: 'a', kind: 'window', name: 'Letter', thumbnail: 'data:,x' }, { id: 'b', kind: 'screen', name: 'Screen 1' }]);
+  // On the picture itself, a picture and a name for each window (S59 point 8).
+  assert.match(pick, /^<div class="st-end st-pick-over">/);
+  assert.match(pick, /data-source="a"[^>]*><img src="data:,x"[^>]*><span>Letter/);
+  assert.doesNotMatch(pick, /Screen 1/);
   assert.match(textOf(pick), /Which window to show\? A new session asks once\./);
 });
 

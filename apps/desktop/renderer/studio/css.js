@@ -116,13 +116,15 @@ export const STUDIO_CSS = `
 /* It stays whole at the row's end; when the scenes are more than the row holds, they scroll under it. */
 .st-scene-save { position: sticky; inset-inline-end: 0; z-index: 1; box-sizing: border-box; padding: 4px 8px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; align-items: center; justify-content: center; gap: 6px; flex-direction: row; color: var(--ink-2); border-style: dashed; min-height: 80px; }
 .st-scene-save:disabled { color: var(--ink-3); cursor: default; }
-.st-pick { display: flex; align-items: stretch; gap: 8px; overflow-x: auto; padding: 6px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r-2); }
-.st-pick-label { align-self: center; color: var(--ink-2); font-size: 12.5px; white-space: nowrap; padding-inline: 6px; }
-.st-pick-item { flex: none; width: 120px; display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 1px solid var(--line-soft); border-radius: var(--r-2); background: transparent; color: var(--ink); font: inherit; font-size: 11.5px; cursor: pointer; }
+.st-pick { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 760px; max-height: 100%; margin: auto; padding: 12px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r-2); }
+.st-pick-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.st-pick-list { min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; padding: 2px; }
+.st-pick-label { min-width: 0; color: var(--ink); font-size: 13px; font-weight: 600; padding-inline: 4px; }
+.st-pick-item { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 1px solid var(--line-soft); border-radius: var(--r-2); background: transparent; color: var(--ink); font: inherit; font-size: 11.5px; cursor: pointer; }
 .st-pick-item:hover, .st-pick-item.on { border-color: var(--accent); }
 .st-pick-item img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #14171d; border-radius: 3px; }
 .st-pick-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-pick-close { align-self: flex-start; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); cursor: pointer; position: sticky; inset-inline-end: 0; }
+.st-pick-close { align-self: flex-start; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); cursor: pointer; }
 .st-pick-close:hover { background: var(--hover); }
 
 /* The top line: the setup, the two panels in the middle, the settings. */

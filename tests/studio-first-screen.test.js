@@ -215,8 +215,18 @@ test('the end is one card over the picture, with the scenes still under it', asy
   assert.doesNotMatch(bare, /st-play|st-rename|st-edit|st-show/);
   assert.match(bare, /st-again/);
   // Live Broadcast draws the same one, and only a broadcast that went out ends with it.
-  assert.match(studio('live-panel.js'), /\{s\.ending \? <EndCard s=\{s\} \/> : null\}/);
+  assert.match(studio('live-panel.js'), /\{s\.ending \? <EndCard s=\{s\} \/> : /);
   assert.match(studio('window.js'), /if \(p === 'off' && wasOut\.current != null\) \{ setEnded\(/);
+});
+
+test('choosing a window or a screen is on the picture itself, on Next while the picture on air is held', async () => {
+  const { RecordPanel } = await screens();
+  const s = studioState({ pickRow: { kind: 'window', item: 'w1', current: '' }, choosePick() {}, setPickRow() {}, sources: [{ id: 'a', kind: 'window', name: 'Letter' }] });
+  const html = draw(RecordPanel, { s });
+  const at = html.indexOf('st-pick-over');
+  assert.ok(at > html.indexOf('st-air') && at < html.indexOf('st-under-frame'));
+  assert.match(studio('live-panel.js'), /className="st-next"[^>]*><PickRow s=\{s\} \/>/);
+  assert.match(studio('live-panel.js'), /holding \? null : <PickRow s=\{s\} \/>/);
 });
 
 test('Rename on the end card keeps the folder and the ending, and takes out what a file name cannot have', async () => {

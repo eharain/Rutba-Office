@@ -831,10 +831,12 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     if (one && (one.kind === 'screen' || one.kind === 'window')) {
       const choices = (sourcesRef.current || []).filter((x) => x.kind === one.kind);
       setPickRow(!one.ref || (choices.length > 1 && !busyRef.current) ? { kind: one.kind, item: one.id, current: one.ref } : null);
+      // The pictures in the choice are of now, not of when the window opened.
+      if (!busyRef.current) loadSources();
     } else {
       setPickRow(null);
     }
-  }, [cutTo, setAuto]);
+  }, [cutTo, setAuto, loadSources]);
 
   const choosePick = (x) => {
     const patch = { ref: x.id, name: x.name, was: '', size: x.display?.width ? { w: x.display.width, h: x.display.height } : null };

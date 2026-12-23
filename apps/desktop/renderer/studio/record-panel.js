@@ -32,7 +32,7 @@ export function RecordPanel({ s }) {
             {recording ? <span className="rec-badge st-badge"><i />{paused ? t('common.paused') : t('studio.record-panel.rec')}</span> : null}
             {counting ? <div className="rec-count" aria-live="assertive"><span key={count}>{count}</span></div> : null}
             {s.overlayShared}
-            {s.ending ? <EndCard s={s} /> : null}
+            {s.ending ? <EndCard s={s} /> : <PickRow s={s} />}
           </Frame>
         </div>
         <div className="st-flip-slot"><FlipStrip stack={s.airStack} web={s.media.web} /></div>
@@ -41,7 +41,6 @@ export function RecordPanel({ s }) {
           <SpokenStrip s={s} />
           <TypedSpeech s={s} />
           <div ref={area} className="st-scenes-area"><SceneStrip s={s} /></div>
-          <PickRow s={s} />
           <PictureStrip s={s} />
         </div>
       </div>

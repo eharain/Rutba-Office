@@ -104,21 +104,35 @@ export function SceneStrip({ s, editing = false, small = false }) {
   );
 }
 
-/** A row of screens or windows to choose from, under the scenes (A2): the pick is kept in the setup. */
+/** The screens or windows to choose from, each with its picture, on the picture itself (S59 point 8): the pick is kept in the setup. */
 export function PickRow({ s }) {
   const { pickRow } = s;
+  const box = useRef(null);
+  const asked = pickRow ? pickRow.item : '';
+  // The choice asked for takes the keys: Enter picks, Esc leaves it. The list may be read again meanwhile, and the place is kept.
+  useEffect(() => {
+    if (asked) (box.current?.querySelector('.st-pick-item.on') || box.current?.querySelector('.st-pick-item') || box.current?.querySelector('.st-pick-close'))?.focus({ preventScroll: true });
+  }, [asked]);
   if (!pickRow) return null;
   const items = (s.sources || []).filter((x) => x.kind === pickRow.kind);
+  const name = pickRow.kind === 'window' ? t('common.windows') : t('common.screens');
   return (
-    <div className="st-pick" role="listbox" aria-label={pickRow.kind === 'window' ? t('common.windows') : t('common.screens')}>
-      <span className="st-pick-label">{pickRow.kind === 'window' ? t('studio.scene-strip.window-show-new') : t('studio.scene-strip.which-screen')}</span>
-      {items.map((x) => (
-        <button key={x.id} type="button" className={`st-pick-item${x.id === pickRow.current ? ' on' : ''}`} role="option" aria-selected={x.id === pickRow.current} data-source={x.id} data-tip={x.name} onClick={() => s.choosePick(x)}>
-          {x.thumbnail ? <img src={x.thumbnail} alt="" draggable={false} /> : <Icon name={pickRow.kind === 'window' ? 'window' : 'screen'} size={22} />}
-          <span>{x.name}</span>
-        </button>
-      ))}
-      <button type="button" className="st-pick-close" aria-label={t('common.close')} data-tip={t('common.close')} onClick={() => s.setPickRow(null)}><Icon name="close" size={14} /></button>
+    <div ref={box} className="st-end st-pick-over" dir={typeof document === 'undefined' ? undefined : document.documentElement.dir || undefined} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); s.setPickRow(null); } }}>
+      <div className="st-pick" role="group" aria-label={name}>
+        <div className="st-pick-head">
+          <span className="st-pick-label">{pickRow.kind === 'window' ? t('studio.scene-strip.window-show-new') : t('studio.scene-strip.which-screen')}</span>
+          <button type="button" className="st-pick-close" aria-label={t('common.close')} data-tip={t('common.close')} onClick={() => s.setPickRow(null)}><Icon name="close" size={14} /></button>
+        </div>
+        <div className="st-pick-list" role="listbox" aria-label={name}>
+          {items.map((x) => (
+            <button key={x.id} type="button" className={`st-pick-item${x.id === pickRow.current ? ' on' : ''}`} role="option" aria-selected={x.id === pickRow.current} data-source={x.id} data-tip={x.name} onClick={() => s.choosePick(x)}>
+              {x.thumbnail ? <img src={x.thumbnail} alt="" draggable={false} /> : <Icon name={pickRow.kind === 'window' ? 'window' : 'screen'} size={22} />}
+              <span>{x.name}</span>
+            </button>
+          ))}
+          {items.length ? null : <p className="st-col-note">{t('studio.sources-column.none-choose')}</p>}
+        </div>
+      </div>
     </div>
   );
 }
