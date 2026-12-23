@@ -4,7 +4,8 @@
 // A call is not given up because the network went: it is asked again under the
 // same number until it is answered, and the server gives the answer it had if
 // the work was already done (src/turns.js). Only a window the server no longer
-// knows ends the waiting.
+// knows ends the waiting. One that is refused is given up, and the calls after it
+// say so: it may never have reached the server, which would wait for it.
 //
 // What is asked again goes in the order it was first asked, and new calls wait
 // behind it. A browser has six connections to a server: filled with calls that
@@ -55,6 +56,7 @@ const afterOf = (res) => (res.headers.get('x-office-after') || '').split(' ').fi
 async function refusal(res) {
   const said = await res.json().catch(() => null);
   if (said?.error?.message) return Object.assign(new LineError(said.error.code, said.error.message), { after: afterOf(res) });
+  if (res.status === 413) return new LineError('too-large', 'That is more than the server takes at once.');
   return new LineError([502, 503, 504].includes(res.status) ? 'away' : 'failed', 'The server did not answer as it should.');
 }
 
@@ -88,6 +90,8 @@ export class Line {
     this.turn = 0;
     this.heard = 0;
     this.answered = new Set();
+    /** The calls given up, until the server has answered a later one: then it no longer waits for them. */
+    this.givenUp = new Set();
     /** The calls whose answers have not been handed on: turn -> a promise that it has been. */
     this.out = new Map();
     /** The calls that did not get through and are to be asked again: turn -> what ends its pause. */
@@ -154,6 +158,12 @@ export class Line {
     while (this.answered.delete(this.heard + 1)) this.heard += 1;
   }
 
+  /** What the server is told of a call's place: its number, up to where the page has every answer, and the earlier ones given up. */
+  #place(turn) {
+    const without = [...this.givenUp].filter((other) => other < turn);
+    return `${turn} heard ${this.heard}${without.length ? ` without ${without.join(' ')}` : ''}`;
+  }
+
   /** Until the answers to these have been handed on, and what waited for them has gone on with them. */
   #handedOn(turns) {
     return Promise.all(turns.map((turn) => this.out.get(turn)));
@@ -186,9 +196,10 @@ export class Line {
       const long = this.lost ? setTimeout(() => this.#tried(turn), TRYING_MS) : null;
       let pause;
       try {
-        const res = await ask(`api/call/${group}/${name}`, { body: parcel, window: this.id, headers: { 'Content-Type': PARCEL, 'X-Office-Turn': `${turn} heard ${this.heard}` } });
+        const res = await ask(`api/call/${group}/${name}`, { body: parcel, window: this.id, headers: { 'Content-Type': PARCEL, 'X-Office-Turn': this.#place(turn) } });
         const bytes = await res.arrayBuffer().catch(() => { throw new LineError('away', 'The server cannot be reached.'); });
         this.#up();
+        for (const other of this.givenUp) if (other < turn) this.givenUp.delete(other);
         await this.#handedOn(afterOf(res));
         this.#answer(turn);
         return unpack(new Uint8Array(bytes));
@@ -200,6 +211,7 @@ export class Line {
         // One that came too early is waiting for those before it, and only they are hurried: two that hurried each other would never rest.
         else if (err.after) this.#up(err.code === 'early' ? turn : Infinity);
         if (!waits && err.code !== 'early') {
+          this.givenUp.add(turn);
           await this.#handedOn(err.after || []);
           this.#answer(turn);
           throw err;

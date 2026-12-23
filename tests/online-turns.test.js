@@ -53,11 +53,30 @@ test('a call whose turn never comes is let go, and may be asked again', async ()
   assert.equal(await turns.take(2, async () => 'b'), 'b');
 });
 
+test('nothing waits for a call the page has given up, and it is not done if it comes after all', async () => {
+  const turns = new Turns();
+  const done = [];
+  const take = (turn) => turns.take(turn, async () => { done.push(turn); return turn; });
+  // The third and the fifth wait here when the page says that it has given up the second and the third.
+  const [third, fifth] = [take(3), take(5)];
+  const turnedAway = assert.rejects(third, code('conflict'));
+  await take(1);
+  turns.heard(1, [2, 3]);
+  await turnedAway;
+  await assert.rejects(take(2), code('conflict'));
+  assert.deepEqual([await take(4), await fifth, done], [4, 5, [1, 4, 5]]);
+  // Said again of one that was done, it changes nothing.
+  turns.heard(1, [4]);
+  assert.equal(await take(4), 4);
+  assert.deepEqual([done, turns.missing.size, turns.early.size], [[1, 4, 5], 0, 0]);
+});
+
 test('the header a page numbers its calls with', () => {
   const at = (v) => turnOf({ headers: { 'x-office-turn': v } });
-  assert.deepEqual(at(undefined), { turn: null, heard: 0 });
-  assert.deepEqual(at('12 heard 9'), { turn: 12, heard: 9 });
-  for (const bad of ['', '0 heard 0', '-1 heard 0', '1', '1 heard x', '1e9 heard 1']) assert.throws(() => at(bad), code('bad-request'));
+  assert.deepEqual(at(undefined), { turn: null, heard: 0, without: [] });
+  assert.deepEqual(at('12 heard 9'), { turn: 12, heard: 9, without: [] });
+  assert.deepEqual(at('12 heard 7 without 9 11'), { turn: 12, heard: 7, without: [9, 11] });
+  for (const bad of ['', '0 heard 0', '-1 heard 0', '1', '1 heard x', '1e9 heard 1', '3 heard 1 without', '3 heard 1 without 2 x', '3 heard 1 without  2']) assert.throws(() => at(bad), code('bad-request'));
 });
 
 test('each answer names the calls that were finished before it, a refusal as well', async () => {
@@ -129,9 +148,10 @@ test('after a dropped line the calls are sent again in their order, and new ones
 
 /**
  * A page and a server's own row of turns, with a network between them. `drops(turn, nth)` says which sending of a call
- * is lost on its way. `stuck` are pauses that never end by themselves, so what goes on was let go by something else.
+ * is lost on its way, and `refuses(turn, nth)` with what status something in between refuses it. `stuck` are pauses that never end
+ * by themselves, so what goes on was let go by something else.
  */
-function online(t, { drops, run = (turn) => turn, stuck = [] }) {
+function online(t, { drops = () => false, refuses = () => 0, run = (turn) => turn, stuck = [] }) {
   const page = new EventTarget();
   const before = globalThis.window;
   globalThis.window = page;
@@ -141,10 +161,13 @@ function online(t, { drops, run = (turn) => turn, stuck = [] }) {
   const turns = new Turns({ waitMs: 100 });
   const net = { page, sent: [], done: [], early: 0, states: [] };
   t.mock.method(globalThis, 'fetch', async (at, { headers }) => {
-    const { turn, heard } = turnOf({ headers: { 'x-office-turn': headers['X-Office-Turn'] } });
+    const { turn, heard, without } = turnOf({ headers: { 'x-office-turn': headers['X-Office-Turn'] } });
     net.sent.push(turn);
-    if (drops(turn, net.sent.filter((n) => n === turn).length)) throw new TypeError('no line');
-    turns.heard(heard);
+    const nth = net.sent.filter((n) => n === turn).length;
+    if (drops(turn, nth)) throw new TypeError('no line');
+    const refused = refuses(turn, nth);
+    if (refused) return new Response('<h1>Refused</h1>', { status: refused });
+    turns.heard(heard, without);
     try {
       const answer = await turns.take(turn, async () => { net.done.push(turn); return run(turn); });
       return new Response(pack(answer), { headers: { 'x-office-after': turns.after(turn).join(' ') } });
@@ -193,6 +216,23 @@ test('a long call that tries the line holds the others up for a moment only', as
   await until(() => net.line.resting.has(1), 'the first rests');
   assert.deepEqual(await answers([first, net.call()]), [1, 2]);
   assert.deepEqual([net.sent, net.early], [[1, 1, 2], 0]);
+});
+
+test('a call refused on its way fails alone, and those after it are done in order and once', async (t) => {
+  // The first is at work all the while, so the page cannot say that it has every answer up to the refused one.
+  let finish;
+  const slow = new Promise((resolve) => { finish = resolve; });
+  const net = online(t, { refuses: (turn) => ({ 2: 413, 5: 403 })[turn], run: async (turn) => { if (turn === 1) await slow; return turn; } });
+  const first = net.call();
+  // These are under way together with the one that is refused.
+  const [second, ...later] = [2, 3, 4].map(() => net.call());
+  await assert.rejects(second, { code: 'too-large', message: 'That is more than the server takes at once.' });
+  assert.deepEqual(await answers(later), [3, 4]);
+  await assert.rejects(net.call(), { code: 'failed', message: 'The server did not answer as it should.' });
+  assert.deepEqual(await answers([net.call(), net.call()]), [6, 7]);
+  finish();
+  assert.equal(await first, 1);
+  assert.deepEqual([net.done, net.line.heard, net.sent.filter((turn) => turn === 2 || turn === 5), net.line.givenUp.size], [[1, 3, 4, 6, 7], 7, [2, 5], 0]);
 });
 
 test('calls that rest end when the window is gone', async (t) => {

@@ -172,6 +172,11 @@ page sends its calls again in their order, and new ones wait behind them. While 
 line is down, one call at a time tries it. The others follow as soon as the server
 answers, or after a second when the one that tries it is a long one.
 
+A call can be refused before it reaches the server, for example with 413 by a proxy
+that takes less than the server does. That call fails with a message and is not sent
+again. The calls after it name it (`X-Office-Turn: 12 heard 9 without 11`), so the
+server does not wait for it. If it arrives after all, it is not done.
+
 Answers can overtake each other as well. An answer that changes a document carries
 the document as it was then, so an older one shown after a newer one would hide the
 letters typed last. Each answer therefore names the calls the server finished before
