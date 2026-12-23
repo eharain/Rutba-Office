@@ -149,6 +149,9 @@ export function whenWords(iso) {
 /** How often a source is read again, in words. */
 export const everyWords = (every) => ({ 5: t('base.links.every-5-minutes'), 15: t('base.links.every-15-minutes'), 60: t('base.links.every-hour'), 0: t('base.links.by-hand') }[Number(every)] ?? t('base.links.every-15-minutes'));
 
+/** Signing in again can help: no password kept here, or a link that is not encrypted to a server that may ask for it. */
+const signInHelps = (link) => !link.password || !link.settings?.ssl;
+
 /**
  * The bar above a linked table: where its records come from and when they
  * were read. Read live: Read again. Kept as a copy (D-2026-10-22-13, step
@@ -260,7 +263,7 @@ export function LinkedBar({ shell, db, table, design = false, onChanged, onPassw
           </span>
         ) : null}
         <span className="grow" />
-        {tb.linkError && link && !link.password ? <Button label={t('base.links.password')} className="bs-linked-password" onClick={() => onPassword(link)} /> : null}
+        {tb.linkError && link && signInHelps(link) ? <Button label={t('base.links.password')} className="bs-linked-password" onClick={() => onPassword(link)} /> : null}
         {design && stamps.length ? (
           <Select className="rw-select bs-linked-stamp" aria-label={t('base.links.table-reads-each', { table })} value={tb.stamp || ''}
             data-tip={t('base.links.large-table-field')}
@@ -283,7 +286,7 @@ export function LinkedBar({ shell, db, table, design = false, onChanged, onPassw
         : <span>{t('base.links.linked-link-records', { link: link?.name || '' })}{tb.key ? null : ` ${t('base.links.no-primary-key')}`}</span>}
       {!tb.linkError && tb.cut ? <span className="bs-source-note" data-cut={tb.cut}>{t('base.links.only-first-count', { count: tb.cut.toLocaleString() })}</span> : null}
       <span className="grow" />
-      {tb.linkError && link && !link.password ? <Button label={t('base.links.password')} className="bs-linked-password" onClick={() => onPassword(link)} /> : null}
+      {tb.linkError && link && signInHelps(link) ? <Button label={t('base.links.password')} className="bs-linked-password" onClick={() => onPassword(link)} /> : null}
       {modeSelect}
       <Button icon="refresh" label={t('base.read-again')} className="bs-linked-again" onClick={again} />
     </div>
@@ -336,12 +339,19 @@ export function ClashesDialog({ shell, db, table, onChanged, onClose, toast }) {
   );
 }
 
-/** A link's password, asked for on a computer that has not kept it. */
+/**
+ * A link's password, asked for on a computer that has not kept it, with the
+ * switch for encryption: a link made without it may be to a server that signs
+ * people in only with it.
+ */
 export function LinkPasswordDialog({ shell, db, link, onDone, onClose, toast }) {
   const [password, setPassword] = useState('');
+  const [ssl, setSsl] = useState(Boolean(link.settings.ssl));
+  const [anyCertificate, setAnyCertificate] = useState(Boolean(link.settings.sslAnyCertificate));
   const go = async () => {
     try {
-      const r = await shell.base.saveLink({ id: db.id, link: link.id, name: link.name, engine: link.engine, settings: link.settings, password });
+      const settings = { ...link.settings, ssl, sslAnyCertificate: ssl && anyCertificate };
+      const r = await shell.base.saveLink({ id: db.id, link: link.id, name: link.name, engine: link.engine, settings, password });
       onDone(r.summary);
     } catch (e) {
       toast(e.message, { tone: 'bad', ms: 7000 });
@@ -351,6 +361,8 @@ export function LinkPasswordDialog({ shell, db, link, onDone, onClose, toast }) 
     <Dialog title={t('base.links.password-for-link', { link: link.name })} onClose={onClose} actions={<><Button label={t('common.cancel')} onClick={onClose} /><Button primary label={t('common.connect')} className="bs-link-password-go" disabled={!password} onClick={go} /></>}>
       <p className="bs-hint">{t('base.user-host-database', { user: link.settings.user, host: link.settings.host, database: link.settings.database })}</p>
       <label className="bs-field"><span>{t('common.password')}</span><Input className="rw-input bs-link-password-input" type="password" aria-label={t('common.password')} autoFocus value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && password) go(); }} /></label>
+      <label className="bs-link-ssl bs-link-again-ssl"><input type="checkbox" checked={ssl} onChange={(e) => setSsl(e.target.checked)} /> {t('base.links.encrypted-connection-ssl')}</label>
+      {ssl ? <label className="bs-link-ssl bs-link-again-certificate"><input type="checkbox" checked={anyCertificate} onChange={(e) => setAnyCertificate(e.target.checked)} /> {t('base.links.accept-certificate')}</label> : null}
     </Dialog>
   );
 }

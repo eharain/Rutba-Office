@@ -13,7 +13,41 @@ import { Base } from '@rutba/database';
 
 const set = (sel, value) => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); return 1; })()`;
 
+/** A link made without encryption, its server out of reach: Password asks for both, and what is chosen is kept. No engine needed. */
+async function verifySignInAgain({ open, check, until }, { dir }) {
+  const file = path.join(dir, 'Sign in again.rbase');
+  const settings = () => { const x = Base.open(file); try { return x.links()[0].settings; } finally { x.close(); } };
+  try {
+    for (const s of ['', '-wal', '-shm']) fs.rmSync(file + s, { force: true });
+    const b = Base.open(file);
+    // Port 9 of this computer: nothing answers there.
+    const link = b.saveLink({ name: 'Till', engine: 'mysql', settings: { host: '127.0.0.1', port: 9, database: 'shop', user: 'reader', ssl: false } });
+    b.linkTable({ table: 'Sales', link, remote: { schema: 'shop', name: 'sales' }, key: 'id', fields: [{ name: 'id', type: 'integer' }, { name: 'item', type: 'text' }], mode: 'copy' });
+    b.close();
+    const win = await open('base', file);
+    const js = (code) => win.webContents.executeJavaScript(code);
+    await until(() => js(`Boolean(document.querySelector('[data-linked="Sales"] .bs-linked-password'))`), 'Password on the linked table', 12000);
+    await js(`document.querySelector('.bs-linked-password').click(), 1`);
+    await until(() => js(`Boolean(document.querySelector('.bs-link-again-ssl input'))`), 'the password panel', 5000);
+    const before = await js(`({ ssl: document.querySelector('.bs-link-again-ssl input').checked, certificate: Boolean(document.querySelector('.bs-link-again-certificate')) })`);
+    await js(`document.querySelector('.bs-link-again-ssl input').click(), 1`);
+    await until(() => js(`Boolean(document.querySelector('.bs-link-again-certificate input'))`), 'the certificate switch', 5000);
+    await js(`document.querySelector('.bs-link-again-certificate input').click(), 1`);
+    await js(set('.bs-link-password-input', 'not-a-real-one'));
+    await until(() => js(`!document.querySelector('.bs-link-password-go').disabled`), 'Connect', 5000);
+    await js(`document.querySelector('.bs-link-password-go').click(), 1`);
+    await until(() => js(`!document.querySelector('.bs-link-password-go')`), 'the panel closed', 15000);
+    const kept = settings();
+    check('base: a linked table that cannot be read offers Password, which also turns on the encrypted connection of a link made without it, and the link keeps that with everything else as it was',
+      before.ssl === false && !before.certificate && kept.ssl === true && kept.sslAnyCertificate === true && kept.host === '127.0.0.1' && kept.port === 9 && kept.database === 'shop' && kept.user === 'reader',
+      JSON.stringify({ before, kept }));
+  } catch (err) {
+    check('base: Password on a linked table turns on its encrypted connection', false, err?.message || String(err));
+  }
+}
+
 export async function verifyBaseEngineLink({ open, check, until, wait }, { dir }) {
+  await verifySignInAgain({ open, check, until }, { dir });
   const url = process.env.OFFICE_PG_TEST_URL;
   if (!url) return;
   const pg = createRequire(import.meta.url)('pg');

@@ -29,5 +29,5 @@ export const sameComputer = (host) => /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$
  */
 export function keyProblem(err, host) {
   if (err?.code !== 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED') return null;
-  return `${host} signs people in with a password that is only safe over an encrypted connection, so nothing was sent to it. Turn on "An encrypted connection (SSL)" for this link. If it is your own server with its own certificate, turn on "Accept a certificate that cannot be checked" as well.`;
+  return `${host} signs people in with a password that is only safe over an encrypted connection, so nothing was sent to it. Turn on "An encrypted connection (SSL)" where the link is made, or under Password on a table already linked. If it is your own server with its own certificate, turn on "Accept a certificate that cannot be checked" as well.`;
 }
