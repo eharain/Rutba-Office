@@ -23,8 +23,9 @@ export async function sharing(f) {
   const link = h('input', { type: 'text', readOnly: true, 'aria-label': t('talk.invite.invitation-link'), onFocus: () => link.select() });
   const made = h('div', { class: 'on-link-made', hidden: true }, link, h('button', { type: 'button', class: 'on-button', onClick: async () => {
     link.select();
-    try { await navigator.clipboard.writeText(link.value); } catch { document.execCommand('copy'); }
-    said.textContent = t('mail.link-copied');
+    let done = true;
+    try { await navigator.clipboard.writeText(link.value); } catch { done = document.execCommand('copy'); }
+    said.textContent = done ? t('mail.link-copied') : t('common.copy-did-not');
   } }, t('common.copy-the-link')));
   const how = mays('view', null, t('common.link-lets-somebody'));
   const days = h('select', { 'aria-label': t('common.how-long-link') },

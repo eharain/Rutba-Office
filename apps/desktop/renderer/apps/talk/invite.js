@@ -11,6 +11,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Input, Dialog, Spinner, formatWhen, t } from '@rutba/office-ui';
 import { qrPath } from '../../qrcode.js';
 import { askedInTalkText } from './connect.js';
+import { copyAndSay } from '../../copy-out.js';
 
 const EMAIL = /^\S+@\S+\.\S+$/;
 const enc = encodeURIComponent;
@@ -181,8 +182,7 @@ function LinkCard({ shell, invite, me, accounts, toast, onRevoke }) {
   const text = t('talk.invite.name-invites-talk-rutba', { name: me?.name || me?.email || '', url: invite.url });
   const [qr, setQr] = useState(false);
   const copy = async (value, said) => {
-    await shell.clipboard.writeText({ text: value }).catch(() => {});
-    toast(said, { tone: 'good', ms: 2500 });
+    await copyAndSay(toast, () => shell.clipboard.writeText({ text: value }), said);
   };
   const open = (href) => shell.shell.openExternal({ url: href }).catch((err) => toast(err.message, { tone: 'bad' }));
   // Written in Mail, from one of the person's own addresses, to whoever they choose.

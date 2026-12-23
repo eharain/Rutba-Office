@@ -11,7 +11,7 @@
 // them aside for these checks only, putting them back after.
 
 import { clipboard as electronClipboard, globalShortcut, nativeImage } from 'electron';
-import { clipboard as adapter, readHTML, readImage, writeParts, writeImage, useClipboard, systemClipboard } from '@rutba/office-shell/electron/clipboard';
+import { clipboard as adapter, readHTML, readImage, writeParts, writeImage, useClipboard, uncollectedClipboard } from '@rutba/office-shell/electron/clipboard';
 import { shortcuts, useShortcuts, systemShortcuts } from '@rutba/office-shell/electron/shortcuts';
 
 export async function verifyMachine(h) {
@@ -19,7 +19,7 @@ export async function verifyMachine(h) {
   const was = { clipboard: adapter(), shortcuts: shortcuts() };
   const stood = was.clipboard.kind !== 'system' || was.shortcuts.kind !== 'system';
   if (lane !== 'all' || !stood) return machineChecks(h);
-  useClipboard(systemClipboard);
+  useClipboard(uncollectedClipboard);
   useShortcuts(systemShortcuts);
   try {
     return await machineChecks(h);
@@ -42,7 +42,7 @@ async function machineChecks({ open, check, until }) {
   // awaited: compared unawaited, the probe failed on every run.
   let reachable = false;
   for (let i = 0; i < 10 && !reachable; i++) {
-    await electronClipboard.writeText(`machine probe ${i}`);
+    await c.writeText(`machine probe ${i}`);
     reachable = (await electronClipboard.readText()) === `machine probe ${i}`;
     if (!reachable) await new Promise((r) => setTimeout(r, 300));
   }
@@ -73,7 +73,7 @@ async function machineChecks({ open, check, until }) {
     await until(() => win.webContents.executeJavaScript('Boolean(window.rutbaOffice?.clipboard)'), 'the window', 10000).catch(() => {});
     await win.webContents.executeJavaScript(`window.rutbaOffice.clipboard.writeText({ text: 'from a window' })`);
     const fromWindow = await electronClipboard.readText();
-    await electronClipboard.writeText('from the computer');
+    await c.writeText('from the computer');
     const intoWindow = await win.webContents.executeJavaScript('window.rutbaOffice.clipboard.readText()');
     check('machine: the clipboard service a window uses writes to and reads from the computer\'s clipboard',
       fromWindow === 'from a window' && intoWindow === 'from the computer', JSON.stringify({ fromWindow, intoWindow }));
@@ -90,6 +90,6 @@ async function machineChecks({ open, check, until }) {
     check('machine: the system adapter checks ran', false, err?.message || String(err));
   } finally {
     // What the person had on the clipboard, put back.
-    try { if (kept.length) await electronClipboard.write(kept); else await electronClipboard.clear(); } catch { /* the clipboard is busy: nothing more to do */ }
+    try { if (kept.length) await c.write(kept); else await c.clear(); } catch { /* the clipboard is busy: nothing more to do */ }
   }
 }

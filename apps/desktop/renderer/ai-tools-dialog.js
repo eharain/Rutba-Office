@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Dialog, Button, Icon, Input, Select, useToast, formatWhen, t } from '@rutba/office-ui';
 import { MODES, REACH, STEP_NAMES, STEP_NOTES, GROUPS, thingName, StepSelect } from './ai-tools.js';
+import { copyAndSay } from './copy-out.js';
 /** The lines an AI app's settings take to start the tools (MCP), as most of them write it. */
 export function connectJson(connect) {
   if (!connect) return '';
@@ -64,8 +65,7 @@ export function AiToolsDialog({ shell, onClose }) {
     act(() => shell.ai.setMode({ mode }));
   };
   const copy = async (text = connectJson(state?.connect)) => {
-    await shell.clipboard.writeText({ text }).catch(() => {});
-    toast(t('ai-tools-dialog.copied-paste-ai'), { ms: 4000 });
+    await copyAndSay(toast, () => shell.clipboard.writeText({ text }), t('ai-tools-dialog.copied-paste-ai'), { ms: 4000 });
   };
   const [keyShown, setKeyShown] = useState(false);
   const [portText, setPortText] = useState('');

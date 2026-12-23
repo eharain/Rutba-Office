@@ -31,6 +31,7 @@ import { Button, Dialog, Icon, Input, Spinner, formatWhen } from '@rutba/office-
 import { t, tn } from '../talk-words.js';
 import { airEndedText, airMarks, airText, cannotJoin, controlWord, deviceWords, isCarried, liveNotice, liveSwitchText, noticeBy, meetRefusal, meetingName, notCarriedText, notConnectedText, personMarks, plainNotice, recordedNotice, serverChoice, serverLead, serverNotice, serverSeenText, serverStepText, serverSwitchText, studioFor, tilesAcross, unreadableText, whenText, whoCanJoin } from './meet-lines.js';
 import { Preview } from '../../meeting/devices.js';
+import { copyAndSay } from '../../copy-out.js';
 
 const nameOf = (p) => p?.name || p?.email || t('common.someone');
 const initials = (name) => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
@@ -397,9 +398,9 @@ export function MeetingView({ shell, room, toast, asked, onShare, onStudio = nul
     room.say(words);
   };
   const copy = async () => {
-    await shell.clipboard.writeText({ text: meeting.link }).catch(() => {});
     // Said with the link, so nobody sends it to someone it will turn away.
-    toast([t('talk.meeting.link-copied'), whoCanJoin(meeting, room.mine ? meeting.starter?.id : null)].join(' '), { tone: 'good', ms: 6000 });
+    const said = [t('talk.meeting.link-copied'), whoCanJoin(meeting, room.mine ? meeting.starter?.id : null)].join(' ');
+    await copyAndSay(toast, () => shell.clipboard.writeText({ text: meeting.link }), said, { tone: 'good', ms: 6000 });
   };
   const takeOut = async (p) => {
     if (!(await asked(t('talk.meeting.take-name-out', { name: nameOf(p) }), t('talk.meeting.cannot-join-meeting'), t('talk.groups.take-out')))) return;

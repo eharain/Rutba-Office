@@ -96,6 +96,7 @@ function toolName(tool) {
   }
 }
 import { ExportPicturesDialog, CompressDialog, pageBytes, encodePlan } from './export.js';
+import { copyAndSay } from '../../copy-out.js';
 
 const AUTOSAVE_FIRST_MS = 1500;
 const AUTOSAVE_EVERY_MS = 30000;
@@ -679,8 +680,8 @@ export default function PdfApp({ app, shell, boot }) {
     const byField = Object.fromEntries(item.found.fields.map((x) => [x.field, x.text]));
     const cells = RECORD_FIELDS.map((name) => byField[name] ?? '');
     const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    await shell.clipboard.write({ text: cells.join('\t'), html: `<table><tr>${cells.map((v) => `<td>${esc(v)}</td>`).join('')}</tr></table>` });
-    toast(t('pdf.copied-row-paste'), { tone: 'good' });
+    const row = { text: cells.join('\t'), html: `<table><tr>${cells.map((v) => `<td>${esc(v)}</td>`).join('')}</tr></table>` };
+    await copyAndSay(toast, () => shell.clipboard.write(row), t('pdf.copied-row-paste'), { tone: 'good' });
   }, [shell, toast]);
 
   /** A form's tick boxes made check box fields, ticked as they were read: one step Undo takes back. */

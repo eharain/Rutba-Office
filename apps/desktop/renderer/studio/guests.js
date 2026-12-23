@@ -27,6 +27,7 @@ import { GUEST_SCENES, SEATS } from '@rutba/studio/guests';
 import { GuestSession } from './guest-session.js';
 import { meetRefusal, goneText, meetingCode, liveNotice, recordedNotice } from '../talk-words.js';
 import { ConfirmDialog } from './parts.js';
+import { copyAndSay } from '../copy-out.js';
 
 const MOST = SEATS.length;
 
@@ -183,8 +184,7 @@ export function useGuests({ shell, how, enabled, loaded, media, canvas, stack, a
   const endAll = async () => { const r = await session.end(); if (r.error) bad(r); else setOpen(false); };
   const takeOut = async (who) => { const r = await session.remove(who.id); if (r?.error) bad(r); };
   const copy = async () => {
-    await shell.clipboard.writeText({ text: room?.meeting?.link || '' }).catch(() => {});
-    toast(t('talk.meeting.link-copied-paste'), { tone: 'good', ms: 2500 });
+    await copyAndSay(toast, () => shell.clipboard.writeText({ text: room?.meeting?.link || '' }), t('talk.meeting.link-copied-paste'));
   };
 
   /** What a seat's row says under its name. */

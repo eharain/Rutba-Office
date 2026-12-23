@@ -47,7 +47,7 @@ export const METHODS = {
     'fullscreen',   // ({ on, display, presenter }) -> { fullscreen, display }   display: 'automatic' | 'primary' | a display's id
     'displays',     // () -> [{ id, name, primary, current, width, height }]   for Slide Show → Monitor
     'zoom',         // ({ delta, reset }) -> { factor }
-    'frameAction',  // ({ action: 'copy' }) -> { done }   in a frame with no scripts of its own (Mail's message): the words chosen there, to the clipboard
+    'frameAction',  // ({ action: 'copy', text }) -> { done }   in a frame with no scripts of its own (Mail's message): the words chosen there (text, as the menu had them), to the clipboard; done only when it has them
     'state',        // () -> { maximized, fullscreen, focused, platform }
     'devtools',     // () -> void
     'arrange',      // ({ mode }) -> { count }   this app's windows: stack, columns, tile, cascade, sideBySide
@@ -640,7 +640,7 @@ export const METHODS = {
     'windowsSettings', // () -> true   Windows' own page for notifications, opened: where they are turned on for Windows and for each app
   ],
   clipboard: [
-    'writeText',    // ({ text }) -> void
+    'writeText',    // ({ text }) -> void   each write throws where the clipboard did not take it (electron/copy.js)
     'readText',     // () -> string
     'write',        // ({ text, html }) -> void   the words, and a table for a spreadsheet to read by cell
     'read',         // () -> { text, html }

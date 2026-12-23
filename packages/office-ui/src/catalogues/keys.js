@@ -1047,6 +1047,7 @@ export default {
   "common.cool-slant": "Cool Slant",
   "common.copy": "Copy",
   "common.copy-all": "Copy All",
+  "common.copy-did-not": "The copy did not work. Try again.",
   "common.copy-text": "Copy Text",
   "common.copy-text-picture": "Copy Text from Picture",
   "common.copy-text-words": "Copy Text: the words in this picture read on this computer and copied; then select words on the picture to copy only those",

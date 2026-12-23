@@ -12,6 +12,7 @@ import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Dialog, Spinner, t, tn, language } from '@rutba/office-ui';
 import { languagesFor, CODES, LANGUAGES } from '@rutba/ocr/languages';
 import { ocrLimits } from '@rutba/ocr/record';
+import { copyAndSay } from './copy-out.js';
 
 const KEY = 'rutba-ocr-languages';
 
@@ -249,8 +250,7 @@ export function usePictureText({ shell, toast }) {
 
   const read = useCallback(async (key, getPixels) => {
     if (state?.key === key && state.result) {
-      await copyAll(state.result);
-      toast(t('ocr-ui.text-copied'), { tone: 'good' });
+      await copyAndSay(toast, () => copyAll(state.result), t('ocr-ui.text-copied'), { tone: 'good' });
       return;
     }
     const n = ++seq.current;
@@ -265,9 +265,9 @@ export function usePictureText({ shell, toast }) {
         toast(t('ocr-ui.no-text-found'), { ms: 4000 });
         return;
       }
-      await copyAll(result);
+      // The words stay on the picture whether or not the clipboard takes them.
       setState({ key, result, pixelScale: pixels.scale || 1 });
-      toast(tn(result.lines.length, 'ocr-ui.text-copied-count'), { tone: 'good', ms: 5000 });
+      await copyAndSay(toast, () => copyAll(result), tn(result.lines.length, 'ocr-ui.text-copied-count'), { tone: 'good', ms: 5000 });
     } catch (err) {
       if (n === seq.current && err?.code !== 'OCR_CANCELLED') toast(t('common.text-could-not', { reason: err.message }), { tone: 'bad', ms: 7000 });
     } finally {
@@ -289,7 +289,7 @@ export function usePictureText({ shell, toast }) {
     busy,
     read,
     clear,
-    copyAll: () => state && copyAll(state.result).then(() => toast(t('ocr-ui.text-copied'), { tone: 'good' })),
+    copyAll: () => state && copyAndSay(toast, () => copyAll(state.result), t('ocr-ui.text-copied'), { tone: 'good' }),
     asking,
     setAsking,
   };

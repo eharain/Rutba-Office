@@ -19,6 +19,7 @@
 
 import React, { useState } from 'react';
 import { Dialog, Button, Icon, Spinner, formatBytes, basename, t } from '@rutba/office-ui';
+import { copyAndSay } from '../../copy-out.js';
 
 /** The bytes and type of a data: address. */
 export function dataUrlBytes(url) {
@@ -112,8 +113,7 @@ export function SafetySwitch({ on, onChange }) {
 export function SourceDialog({ shell, source, subject, safe, onClose, toast }) {
   const [saving, setSaving] = useState(false);
   const copyAll = async () => {
-    await shell.clipboard.writeText({ text: source.text });
-    toast(t('mail.safety.source-copied'), { ms: 2500 });
+    await copyAndSay(toast, () => shell.clipboard.writeText({ text: source.text }), t('mail.safety.source-copied'), { ms: 2500 });
   };
   const saveEml = async () => {
     setSaving(true);

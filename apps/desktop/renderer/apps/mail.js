@@ -48,6 +48,7 @@ import { isOpenedId, openedFileOf, carriesFiles, emlSources, emlNameFor, OpenedB
 import { isArchiveId, ArchiveBanner, ExportHoldDialog, SearchHelp, installArchiveStyles, indexedCount } from './mail/archive.js';
 import { CertificatesDialog, installSmimeStyles, unsafeDecrypted } from './mail/smime.js';
 import { PrintDialog, pageWords } from '../print.js';
+import { copyAndSay, failedWords } from '../copy-out.js';
 import { messagePrintHtml, conversationPrintHtml, remotePictureUrls } from './mail/print.js';
 import { pictureState } from './mail/pictures.js';
 import { BulkAccountsDialog, installBulkStyles } from './mail/accounts-bulk.js';
@@ -2266,8 +2267,7 @@ function MailWindow({ app, shell, opened = null }) {
         cancelId: 2,
       });
       if (response === 1) {
-        await shell.clipboard.writeText({ text: url }).catch(() => {});
-        toast(t('mail.link-copied'), { ms: 2500 });
+        await copyAndSay(toast, () => shell.clipboard.writeText({ text: url }), t('mail.link-copied'), { ms: 2500 });
       }
       if (response !== 0) return;
     }
@@ -2326,14 +2326,16 @@ function MailWindow({ app, shell, opened = null }) {
     const items = frameMenuItems({
       at: { ...at, link: at.link ? fromFrameUrl(at.link) : '' },
       safe: safetyRef.current,
-      onCopy: () => shell.win.frameAction({ action: 'copy' }).catch(() => {}),
+      onCopy: async () => {
+        const r = await shell.win.frameAction({ action: 'copy', text: at.selection }).catch(() => null);
+        if (!r?.done) toast(failedWords(), { tone: 'bad', ms: 6000 });
+      },
       onOpenLink: (url) => followLink(url),
-      onCopyLink: async (url) => { await shell.clipboard.writeText({ text: url }); toast(t('mail.link-copied'), { ms: 2500 }); },
+      onCopyLink: (url) => copyAndSay(toast, () => shell.clipboard.writeText({ text: url }), t('mail.link-copied'), { ms: 2500 }),
       onCopyPicture: async (p) => {
         try {
           const { bytes } = await pictureBytes({ shell, src: p.src, message: messageRef.current });
-          await shell.clipboard.writeImage({ bytes });
-          toast(t('mail.picture-copied'), { ms: 2500 });
+          await copyAndSay(toast, () => shell.clipboard.writeImage({ bytes }), t('mail.picture-copied'), { ms: 2500 });
         } catch (err) {
           toast(err?.message || String(err), { tone: 'bad', ms: 6000 });
         }

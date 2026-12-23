@@ -23,7 +23,8 @@ import { runsWhenOpened, markFromInternet } from '../runs.js';
 import { writeWhole } from '../write-whole.js';
 import { grantPlace, mayServe } from './grants.js';
 import { speakAs, t } from './words.js';
-import { readHTML, readImage, writeImage, writeParts, readText, writeText } from './clipboard.js';
+import { clipboard, copy, readHTML, readImage, writeImage, writeParts, readText, writeText } from './clipboard.js';
+import { copiedByBrowser } from './copy.js';
 import { shortcuts } from './shortcuts.js';
 import { shortcutLabel } from '../key-label.js';
 import { listenForPresses } from './press-listeners.js';
@@ -237,12 +238,16 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
     focus: (p) => windows.focusById(p.id),
     hide: (_p, win) => (win ? windows.hideWindow(win) : { hidden: false }),
     unhide: (p) => windows.unhide(p.id),
-    frameAction: (p, win) => {
-      if (!win) return { done: false };
+    // Copy in a message's frame, which the window cannot read: the browser's own
+    // copy, looked for on the clipboard, and where it does not arrive the words
+    // the menu was opened on. Done only when the clipboard has them.
+    frameAction: async (p, win) => {
+      if (!win || p.action !== 'copy' || !p.text) return { done: false };
       const wc = win.webContents;
-      if (p.action !== 'copy') return { done: false };
-      wc.copy();
-      return { done: true };
+      // The browser's copy goes to the computer's clipboard and no other.
+      const adapter = clipboard();
+      if (adapter.kind === 'system' && await copiedByBrowser({ adapter, run: () => wc.copy(), selection: p.text })) return { done: true };
+      return { done: (await copy({ text: p.text })).ok };
     },
     zoom: (p, win) => {
       if (!win) return { factor: 1 };
@@ -582,22 +587,27 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
     },
   };
 
+  // A write the clipboard did not take is the window's to say, so it throws.
+  const took = async (writing) => {
+    if (!(await writing).ok) throw new Error(t('common.copy-did-not'));
+  };
+
   impl.clipboard = {
     // Every call answers once the clipboard has taken or given its part, so a
     // window that awaits a write can read it back at once.
     writeText: async ({ text }) => {
-      await writeText(text ?? '');
+      await took(writeText(text ?? ''));
     },
     readText: () => readText(),
     write: async ({ text, html }) => {
-      await writeParts({ text: text ?? '', html });
+      await took(writeParts({ text: text ?? '', html }));
     },
     read: async () => ({ text: await readText(), html: await readHTML() }),
     // Image: Copy puts the picture on the clipboard, Paste takes one off it.
     writeImage: async ({ bytes }) => {
       const picture = nativeImage.createFromBuffer(Buffer.from(bytes || []));
       if (picture.isEmpty()) throw new Error('That is not a picture the clipboard can hold.');
-      await writeImage(picture);
+      await took(writeImage(picture));
       return picture.getSize();
     },
     readImage: async () => {

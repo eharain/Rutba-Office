@@ -41,6 +41,7 @@ import { PrintDialog, pageWords, wayOfShape } from '../print.js';
 import { picturesPrintHtml, filePictures } from './pictures/print.js';
 import { usePictureText, PictureTextBar, OcrLanguagesDialog, TextOverLayer, pixelsOf, loadPicture, OCR_CSS } from '../ocr-ui.js';
 import { zoomedBox } from '../zoom-layout.js';
+import { copyAndSay } from '../copy-out.js';
 
 const INTERVALS = [
   { label: t('pictures.seconds-s', { seconds: 2 }), value: 2000 },
@@ -733,7 +734,7 @@ export default function Pictures({ app, shell, boot }) {
       'file.copy': {
         label: t('pictures.copy-the-path'),
         icon: 'copy',
-        run: (p = current) => p && shell.clipboard.writeText({ text: p }).then(() => toast(t('pictures.path-copied'))),
+        run: (p = current) => p && copyAndSay(toast, () => shell.clipboard.writeText({ text: p }), t('pictures.path-copied'), {}),
       },
       'file.trash': {
         label: t('pictures.move-to-trash'),

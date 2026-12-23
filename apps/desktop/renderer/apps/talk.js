@@ -28,6 +28,7 @@ import { MeetingRoom } from '../meeting/meet-room.js';
 import { MeetSetup, MeetJoin, MeetCard, MeetingView, AirChip } from './talk/meeting.js';
 import { airMarks, meetingCode, meetingLine, meetRefusal, goneText, serverFaultText, withholdOf } from './talk/meet-lines.js';
 import { groupKey, groupIdOf, countText, titleWithCount, waitingIn, groupTitle, groupPeopleLine, senderName, eventText, missedText, markOf, leaveGroupText, refusalText } from './talk/lines.js';
+import { copyAndSay } from '../copy-out.js';
 
 const PRESENCE = () => [['online', t('talk.available')], ['busy', t('common.busy')], ['away', t('talk.away')], ['hidden', t('talk.appear-offline')]];
 // The shapes of an address, shown in empty fields: examples, not words to translate.
@@ -469,8 +470,7 @@ export default function Talk({ app, shell }) {
     else toast([t('talk.invited-email-again', { email: r.email }), toldText(res.told)].join(' '), { tone: res.told?.sent || res.told?.by === 'none' ? 'good' : 'warn', ms: 5000 });
   };
   const copyLink = useCallback(async (link) => {
-    await shell.clipboard.writeText({ text: link }).catch(() => {});
-    toast(t('talk.link-copied-paste'), { tone: 'good', ms: 2500 });
+    await copyAndSay(toast, () => shell.clipboard.writeText({ text: link }), t('talk.link-copied-paste'));
   }, [shell, toast]);
 
   // `current` is the conversation shown: a contact's id, or a group's key.

@@ -6,6 +6,9 @@
 // person's clipboard; the system adapter is checked on its own, in the
 // gate's machine lane (verify-machine.js).
 //
+// Every write goes through the copy service (copy.js), which reads it back
+// and answers whether the clipboard has it.
+//
 // Electron 44 reshaped its clipboard on the W3C Clipboard API: every read and
 // write is a Promise, read() and write() take ClipboardItems keyed by MIME
 // type, and the narrow helpers (readHTML, readImage, writeImage, ...) are
@@ -14,6 +17,7 @@
 // adapter is in use, for the clipboard service in ipc.js and for the checks.
 
 import { clipboard as electronClipboard, ClipboardItem, nativeImage } from 'electron';
+import { copier, unrecorded } from './copy.js';
 import { fakeClipboard } from './machine-fakes.js';
 
 /** The computer's own clipboard. */
@@ -25,6 +29,11 @@ export const systemClipboard = {
   writeText: (text) => electronClipboard.writeText(text),
   clear: () => electronClipboard.clear(),
 };
+
+const item = (parts) => new ClipboardItem(parts);
+
+/** The computer's own, with what is written to it kept out of the clipboard history (a check run's). */
+export const uncollectedClipboard = unrecorded(systemClipboard, item);
 
 /** A clipboard of this process's own, its items Electron's ClipboardItems. */
 export const memoryClipboard = () => fakeClipboard({ Item: ClipboardItem });
@@ -51,11 +60,23 @@ async function readFirst(types) {
   return null;
 }
 
+/** A picture's size and its pixels, for telling the one read back from the one written. */
+function pixels(bytes) {
+  const picture = nativeImage.createFromBuffer(bytes);
+  return { ...picture.getSize(), data: picture.toBitmap() };
+}
+
+/**
+ * The one way anything is put on the clipboard: { text, html, png } written,
+ * read back and tried again, answering { ok } as copy.js says.
+ */
+export const copy = copier({ clipboard: () => current, Item: item, pixels });
+
 /** The clipboard's words, or ''. */
 export const readText = () => current.readText();
 
 /** Words on the clipboard, alone. */
-export const writeText = (text) => current.writeText(text ?? '');
+export const writeText = (text) => copy({ text: text ?? '' });
 
 /** The clipboard's HTML, or '' when it holds none. */
 export async function readHTML() {
@@ -74,12 +95,8 @@ export async function readImage() {
  * the old clipboard.write({ text, html, image }) did. A part left out is not
  * written; text '' is written as empty words.
  */
-export async function writeParts({ text, html, image } = {}) {
-  const parts = {};
-  if (text != null) parts['text/plain'] = text;
-  if (html) parts['text/html'] = html;
-  if (image && !image.isEmpty()) parts['image/png'] = new Blob([image.toPNG()], { type: 'image/png' });
-  await current.write([new ClipboardItem(parts)]);
+export function writeParts({ text, html, image } = {}) {
+  return copy({ text, html, png: image && !image.isEmpty() ? image.toPNG() : undefined });
 }
 
 /** A nativeImage on the clipboard, alone. */

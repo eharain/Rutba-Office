@@ -42,6 +42,7 @@ import { DefineListDialog } from './word/list-dialog.js';
 import { ModifyStyleDialog } from './word/style-dialog.js';
 import { lineBoxes, rectOf, zoomOf } from './word/pages.js';
 import { MathRun, mathHostOf, EQUATION_CSS, EquationDialog, clipOf, CLIP_TYPE } from '../equations.js';
+import { copyAndSay, selectionNow } from '../copy-out.js';
 import { useMailings, installMailingsStyles } from './word/mailings.js';
 import { useEnvelopesLabels, installEnvelopeStyles } from './word/envelopes.js';
 import { MERGE_KINDS } from '@rutba/ooxml/mailmerge';
@@ -863,10 +864,25 @@ export default function Word({ app, shell, boot }) {
   }, [model]);
 
   /**
+   * Copy (or cut) what is selected on the page, through the copy service. A
+   * cut takes the words out only once the clipboard has them, and by way of
+   * the engine, as the browser's own cut would have asked it to.
+   */
+  const copyWords = async (e, cut) => {
+    // A form field's words are its own (word/forms.js).
+    if (e.target?.closest?.('.wd-cc')) return;
+    const held = selectionNow(document);
+    if (!held) return;
+    e.preventDefault();
+    const made = await copyAndSay(toast, () => shell.clipboard.write(held.html ? { text: held.text, html: held.html } : { text: held.text }));
+    if (made && cut && held.editable && held.same()) pageRef.current?.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteByCut', cancelable: true }));
+  };
+
+  /**
    * Copy (or cut) a selection that holds an equation: plain text for other
    * programs, with each equation in its linear form, and the equations
-   * themselves on a clipboard type of the suite's own for a paste here. A
-   * selection with no equation is left to the browser.
+   * themselves on a clipboard type of the suite's own for a paste here, which
+   * only the event itself can carry.
    */
   const copyEquations = (e, cut) => {
     const pos = currentPosition();
@@ -876,7 +892,7 @@ export default function Word({ app, shell, boot }) {
     const [from, to] = a.block < b.block || (a.block === b.block && a.offset <= b.offset) ? [a, b] : [b, a];
     if (from.block === to.block && from.offset === to.offset) return;
     const clip = clipOf(model.blocks, from, to);
-    if (!clip.hasMath) return;
+    if (!clip.hasMath) return void copyWords(e, cut);
     e.preventDefault();
     e.clipboardData.setData('text/plain', clip.text);
     e.clipboardData.setData(CLIP_TYPE, JSON.stringify({ lines: clip.lines }));

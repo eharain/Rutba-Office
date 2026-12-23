@@ -55,6 +55,7 @@ import { imagePrintHtml, IMAGE_PRINT_SIZES } from './image/print.js';
 import { PHOTO_SIZES_MM } from '../print-page.js';
 import { pixelsPerInch } from '@rutba/imaging/probe';
 import { usePictureText, PictureTextBar, OcrLanguagesDialog, TextOverLayer, pixelsOf, OCR_CSS } from '../ocr-ui.js';
+import { copyAndSay } from '../copy-out.js';
 
 /** The opened picture, with its quick edits, as the bottom layer of a layered picture. */
 const BACKGROUND = 'rimg:bitmaps/background.png';
@@ -1664,7 +1665,8 @@ export default function ImageTool({ app, shell, boot }) {
     const out = makeCanvas(b.width, b.height);
     out.getContext('2d').drawImage(c, b.x, b.y, b.width, b.height, 0, 0, b.width, b.height);
     const bytes = await pngBytes(out);
-    await shell.clipboard.writeImage({ bytes });
+    // A selection was there to copy, whatever the clipboard said of it.
+    if (!(await copyAndSay(toast2, () => shell.clipboard.writeImage({ bytes })))) return true;
     copiedAt.current = { x: b.x, y: b.y, width: b.width, height: b.height };
     toast2(t('image.copied-selection-width', { width: b.width, height: b.height }), { tone: 'good' });
     return true;

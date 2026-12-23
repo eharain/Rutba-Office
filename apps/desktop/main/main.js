@@ -13,7 +13,7 @@ import { app as electron, BrowserWindow, dialog, shell } from 'electron';
 import { createShell, holdBlob, releaseBlob, blobUrl, broadcast, lendPictureDrawer, sendEvent } from '@rutba/office-shell/electron/main';
 import { drawablePicture, setPictureDecoder } from '@rutba/office-formats/picture';
 import { decodePicture } from '@rutba/imaging/decode';
-import { useClipboard, memoryClipboard } from '@rutba/office-shell/electron/clipboard';
+import { useClipboard, memoryClipboard, uncollectedClipboard } from '@rutba/office-shell/electron/clipboard';
 import { useShortcuts } from '@rutba/office-shell/electron/shortcuts';
 import { addonFileUrl } from '@rutba/office-shell/electron/addon-files';
 import { fakeShortcuts } from '@rutba/office-shell/electron/machine-fakes';
@@ -47,6 +47,9 @@ const CHECK_RUN = Boolean(process.env.RUTBA_OFFICE_VERIFY_EDIT || process.env.RU
 if (CHECK_RUN && process.env.RUTBA_VERIFY_LANE !== 'machine') {
   useClipboard(memoryClipboard());
   useShortcuts(fakeShortcuts());
+} else if (CHECK_RUN) {
+  // The machine lane uses the computer's clipboard: what its checks write stays out of the person's clipboard history.
+  useClipboard(uncollectedClipboard);
 }
 
 // Pictures served to the windows (rutba://file): an EMF or a WMF is drawn as

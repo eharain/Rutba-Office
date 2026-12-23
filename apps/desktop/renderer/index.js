@@ -12,11 +12,12 @@ import './language.js';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import shell, { boot, isInstalled, packWindows } from '@rutba/office-shell/client';
-import { ThemeProvider, ToastProvider } from '@rutba/office-ui';
+import { ThemeProvider, ToastProvider, useToast } from '@rutba/office-ui';
 import { APPS } from '@rutba/office-formats/registry';
 import '@rutba/office-ui/theme.css';
 import { installLostMouseupGuard } from './lost-mouseup.js';
 import { installHitDescriber } from './hit-describe.js';
+import { takeCopies, failedWords } from './copy-out.js';
 
 const APP_LOADERS = {
   home: () => import('./apps/home.js'),
@@ -60,6 +61,20 @@ function Ready({ children }) {
   return children;
 }
 
+// Copy and Cut go to the shell's clipboard service, which says whether they
+// arrived. In a browser the page's own copy is left as it is.
+function Copies({ platform }) {
+  const toast = useToast();
+  React.useEffect(() => {
+    if (platform === 'web') return undefined;
+    return takeCopies(window, {
+      write: (parts) => (parts.html ? shell.clipboard.write(parts) : shell.clipboard.writeText(parts)),
+      failed: () => toast(failedWords(), { tone: 'bad', ms: 6000 }),
+    });
+  }, [platform, toast]);
+  return null;
+}
+
 function Root({ start, App, appKey: key }) {
   const app = key === 'home' ? { key: 'home', name: 'Rutba Office', short: 'Rutba Office', icon: 'home' } : (APPS[key] || EXTRA_APPS[key]);
 
@@ -70,6 +85,7 @@ function Root({ start, App, appKey: key }) {
       onChange={(mode) => shell.store.set({ key: 'theme', value: mode })}
     >
       <ToastProvider>
+        <Copies platform={start.platform} />
         <Ready><App app={app} boot={start} shell={shell} /></Ready>
       </ToastProvider>
     </ThemeProvider>

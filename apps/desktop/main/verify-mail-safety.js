@@ -22,7 +22,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { clipboard, readImage, writeParts } from '@rutba/office-shell/electron/clipboard';
+import { clipboard, useClipboard, memoryClipboard, readImage, writeParts } from '@rutba/office-shell/electron/clipboard';
 import { labelKeyed } from './verify-keys.js';
 
 // A 24 by 16 red picture.
@@ -48,7 +48,10 @@ export async function verifyMailSafety(h, { dir }) {
   ].join('\r\n');
   const dialogsAsked = () => globalThis.__rutbaCheckDialogsAsked || 0;
   let win = null;
-  let kept = null;
+  // This check's copies go to a clipboard of its own: what Mail does with them
+  // is what is looked at, and the computer's clipboard is left alone.
+  const was = clipboard();
+  useClipboard(memoryClipboard());
   let forget = null;
   try {
     win = await open('mail');
@@ -133,20 +136,25 @@ export async function verifyMailSafety(h, { dir }) {
     // Safety off: the link, the picture and the source can be copied, and the picture saved.
     await js(`document.querySelector('.ml-safety')?.click(), 1`);
     const off = await ok(until(() => js(`document.querySelector('.ml-safety')?.classList.contains('off')`), 'Safety off', 3000));
-    // The person's clipboard, put back at the end.
-    kept = await clipboard().readText().catch(() => '');
     await clipboard().writeText('before');
-    // The system clipboard is the whole machine's: another program holding it
-    // open as the copy lands leaves it as it was. A copy that did not land is
-    // made once more, and the toast says whether Mail did its part.
     const toasts = () => js(`[...document.querySelectorAll('.rw-toast')].map((n) => n.textContent).join(' | ')`);
-    const copyTo = async (dy, label, landed) => {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        await menuFor(dy);
-        await choose(label);
-        if (await ok(until(landed, `${label} on the clipboard`, 3000))) return { landed: true, attempt };
+    // The message is drawn afresh as Safety turns off, and a right-click that
+    // lands while it is being drawn opens nothing: the right-click is made
+    // again until the menu offers the item. The item is then chosen once.
+    const offering = async (dy, label) => {
+      let items = [];
+      for (let n = 0; n < 3; n++) {
+        items = await menuFor(dy);
+        const found = item(items, label);
+        if (found && !found.disabled) break;
       }
-      return { landed: false, toast: await toasts() };
+      return items;
+    };
+    const copyTo = async (dy, label, landed) => {
+      const offered = await offering(dy, label);
+      await choose(label);
+      if (await ok(until(landed, `${label} on the clipboard`, 3000))) return { landed: true };
+      return { landed: false, offered, toast: await toasts() };
     };
     const link = await copyTo(60, 'Copy Link', async () => (await clipboard().readText()) === 'https://safety.example/report');
     const copiedLink = await clipboard().readText();
@@ -167,6 +175,25 @@ export async function verifyMailSafety(h, { dir }) {
     check('mail safety: with Safety off, Copy Link puts the address on the clipboard, Copy Picture the picture, Save Picture As writes it as a PNG, and the source can be copied and saved',
       off && copiedLink === 'https://safety.example/report' && pictureCopied && size.width === 24 && size.height === 16 && saved && magic === '89504e47' && enabled.copy === false && enabled.save === false,
       JSON.stringify({ off, copiedLink, link, pictureCopied, picture, size, saved, magic, enabled }));
+
+    // Copy on words selected in the message: the frame's menu, then the words.
+    const word = await js(`(() => { const f = document.querySelector('.ml-body iframe'); if (!f) return null; const r = f.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top) }; })()`);
+    const doubleClick = async (x, y) => {
+      for (const clickCount of [1, 2]) {
+        await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount });
+        await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount });
+      }
+    };
+    await clipboard().writeText('before');
+    if (word) await doubleClick(word.x + 60, word.y + 305);
+    await wait(300);
+    const onWords = await offering(305, 'Copy');
+    await choose('Copy');
+    const wordCopied = await ok(until(async () => (await clipboard().readText()) !== 'before', 'the selected word on the clipboard', 3000));
+    const copiedWord = (await clipboard().readText()).trim();
+    check('mail safety: Copy on words selected in a message puts those words on the clipboard',
+      wordCopied && Boolean(item(onWords, 'Copy')) && copiedWord !== '' && 'The rest of the message.'.includes(copiedWord),
+      JSON.stringify({ copiedWord, onWords, said: await toasts() }));
 
     // Saved with Safety off, each attachment carries the mark a browser gives a download, so Windows asks before running it.
     const zoneOf = (p) => { try { return fs.readFileSync(`${p}:Zone.Identifier`, 'utf8'); } catch { return ''; } };
@@ -273,7 +300,7 @@ export async function verifyMailSafety(h, { dir }) {
     try { win?.webContents.debugger.detach(); } catch { /* not attached */ }
     // The account is a fixture the other mail checks share: no safe sender left on it.
     await forget?.().catch(() => {});
-    if (kept != null) await clipboard().writeText(kept).catch(() => {});
+    useClipboard(was);
     if (Array.isArray(globalThis.__rutbaCheckDialogAnswers)) globalThis.__rutbaCheckDialogAnswers.length = 0;
   }
 }

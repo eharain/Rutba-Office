@@ -408,7 +408,7 @@ export default function Sheets({ app, shell, boot }) {
     try {
       await shell.clipboard.write(JSON.parse(next.opResult));
     } catch (err) {
-      toast(String(err?.message || err), { tone: 'bad' });
+      toast(err?.message || String(err), { tone: 'bad', ms: 6000 });
     }
   }, [dispatch, shell, toast]);
 
