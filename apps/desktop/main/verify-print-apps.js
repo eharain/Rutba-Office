@@ -78,7 +78,9 @@ export async function verifyPrintApps({ open, check, until, wait, press, errorsI
     check(`print-apps: ${app} reports nothing after its print`, complaints.length === 0, complaints.join(' | ') || 'nothing reported');
   };
 
-  // Mail: the open message.
+  // Mail: the open message, in a folder of this check's own that goes again with it. An Inbox left behind would
+  // be the folder every Mail window after this opens on, in place of the seeded messages (B117, B167).
+  let putAway = null;
   try {
     const subject = `Print check ${stamp}`;
     const raw = [
@@ -92,13 +94,13 @@ export async function verifyPrintApps({ open, check, until, wait, press, errorsI
     await until(() => js(`document.querySelectorAll('.ml-accounts button').length > 0`), 'the seeded account in the sidebar', 8000);
     const accountId = await js(`(async () => (await window.rutbaOffice.mail.accounts())[0]?.id || null)()`);
     const mail = (method, args) => js(`window.rutbaOffice.mail.${method}(${JSON.stringify(args)})`);
-    await mail('deliverTest', { accountId, folder: 'Inbox', raw });
-    const folders = await mail('folders', { accountId });
-    const inbox = folders.find((f) => /^inbox$/i.test(f.name || f.path))?.path || 'Inbox';
-    const openInbox = () => js(`(() => { const f = document.querySelector('.ml-drop[data-folder="${inbox}"] .rw-item, .ml-drop[data-folder="${inbox}"] button') || [...document.querySelectorAll('[title="${inbox}"]')][0]; f?.click(); return Boolean(f); })()`);
+    const folder = subject;
+    putAway = () => mail('deleteFolder', { accountId, folder });
+    await mail('deliverTest', { accountId, folder, raw });
+    const openFolder = () => js(`(() => { const f = document.querySelector('.ml-drop[data-folder="${folder}"] .rw-item, .ml-drop[data-folder="${folder}"] button'); f?.click(); return Boolean(f); })()`);
     const row = `[...document.querySelectorAll('.ml-list > .ml-row')].find((r) => r.querySelector('.ml-subject')?.textContent.includes(${JSON.stringify(subject)}))`;
-    await openInbox();
-    await until(async () => (await js(`Boolean(${row})`)) || (await openInbox(), await wait(400), false), 'the message in the list', 12000).catch(() => {});
+    await openFolder();
+    await until(async () => (await js(`Boolean(${row})`)) || (await openFolder(), await wait(400), false), 'the message in the list', 12000).catch(() => {});
     await js(`${row}?.click(), 1`);
     await until(() => js(`Boolean(document.querySelector('.ml-reader'))`), 'the message open', 8000).catch(() => {});
     await wait(600);
@@ -108,6 +110,8 @@ export async function verifyPrintApps({ open, check, until, wait, press, errorsI
     await quiet('Mail', win);
   } catch (err) {
     check('print-apps: the Mail print check ran', false, err?.message || String(err));
+  } finally {
+    await putAway?.().catch((err) => console.log(`     [print-apps] the check's own Mail folder stayed: ${err?.message || err}`));
   }
 
   // Calendar: the view shown, a month with three events in it.

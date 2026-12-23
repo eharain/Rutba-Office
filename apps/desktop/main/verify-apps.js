@@ -376,6 +376,7 @@ import { createSelector } from './verify-select.js';
 import { until } from './verify-waits.js';
 import { gaveUp } from './verify-waits.js';
 import { raise } from './verify-steady.js';
+import { openSeeded } from './verify-mail-seed.js';
 import { saidLoad } from './verify-load.js';
 import { readRegistry, idOf, callSite } from './verify-ids.js';
 import { labelKeyed, shownAs } from './verify-keys.js';
@@ -5014,7 +5015,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
       await until(() => js(`!document.querySelector('.ml-compose-body, .ml-rich')`), 'the composer to close', 4000).catch(() => {});
 
       // A reply: the signature above the quote, below the cursor.
-      await until(() => js(`document.querySelectorAll('.ml-row').length > 0`), 'the seeded messages', 8000);
+      await openSeeded(js, until);
       await js(`document.querySelector('.ml-row')?.click(), 'opened'`);
       await until(() => js(`Boolean(document.querySelector('.rw-btn[data-tip="Reply"]'))`), 'the reading pane', 8000);
       await js(`document.querySelector('.rw-btn[data-tip="Reply"]')?.click(), 'reply'`);
@@ -7538,7 +7539,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   try {
     const win = await open('mail');
     const js = (code) => win.webContents.executeJavaScript(code);
-    await until(() => js(`document.querySelectorAll('.ml-row').length > 0`), 'the seeded messages', 8000);
+    await openSeeded(js, until);
     await js(`[...document.querySelectorAll('.ml-row')].find((r) => /Invitation: Quarterly numbers/.test(r.textContent))?.click(), 'opened'`);
     await until(() => js(`Boolean(document.querySelector('.ml-invite'))`), 'the invitation card', 8000).catch(() => {});
     const card = await js(`(() => { const c = document.querySelector('.ml-invite'); return c ? { title: c.querySelector('.ml-invite-title')?.textContent, who: c.querySelector('.ml-invite-who')?.textContent, buttons: [...c.querySelectorAll('.rw-btn')].map((b) => b.textContent.trim()) } : null; })()`);
@@ -7582,9 +7583,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   try {
     const win = await open('mail');
     const js = (code) => win.webContents.executeJavaScript(code);
-    // The store is read off disk after the window loads; a fixed pause was
-    // enough on an idle machine and not under load, so wait for the rows.
-    await until(async () => (await js(`document.querySelectorAll('.ml-row').length`)) > 0, 'the seeded messages to list', 8000).catch(() => {});
+    await openSeeded(js, until);
     const rows = await js(`document.querySelectorAll('.ml-row').length`);
 
 
@@ -7688,28 +7687,12 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   try {
     const win = await open('mail');
     const js = (code) => win.webContents.executeJavaScript(code);
-    // The seeded store is read off disk after the window loads: wait for its rows.
-    await until(async () => (await js(`document.querySelectorAll('.ml-row').length`)) > 0, 'the seeded messages to list', 8000).catch(() => {});
+    const { accountId: account, folder: inbox } = await openSeeded(js, until);
     const mail = (method, args = {}) =>
       win.webContents.executeJavaScript(`window.rutbaOffice.mail.${method}(${JSON.stringify(args)})`);
     {
       // Rules. The point of the preview is that it changes nothing, so that is
       // checked before the rule is allowed to run.
-      const account = (await win.webContents.executeJavaScript(
-        `(async () => (await window.rutbaOffice.mail.accounts({}))[0]?.id)()`
-      ));
-
-      // The seeded account's folder is named after the archive it came from,
-      // not "Inbox" — asking the account rather than assuming is also what
-      // the window does.
-      // Its first folder is no longer that one once a check has sent mail
-      // from the account (a Sent folder sorts ahead of it): the inbox, else
-      // the ordinary folder holding the most mail — the window's own rule.
-      const folderList = await mail('folders', { accountId: account });
-      const inbox = (folderList.find((x) => x.role === 'inbox')
-        || folderList.filter((x) => x.role === 'folder').sort((x, y) => (y.total ?? 0) - (x.total ?? 0))[0]
-        || folderList[0])?.path;
-
       const rule = {
         name: 'Newsletters',
         enabled: true,
@@ -7751,8 +7734,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   try {
     const win = await open('mail');
     const js = (code) => win.webContents.executeJavaScript(code);
-    // The seeded store is read off disk after the window loads: wait for its rows.
-    await until(async () => (await js(`document.querySelectorAll('.ml-row').length`)) > 0, 'the seeded messages to list', 8000).catch(() => {});
+    await openSeeded(js, until);
     const mail = (method, args = {}) =>
       win.webContents.executeJavaScript(`window.rutbaOffice.mail.${method}(${JSON.stringify(args)})`);
     {

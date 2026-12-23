@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startDavServer } from '../../../tests/fixtures/dav-server.js';
 import { labelKeyed } from './verify-keys.js';
+import { openSeeded } from './verify-mail-seed.js';
 
 const latin1 = (s) => Buffer.from(s, 'latin1');
 
@@ -135,7 +136,7 @@ export async function verifyContactsImport({ open, check, until, wait, errorsIn 
     // Mail's invitation strip: answered, opened again, it says so; the reply's file has its size.
     const mail = await open('mail');
     const mjs = (code) => mail.webContents.executeJavaScript(code);
-    await until(() => mjs(`document.querySelectorAll('.ml-row').length > 0`), 'the seeded messages', 8000).catch(() => {});
+    await openSeeded(mjs, until);
     const openInvite = () => mjs(`[...document.querySelectorAll('.ml-row')].find((r) => /Invitation: Quarterly numbers/.test(r.textContent))?.click(), 'opened'`);
     await openInvite();
     await until(() => mjs(`Boolean(document.querySelector('.ml-invite .rw-btn'))`), 'the invitation card', 8000).catch(() => {});
