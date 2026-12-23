@@ -24,6 +24,13 @@ export const TOOL_PACK = {
   create_presentation: 'slides',
   combine_pdf_pages: 'pdf',
   read_text_in_picture: 'ocr',
+  find_pictures: 'pictures',
+  copy_pictures_resized: 'pictures',
+  make_contact_sheet: 'pictures',
+  resize_picture: 'image',
+  crop_picture: 'image',
+  turn_picture: 'image',
+  convert_picture: 'image',
 };
 
 /**

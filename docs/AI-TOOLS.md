@@ -89,6 +89,10 @@ this computer only stops being the default.
   recognition on this computer.
 - **Change a copy** of a Word document, a workbook or a presentation, as
   described below.
+- **Find pictures,** copy a set of them smaller into a new folder, and lay a
+  set out as a sheet of small copies in a PDF, as described below.
+- **Save a changed copy of a picture:** resized, cropped, turned, or in
+  another format.
 - **Record** a window or a screen with the Recorder, when you allow it.
 - **Read Talk** and leave a draft in it, or ask to send a message, when you
   allow it, as described below.
@@ -154,6 +158,45 @@ A change is refused, with the reason:
 Words on a presentation's layouts and masters, and in charts and SmartArt, are
 not changed.
 
+### Pictures
+
+With Pictures installed, the tools can find the pictures in the folders they
+may read: by part of the file name, by the day a photo was taken (its own date
+where it has one, else the file's), or by words that can be read in the
+picture, which needs Text recognition too. They can copy a set, each picture
+inside a size you give and standing upright, into a folder where they may make
+files, and make a PDF that shows a set as small copies with their file names,
+20 to a page.
+
+With Image installed, they can save a changed copy of one picture as a new
+file: resized, cropped, turned by a quarter, a half or three quarters, or in
+another format. JPEG, PNG, TIFF and BMP pictures are read and written. There
+are no layers and no text in this.
+
+- **Your pictures are never changed.** Every result is a new file, in a folder
+  set to Read and prepare, and never over a file that is there. Asking again
+  for a set that was partly copied does the rest and leaves the copies already
+  there alone.
+- **Nothing in a Locker folder is found, counted or read,** whether it stands
+  locked or open, and also when the Locker folder lies inside a folder the
+  tools may read. No copy is made in one either.
+- **A photo's details stay out of the copy.** A camera writes its make and
+  model, the time, and often the place the photo was taken into the file.
+  None of it is in a copy unless the AI app asks: for the camera's details
+  without the place, or for all of it. The answer says what the original held
+  and what the copy holds. The small picture inside the details is never
+  carried, and a copy is saved upright, so it does not depend on a note in the
+  details to be turned.
+- **How much in one go.** A set is 500 pictures at most, and a sheet 120. Words
+  are read in 40 pictures at most in one call. A long set is worked for a
+  limited time, and the answer says how many are left. A picture of more than
+  64 megapixels, or a damaged one, is refused by name and the rest of the set
+  is still done.
+
+The pictures are worked away from Rutba Office's windows, which stay free
+while a set is done. No setting of its own governs this: the folder's step
+does, as for every file.
+
 ### Recorder
 
 With the Recorder set to Record windows and screens, the tools can list the windows and
@@ -208,6 +251,9 @@ Tools."
 | `list_allowed`: what is not Off, and what each allows | |
 | `search_mail`, `list_mail_folders`, `list_messages`, `read_message`, `read_attachment` | Read |
 | `change_document`, `change_workbook`, `change_presentation`: a changed copy of a file | Read on the folder of the file, Read and prepare on the folder of the copy |
+| `find_pictures`: pictures by name, day or the words in them | Read on the folder; Pictures installed (and Text recognition, for words) |
+| `copy_pictures_resized`, `make_contact_sheet`: a smaller set in a new folder, a PDF of small copies | Read on the folder of the pictures, Read and prepare on the folder of the new files; Pictures installed |
+| `resize_picture`, `crop_picture`, `turn_picture`, `convert_picture`: a changed copy of one picture | Read on the folder of the picture, Read and prepare on the folder of the copy; Image installed |
 | `recorder_windows`, `recorder_start`, `recorder_stop`, `recorder_state` | Record windows and screens, on the Recorder |
 | `create_draft`: a new message kept as a draft in the account | Read and prepare |
 | `create_reply`: a reply to a message, kept as a draft in the same account, in the message's conversation, with the message quoted under it; never sent | Read and prepare |
@@ -390,8 +436,11 @@ longer exists is refused, and the AI app shows why.
 
 ## Not yet
 
-- **Pictures other than PNG** for reading words. A JPEG has to be saved as a
-  PNG first.
+- **Pictures other than PNG** for `read_text_in_picture`. A JPEG has to be
+  saved as a PNG first, which `convert_picture` does.
+- **WebP, GIF, HEIC and AVIF pictures** for the picture tools: they are found
+  and listed, and refused in a sentence when a copy is asked for.
+- **Layers, text and drawing** on a picture.
 - **A PDF of a workbook or a presentation.** Rutba Office draws those in its
   windows, not here.
 - **Video projects.**

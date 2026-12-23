@@ -29,6 +29,7 @@ import { openNow, foldersOf, resolveIn, newFileIn, logCall, FOLDERS_KEY } from '
 import { folderEntries } from './reach.js';
 import { REACH_TOOL_LIST, REACH_TOOLS } from './reach-tools.js';
 import { CHANGE_HANDLERS, CHANGE_KINDS } from './change-tools.js';
+import { pictureHandlers } from './picture-tools.js';
 import { toolOffered, toolRefusal } from '@rutba/office-shell/pack-tools';
 
 const KINDS = {
@@ -161,6 +162,21 @@ const SCALAR = { type: ['string', 'number', 'boolean', 'null'] };
 const LINES = { type: 'array', items: { type: 'string' } };
 const FROM_ONE = { type: 'integer', minimum: 1 };
 const CHANGE_RULES = 'The original is only read; the result is a new file, and nothing is overwritten. All the changes are made or none: if one cannot be made, no file is written and the answer says why.';
+
+/** What the picture tools take for the camera's details, and the parts every tool that saves a changed copy of one picture takes. */
+const DETAILS_KEPT = { type: 'string', enum: ['none', 'camera', 'all'], description: 'What the copy keeps of the camera\'s details: none when left out; camera keeps them without the place the photo was taken; all keeps the place too.' };
+const pictureSchema = (more, required = []) => ({
+  type: 'object',
+  properties: {
+    path: { type: 'string', description: 'The picture to read.' },
+    to: { type: 'string', description: 'The new file. Its ending chooses the format.' },
+    ...more,
+    quality: { type: 'integer', minimum: 1, maximum: 100, description: 'For a JPEG copy; 85 when left out.' },
+    details: DETAILS_KEPT,
+  },
+  required: ['path', 'to', ...required],
+  additionalProperties: false,
+});
 
 export const TOOL_LIST = [
   {
@@ -327,6 +343,85 @@ export const TOOL_LIST = [
     description: 'Read the words in a PNG picture, on this computer, with Rutba Office\'s text recognition. Languages: eng (English), urd (Urdu), ara (Arabic), hin (Hindi), chi_sim (Chinese), jpn (Japanese).',
     inputSchema: { type: 'object', properties: { path: FILE, languages: { type: 'array', items: { type: 'string' }, description: 'eng when left out.' } }, required: ['path'], additionalProperties: false },
   },
+  {
+    name: 'find_pictures',
+    description: 'Find pictures in the folders Rutba Office may read, the newest first: by part of the file name, by the day they were taken, or by words that can be read in them. Each is listed with its format, size in pixels, and whether it holds the place it was taken. Nothing in a Locker folder is found. Needs Pictures; finding by words needs Text recognition too, and reads 40 pictures at most in one call.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        folder: { type: 'string', description: 'The folder to look in, with the folders inside it; every folder the tools may read when left out.' },
+        name: { type: 'string', description: 'Words that are all in the file name, or a pattern with * and ?, such as IMG_2*.jpg.' },
+        from_day: { type: 'string', description: 'The first day, as 2026-10-27, or a day and a time as 2026-10-27T09:15.' },
+        to_day: { type: 'string', description: 'The last day, written the same way.' },
+        words: { type: 'string', description: 'Words that must all be read in the picture.' },
+        languages: { type: 'array', items: { type: 'string' }, description: 'The languages of the words in the pictures; eng when left out.' },
+        limit: { type: 'integer', minimum: 1, maximum: 200, description: 'How many to list; 50 when left out.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'copy_pictures_resized',
+    description: 'Copy a set of pictures, smaller, into a folder where new files may be made: each copy stands upright and fits inside longest_side pixels. The originals are never changed and no file is written over. The camera\'s details and the place a photo was taken are left out of the copies unless asked for, and the answer says which. 500 pictures at most in one call; a long set is done in part, and asking again does the rest. Needs Pictures.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pictures: { type: 'array', items: { type: 'string' }, description: 'The pictures, by path. Give this or folder.' },
+        folder: { type: 'string', description: 'A folder: every picture directly in it.' },
+        to_folder: { type: 'string', description: 'The folder for the copies; it is made when it is not there.' },
+        longest_side: { type: 'integer', minimum: 16, maximum: 20000, description: 'The longer side of each copy, in pixels. A smaller picture is not enlarged.' },
+        format: { type: 'string', enum: ['same', 'jpeg', 'png'], description: 'same when left out: each copy in its original\'s format, or JPEG when that cannot be written.' },
+        quality: { type: 'integer', minimum: 1, maximum: 100, description: 'For JPEG copies; 85 when left out.' },
+        details: DETAILS_KEPT,
+      },
+      required: ['to_folder', 'longest_side'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'make_contact_sheet',
+    description: 'Make a PDF that shows a set of pictures as small copies in rows, each with its file name: 20 to an A4 page, 120 pictures at most. A new file; the pictures are not changed. Needs Pictures.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pictures: { type: 'array', items: { type: 'string' }, description: 'The pictures, by path, in the order they are shown. Give this or folder.' },
+        folder: { type: 'string', description: 'A folder: every picture directly in it, by name.' },
+        to: { type: 'string', description: 'The new .pdf file.' },
+        title: { type: 'string', description: 'A line at the head of each page.' },
+      },
+      required: ['to'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'resize_picture',
+    description: 'Save a resized copy of a picture as a new file (.jpg, .png, .tif or .bmp, by the new file\'s ending). Give width, height or both, or longest_side; with one of width and height the shape is kept. The original is never changed. Needs Image.',
+    inputSchema: pictureSchema({
+      width: { type: 'integer', minimum: 1, maximum: 20000 },
+      height: { type: 'integer', minimum: 1, maximum: 20000 },
+      longest_side: { type: 'integer', minimum: 1, maximum: 20000, description: 'The longer side, in pixels; a smaller picture is not enlarged.' },
+    }),
+  },
+  {
+    name: 'crop_picture',
+    description: 'Save a part of a picture as a new file: the rectangle width by height whose top left corner is x, y, in pixels of the picture as it stands upright. The original is never changed. Needs Image.',
+    inputSchema: pictureSchema({
+      x: { type: 'integer', minimum: 0 },
+      y: { type: 'integer', minimum: 0 },
+      width: { type: 'integer', minimum: 1 },
+      height: { type: 'integer', minimum: 1 },
+    }, ['x', 'y', 'width', 'height']),
+  },
+  {
+    name: 'turn_picture',
+    description: 'Save a turned copy of a picture as a new file: 90, 180 or 270 degrees clockwise from how it stands upright. The original is never changed. Needs Image.',
+    inputSchema: pictureSchema({ turn: { type: 'integer', enum: [90, 180, 270] } }, ['turn']),
+  },
+  {
+    name: 'convert_picture',
+    description: 'Save a picture in another format as a new file: JPEG, PNG, TIFF or BMP, by the new file\'s ending. Reads JPEG, PNG, TIFF and BMP pictures. The original is never changed. Needs Image.',
+    inputSchema: pictureSchema({}),
+  },
 ];
 
 /** The words of a document's bytes, by kind: what an attachment is read with too (reach-tools.js). */
@@ -342,7 +437,8 @@ const CONFIRMED = new Set(['send_message', 'send_invitation', 'answer_invitation
  * afresh for each call (an object, or a promise of one); `dataDir` is where
  * the log is kept, and `log(entry)` keeps one call in it; `ocr` the text
  * recognition service (ocr.js) and `pictureToPng(file)` a picture's PNG
- * bytes; `unicodeFont()` and `renderPdf` the document PDF writer's needs.
+ * bytes; `pictures()` and `image()` each app's service for the picture
+ * tools, or null when the app is not installed (picture-tools.js); `unicodeFont()` and `renderPdf` the document PDF writer's needs.
  * `reach` answers the tools for mail, calendars, address books and
  * databases (reach-tools.js): in the running copy itself, or through its
  * channel (node.js), throwing { notRunning } when there is none.
@@ -350,7 +446,7 @@ const CONFIRMED = new Set(['send_message', 'send_invitation', 'answer_invitation
  * open and unlocked in a running Rutba Office, or null: then nothing at all
  * is reached, files included.
  */
-export function createTools({ settings, dataDir, ocr = null, pictureToPng = null, renderPdf = null, openDocx = null, unicodeFont = () => null, isAlive, reach = null, locked = null, log = (entry) => logCall(dataDir, entry) } = {}) {
+export function createTools({ settings, dataDir, ocr = null, pictures = async () => null, image = async () => null, pictureToPng = null, renderPdf = null, openDocx = null, unicodeFont = () => null, isAlive, reach = null, locked = null, log = (entry) => logCall(dataDir, entry) } = {}) {
   const handlers = {
     list_folders: async (_args, folders, made, steps) => text(steps.length ? steps.map((f) => `${f.path}\t${f.step === 'prepare' ? 'read and make new files' : 'read only'}`).join('\n') : 'No folder is set for the AI tools.'),
 
@@ -434,6 +530,7 @@ export function createTools({ settings, dataDir, ocr = null, pictureToPng = null
     },
 
     ...CHANGE_HANDLERS,
+    ...pictureHandlers({ pictures, image, ocr }),
 
     combine_pdf_pages: async ({ files, to, title }, folders, made) => {
       if (!Array.isArray(files) || !files.length) return refusal('Name at least one PDF.');
@@ -461,7 +558,7 @@ export function createTools({ settings, dataDir, ocr = null, pictureToPng = null
   };
 
   /** Paths a call named, for the log: never a file's contents. */
-  const pathsOf = (args) => [args?.path, args?.to, args?.folder, ...(Array.isArray(args?.files) ? args.files.map((f) => f?.path) : [])].filter((p) => typeof p === 'string');
+  const pathsOf = (args) => [args?.path, args?.to, args?.folder, args?.to_folder, ...(Array.isArray(args?.files) ? args.files.map((f) => f?.path) : []), ...(Array.isArray(args?.pictures) ? args.pictures.slice(0, 30) : [])].filter((p) => typeof p === 'string');
   /** Files a reach call attached, for the log; the thing it used is logged beside them. */
   const attachedOf = (args) => (Array.isArray(args?.attachments) ? args.attachments.filter((p) => typeof p === 'string') : []);
 
