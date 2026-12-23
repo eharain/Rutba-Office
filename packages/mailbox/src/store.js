@@ -44,7 +44,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { isMainThread } from 'node:worker_threads';
 import { SearchIndex, docOf, headlineText } from './search-index.js';
-import { stripHtml } from './mime.js';
+import { stripHtml, parseAddresses } from './mime.js';
 import { sealBytes, openBytes, isSealed, sealLine, openLine, isSealedLine, sealedWith } from './sealed.js';
 
 /** The run of sealing again under way, at the store's root. */
@@ -136,6 +136,33 @@ function headerOf(message, id, folder) {
     // A draft kept on this computer only, which no server copy is matched with.
     ...(message.hereOnly ? { hereOnly: true } : {}),
   };
+}
+
+/** The addresses a record takes from its headers: the field, and the header it is read from. */
+const ADDRESS_HEADERS = [['from', 'from'], ['to', 'to'], ['cc', 'cc'], ['bcc', 'bcc'], ['replyTo', 'reply-to']];
+
+const sameAddresses = (kept, read) =>
+  (kept || []).length === read.length && read.every((a, i) => a.name === (kept[i]?.name ?? null) && a.address === kept[i]?.address);
+
+/**
+ * The record with its addresses as today's reader reads the headers kept with
+ * it, so that a message stored by an older reader goes by the right address. A
+ * field is read again only where its own header was kept: a message without
+ * them, or one whose addresses came from a file's own fields (.pst, .msg,
+ * .olm), stays as it is. Answers whether anything changed.
+ */
+function rereadAddresses(record) {
+  if (!Array.isArray(record?.headers)) return false;
+  let changed = false;
+  for (const [field, name] of ADDRESS_HEADERS) {
+    const header = record.headers.find((h) => String(h?.key || h?.name || '').toLowerCase() === name);
+    if (!header) continue;
+    const read = parseAddresses(header.value);
+    if (sameAddresses(record[field], read)) continue;
+    record[field] = read;
+    changed = true;
+  }
+  return changed;
 }
 
 /* ── search ──────────────────────────────────────────────────────────────── */
@@ -647,7 +674,8 @@ export class MailStore {
       if (!name.endsWith('.json')) continue;
       const id = name.slice(0, -5);
       if (held.has(id)) continue;
-      const record = this.get(accountId, folder, id);
+      // Read without writing back: the list is in the middle of being read.
+      const { record } = this.#record(accountId, folder, id);
       if (record) rows.push(headerOf(record, id, folder));
     }
   }
@@ -682,11 +710,40 @@ export class MailStore {
   }
 
   get(accountId, folder, id) {
+    const { record, corrected } = this.#record(accountId, folder, id);
+    if (corrected) this.#keepCorrected(accountId, folder, id, record);
+    return record;
+  }
+
+  /** A message's file read, and whether its addresses read differently now from what it kept. */
+  #record(accountId, folder, id) {
     const file = path.join(this.#folderDir(accountId, folder), 'm', `${id}.json`);
     try {
-      return JSON.parse(this.#readText(file));
+      const record = JSON.parse(this.#readText(file));
+      return { record, corrected: rereadAddresses(record) };
     } catch {
-      return null;
+      return { record: null, corrected: false };
+    }
+  }
+
+  /**
+   * A corrected record written back, and its list row with it. The id stays
+   * what it was. The search thread writes nothing, and a write that fails
+   * leaves the reading as good: it is made again the next time.
+   */
+  #keepCorrected(accountId, folder, id, record) {
+    if (!isMainThread) return;
+    try {
+      const dir = this.#folderDir(accountId, folder);
+      this.#write(path.join(dir, 'm', `${id}.json`), JSON.stringify(record));
+      const rows = this.#index(accountId, folder);
+      const at = rows.findIndex((r) => r.id === id);
+      if (at < 0) return;
+      const { from, to } = headerOf(record, id, folder);
+      if (JSON.stringify([rows[at].from, rows[at].to]) === JSON.stringify([from, to])) return;
+      this.#writeRows(path.join(dir, 'index.jsonl'), rows.map((r, i) => (i === at ? { ...r, from, to } : r)));
+    } catch {
+      /* The next read makes the same correction. */
     }
   }
 
@@ -1057,11 +1114,12 @@ export class MailStore {
       this.#saveDirs(accountId);
       this.#cache.delete(`${accountId}\u0000${f.path}`);
       // Each message and index row says which folder it is in.
-      const rows = this.#index(accountId, next).map((r) => ({ ...r, folder: next }));
-      for (const r of rows) {
+      for (const r of this.#index(accountId, next)) {
         const m = this.get(accountId, next, r.id);
         if (m) this.#write(path.join(newDir, 'm', `${r.id}.json`), JSON.stringify({ ...m, folder: next }));
       }
+      // The rows after the messages: reading one may have corrected its row.
+      const rows = this.#index(accountId, next).map((r) => ({ ...r, folder: next }));
       if (rows.length) this.#writeRows(path.join(this.#folderDir(accountId, next), 'index.jsonl'), rows);
     }
     this.setFolders(accountId, folders.map((f) => (inside(f.path) ? { ...f, path: to + f.path.slice(from.length), name: (to + f.path.slice(from.length)).split(delimiter).pop() } : f)));

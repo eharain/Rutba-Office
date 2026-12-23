@@ -65,12 +65,16 @@ test('the letter\'s places are filled: the links, and each person\'s name or non
 
 test('addresses typed or pasted are split, named where they carry a name, and each kept once', () => {
   assert.deepEqual(parseAddresses('chen@example.com, Dana Ray <dana@example.com>; "Eve Stone" <eve@example.com>\nfred@example.com CHEN@example.com not-an-address mailto:gus@example.com'), [
+    { email: 'chen@example.com', name: '' },
     { email: 'dana@example.com', name: 'Dana Ray' },
     { email: 'eve@example.com', name: 'Eve Stone' },
-    { email: 'chen@example.com', name: '' },
     { email: 'fred@example.com', name: '' },
     { email: 'gus@example.com', name: '' },
   ]);
+  // A one-line field has spaces where the lines of a pasted list were.
+  assert.deepEqual(parseAddresses('Sam <sam@example.com> Lee <lee@example.com> kim@example.com').map((p) => p.email), ['sam@example.com', 'lee@example.com', 'kim@example.com']);
+  // What a quoted name holds is the name's words, not a second person.
+  assert.deepEqual(parseAddresses('"x <other@example.net>" <v@example.com>'), [{ email: 'v@example.com', name: 'x <other@example.net>' }]);
   assert.deepEqual(parseAddresses(''), []);
   assert.equal(DIALOG_BATCH, INVITE_BATCH);
 });

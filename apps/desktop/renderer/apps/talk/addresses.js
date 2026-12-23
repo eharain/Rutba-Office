@@ -2,6 +2,8 @@
 // picked from Contacts. Plain code, with no words of its own, so the tests
 // reach it without a window.
 
+import { parseAddresses as mailboxes } from '@rutba/mailbox/mime';
+
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** What the introducer keeps of a note, and so what Rutba's email carries. */
 export const NOTE_CAP = 300;
@@ -21,8 +23,15 @@ export function parseAddresses(text) {
     seen.add(e.toLowerCase());
     out.push({ email: e, name: String(name || '').trim().replace(/^"|"$/g, '') });
   };
-  let rest = String(text || '');
-  rest = rest.replace(/([^,;<>\n]*)<([^<>\s]+)>/g, (m, name, email) => { add(email, name); return ' '; });
-  for (const piece of rest.split(/[\s,;]+/)) add(piece);
+  // Read as Mail reads a To line, so that an address inside a quoted name is
+  // words and not a second person. A list pasted into a one-line field has
+  // spaces where its lines were: a comma is put after each <address>.
+  const line = String(text || '')
+    .replace(/[\r\n]+/g, ', ')
+    .replace(/("(?:\\.|[^"\\])*")|>(?!\s*[,;])/g, (m, quoted) => quoted || '>,');
+  for (const { name, address } of mailboxes(line)) {
+    if (EMAIL.test(address)) add(address, name);
+    else for (const piece of address.split(/\s+/)) add(piece);
+  }
   return out;
 }

@@ -942,11 +942,14 @@ function MailWindow({ app, shell, opened = null }) {
         } else if (what === 'block' || what === 'safe' || what === 'safeDomain') {
           // Block Sender, Never Block Sender, Never Block Sender's Domain: the
           // list changed, then the message put where the list now says.
-          const senders = [...new Set(chosen.map((r) => String(r.from?.address || '').toLowerCase()).filter((a) => a.includes('@')))];
+          // The sender as each message says it: a row not read since may carry an older reading.
+          const said = await shell.mail.senders({ messages: chosen.map(({ accountId: a, folder, id }) => ({ accountId: a, folder, id })) });
+          const bySaid = chosen.map((r, i) => ({ ...r, from: said[i] || r.from }));
+          const senders = [...new Set(bySaid.map((r) => String(r.from?.address || '').toLowerCase()).filter((a) => a.includes('@')))];
           const entries = senders.map((a) => (what === 'safeDomain' ? '@' + a.split('@').pop() : a));
           // On the list of the account each message came to: each keeps its own.
           const pairs = new Map();
-          for (const r of chosen) {
+          for (const r of bySaid) {
             const a = String(r.from?.address || '').toLowerCase();
             if (!a.includes('@')) continue;
             const entry = what === 'safeDomain' ? '@' + a.split('@').pop() : a;

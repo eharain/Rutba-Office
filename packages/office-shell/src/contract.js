@@ -225,6 +225,7 @@ export const METHODS = {
     'junk',         // ({ accountId? }) -> { level, safe, blocked, trustContacts, safeRecipients, blockedTlds, blockedEncodings, encodings, learned, ready, minimum, accountId, own }
     'setJunk',      // ({ accountId?, patch }) -> the same, changed — the account's own from then on
     'listSender',   // ({ accountId?, address, list: 'safe'|'blocked' }) -> the same
+    'senders',      // ({ messages: [{ accountId, folder, id }] }) -> [{ name, address } | null]  who each message itself says it is from
     'listRecipient', // ({ accountId, folder, ids } | { accountId, address }) -> the same, with { added }  Never block this group or mailing list
     'notJunk',      // ({ accountId, folder, ids, mark?, sender? }) -> { moved, added, held }  back to the Inbox, learned as good, the message and its sender safe
     'markSafe',     // ({ accountId, folder, ids, sender?, unblock? }) -> { added, held }  the messages marked safe, and each sender the mail server vouched for put on Safe Senders

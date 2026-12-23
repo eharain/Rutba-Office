@@ -793,6 +793,18 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
     keepMarks(marks);
     return { added, held };
   };
+  /**
+   * A rules pass over a folder's rows. Each message a rule takes is read before
+   * it counts, which corrects a row an older reader made, and the pass is then
+   * planned again from the rows as they are.
+   */
+  const planOver = (accountId, folder, rules) => {
+    const listed = () => store.list(accountId, folder, { limit: 100000 }).rows.map((r) => ({ ...r, folder }));
+    for (const { row } of planRules(listed(), rules)) store.get(accountId, folder, row.id);
+    const rows = listed();
+    return { rows, plan: planRules(rows, rules) };
+  };
+
   /** Messages by where they are: kept here, or read from an archive opened in place. */
   const messagesAt = async (accountId, folder, ids) => {
     const found = [];
@@ -1836,8 +1848,7 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
      */
     testRules: ({ accountId, folder, rules: only = null, limit = 40 }) => {
       const rules = only || stores.settings.get('mail.rules', []);
-      const { rows } = store.list(accountId, folder, { limit: 100000 });
-      const plan = planRules(rows.map((r) => ({ ...r, folder })), rules);
+      const { rows, plan } = planOver(accountId, folder, rules);
       return {
         matched: plan.length,
         of: rows.length,
@@ -1855,8 +1866,7 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
     /** Run them for real, over one folder. */
     runRules: ({ accountId, folder, rules: only = null }) => {
       const rules = only || stores.settings.get('mail.rules', []);
-      const { rows } = store.list(accountId, folder, { limit: 100000 });
-      const plan = planRules(rows.map((r) => ({ ...r, folder })), rules);
+      const { plan } = planOver(accountId, folder, rules);
       const tally = applyPlan(plan, { store, accountId, folderFor, act: ruleActs(accountId) });
       if (tally.matched) broadcast?.('mail:new', { accountId, folder, count: 0 });
       return tally;
@@ -2185,6 +2195,16 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       const next = listJunkSender(junk(accountId), address, list);
       saveJunk(next, accountId);
       return junkView(next, accountId);
+    },
+
+    /**
+     * Who each message says it is from, read from the message itself: a list
+     * row not read since it was stored may carry an older reading of its sender.
+     */
+    senders: async ({ messages = [] }) => {
+      const out = [];
+      for (const m of messages) out.push((await messagesAt(m.accountId, m.folder, [m.id]))[0]?.from?.[0] || null);
+      return out;
     },
 
     /**
