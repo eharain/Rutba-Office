@@ -50,6 +50,7 @@
   "tests/mcp-command.test.js": "touches Windows' profile folders and Windows paths",
   "tests/mcp-private-copy.test.js": "touches Windows' profile folders and what the platform is",
   "tests/mcp-reach.test.js": "touches Windows paths",
+  "tests/mcp-shown.test.js": "its database is named from a Windows path, read with the path rules of the system it runs on",
   "tests/media-hardening.test.js": "touches Windows paths",
   "tests/notify-electron.test.js": "starts Electron to draw the icon by the clock from the Windows icon file, and touches what the platform is; not yet run on the lab machine",
   "tests/online-server.test.js": "starts engine children under the permission model and sends Windows paths a person might name; not yet run on the lab machine",
@@ -96,7 +97,8 @@
   "tests/gate-hang.test.js": "\"clipboard\" is in a made-up check name, test data read the same on any system",
   "tests/locker-window-address.test.js": "its Windows paths are test data, and each comparison is told which system to compare as, so it runs the same on Linux",
   "tests/print-one-dialog.test.js": "the platform names, the registry's answer and the spooler's answer are test data handed to stand-in runners, so nothing of Windows is asked and it runs the same on Linux",
-  "tests/print-ready-at-once.test.js": "the platform names and the registry's and the spooler's answers are test data handed to stand-in runners, so nothing of Windows is asked and it runs the same on Linux"
+  "tests/print-ready-at-once.test.js": "the platform names and the registry's and the spooler's answers are test data handed to stand-in runners, so nothing of Windows is asked and it runs the same on Linux",
+  "tests/mcp-unseen.test.js": "its Windows paths are test data, attachment names handed to a stand-in that gives them back, judged as text the same on any system"
  },
  "reachesButNeverCalls": {
   "tests/locker-large.test.js": "it reaches the Locker's working-folder code (attrib and icacls on Windows, chmod elsewhere), which runs only when a locked file is opened in another program (openPlain), and these tests never do that"
