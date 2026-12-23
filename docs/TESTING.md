@@ -46,6 +46,12 @@ A run by hand (`RUTBA_VERIFY_ONLY=<blocks>`, `verify:packs`) is held to the same
 it passes only when it printed its total. A run that quit under the checks
 before it, or a name no check has, ends with code 1 and says so.
 
+The checks of one app share one profile, so what a check leaves behind is
+there for the next. A Mail check that reads the seeded messages opens their
+folder with `openSeeded` (`apps/desktop/main/verify-mail-seed.js`) and does
+not trust the folder the window opens on, and a check that adds mail keeps it
+in a folder of its own and deletes that folder.
+
 The gate proves the commit on this machine. Two workflows prove the
 installer built from it, each on a clean Windows runner:
 
