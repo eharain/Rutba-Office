@@ -125,5 +125,7 @@ export async function verifyAiVideo(h, { dir }) {
     if (child) await Promise.race([stop(), wait(8000)]).catch(() => {});
     if (child) child.kill();
     await js(`window.rutbaOffice.ai.setMode({ mode: 'off' }).then(() => 1, () => 1)`).catch(() => {});
+    // And the folder is taken off the list, whatever happened: the next checks in this program begin with none.
+    await js(`window.rutbaOffice.ai.removeFolder({ path: ${JSON.stringify(folder)} }).then(() => 1, () => 1)`).catch(() => {});
   }
 }
