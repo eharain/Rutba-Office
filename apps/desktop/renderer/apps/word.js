@@ -495,9 +495,9 @@ export default function Word({ app, shell, boot }) {
         // saying what may be done and where.
         if (opened.model?.protection?.enforced) patchView({ restrict: true });
         if (opened.path) shell.app.addRecent({ path: opened.path, app: 'word' }).catch(() => {});
-        // What saving will actually do, which is not one answer: a .md
-        // opened here saves as .md, and an .rtf cannot be saved at all
-        // until it is given a new name. Both used to be promised a .docx.
+        // What saving will actually do, which is not one answer: a .md, .rtf,
+        // .odt, .txt or .html file opened here saves back in its own format, and
+        // an old .doc cannot be written, so Save as writes a .docx.
         if (opened.converted?.from) {
           const was = opened.converted.from.toUpperCase();
           toast(

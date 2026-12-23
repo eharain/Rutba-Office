@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { createDocumentService } from '../apps/desktop/main/documents.js';
 import { buildDocx, buildXlsx } from '@rutba/ooxml/build';
 import { buildPptx } from '@rutba/presentation';
+import { saveFilters } from '@rutba/office-formats/registry';
 import { OoxmlPackage } from '@rutba/ooxml/package';
 
 const readZipText = (bytes, name) => OoxmlPackage.read(bytes).text(name);
@@ -142,8 +143,7 @@ test('a save that fails halfway leaves the file as it was', () => {
 
 test('a converted file says what saving will actually do', () => {
   // "Saving will write a .docx" was said of every converted file, and it was
-  // true of almost none of them: a .md saves as .md, an .rtf cannot be saved
-  // at all until it is given a new name.
+  // true of almost none of them: a .md saves as .md, and an .rtf as .rtf.
   const md = doc.open({ path: write('notes.md', '# Title\n\nA paragraph.\n') });
   assert.equal(md.converted.from, 'md');
   assert.equal(md.converted.writesBack, true, 'markdown is written back as markdown');
@@ -317,6 +317,25 @@ test('an RTF opened here can be saved back as an RTF', () => {
   assert.ok(fs.readFileSync(file, 'utf8').startsWith('{'), 'and the file is an RTF, not a document under an RTF name');
   doc.close({ id: again.id });
   doc.close({ id: opened.id });
+});
+
+test('a new document saved as Rich Text is one, and opens again with its words', () => {
+  // Documents wrote .rtf, and the Save As type list did not offer it (B130).
+  assert.ok(saveFilters('word').some((f) => f.extensions[0] === 'rtf' && f.name === 'Rich Text (.rtf)'), 'the type list offers it');
+
+  const fresh = doc.new({ kind: 'doc' });
+  doc.apply({ id: fresh.id, ops: [{ op: 'setSelection', anchor: { block: 0, offset: 0 }, focus: { block: 0, offset: 0 } }, { op: 'insertText', text: 'Rota for December' }] });
+  const file = path.join(dir, 'fresh.rtf');
+  const saved = doc.save({ id: fresh.id, path: file });
+  assert.equal(saved.format, 'rtf');
+  assert.ok(fs.readFileSync(file, 'utf8').startsWith('{' + String.fromCharCode(92) + 'rtf1'), 'Rich Text, not a document under its name');
+
+  const again = doc.open({ path: file, kind: 'doc' });
+  assert.equal(again.converted.from, 'rtf');
+  assert.equal(again.converted.writesBack, true);
+  assert.ok(textOf(again.model).join(' ').includes('Rota for December'), 'its words are there');
+  doc.close({ id: again.id });
+  doc.close({ id: fresh.id });
 });
 
 test('a selection move that scrolls nothing answers with the selection, not a frame', () => {

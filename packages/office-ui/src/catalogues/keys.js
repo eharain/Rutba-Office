@@ -4783,6 +4783,7 @@ export default {
   "registry.presentation-pptx": "Presentation (.pptx)",
   "registry.real-formulas-real": "Real formulas, real recalculation",
   "registry.record-screen-camera": "Record your screen, camera and voice as one video",
+  "registry.rich-text-rtf": "Rich Text (.rtf)",
   "registry.rutba-calendar": "Rutba Calendar",
   "registry.rutba-contacts": "Rutba Contacts",
   "registry.rutba-data-files": "Rutba Data Files",

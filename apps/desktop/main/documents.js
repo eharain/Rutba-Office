@@ -136,9 +136,9 @@ const KIND_APP = { doc: APPS.word.short, sheet: APPS.sheets.short, deck: APPS.sl
  * The formats each kind can be written out as, besides its own.
  *
  * A converted file is told, on open, what will happen when it is saved, and
- * the window has to be told the truth: an .md opened in Word saves as .md,
- * an .rtf cannot be saved at all and needs Save as. Both used to be promised
- * a .docx, and neither got one.
+ * the window has to be told the truth: an .md or .rtf opened in Documents
+ * saves back in its own format, and a format missing from this list cannot be
+ * written, so it needs Save as.
  */
 const EXPORTS = { doc: ['pdf', 'rtf', 'odt', 'txt', 'md', 'html'], sheet: ['csv', 'tsv', 'ods'], deck: ['odp'] };
 /** What a workbook saved as becomes: the file the window has open from then on (B91). */
