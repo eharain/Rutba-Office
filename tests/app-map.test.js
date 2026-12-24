@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mapImports, edgesOf, EDGES_FIXTURE, ROOT, PACKS } from '../tools/app-map.mjs';
+import { VERIFY_APPS, appsForPath } from '../tools/gate.js';
+import { SHARED_CHUNKS, SHELL_ALONE, loadMap } from '../tools/gate-map.js';
 
 const allowed = JSON.parse(fs.readFileSync(path.join(ROOT, EDGES_FIXTURE), 'utf8'));
 const map = await mapImports();
@@ -56,4 +58,25 @@ test('the cuts and the wiring the map lists are real imports with their lines', 
     const text = fs.readFileSync(path.join(ROOT, e.from), 'utf8').split(/\r?\n/);
     assert.ok(e.line > 0 && text[e.line - 1].includes(e.spec), `${e.from}:${e.line} does not name ${e.spec}`);
   }
+});
+
+test('the gate\'s map of shared files: every app that imports a file is chosen for it, and what all share runs them all', async () => {
+  const gate = await loadMap(ROOT, VERIFY_APPS, map);
+  assert.ok(gate.runner.runs.length > 300, `${gate.runner.runs.length} parts and sections read`);
+  assert.deepEqual([...new Set(gate.runner.runs.map((r) => r.app))].filter((a) => !VERIFY_APPS.includes(a)), []);
+  const missing = [];
+  let narrowed = 0;
+  for (const [file, by] of gate.used) {
+    const chosen = appsForPath(file, gate);
+    if (chosen.includes('shell')) continue;
+    if (!appsForPath(file).includes('shell')) continue; // an app's own file or an engine: gate-apps.test.js holds those
+    narrowed++;
+    if (by.sides.has('main') || by.owners.has('core')) missing.push(`${file}: shared, and not every app`);
+    for (const app of [...by.owners, ...SHARED_CHUNKS, SHELL_ALONE]) if (!chosen.includes(app)) missing.push(`${file}: ${app}`);
+  }
+  assert.deepEqual(missing, []);
+  assert.ok(narrowed >= 20, `${narrowed} shared files run fewer than every app`);
+  for (const f of ['apps/desktop/main/main.js', 'apps/desktop/main/documents.js', 'apps/desktop/renderer/index.js', 'packages/office-ui/src/index.js', 'packages/office-ui/src/catalogues/labels.json', 'packages/office-shell/src/contract.js', 'package.json', 'package-lock.json', 'packages/templates']) assert.deepEqual(appsForPath(f, gate), ['shell'], f);
+  // A check file of one app by its name, and of more by who runs it.
+  assert.ok(gate.appsFor('apps/desktop/main/verify-talk.js').includes('broadcast'));
 });

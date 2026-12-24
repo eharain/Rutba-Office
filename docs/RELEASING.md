@@ -254,8 +254,18 @@ RUTBA_VERIFY_LANE=machine npm run verify:apps    the machine lane alone
 After a failure, fix it and run `--resume`: only the passes and the chunks
 that did not pass run again, and `--record` adds the runs up. The record
 holds only while the commit and the working tree stay the same; a commit
-starts it afresh. `--apps` and `--changed` are for working days, and a run
-limited to some chunks is never put on the record.
+starts it afresh. `--apps` is for working days and never goes on the
+record. Neither does `--changed`, except for a patch release (2.30.1, not
+2.31.0): that one may go on the record with every pass and the chunks it
+changed (D-2026-10-23-01), and its Gate section says which.
+
+Which chunks a changed file is for: an app's own file is for that app, and
+an engine for the apps built on it. A shared file of the windows is for the
+apps that import it, read from the code as the gate starts
+(`tools/gate-map.js`), with the five shared chunks and the Shell, and every
+chunk whose checks open one of those apps. A file whose users the code does
+not prove is for every app: the main process, the labels, the contract, the
+packages' versions, the build.
 
 The budgets (`test:perf` and the machine lane) wait up to fifteen minutes
 for the machine to settle, and a machine that never does is the gate's own
