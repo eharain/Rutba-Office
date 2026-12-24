@@ -894,11 +894,16 @@ export default function Slides({ app, shell, boot }) {
       try {
         // `conformance` is a Save As's choice of form; left out, the file keeps its own.
         const saved = await shell.doc.save({ id: doc.id, path: target, ...(conformance ? { conformance } : {}) });
-        setDoc((d) => ({ ...d, ...saved, dirty: false }));
+        // Only a save that leaves the document in its file answers with the document: a PDF is a
+        // copy made, and the window keeps its own file and its unsaved mark. The mark is the
+        // service's own, so words typed while a slow save ran stay marked unsaved.
+        if (saved.id) setDoc((d) => ({ ...d, ...saved }));
         shell.app.addRecent({ path: saved.path, app: 'slides' }).catch(() => {});
         // What was saved is what this computer has now seen.
         noteSeen(doc, saved.path).catch(() => {});
         toast(t('common.saved-name', { name: saved.path.split(/[\\/]/).pop() }), { tone: 'good' });
+        // Once, as the window moves to a file that is not in Office's own format.
+        if (saved.converted?.from && saved.path !== doc.path) toast(t('common.format-cannot-hold', { format: saved.converted.from.toUpperCase() }), { ms: 5200 });
         return true;
       } catch (err) {
         toast(err.message, { tone: 'bad' });
