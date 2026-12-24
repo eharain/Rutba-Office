@@ -70,7 +70,7 @@ import { useSpokenRun, STUDIO_SPOKEN_CSS } from './spoken-run.js';
 import { speaksIntoRecording, linesOf } from '@rutba/studio/spoken';
 import { SPOKEN_CSS } from '../spoken/voices.js';
 import { useGuests, GUESTS_CSS } from './guests.js';
-import { rotationKeys } from './rotation.js';
+import { automaticShot, rotationKeys, shotsFrom } from './rotation.js';
 
 const DISK_EVERY_MS = 5000;
 const COPY_EVERY_MS = 5000;
@@ -258,6 +258,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const takenRef = useRef(null);
 
   const holding = Boolean(air);
+  const heldRef = useRef(air);
+  heldRef.current = air;
   const airStack = air || stack;
   // A title with lines to read and their voice on counts as heard when Record is pressed (spoken.js).
   // So do words typed to say with their voice on (TypedSpeech); one said after Record keeps the sound too (Program.heardIn).
@@ -807,13 +809,13 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
    * A shot put up. By hand while something is held on air, it is the next
    * shot, and goes on air with Take; otherwise, and always when it comes from
    * Follow the speaker or the rotation, it goes on air at once, cut or faded
-   * as the transition says.
+   * as the transition says, with what was changed in Arrange once that is closed (B240).
    */
   const cutTo = useCallback((sc, { automatic = false } = {}) => {
     if (!sc) return;
     if (holding && automatic) {
       fadeNext.current = fadeMs();
-      setAir((a) => normaliseStack(applyScene(a || stackRef.current, sc)));
+      setAir((a) => automaticShot(a, stackRef.current, sc, panelRef.current === 'setup'));
       return;
     }
     if (!holding) fadeNext.current = fadeMs();
@@ -916,6 +918,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const cameraShots = scenes.filter((sc) => sc.layers?.length === 1 && stack.items.find((it) => it.id === sc.layers[0].id)?.kind === 'camera');
   const auto = stack.auto;
 
+  /** What the automatic shots are chosen from: what is worked on, or what is held on air while Arrange is open over it. */
+  const autoFrom = useCallback(() => shotsFrom(heldRef.current, stackRef.current, panelRef.current === 'setup'), []);
+
   // Follow the speaker: who is speaking, read ten times a second, and the shot of the one who has spoken long enough.
   useEffect(() => {
     if (auto !== 'follow') return undefined;
@@ -926,11 +931,12 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       const st = stackRef.current;
       for (const s of st.sounds) if (s.live && !s.muted && media.level(s.id) > SPEAK_LEVEL) loud.set(s.id, now);
       const speaking = [...loud].filter((e) => now - e[1] < SPEAK_HANG_MS).map(([id]) => id);
-      const there = new Set(scenesRef.current.map((sc) => sc.key));
+      const shots = autoFrom().scenes;
+      const there = new Set(shots.map((sc) => sc.key));
       const pairs = Object.fromEntries(Object.entries(st.follow).filter(([k]) => there.has(k)));
       const r = followStep(state, { now, speaking, pairs, wide: there.has('wide') ? 'wide' : null, on: onAirRef.current });
       state = r.state;
-      if (r.cut) cutTo(scenesRef.current.find((sc) => sc.key === r.cut), { automatic: true });
+      if (r.cut) cutTo(shots.find((sc) => sc.key === r.cut), { automatic: true });
     }, 100);
     return () => clearInterval(tick);
   }, [auto, media, cutTo]);
@@ -939,8 +945,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   useEffect(() => {
     if (auto !== 'rotate') return undefined;
     const tick = setInterval(() => {
-      const there = scenesRef.current.filter((sc) => sc.own);
-      const keys = rotationKeys(there, stackRef.current.items, stackRef.current.rotate.keys);
+      const from = autoFrom();
+      const there = from.scenes;
+      const keys = rotationKeys(there, from.items, from.rotate.keys);
       const next = nextInRotation(keys, onAirRef.current);
       if (next && next !== onAirRef.current) cutTo(there.find((sc) => sc.key === next), { automatic: true });
     }, stack.rotate.every * 1000);

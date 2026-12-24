@@ -184,6 +184,31 @@ export async function verifyBroadcastShots(h, { dir }) {
     check('broadcast shots: in Set up the menu of a scene covers neither its label for on air nor the one for Next, and Save as scene is read whole, left to right and right to left',
       cards.every((c) => c.faults.length === 0 && c.tags.length === 2), JSON.stringify(cards));
 
+    // Auto on Rotate, and a title added in Arrange meanwhile: nothing of it goes out while Arrange is open, and the
+    // next shot of that scene carries it once Arrange is closed (B240: it stayed in Next and was never shown).
+    // Next off for a moment, so that camera 1 is what is on air; then on, so that Arrange works beside it.
+    await go('main');
+    await setNext(false);
+    await pick('cam:camera-1');
+    await until(async () => (await air()).ids === 'camera-1', 'the front camera on air again', 6000).catch(() => {});
+    await setNext(true);
+    await auto('/^Rotate every 3 s/');
+    await go('setup');
+    const sceneOf = (await stack())?.scene;
+    await js(`document.querySelector('.st-add')?.click(), 1`);
+    await until(() => js(`document.querySelectorAll('.rw-menu [role="menuitem"]').length > 0`), 'the Add menu', 3000).catch(() => {});
+    await js(`[...document.querySelectorAll('.rw-menu [role="menuitem"]')].find((n) => /^Title/.test(n.textContent.trim()))?.click(), 1`);
+    const added = await ok(until(async () => (await stack())?.items?.some((it) => it.kind === 'title'), 'the title added', 4000));
+    const whileOpen = [];
+    for (const from = Date.now(); Date.now() - from < 4000;) { whileOpen.push((await air()).ids); await wait(200); }
+    const keptBack = whileOpen.every((ids) => !/title/.test(ids));
+    await go('main');
+    const wentOut = await ok(until(async () => { const a = await air(); return a.scene === sceneOf && /title/.test(a.ids); }, 'the title on air with its scene', 14000));
+    await auto('/^Off/');
+    await setNext(false);
+    check('broadcast shots: with Auto on Rotate, a title added in Arrange stays off the air while Arrange is open and goes out with the next shot of its scene after',
+      added && keptBack && wentOut, JSON.stringify({ added, sceneOf, keptBack, whileOpen: [...new Set(whileOpen)], wentOut, air: await air(), next: await next() }));
+
     const complaints = await errorsIn(win);
     check('broadcast shots: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');
   } catch (err) {

@@ -1,8 +1,8 @@
 // Auto on Rotate never puts the computer's screen on air unless the person marked it (B239).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rotationKeys } from '../apps/desktop/renderer/studio/rotation.js';
-import { builtInScenes, emptyStack, addItem } from '../packages/studio/src/stack.js';
+import { rotationKeys, automaticShot, shotsFrom } from '../apps/desktop/renderer/studio/rotation.js';
+import { builtInScenes, emptyStack, addItem, applyScene, updateItem, removeItem, BACK_SOON } from '../packages/studio/src/stack.js';
 
 const items = [
   { id: 'screen-1', kind: 'screen' }, { id: 'window-1', kind: 'window' }, { id: 'camera-1', kind: 'camera' },
@@ -39,4 +39,53 @@ test('the scenes made for two cameras and a screen, with a band on: the cameras 
   const keys = rotationKeys(builtInScenes(s), s.items);
   assert.equal(keys.length, 3);
   assert.ok(keys.includes('wide') && keys.filter((k) => k.startsWith('cam:')).length === 2, keys.join(' '));
+});
+
+// B240: a shot is held on air while Arrange is open and after it; the rotation goes on over it.
+const twoCameras = () => {
+  let s = emptyStack();
+  for (const it of [{ kind: 'camera', ref: 'a', name: 'A' }, { kind: 'camera', ref: 'b', name: 'B' }]) ({ stack: s } = addItem(s, it));
+  const [a, b] = s.items;
+  const layer = (it) => ({ id: it.id, box: it.box, crop: null, shape: it.shape });
+  s = { ...s, scenes: [{ key: 'one', name: 'One', layers: [layer(a)] }, { key: 'two', name: 'Two', layers: [layer(b)] }] };
+  return applyScene(s, s.scenes[0]);
+};
+const withBand = (held) => {
+  const { stack, id } = addItem(held, { kind: 'title', name: 'Band', text: 'Eid sale' });
+  const band = stack.items.find((it) => it.id === (id || it.id) && it.kind === 'title');
+  const scenes = stack.scenes.map((sc) => ({ ...sc, layers: [{ id: band.id, box: band.box, crop: null, shape: band.shape }, ...sc.layers] }));
+  return { now: { ...stack, scenes }, band };
+};
+const shown = (s) => s.items.filter((it) => it.on).map((it) => it.kind);
+
+test('a band added in Arrange goes on air with the next automatic shot', () => {
+  const held = twoCameras();
+  const { now } = withBand(held);
+  const air = automaticShot(held, now, now.scenes[1]);
+  assert.deepEqual(shown(air), ['title', 'camera']);
+  assert.equal(air.scene, 'two');
+  assert.deepEqual(shown(automaticShot(air, now, now.scenes[0])), ['title', 'camera']);
+});
+
+test('changed words, and a source taken away, go out with the next automatic shot too', () => {
+  const { now: held, band } = withBand(twoCameras());
+  const said = updateItem(held, band.id, { text: 'Sold out' });
+  assert.equal(automaticShot(held, said, said.scenes[1]).items.find((it) => it.id === band.id).text, 'Sold out');
+  const gone = removeItem(held, band.id);
+  assert.deepEqual(shown(automaticShot(held, gone, gone.scenes[1])), ['camera']);
+});
+
+test('while Arrange is open the shots come from what is held, so nothing half done goes out', () => {
+  const held = twoCameras();
+  const { now } = withBand(held);
+  assert.equal(shotsFrom(held, now, true), held);
+  assert.equal(shotsFrom(held, now), now);
+  assert.equal(shotsFrom(null, now, true), now);
+  assert.deepEqual(shown(automaticShot(held, now, held.scenes[1], true)), ['camera']);
+});
+
+test('an automatic shot brings the picture and the sound back when Back soon waits in Next', () => {
+  const held = twoCameras();
+  const air = automaticShot(held, applyScene(held, { key: BACK_SOON, layers: [] }), held.scenes[1]);
+  assert.deepEqual([air.video, air.sound, air.scene], ['on', 'on', 'two']);
 });
