@@ -135,6 +135,16 @@ test('pictures are found by name and by day, the newest first, each with its fac
 
   assert.match(textOf(await tools.call('find_pictures', { name: 'beach' })), /^1 picture was found/);
   assert.match(textOf(await tools.call('find_pictures', { name: '*.JPG' })), /side\.jpg/);
+  assert.match(textOf(await tools.call('find_pictures', { name: 's?de.*' })), /side\.jpg/);
+  assert.match(textOf(await tools.call('find_pictures', { name: '*e*n*' })), /beach one\.png/, 'the last star gone back to');
+  for (const name of ['side.jp?g', '?side.jpg', '*.jp', '[s]*.jpg', 'side+*']) {
+    assert.equal(textOf(await tools.call('find_pictures', { name })), 'No pictures were found.', name);
+  }
+  put(`holiday/${'a'.repeat(120)}.gif`, png(5, 5));
+  const asked = Date.now();
+  assert.equal(textOf(await tools.call('find_pictures', { name: `${'*a'.repeat(40)}*b` })), 'No pictures were found.');
+  assert.ok(Date.now() - asked < 5000, 'many stars take no time');
+  fs.rmSync(path.join(work, 'holiday', `${'a'.repeat(120)}.gif`));
   assert.match(textOf(await tools.call('find_pictures', { name: 'one beach', folder: 'holiday' })), /beach one\.png/);
   assert.equal(textOf(await tools.call('find_pictures', { name: 'mountain' })), 'No pictures were found.');
   const day = textOf(await tools.call('find_pictures', { from_day: '2026-10-27', to_day: '2026-10-27' }));

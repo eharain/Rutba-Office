@@ -188,53 +188,91 @@ const readAll = (dir) => {
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /**
- * The connections file changed by one process at a time: several tools
- * processes and Rutba Office write it, and two starting together must not
- * lose each other's entry. A lock file marks who is writing, one left by a
- * process stopped in the middle is taken away after five seconds, and the
- * file is written whole beside itself and then put in place, so nobody reads
- * half of it. `change(all)` answers false when there is nothing to write.
+ * One try at changing the connections file, which one process changes at a
+ * time: several tools processes and Rutba Office write it, and two starting
+ * together must not lose each other's entry. A lock file marks who is
+ * writing, one left by a process stopped in the middle is taken away after
+ * five seconds, and the file is written whole beside itself and then put in
+ * place, so nobody reads half of it. `change(all)` answers false when there is
+ * nothing to write. Answers false when another process was in the way and the
+ * change is to be tried again; with `last`, it is made without the lock.
  */
-function rewrite(dir, change) {
+function tryRewrite(dir, change, last) {
   const file = path.join(dir, CONNECTIONS_FILE);
   const lock = `${file}.lock`;
   const tmp = `${file}.${process.pid}.tmp`;
   let held = false;
   try {
     fs.mkdirSync(dir, { recursive: true });
-    const until = Date.now() + 3000;
-    while (!held && Date.now() < until) {
+    try {
+      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
+      held = true;
+    } catch {
       try {
-        fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
-        held = true;
+        if (Date.now() - fs.statSync(lock).mtimeMs > 5000) fs.rmSync(lock, { force: true });
       } catch {
-        try {
-          if (Date.now() - fs.statSync(lock).mtimeMs > 5000) fs.rmSync(lock, { force: true });
-        } catch {
-          /* let go since */
-        }
-        sleep(5 + Math.random() * 15);
+        /* let go since */
       }
+      if (!last) return false;
     }
     const all = readAll(dir);
-    if (change(all) === false) return;
+    if (change(all) === false) return true;
     fs.writeFileSync(tmp, JSON.stringify(all, null, 2));
-    // Windows refuses for a moment while somebody reads the file.
-    for (let tries = 0; ; tries++) {
-      try {
-        fs.renameSync(tmp, file);
-        break;
-      } catch (err) {
-        if (tries >= 50) throw err;
-        sleep(10);
-      }
+    try {
+      fs.renameSync(tmp, file);
+    } catch (err) {
+      // Windows refuses for a moment while somebody reads the file.
+      if (last) throw err;
+      return false;
     }
+    return true;
   } catch {
     // Who is connected is shown, not needed: the work goes on.
-    try { fs.rmSync(tmp, { force: true }); } catch { /* none there */ }
+    return true;
   } finally {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* none there */ }
     if (held) try { fs.rmSync(lock, { force: true }); } catch { /* taken for stale */ }
   }
+}
+
+const WAIT_FOR_TURN = 3000;
+const aMoment = () => 5 + Math.random() * 15;
+
+/** The change made before this returns, waiting for its turn: for the tools' own process, which shows no window. */
+function rewrite(dir, change) {
+  const until = Date.now() + WAIT_FOR_TURN;
+  while (!tryRewrite(dir, change, Date.now() >= until)) sleep(aMoment());
+}
+
+/** Changes waiting for their turn, by folder: each is made after those before it. */
+const waiting = new Map();
+
+/**
+ * The same for Rutba Office itself, whose windows must not stand still
+ * meanwhile: made at once when nobody else is writing, else a moment later.
+ * Settles when it is written.
+ */
+function rewriteSoon(dir, change) {
+  return new Promise((resolve) => {
+    const line = waiting.get(dir);
+    if (line) {
+      line.push({ change, resolve });
+      return;
+    }
+    const mine = [{ change, resolve }];
+    waiting.set(dir, mine);
+    const until = Date.now() + WAIT_FOR_TURN;
+    const go = () => {
+      const all = (entries) => mine.map((one) => one.change(entries) !== false).includes(true);
+      if (!tryRewrite(dir, all, Date.now() >= until)) {
+        setTimeout(go, aMoment());
+        return;
+      }
+      waiting.delete(dir);
+      for (const one of mine) one.resolve();
+    };
+    go();
+  });
 }
 
 /**
@@ -245,17 +283,19 @@ function rewrite(dir, change) {
  * Office, which hears from it over the channel; read by the AI Tools window.
  */
 export function writeConnection(dir, pid, entry) {
-  rewrite(dir, (all) => {
-    if (!entry) {
-      if (!(pid in all)) return false;
-      delete all[pid];
-    } else {
-      // Nothing of an earlier process that had the number is carried into this one's entry.
-      all[pid] = { ...(all[pid]?.started === entry.started ? all[pid] : {}), ...entry, pid };
-    }
-    return true;
-  });
+  rewrite(dir, entryChange(pid, entry));
 }
+
+const entryChange = (pid, entry) => (all) => {
+  if (!entry) {
+    if (!(pid in all)) return false;
+    delete all[pid];
+  } else {
+    // Nothing of an earlier process that had the number is carried into this one's entry.
+    all[pid] = { ...(all[pid]?.started === entry.started ? all[pid] : {}), ...entry, pid };
+  }
+  return true;
+};
 
 /**
  * The AI apps connected now, the newest first. An entry counts only while the
@@ -291,7 +331,7 @@ export async function readConnections(dir, { isAlive = alive, describe = describ
     }
   }
   if (stale.length) {
-    rewrite(dir, (all) => {
+    await rewriteSoon(dir, (all) => {
       let changed = false;
       for (const [key, c] of stale) {
         // Only what was judged: an entry written for the number since stays.
@@ -364,10 +404,10 @@ export function connectionKeeper(dir) {
       const e = params.entry && typeof params.entry === 'object' ? params.entry : null;
       if (e) open.add(Object.assign(client, { pid: at }));
       else open.delete(client);
-      writeConnection(dir, at, e && Object.fromEntries(Object.entries({ client: str(e.client, 80), clientVersion: str(e.clientVersion, 40), where: str(e.where, 64), since: str(e.since, 40), last: e.last === null ? null : str(e.last, 40), lastTool: str(e.lastTool, 60), started: Number(e.started) > 0 ? Number(e.started) : undefined }).filter(([, v]) => v !== undefined)));
+      rewriteSoon(dir, entryChange(at, e && Object.fromEntries(Object.entries({ client: str(e.client, 80), clientVersion: str(e.clientVersion, 40), where: str(e.where, 64), since: str(e.since, 40), last: e.last === null ? null : str(e.last, 40), lastTool: str(e.lastTool, 60), started: Number(e.started) > 0 ? Number(e.started) : undefined }).filter(([, v]) => v !== undefined))));
     },
     closed(client, stopping) {
-      if (open.delete(client) && !stopping && !held(client.pid)) writeConnection(dir, client.pid, null);
+      if (open.delete(client) && !stopping && !held(client.pid)) rewriteSoon(dir, entryChange(client.pid, null));
     },
   };
 }
@@ -404,7 +444,7 @@ export async function endConnection(dir, pid, { isAlive = alive, describe = desc
       }
     }
   }
-  writeConnection(dir, at, null);
+  await rewriteSoon(dir, entryChange(at, null));
   return stopped;
 }
 

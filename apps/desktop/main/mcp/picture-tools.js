@@ -87,14 +87,37 @@ function dayOf(given, name, end) {
   return `${m[1]}T${end ? '23:59:59' : '00:00:00'}`;
 }
 
+/**
+ * Whether the pattern fits the whole name: * is any run of characters, ? is
+ * one. Only the last * passed is ever gone back to, so a pattern of many
+ * takes no longer than the two lengths multiplied.
+ */
+function fits(pattern, name) {
+  let p = 0;
+  let n = 0;
+  let star = -1;
+  let from = 0;
+  while (n < name.length) {
+    if (pattern[p] === '*') {
+      star = p++;
+      from = n;
+    } else if (p < pattern.length && (pattern[p] === '?' || pattern[p] === name[n])) {
+      p++;
+      n++;
+    } else if (star >= 0) {
+      p = star + 1;
+      n = ++from;
+    } else return false;
+  }
+  while (pattern[p] === '*') p++;
+  return p === pattern.length;
+}
+
 /** Whether a file's name fits: every word given is in it, or the pattern with * and ? fits the whole name. */
 function nameTest(given) {
   const raw = String(given ?? '').trim().toLowerCase();
   if (!raw) return () => true;
-  if (/[*?]/.test(raw)) {
-    const pattern = new RegExp(`^${raw.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
-    return (name) => pattern.test(name.toLowerCase());
-  }
+  if (/[*?]/.test(raw)) return (name) => fits(raw, name.toLowerCase());
   const words = raw.split(/\s+/);
   return (name) => words.every((w) => name.toLowerCase().includes(w));
 }

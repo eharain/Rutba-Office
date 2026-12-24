@@ -138,6 +138,28 @@ test('processes writing at once lose no entry and leave a whole file', async () 
   assert.deepEqual(fs.readdirSync(dir).filter((n) => /\.(lock|tmp)$/.test(n)), []);
 });
 
+test('Rutba Office does not stand still while another process is writing the list: its own changes follow, in order', async () => {
+  const dir = temp();
+  writeConnection(dir, 11, entry({ started: 1 }));
+  const lock = path.join(dir, `${CONNECTIONS_FILE}.lock`);
+  fs.writeFileSync(lock, 'another');
+  const keeper = connectionKeeper(dir);
+  const one = {};
+  const began = performance.now();
+  keeper.said({ pid: 21, entry: entry({ started: 2 }, { client: 'First word' }) }, one);
+  keeper.said({ pid: 21, entry: entry({ started: 2 }, { client: 'Last word' }) }, one);
+  const list = readConnections(dir, { isAlive: () => false, held: keeper.held });
+  const took = performance.now() - began;
+  assert.ok(took < 1000, `back at once (${Math.round(took)} ms), not after the three seconds a turn is waited for`);
+  assert.deepEqual(Object.keys(file(dir)), ['11'], 'nothing written while the other has the file');
+  fs.rmSync(lock);
+  await list;
+  assert.deepEqual(Object.entries(file(dir)).map(([pid, e]) => [pid, e.client]), [['21', 'Last word']], 'both written, and the ended one gone');
+  keeper.closed(one, false);
+  assert.deepEqual(file(dir), {}, 'with nobody in the way, written at once');
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => /\.(lock|tmp)$/.test(n)), []);
+});
+
 test('the channel closing ends the entry at once, and twenty coming and going leave one', async (t) => {
   const dir = temp();
   const keeper = connectionKeeper(dir);
