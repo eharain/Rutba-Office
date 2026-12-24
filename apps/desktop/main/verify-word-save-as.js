@@ -6,9 +6,13 @@
 // A new document saved as Rich Text is written as one and opens again (B130).
 // Saved as Rich Text, the window goes on with the .rtf: Ctrl+S writes it, and
 // the .docx it was is left as it was (B205).
+// The question on closing, answered Save and then a PDF, leaves the window open
+// with its words unsaved: only a copy was made. Documents and Presentations (B211).
 import fs from 'node:fs';
 import path from 'node:path';
 import { OoxmlPackage } from '@rutba/ooxml';
+import { CHANNEL_PREFIX } from '@rutba/office-shell/contract';
+import { buildPptx } from '@rutba/presentation';
 import { buildDocx } from '@rutba/ooxml/build';
 
 /**
@@ -148,5 +152,111 @@ export async function verifyWordSaveAs({ open, check, until, wait, press, errors
     check('word: the Save As checks report nothing', complaints.length === 0, complaints.join(' | ') || 'nothing reported');
   } catch (err) {
     check('word: the Save As checks ran', false, err?.message || String(err));
+  }
+  await closingAfterAPdf({ open, check, until, wait, errorsIn }, { dir });
+}
+
+/**
+ * The question on closing, answered Save, with a PDF chosen (B211). The
+ * question is the computer's own box, which no check may open: what its Save
+ * sends to the window is sent here.
+ */
+async function closingAfterAPdf({ open, check, until, wait, errorsIn }, { dir }) {
+  const js = (win, code) => win.webContents.executeJavaScript(code);
+  const saveAndClose = (win) => win.webContents.send(`${CHANNEL_PREFIX}/event/app:command`, { command: 'file.saveAndClose', args: null });
+  const unsaved = (win) => js(win, `Boolean(document.querySelector('.rw-doctitle .dirty'))`);
+  const heading = (win) => js(win, `document.querySelector('.rw-doctitle')?.textContent || ''`);
+  const size = (file) => { try { return fs.statSync(file).size; } catch { return 0; } };
+  const answer = (file) => globalThis.__rutbaCheckDialogAnswers?.push({ kind: 'save', answer: file });
+  const stillThere = async (win) => !win.isDestroyed() && await unsaved(win);
+  try {
+    const win = await open('word', null);
+    await until(() => js(win, `Boolean(document.querySelector('.wd-page [data-block]'))`), 'the blank page', 8000);
+    await js(win, `(() => {
+      const page = document.querySelector('.wd-page');
+      page.focus();
+      const r = document.createRange(); r.selectNodeContents(page.querySelector('[data-block="0"]')); r.collapse(false);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      page.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      return 1;
+    })()`);
+    await until(() => js(win, `(() => { const p = document.querySelector('.wd-page'); return Boolean(p && p.isContentEditable && document.activeElement === p); })()`), 'the page to be editable and focused', 6000).catch(() => {});
+    win.webContents.insertText('Words not yet in any file');
+    await until(() => unsaved(win), 'the unsaved mark', 6000);
+    await wait(400);
+    const pdf = path.join(dir, 'closing.pdf');
+    answer(pdf);
+    saveAndClose(win);
+    const copied = await until(() => size(pdf) > 0, 'the PDF', 15000).then(() => true).catch(() => false);
+    await wait(1500);
+    const open1 = await stillThere(win);
+    check('word: Save in the question on closing, then a PDF, makes the copy and leaves the window open with its words unsaved',
+      copied && open1, JSON.stringify({ copied, open: !win.isDestroyed(), unsaved: open1 }));
+    if (!win.isDestroyed()) {
+      const complaints = await errorsIn(win);
+      const own = path.join(dir, 'closing.docx');
+      answer(own);
+      saveAndClose(win);
+      const shut = await until(() => win.isDestroyed(), 'the window to close', 8000).then(() => true).catch(() => false);
+      let words = '';
+      try { words = OoxmlPackage.read(fs.readFileSync(own)).text('word/document.xml'); } catch { /* not written */ }
+      check('word: Save in the question on closing, then a name of its own, writes the document and closes the window',
+        shut && words.includes('Words not yet in any file') && complaints.length === 0, JSON.stringify({ shut, written: words.length, complaints }));
+    }
+
+    // Presentations: saved as .odp, then a PDF chosen in Save As.
+    const talk = path.join(dir, 'talk.pptx');
+    const odp = path.join(dir, 'talk.odp');
+    const slidesPdf = path.join(dir, 'talk.pdf');
+    fs.writeFileSync(talk, buildPptx({ title: 'Talk', slides: [{ layout: 'title', title: 'Spring' }] }));
+    const deck = await open('slides', talk);
+    const notes = async (text) => {
+      await until(() => js(deck, `Boolean(document.querySelector('[data-role="slide-notes"]'))`), 'the notes box', 8000);
+      await js(deck, `(() => { const b = document.querySelector('[data-role="slide-notes"]'); b.focus(); b.setSelectionRange(b.value.length, b.value.length); return 1; })()`);
+      deck.webContents.insertText(text);
+      await until(() => unsaved(deck), 'the unsaved mark', 6000);
+      await wait(600);
+    };
+    const saveAs = async (file) => {
+      await js(deck, `document.querySelector('.rw-appmark').click(), 1`);
+      await until(() => js(deck, `[...document.querySelectorAll('.rw-menu button')].some((b) => b.textContent.trim().startsWith('Save as…'))`), 'the Save as item', 4000);
+      answer(file);
+      await js(deck, `[...document.querySelectorAll('.rw-menu button')].find((b) => b.textContent.trim().startsWith('Save as…') && !b.textContent.includes('Template'))?.click(), 1`);
+    };
+    await notes('Said first. ');
+    await saveAs(odp);
+    const written = await until(async () => size(odp) > 0 && (await heading(deck)).includes('talk.odp') && !(await unsaved(deck)), 'the window on the .odp', 8000).then(() => true).catch(() => false);
+    await notes('Said second.');
+    const complaints = await errorsIn(deck);
+    const before = written ? fs.readFileSync(odp) : null;
+    await js(deck, `(() => { window.__said = []; new MutationObserver(() => { for (const n of document.querySelectorAll('.rw-toast')) window.__said.push(n.textContent); }).observe(document.body, { childList: true, subtree: true }); return 1; })()`);
+    await saveAs(slidesPdf);
+    await until(() => js(deck, `(window.__said || []).length > 0`), 'what is said', 8000).catch(() => {});
+    await wait(800);
+    const named = await heading(deck);
+    const stays = await stillThere(deck);
+    const said = await js(deck, `[...new Set(window.__said || [])]`);
+    check('presentations: saved as .odp and then as a PDF, the window stays on the .odp with its words unsaved and the .odp as it was',
+      written && stays && named.includes('talk.odp') && fs.readFileSync(odp).equals(before) && complaints.length === 0,
+      JSON.stringify({ written, stays, named, said, pdf: size(slidesPdf), complaints }));
+
+    // A new deck, closed: Save, then a PDF.
+    const fresh = await open('slides', null);
+    await until(() => js(fresh, `Boolean(document.querySelector('[data-role="slide-notes"]'))`), 'the new deck', 8000);
+    await js(fresh, `document.querySelector('[data-role="slide-notes"]').focus(), 1`);
+    fresh.webContents.insertText('Words not yet in any file.');
+    await until(() => unsaved(fresh), 'the unsaved mark', 6000);
+    await wait(600);
+    const freshPdf = path.join(dir, 'closing-talk.pdf');
+    await js(fresh, `(() => { window.__said = []; new MutationObserver(() => { for (const n of document.querySelectorAll('.rw-toast')) window.__said.push(n.textContent); }).observe(document.body, { childList: true, subtree: true }); return 1; })()`);
+    answer(freshPdf);
+    saveAndClose(fresh);
+    await until(() => fresh.isDestroyed() || js(fresh, `(window.__said || []).length > 0`), 'what is said', 8000).catch(() => {});
+    await wait(1500);
+    const kept = await stillThere(fresh);
+    check('presentations: Save in the question on closing, then a PDF, leaves the window open with its words unsaved',
+      kept, JSON.stringify({ open: !fresh.isDestroyed(), unsaved: kept, pdf: size(freshPdf), said: fresh.isDestroyed() ? [] : await js(fresh, `[...new Set(window.__said || [])]`) }));
+  } catch (err) {
+    check('word: the closing checks ran', false, err?.message || String(err));
   }
 }
