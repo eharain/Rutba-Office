@@ -141,6 +141,9 @@ const KIND_APP = { doc: APPS.word.short, sheet: APPS.sheets.short, deck: APPS.sl
  * written, so it needs Save as.
  */
 const EXPORTS = { doc: ['pdf', 'rtf', 'odt', 'txt', 'md', 'html'], sheet: ['csv', 'tsv', 'ods'], deck: ['odp'] };
+// A file's second spelling writes the same format, to the name it has (B209).
+const SPELLINGS = { htm: 'html', markdown: 'md' };
+const formatName = (ext) => SPELLINGS[ext] || ext;
 
 /** Blocks in the neutral reader shape → paragraphs `buildDocx` understands. */
 function blocksToParagraphs(blocks) {
@@ -879,7 +882,7 @@ class Session {
   passwordProtects() {
     if (!this.password) return false;
     if (this.converted) return !this.converted.writesBack;
-    const ending = this.source === 'recovered' ? path.extname(this.path || '').slice(1).toLowerCase() : '';
+    const ending = this.source === 'recovered' ? formatName(path.extname(this.path || '').slice(1).toLowerCase()) : '';
     return !EXPORTS[this.kind].includes(ending);
   }
 
@@ -3705,7 +3708,8 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
    * the next Save writes it again, never the file it was before (B91 for
    * workbooks, B205 for documents and presentations). A PDF stays an export.
    */
-  function savedAsOther(session, to, format, version = session.version, { delimited, ...done } = exportTo(session, to, format)) {
+  function savedAsOther(session, to, asked, version = session.version, { delimited, ...done } = exportTo(session, to, asked)) {
+    const format = formatName(asked);
     if (format === 'pdf' || !EXPORTS[session.kind]?.includes(format)) return { ...done, path: to, ...saidPlain(session, to, format, { copy: true }) };
     session.path = to;
     if (session.version === version) session.dirty = false;
@@ -3722,7 +3726,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
   function saidPlain(session, to, format, { copy = false } = {}) {
     if (!session.password || (!copy && session.toldPlain === to)) return {};
     if (!copy) session.toldPlain = to;
-    return { noPassword: format.toUpperCase() };
+    return { noPassword: formatName(format).toUpperCase() };
   }
 
   /**
@@ -3731,7 +3735,8 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
    * front matter, links and footnotes have no place in a document: they are
    * kept on the session for the next .md written.
    */
-  function becomes(session, format, delimited = null) {
+  function becomes(session, asked, delimited = null) {
+    const format = formatName(asked);
     if (session.converted?.markdown) session.markdown = session.converted.markdown;
     session.source = format;
     session.converted = {
@@ -4687,7 +4692,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
   return service;
 
   function exportTo(session, target, format) {
-    const ext = (format || path.extname(target).replace('.', '')).toLowerCase();
+    const ext = formatName((format || path.extname(target).replace('.', '')).toLowerCase());
 
     // A copy in another of the kind's own formats — Presentations' Save as
     // Show, a template — labelled for its name, with the open document left
