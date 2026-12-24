@@ -33,6 +33,8 @@ import { probeMedia } from '@rutba/media/probe';
 import { EXPORT_EXT } from './verify-video-editor.js';
 import { readRvid } from '@rutba/studio/rvid';
 import { addItem, emptyStack } from '@rutba/studio/stack';
+import { awake } from '@rutba/office-shell/electron/awake';
+import { fakePower } from '@rutba/office-shell/electron/machine-fakes';
 import { seedSetup, restoreSetup, recorderOpened, windowsNow, CHECK_SOUNDS, RECORDING, PRESS_RECORD } from './verify-studio-seed.js';
 import { labelKeyed } from './verify-keys.js';
 
@@ -366,8 +368,14 @@ async function recorderChecks(h, { dir }) {
  * this application's own windows and records Chromium's stand-in screen for
  * them (globalThis.__rutbaScreenStandIn, read by capture.sources), so the
  * recorder's checks need nothing of the desktop. Put back as it was after.
+ *
+ * The computer's own power is stood in for as well (globalThis.__rutbaPower,
+ * machine-fakes.js). Outside the machine lane main.js has done it by now; in
+ * that lane it is done here, before the first window holds anything, and it
+ * stays, as what listens for the battery is told of one power only.
  */
 export async function withScreenStandIn(checks) {
+  if (!globalThis.__rutbaPower) awake.use({ power: globalThis.__rutbaPower = fakePower() });
   const was = globalThis.__rutbaScreenStandIn;
   globalThis.__rutbaScreenStandIn = true;
   try {
