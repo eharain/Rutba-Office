@@ -1481,7 +1481,11 @@ function MailWindow({ app, shell, opened = null }) {
       try {
         back = await shell.mail.unsend({ id: item.id, toDrafts: true });
       } catch (err) {
+        // Cancelled, and nowhere to put it: it stays in the Outbox and does not go.
         toast(err.message, { tone: 'bad', ms: 7000 });
+        const kept = await shell.mail.unsend({ id: item.id, hold: true }).catch(() => null);
+        if (kept?.held) toast(t('mail.not-sent-yet'), { tone: 'bad', ms: 7000 });
+        if (kept?.sending) toast(t('mail.message-being-sent'), { tone: 'bad', ms: 7000 });
         return;
       } finally {
         setOutbox(await shell.mail.outbox());
