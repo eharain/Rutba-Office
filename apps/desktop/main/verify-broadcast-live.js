@@ -341,6 +341,8 @@ async function liveChecks(h, { dir }) {
     for (let i = 0; i < 6; i += 1) { trialSeen.push(await trialSays()); await wait(1000); }
     await capture('live-trying.png');
     const trialStatus = await js('window.rutbaOffice.live.status()');
+    // How Go live is the moment it takes Stop trying's place, whatever the pace of this computer.
+    await js(`(() => { window.__goAtFirst = null; const o = new MutationObserver(() => { const b = document.querySelector('.lv-go'); if (b) { window.__goAtFirst = b.disabled ? 'waits' : 'ready'; o.disconnect(); } }); o.observe(document.body, { childList: true, subtree: true }); return 1; })()`);
     await click('.lv-stop-try');
     const trialOver = await ok(until(() => js(`Boolean(document.querySelector('.st-air .st-end .st-tried')) && Boolean(document.querySelector('.lv-go'))`), 'how the trial went', 15000));
     const trialCard = await js(`(() => { const c = document.querySelector('.st-air .st-end'); const r = c?.querySelector('.st-tried'); return { head: c?.querySelector('.st-saved-kicker')?.textContent || '', lines: [...(r?.children || [])].map((p) => p.textContent), sound: r?.dataset.sound }; })()`);
@@ -353,6 +355,9 @@ async function liveChecks(h, { dir }) {
 
     // Live on one of two: the ingest is given the key, the metadata, both configurations and a key frame first, then frames.
     await until(() => js(`(() => { const b = document.querySelector('.lv-go'); return Boolean(b) && !b.disabled; })()`), 'Go live ready', 8000).catch(() => {});
+    const goAfterTrial = await js(`({ first: window.__goAtFirst, now: document.querySelector('.lv-go')?.disabled === false })`);
+    check('broadcast live: after a trial Go live waits a moment where Stop trying was, so a second press does not start a broadcast, and is then ready',
+      goAfterTrial.first === 'waits' && goAfterTrial.now, JSON.stringify(goAfterTrial));
     await js(NOTE_SOUND);
     await click('.lv-go');
     const went = await ok(until(async () => (await tileState(a)) === 'live', 'the stream live', 30000));

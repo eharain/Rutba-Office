@@ -397,9 +397,18 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     return () => clearInterval(timer);
   }, [trying, phase, media]);
 
+  // Go live comes where Stop trying was, so it waits a moment after a trial: a second press meant for Stop never starts a broadcast (B233).
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    if (!settling || trying) return undefined;
+    const timer = setTimeout(() => setSettling(false), 2000);
+    return () => clearTimeout(timer);
+  }, [settling, trying]);
+
   const endTrial = useCallback(async () => {
     const s = trial.current;
     if (!s) return;
+    setSettling(true);
     trial.current = null;
     const until = performance.now() - s.t0;
     setTrialPhase('ending');
@@ -503,7 +512,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
           </button>
         </>
       ) : phase === 'off' || phase === 'starting' ? (
-        <button type="button" className={`lv-go${model.canGo ? '' : ' no'}`} disabled={phase === 'starting' || !model.canGo || blocked} title={model.canGo ? `${t('common.go-live')}. ${t('studio.live-bar.computer-stays-awake')}` : t('studio.live-bar.turn-stream-go')} onClick={press}>
+        <button type="button" className={`lv-go${model.canGo ? '' : ' no'}`} disabled={phase === 'starting' || !model.canGo || blocked || settling} title={model.canGo ? `${t('common.go-live')}. ${t('studio.live-bar.computer-stays-awake')}` : t('studio.live-bar.turn-stream-go')} onClick={press}>
           <i />{phase === 'starting' ? t('studio.live-bar.starting') : t('common.go-live')}
         </button>
       ) : (

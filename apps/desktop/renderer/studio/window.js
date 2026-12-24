@@ -70,6 +70,7 @@ import { useSpokenRun, STUDIO_SPOKEN_CSS } from './spoken-run.js';
 import { speaksIntoRecording, linesOf } from '@rutba/studio/spoken';
 import { SPOKEN_CSS } from '../spoken/voices.js';
 import { useGuests, GUESTS_CSS } from './guests.js';
+import { rotationKeys } from './rotation.js';
 
 const DISK_EVERY_MS = 5000;
 const COPY_EVERY_MS = 5000;
@@ -934,15 +935,12 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     return () => clearInterval(tick);
   }, [auto, media, cutTo]);
 
-  // The timed rotation: the chosen shots in turn, or the cameras' and the wide shot when none are chosen, or every scene.
+  // The timed rotation: the chosen shots in turn, or the cameras' and the wide shot when none are chosen; the computer's own picture only when chosen (B239).
   useEffect(() => {
     if (auto !== 'rotate') return undefined;
     const tick = setInterval(() => {
       const there = scenesRef.current.filter((sc) => sc.own);
-      const items = stackRef.current.items;
-      const chosen = stackRef.current.rotate.keys.filter((k) => there.some((sc) => sc.key === k));
-      const cams = there.filter((sc) => sc.key === 'wide' || (sc.layers?.length === 1 && items.find((it) => it.id === sc.layers[0].id)?.kind === 'camera')).map((sc) => sc.key);
-      const keys = chosen.length > 1 ? chosen : cams.length > 1 ? cams : there.map((sc) => sc.key);
+      const keys = rotationKeys(there, stackRef.current.items, stackRef.current.rotate.keys);
       const next = nextInRotation(keys, onAirRef.current);
       if (next && next !== onAirRef.current) cutTo(there.find((sc) => sc.key === next), { automatic: true });
     }, stack.rotate.every * 1000);
