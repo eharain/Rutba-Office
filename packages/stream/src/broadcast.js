@@ -269,34 +269,36 @@ export class Broadcast {
   /**
    * How a stream's line does, for the window and for the note: 'stopped',
    * 'behind' or nothing. It is well again only after a few good looks, so the
-   * words do not come and go (B196).
+   * words do not come and go (B196). Sound alone is too little to say that a
+   * line cannot keep up, so while no pictures are given only 'stopped' is said
+   * (B237).
    */
   seeLine(s, look, sh) {
-    const bad = look.stoppedMs >= STOPPED_MS ? 'stopped' : look.dropped || look.stalls || look.queued > 0.25 ? 'behind' : '';
+    const bad = look.stoppedMs >= STOPPED_MS ? 'stopped' : !sh.without && (look.dropped || look.stalls || look.queued > 0.25) ? 'behind' : '';
     s.goodLooks = bad ? 0 : (s.goodLooks || 0) + 1;
     const line = bad || (s.goodLooks >= GOOD_LOOKS ? '' : s.line && 'behind');
     if (line === s.line) return;
     const was = s.line;
     s.line = line;
-    // The start and the end of it, not every look at it.
-    if (line === 'stopped' || !was || !line) this.note(line === 'stopped' ? 'line stopped' : line ? 'cannot keep up' : 'keeping up again', { ...this.about(s), kbps: sh.kbps, carriedKbps: look.carriedKbps, waitedMs: Math.round(look.queued * 2000) });
+    // The start and the end of it, not every look at it. `dropped` is all of them so far, `lookDropped` this look's
+    // own; `held` is the share of the look in which the line, not the pace, held things up (adapt.js goes by both).
+    if (line === 'stopped' || !was || !line) this.note(line === 'stopped' ? 'line stopped' : line ? 'cannot keep up' : 'keeping up again', { ...this.about(s), kbps: sh.kbps, carriedKbps: look.carriedKbps, waitedMs: Math.round(look.queued * 2000), held: Math.round((look.held || 0) * 100) / 100, lookDropped: look.dropped });
   }
 
   /** The picture's bitrate follows each shape's slowest stream (adapt.js), so a slow tall stream leaves wide alone. */
   tick() {
     if (!this.running) return;
     for (const [name, sh] of this.shapes) {
-      const looks = [...this.dest.values()].filter((s) => s.shape === name && s.pub?.state === 'live').map((s) => {
-        const look = s.pub.look();
-        this.seeLine(s, look, sh);
-        return look;
-      });
+      const seen = [...this.dest.values()].filter((s) => s.shape === name && s.pub?.state === 'live').map((s) => [s, s.pub.look()]);
+      const looks = seen.map(([, look]) => look);
       if (looks.length) sh.kbps = sh.governor.tick(looks);
       // A stream can be live with nothing to send: an encoder that stopped gives no pictures and says nothing here.
       if (!looks.length) sh.waiting = 0;
       else sh.waiting ||= Date.now();
       const without = Boolean(looks.length) && Date.now() - Math.max(sh.pictureAt, sh.waiting) >= NO_PICTURES_MS;
       if (without !== sh.without) { sh.without = without; if (looks.length) this.note(without ? 'no pictures given' : 'pictures given again', { shape: name, pictures: sh.pictures }); }
+      // Last, so a note says the rate this look brought it to, and knows whether pictures go out (B237).
+      for (const [s, look] of seen) this.seeLine(s, look, sh);
     }
     this.tell();
   }

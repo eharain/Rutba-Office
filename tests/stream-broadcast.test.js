@@ -138,6 +138,44 @@ test('each shape has its own metadata and its own bitrate: a slow tall stream le
   b.close();
 });
 
+test('the note of a line that cannot keep up says the rate it was brought down to, and what that went by (B237)', async () => {
+  const notes = [];
+  const { b, pubs, stream } = open({ onNote: (what, more) => notes.push([what, more]) });
+  stream('w', 'wide');
+  await tick();
+  b.send({ kind: 'video', timestamp: 33, data: data(), key: true });
+  notes.length = 0;
+  pubs[0].dropped = 9; // all of them since it began
+  pubs[0].looks = { dropped: 2, queued: 0.5, held: 0.914, carriedKbps: 2600 };
+  b.tick();
+  assert.equal(notes.length, 1);
+  const [what, more] = notes[0];
+  assert.equal(what, 'cannot keep up');
+  assert.equal(b.rates().wide.kbps, 2082); // 2,600 less a margin, less the sound
+  assert.deepEqual([more.kbps, more.carriedKbps, more.waitedMs, more.held, more.dropped, more.lookDropped], [2082, 2600, 1000, 0.91, 9, 2]);
+  b.close();
+});
+
+test('sound alone is not called a line that cannot keep up; a line that stops still is (B237)', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const notes = [];
+  const { b, pubs, stream } = open({ onNote: (what) => notes.push(what) });
+  stream('w', 'wide');
+  await tick();
+  b.send({ kind: 'video', timestamp: 33, data: data(), key: true });
+  b.tick();
+  tc.mock.timers.tick(7000); // no picture in all that time
+  notes.length = 0;
+  pubs[0].looks = { queued: 0.4, held: 0.1, carriedKbps: 90 };
+  for (let i = 0; i < 3; i++) b.tick();
+  assert.deepEqual(notes, ['no pictures given']);
+  assert.equal(b.status().destinations[0].line, '');
+  pubs[0].looks = { queued: 0.9, stalls: 1, stalled: true, held: 1, stoppedMs: 2000 };
+  b.tick();
+  assert.deepEqual(notes, ['no pictures given', 'line stopped']);
+  b.close();
+});
+
 test('a platform\'s ceiling holds its shape down while it is on, and lifts when it leaves', async () => {
   const { b, stream } = open({ video: { width: 1920, height: 1080, fps: 60, kbps: 9000 } });
   stream('y', 'wide');
