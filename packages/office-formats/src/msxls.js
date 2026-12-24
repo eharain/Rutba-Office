@@ -509,7 +509,7 @@ export function readXls(bytes) {
       case R.DEFROWHEIGHT2: if (sheet) sheet.defaultRowHeight = u16(data, 0) & 0x7fff; break;
       case R.MERGEDCELLS: {
         if (!sheet) break;
-        const n = u16(data, 0);
+        const n = Math.min(u16(data, 0), Math.floor((data.length - 2) / 8)); // no more than the record holds, whatever its count says
         for (let i = 0; i < n; i++) sheet.merges.push({ top: u16(data, 2 + i * 8), bottom: u16(data, 4 + i * 8), left: u16(data, 6 + i * 8), right: u16(data, 8 + i * 8) });
         break;
       }
@@ -625,7 +625,8 @@ export function readXls(bytes) {
         if (!sheet || biff !== 8) break;
         const at = id === R.CONDFMT12 ? 12 : 0;
         const ranges = [];
-        for (let i = 0, n = u16(data, at + 12); i < n; i++) {
+        // No more ranges than the record holds, whatever its count says: a damaged count made 65,535 of them, asked for every cell drawn.
+        for (let i = 0, n = Math.min(u16(data, at + 12), Math.floor((data.length - at - 14) / 8)); i < n; i++) {
           const p = at + 14 + i * 8;
           ranges.push({ top: u16(data, p), bottom: u16(data, p + 2), left: u16(data, p + 4), right: u16(data, p + 6) });
         }

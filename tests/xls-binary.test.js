@@ -223,6 +223,33 @@ test('an Excel 97-2003 workbook keeps its Excel 97 conditional formats, in the e
   assert.deepEqual([at.get('A2').fill?.colour, at.get('A3').fill], ['#ddebf7', null], 'every other row');
 });
 
+test('a conditional format whose count of ranges is damaged has only the ranges its record holds', () => {
+  const bytes = Buffer.from(fixture('binary', 'conditions.xls'));
+  // The CONDFMT record (0x01b0, 22 bytes): its count of ranges is 12 bytes into its data.
+  const at = bytes.indexOf(Buffer.from([0xb0, 0x01, 0x16, 0x00]));
+  assert.equal(bytes.readUInt16LE(at + 4 + 12), 1);
+  const whole = readXls(fixture('binary', 'conditions.xls')).sheets[0].condFormats[0];
+  bytes.writeUInt16LE(0xffff, at + 4 + 12);
+  const damaged = readXls(bytes).sheets[0].condFormats[0];
+  assert.deepEqual(damaged.ranges, whole.ranges);
+  assert.equal(damaged.rules.length, whole.rules.length, 'and its rules are kept');
+});
+
+test('a list of merged cells whose count is damaged has only the ones its record holds', () => {
+  const bytes = Buffer.from(fixture('binary', 'showcase.xls'));
+  const sheets = readXls(fixture('binary', 'showcase.xls')).sheets;
+  const whole = sheets.find((s) => s.merges.length);
+  // The MERGEDCELLS record (0x00e5) of that sheet: a count, then eight bytes for each.
+  const head = Buffer.alloc(6);
+  head.writeUInt16LE(0x00e5, 0);
+  head.writeUInt16LE(2 + whole.merges.length * 8, 2);
+  head.writeUInt16LE(whole.merges.length, 4);
+  const at = bytes.indexOf(head);
+  assert.ok(at > 0, 'the record, to know it is there');
+  bytes.writeUInt16LE(0xffff, at + 4);
+  assert.deepEqual(readXls(bytes).sheets.find((s) => s.name === whole.name).merges, whole.merges);
+});
+
 test('an Excel 97-2003 workbook keeps its table: its name, style, header row and totals row', () => {
   const pkg = OoxmlPackage.read(Buffer.from(xlsModelToXlsx(readXls(fixture('binary', 'showcase.xls')))));
   const table = pkg.text(pkg.partNames().find((n) => /^xl\/tables\/table\d+\.xml$/.test(n)));
