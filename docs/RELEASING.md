@@ -26,6 +26,24 @@ is published as `set-<version>` (`tools/publish-set.mjs` there) with the
 release. The packages are built for the same number from their pin
 (`office.json` in rutba-office-packages) and released as `v<version>`.
 
+### A release of only a fix
+
+`tools/fix-release.js` prepares a release that holds the last published
+release and the fixes named, and nothing else that was built since:
+
+```
+node tools/fix-release.js <fix>...           what it would hold; nothing is made
+node tools/fix-release.js <fix>... --make    make its branch and folder
+node tools/fix-release.js --check            in that folder: the fixes and nothing else
+```
+
+A fix is a commit, or a branch made from the release's tag. The branch
+`fix-<version>` starts at the tag, takes each fix with the commit it came
+from named in its message, and has the next number set but not committed. A
+fix that does not apply to the released code stops it, and says so. The tool
+pushes, tags, builds and publishes nothing: the rest of this page is done
+for it as for any release.
+
 ## Before the number is moved
 
 1. Each piece of work is on a branch of its own, off an up-to-date `main`,
