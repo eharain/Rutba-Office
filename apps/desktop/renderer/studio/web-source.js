@@ -107,7 +107,8 @@ export class WebSources {
 
   /** The address a source shows now: its only one, or the one its list stands at. */
   refOf(item) {
-    return this.at.get(item.id) || addressesOf(item)[0];
+    const list = addressesOf(item);
+    return list.length > 1 ? this.at.get(item.id) || list[0] : list[0];
   }
 
   /**
@@ -127,6 +128,9 @@ export class WebSources {
     this.at.set(item.id, list[0]);
     this.going.delete(item.id);
   }
+
+  /** Whether an address is one of a list. A source with one address is never judged here: its page stays as it says it is. */
+  inList(url) { return this.items.some((it) => it.kind === 'web' && it.refs?.includes(url)); }
 
   /** Whether an address of a list is known not to answer. */
   silent(url) { return this.answers.get(url)?.ok === false; }
@@ -228,7 +232,7 @@ export class WebSources {
   /** A page of a list has loaded, or has not: known from here on, and the sources go on from it. */
   answered(page) {
     const { status, name } = page.state;
-    if (status === 'loading' || !this.items.some((it) => it.kind === 'web' && it.refs?.includes(page.url))) return;
+    if (status === 'loading' || !this.inList(page.url)) return;
     const was = this.answers.get(page.url);
     const ok = status === 'ready';
     this.answers.set(page.url, { ok, when: Date.now(), name: name || was?.name || '' });
@@ -240,7 +244,7 @@ export class WebSources {
   /** Every few seconds while there is a list: a page that never loads is passed over, and a silent one is tried again. */
   look() {
     for (const page of [...this.pages.values()]) {
-      if (page.state.status !== 'loading' || Date.now() - page.since < SLOW_MS) continue;
+      if (page.state.status !== 'loading' || Date.now() - page.since < SLOW_MS || !this.inList(page.url)) continue;
       page.state = { ...page.state, status: 'unavailable' };
       this.answered(page);
     }

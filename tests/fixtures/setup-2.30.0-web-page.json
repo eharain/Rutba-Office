@@ -1,0 +1,238 @@
+{
+ "version": 1,
+ "id": "setup-shop",
+ "name": "Shop evening",
+ "app": "broadcast",
+ "usedAt": 1766600000000,
+ "tools": false,
+ "stack": {
+  "version": 3,
+  "items": [
+   {
+    "id": "web-1",
+    "kind": "web",
+    "ref": "https://shop.example/show/evening?loop=1",
+    "name": "shop.example/show/evening",
+    "label": "Show page",
+    "on": true,
+    "live": true,
+    "keep": true,
+    "box": {
+     "x": 0.2,
+     "y": 0.2,
+     "w": 0.6,
+     "h": 0.6
+    },
+    "crop": null,
+    "shape": "rect",
+    "mirror": false,
+    "text": "",
+    "subtitle": "",
+    "path": "",
+    "size": null,
+    "was": "",
+    "sound": false
+   },
+   {
+    "id": "camera-1",
+    "kind": "camera",
+    "ref": "",
+    "name": "",
+    "label": "",
+    "on": true,
+    "live": true,
+    "keep": true,
+    "box": {
+     "x": 0.73,
+     "y": 0.52,
+     "w": 0.24,
+     "h": 0.4267
+    },
+    "crop": null,
+    "shape": "circle",
+    "mirror": false,
+    "text": "",
+    "subtitle": "",
+    "path": "",
+    "size": null,
+    "was": ""
+   },
+   {
+    "id": "screen-1",
+    "kind": "screen",
+    "ref": "",
+    "name": "Screen 1",
+    "label": "",
+    "on": true,
+    "live": true,
+    "keep": true,
+    "box": {
+     "x": 0,
+     "y": 0,
+     "w": 1,
+     "h": 1
+    },
+    "crop": null,
+    "shape": "rect",
+    "mirror": false,
+    "text": "",
+    "subtitle": "",
+    "path": "",
+    "size": null,
+    "was": ""
+   },
+   {
+    "id": "window-1",
+    "kind": "window",
+    "ref": "",
+    "name": "",
+    "label": "",
+    "on": false,
+    "live": true,
+    "keep": true,
+    "box": {
+     "x": 0,
+     "y": 0,
+     "w": 1,
+     "h": 1
+    },
+    "crop": null,
+    "shape": "rect",
+    "mirror": false,
+    "text": "",
+    "subtitle": "",
+    "path": "",
+    "size": null,
+    "was": ""
+   }
+  ],
+  "sounds": [
+   {
+    "id": "mic-1",
+    "kind": "mic",
+    "ref": "",
+    "name": "",
+    "live": true,
+    "muted": false,
+    "gain": 1
+   },
+   {
+    "id": "system-1",
+    "kind": "system",
+    "ref": "",
+    "name": "",
+    "live": false,
+    "muted": false,
+    "gain": 1
+   }
+  ],
+  "scenes": [
+   {
+    "key": "screen",
+    "name": "Screen",
+    "layers": [
+     {
+      "id": "screen-1",
+      "box": {
+       "x": 0,
+       "y": 0,
+       "w": 1,
+       "h": 1
+      },
+      "crop": null,
+      "shape": "rect"
+     }
+    ]
+   },
+   {
+    "key": "window",
+    "name": "A window",
+    "layers": [
+     {
+      "id": "window-1",
+      "box": {
+       "x": 0,
+       "y": 0,
+       "w": 1,
+       "h": 1
+      },
+      "crop": null,
+      "shape": "rect"
+     }
+    ]
+   },
+   {
+    "key": "screen-camera",
+    "name": "Screen and camera",
+    "layers": [
+     {
+      "id": "camera-1",
+      "box": {
+       "x": 0.73,
+       "y": 0.52,
+       "w": 0.24,
+       "h": 0.4267
+      },
+      "crop": null,
+      "shape": "circle"
+     },
+     {
+      "id": "screen-1",
+      "box": {
+       "x": 0,
+       "y": 0,
+       "w": 1,
+       "h": 1
+      },
+      "crop": null,
+      "shape": "rect"
+     }
+    ]
+   },
+   {
+    "key": "camera",
+    "name": "Camera",
+    "layers": [
+     {
+      "id": "camera-1",
+      "box": {
+       "x": 0,
+       "y": 0,
+       "w": 1,
+       "h": 1
+      },
+      "crop": null,
+      "shape": "rect"
+     }
+    ]
+   }
+  ],
+  "scene": "screen-camera",
+  "video": "on",
+  "sound": "on",
+  "placeholder": "",
+  "placeholderText": "",
+  "music": "",
+  "follow": {},
+  "rotate": {
+   "every": 8,
+   "keys": []
+  },
+  "auto": "off",
+  "transition": "fade",
+  "previewFirst": false,
+  "cameraOff": false,
+  "tall": {}
+ },
+ "settings": {
+  "size": 1080,
+  "fps": 30,
+  "quality": "standard",
+  "folder": "",
+  "liveCopy": true,
+  "liveCopyShape": "wide",
+  "isolated": false
+ },
+ "liveOn": [],
+ "streams": []
+}

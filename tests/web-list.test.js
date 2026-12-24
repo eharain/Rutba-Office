@@ -10,6 +10,7 @@ import esbuild from 'esbuild';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { addItem, emptyStack, normaliseItem, normaliseStack, updateItem } from '../packages/studio/src/stack.js';
+import { normaliseSetup } from '../packages/studio/src/setup.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let loaded = null;
@@ -217,6 +218,51 @@ test('a source with one address opens one page and is flipped as before', async 
   assert.equal(w.watch, null);
 });
 
+// Written by the code of v2.30.0 (its newSetup, addItem and normaliseSetup), as its window adds a web page.
+const saved = () => JSON.parse(fs.readFileSync(path.join(root, 'tests/fixtures/setup-2.30.0-web-page.json'), 'utf8'));
+
+test('a setup saved in 2.30.0 with one web address opens unchanged', () => {
+  const setup = normaliseSetup(saved());
+  assert.deepEqual(JSON.parse(JSON.stringify(setup)), saved());
+  const page = setup.stack.items.find((i) => i.kind === 'web');
+  assert.equal(page.ref, 'https://shop.example/show/evening?loop=1');
+  assert.deepEqual(['refs' in page, 'turn' in page], [false, false]);
+});
+
+test('its page is opened, flipped and heard as in 2.30.0, with nothing else asked of it', async () => {
+  const { flipOffer, FlipStrip } = await parts();
+  const items = normaliseSetup(saved()).stack.items.map((i) => (i.kind === 'web' ? { ...i, on: true, live: true } : i));
+  const item = items.find((i) => i.kind === 'web');
+  const url = item.ref;
+  const { w, answer, log, open, idOf } = await web(items, { tall: true });
+  const [wide, tall] = [idOf(url), idOf(url, true)];
+  const said = { reported: true, index: 0, count: 12, title: 'Blue shawl', loop: true };
+  for (const t of [false, true]) answer(url, said, t);
+  assert.deepEqual(open(), [url]);
+  for (const verb of ['next', 'previous']) await w.next(item, verb);
+  // The last one, and round: the page goes round by itself, so Next is still only Next.
+  for (const t of [false, true]) answer(url, { ...said, index: 11 }, t);
+  await w.next(item, 'next');
+  w.sound(item, true);
+  w.sync(items);
+  // These messages, in this order, are what 2.30.0 sends for the same presses.
+  assert.deepEqual(log, [`open ${wide}`, `open ${tall}`, `next ${wide}`, `next ${tall}`, `previous ${wide}`, `previous ${tall}`, `next ${wide}`, `next ${tall}`, `sound ${wide} true`]);
+  const offer = flipOffer(w.stateOf(item), w.listOf(item));
+  assert.deepEqual([offer.canPrevious, offer.canNext, offer.index, offer.count, 'list' in offer], [true, true, 11, 12, false]);
+  const html = renderToStaticMarkup(React.createElement(FlipStrip, { stack: { items }, web: w }));
+  assert.match(html, /Blue shawl/);
+  assert.doesNotMatch(html, /st-flip-at|st-flip-page/);
+});
+
+test('a slow page with one address is left loading, also beside a list', async () => {
+  const one = normaliseItem({ id: 'one', kind: 'web', on: true, live: true, ref: D });
+  const { w } = await web([one, source()]);
+  for (const page of w.pages.values()) page.since -= 60000;
+  w.look();
+  assert.equal(w.statusOf(one), 'loading');
+  assert.equal(w.silent(A), true);
+});
+
 /** WebTurns with a clock moved by hand. */
 async function turns() {
   const { WebTurns } = await parts();
@@ -292,7 +338,7 @@ test('Left and Right turn the page only when nothing else has the keyboard', asy
   const { turnKey } = await parts();
   const inStrip = { tagName: 'BUTTON' };
   const strip = { contains: (el) => el === inStrip };
-  const key = (k, target, more) => turnKey({ key: k, target, ...more }, strip);
+  const key = (k, target, more, list = true) => turnKey({ key: k, target, ...more }, strip, list);
   assert.equal(key('ArrowRight', { tagName: 'BODY' }), 'next');
   assert.equal(key('ArrowLeft', inStrip), 'previous');
   assert.equal(key('ArrowRight', { tagName: 'BUTTON' }), null);
@@ -300,6 +346,11 @@ test('Left and Right turn the page only when nothing else has the keyboard', asy
   assert.equal(key('ArrowRight', { tagName: 'BODY' }, { defaultPrevented: true }), null);
   assert.equal(key('PageDown', { tagName: 'BUTTON' }), 'next');
   assert.equal(key('PageDown', { tagName: 'TEXTAREA' }), null);
+  // One address: the keys it had in 2.30.0, Page Up and Page Down and no others.
+  assert.equal(key('PageDown', { tagName: 'BODY' }, {}, false), 'next');
+  assert.equal(key('PageUp', { tagName: 'BUTTON' }, { defaultPrevented: true }, false), 'previous');
+  assert.equal(key('ArrowRight', { tagName: 'BODY' }, {}, false), null);
+  assert.equal(key('ArrowLeft', inStrip, {}, false), null);
 });
 
 test('Properties lists the addresses, marks the silent one, and holds the choice of turning', async () => {

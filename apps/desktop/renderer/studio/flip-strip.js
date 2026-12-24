@@ -66,14 +66,15 @@ function pageOffer(state) {
 
 /**
  * Which way a key turns the page: 'next', 'previous' or null. Page Up and Page Down do so wherever nobody is typing, as a
- * clicker sends them. Left and Right belong to whatever has the keyboard, so they do only when that is the strip, or nothing.
+ * clicker sends them. Left and Right turn a list of addresses only: they belong to whatever has the keyboard, so they do
+ * when that is the strip, or nothing. A source with one address has the keys it had before lists.
  */
-export function turnKey(e, strip) {
+export function turnKey(e, strip, list) {
   const el = e.target;
-  if (e.defaultPrevented || el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.isContentEditable) return null;
+  if (el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.isContentEditable) return null;
   if (e.key === 'PageDown') return 'next';
   if (e.key === 'PageUp') return 'previous';
-  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
+  if (!list || e.defaultPrevented || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
   if (el?.tagName !== 'BODY' && !strip?.contains(el)) return null;
   return e.key === 'ArrowRight' ? 'next' : 'previous';
 }
@@ -86,14 +87,14 @@ function Strip({ item, web, primary }) {
   useEffect(() => {
     if (!primary) return undefined;
     const onKey = (e) => {
-      const way = turnKey(e, strip.current);
+      const way = turnKey(e, strip.current, Boolean(offer.list));
       if (!way) return;
       e.preventDefault();
       if (way === 'next' ? offer.canNext : offer.canPrevious) web.next(item, way);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [primary, offer.canNext, offer.canPrevious, web, item]);
+  }, [primary, offer.canNext, offer.canPrevious, Boolean(offer.list), web, item]);
   if (!offer.show) return null;
   return (
     <div ref={strip} className="st-flip" role="group" aria-label={t('studio.flip-strip.flip-the-page')} data-id={item.id} data-status={offer.unavailable ? 'unavailable' : 'ready'} data-reported={offer.reported ? '1' : '0'}>
