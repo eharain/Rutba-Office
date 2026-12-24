@@ -20,7 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { seedSetupStore, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetupStore, pictureFirst, PANEL, IN_PANEL } from './verify-studio-seed.js';
 
 /** The Talk picture's stand-in introducer, kept until its picture is taken. */
 let talkStandIn = null;
@@ -144,6 +144,7 @@ async function recordWindowIn(h, scene = 'screen-camera') {
   await h.wait(1200);
   // The list was read when the window opened, before the document was: read again, from Add in Set up.
   await h.until(`Boolean(document.querySelector('.st-panels'))`, 'the panels', 8000);
+  if (await h.js(`/[?&]app=broadcast\\b/.test(location.search)`)) await pictureFirst(h.js, h.untilHere);
   await h.js(PANEL('setup'));
   await h.until(IN_PANEL('setup'), 'Set up', 4000);
   await h.until(`Boolean(document.querySelector('.st-list .st-add'))`, 'the list', 8000);
@@ -927,7 +928,7 @@ export const FEATURES = [
       for (const d of await h.js(`window.rutbaOffice.live.destinations()`)) await h.js(`window.rutbaOffice.live.removeDestination({ id: ${JSON.stringify(d.id)} })`);
       await h.js(`window.rutbaOffice.live.saveDestination({ platform: 'youtube', name: 'YouTube', on: true, key: 'sample-stream-key-2025' })`);
       await h.js(`window.rutbaOffice.live.saveDestination({ platform: 'facebook', name: 'Facebook page', on: true })`);
-      await h.click('.st-streams-btn', 'My streams');
+      await h.click('.lv-cfg', 'My streams');
       await h.until(`document.querySelectorAll('.lv-dest').length === 2`, 'the destinations', 6000);
       await h.wait(800);
     },

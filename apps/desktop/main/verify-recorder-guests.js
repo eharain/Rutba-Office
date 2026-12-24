@@ -21,7 +21,7 @@ import path from 'node:path';
 import { BrowserWindow } from 'electron';
 import { probeMedia } from '@rutba/media/probe';
 import { emptyStack } from '@rutba/studio/stack';
-import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL, OPEN_MORE, CLOSE_MORE, OPEN_GUESTS } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { standInIntroducer } from './verify-talk.js';
 import { standInMeetings, BEN } from './verify-talk-meet.js';
@@ -77,7 +77,7 @@ export async function verifyRecorderGuests(h, { dir }) {
     // Computer sound's row in Set up: how it stands, and whether it says it is kept out.
     const computerSound = () => js(`(() => { const n = ${q('.st-snd[data-kind="system"]')}; return n ? { state: n.dataset.state, says: Boolean(n.querySelector('.st-snd-held')?.textContent.trim()) } : null; })()`);
     const soundIs = (state, says, what) => ok(until(() => computerSound().then((c) => Boolean(c) && c.state === state && c.says === says), what, 12000));
-    const openGuests = async () => { await click('.st-guests-btn'); return seen('.st-guests', 'Guests'); };
+    const openGuests = async () => { await js(OPEN_GUESTS); return seen('.st-guests', 'Guests'); };
     const closeGuests = async () => { await js(`(${q('.st-guests-invite')}?.previousElementSibling?.click(), 1)`); return gone('.st-guests', 'Guests closed'); };
     const BEN_ROW = '.st-guests-here .st-guests-row[data-person="u-ben"]';
     const benIs = (where) => ok(until(() => js(`${q(BEN_ROW)}?.dataset.where === ${JSON.stringify(where)}`), `Ben ${where}`, 12000));
@@ -85,7 +85,10 @@ export async function verifyRecorderGuests(h, { dir }) {
     const SEAT = '.st-card[data-kind="guest"][data-state="live"]';
     const files = () => fs.readdirSync(folder).filter((f) => /\.webm$/i.test(f)).map((name) => ({ name, size: fs.statSync(path.join(folder, name)).size }));
 
-    const there = await seen('.st-guests-btn', 'Guests in the Recorder', 15000);
+    // Guests is in More until there are people here.
+    await js(OPEN_MORE);
+    const there = await seen('.st-morebox .st-guests-open', 'Guests in the Recorder', 15000);
+    await js(CLOSE_MORE);
     // Computer sound is open and in the mix before anyone is here.
     await toSetup();
     const soundBefore = await soundIs('live', false, 'Computer sound in the mix');
@@ -93,7 +96,7 @@ export async function verifyRecorderGuests(h, { dir }) {
 
     // Asked in: the meeting is one that is recorded and not streamed, the guest is told so before joining, and
     // Guests says what everyone asked is told.
-    await click('.st-guests-btn');
+    await js(OPEN_GUESTS);
     await seen('.st-guests-row[data-contact="u-ben"] input', 'Ben to ask in');
     const saysBefore = await js(`(() => { const n = ${q('.st-guests .st-guests-note')}; return n ? { how: n.dataset.how, words: n.textContent.trim().length } : null; })()`);
     await click('.st-guests-row[data-contact="u-ben"] input');

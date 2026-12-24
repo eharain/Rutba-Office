@@ -16,7 +16,7 @@ import { buildDocx } from '@rutba/ooxml/build';
 import { withScreenStandIn } from './verify-recorder.js';
 import { startIngest } from './verify-broadcast-live.js';
 import { addItem, emptyStack } from '@rutba/studio/stack';
-import { seedSetup, restoreSetup, readSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, readSetup, PANEL, IN_PANEL, IN_MORE, OPEN_MORE, EXACT_PLACE } from './verify-studio-seed.js';
 import { probeMedia } from '@rutba/media/probe';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { shownAs } from './verify-keys.js';
@@ -149,6 +149,7 @@ async function tallChecks(h, { dir }) {
     const start = await both();
     await press(`.st-tall-box[data-id="${cam}"]`);
     await until(() => js(`Boolean(document.querySelector('.st-place-tr'))`), 'the camera chosen', 4000);
+    await js(EXACT_PLACE);
     const steps = [];
     const step = async (name, act, test) => { await act(); const right = await ok(until(async () => test((await both()).tall?.find((l) => l.id === cam)), name, 4000)); steps.push([name, right, (await both()).wide === start.wide]); };
     await step('place', () => click('.st-place-tr'), (l) => l && l.box.x > 0.4 && l.box.y < 0.05);
@@ -319,8 +320,9 @@ async function tallChecks(h, { dir }) {
     const ended = await ok(until(() => js(`Boolean(document.querySelector('.lv-go')) && !document.querySelector('.lv-end')`), 'ended', 15000));
 
     // Keep a copy, chosen Tall: the file is the tall picture, whatever goes out.
+    await js(OPEN_MORE);
     await until(() => js(`Boolean(document.querySelector('.st-keep-copy'))`), 'Keep a copy', 4000);
-    await click('.st-keep-copy');
+    await js(IN_MORE('.st-keep-copy'));
     await until(() => js(`Boolean(document.querySelector('.st-copy-shape'))`), 'the shape of the copy', 4000);
     await click('.st-copy-shape [data-value="tall"]');
     await wait(200);

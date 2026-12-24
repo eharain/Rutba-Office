@@ -10,7 +10,7 @@
 // with RUTBA_GATE_PACKS set), which is given the speech packs.
 
 import { emptyStack } from '@rutba/studio/stack';
-import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, CHECK_SOUNDS, pictureFirst, PANEL, IN_PANEL, IN_MORE } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { GATE_PACKS_ENV } from './gate-packs.js';
 
@@ -37,10 +37,11 @@ export async function verifyTypedTypewriter(h, { dir }) {
       js = (code) => win.webContents.executeJavaScript(code);
       kept = await seedSetup(js, { app, stack: { ...emptyStack(), sounds: CHECK_SOUNDS(false) }, studio: { size: 720, fps: 30, countdown: 0, folder: dir, liveCopy: false, minimise: false } });
       await win.webContents.reload();
+      if (app === 'broadcast') await pictureFirst(js, until);
       await until(() => js(`Boolean(document.querySelector('.st-canvas'))`), `the ${app} window`, 15000);
       await js(PANEL('main'));
       await until(() => js(IN_PANEL('main')), 'the Record or Live panel', 6000).catch(() => {});
-      await js(`document.querySelector('.st-typed-open')?.click(), 1`);
+      await js(IN_MORE('.st-typed-open'));
       const box = await ok(until(() => js(`Boolean(document.querySelector('.st-typed .spoken-box-text')) && Boolean(document.querySelector('.st-typed select'))`), 'the Text to speech box with its voice', 15000));
       await js(`(() => { const n = document.querySelector('.st-typed .spoken-box-text'); if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(n, ${JSON.stringify(WORDS)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
       await js(`document.querySelector('.st-typed input.spoken-choice-both')?.click(), 1`);
