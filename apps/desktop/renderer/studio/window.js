@@ -44,6 +44,7 @@ import { whileStopping } from './stopping.js';
 import { answerLive, spareOf, spareSoundsOf } from './live-remote.js';
 import { WebPageDialog, FLIP_CSS } from './flip-strip.js';
 import { useNetCamera } from './net-camera-dialog.js';
+import { cropDrag } from './crop-drag.js';
 import { TALL_FRAME_CSS } from './tall-frame.js';
 import { makeTallProgram } from './tall-program.js';
 import { TALL_RATIO, changeTall, tallAspectOf, tallItemOf, tallPlacedAt, tallSize } from '@rutba/studio/tall';
@@ -595,6 +596,12 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     ? changeStack((s) => changeTall(s, id, (it) => change(it, { aspect: tallAspect(it), frame: TALL_RATIO }), tallOpts))
     : changeFrame((s) => updateItem(s, id, (it) => change(it, { aspect: aspectOf(media, it, sources) }))));
   const cropTo = (id, crop) => changeInFrame(id, (it, o) => clippedTo(it, crop, o));
+  /** The crop drawn from one point of the frame to another; false for one too small to be meant. */
+  const cropFrom = (it, a, b, fit) => {
+    const crop = cropDrawn(it, a, b, fit);
+    if (crop) cropTo(it.id, crop);
+    return Boolean(crop);
+  };
 
   const barAct = {
     live: (on) => selItem && act.live(selItem.id, on),
@@ -727,20 +734,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     if (clipping && selItem && !handle) {
       e.preventDefault();
       const it = s.items.find((x) => x.id === selItem.id);
-      const b = it.box;
-      if (p.fx < b.x || p.fy < b.y || p.fx > b.x + b.w || p.fy > b.y + b.h) { setClipping(false); return; }
-      setDrawing({ a: p, b: p });
-      const move = (ev) => setDrawing({ a: p, b: frameAt(ev) });
-      const up = (ev) => {
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', up);
-        setDrawing(null);
-        const crop = cropDrawn(it, p, frameAt(ev), { aspect: aspectOf(media, it, sources) });
-        if (crop) cropTo(it.id, crop);
-        setClipping(false);
-      };
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', up);
+      cropDrag({ box: it.box, from: p, at: frameAt, draw: setDrawing, crop: (a, b) => cropFrom(it, a, b, { aspect: aspectOf(media, it, sources) }), done: () => setClipping(false) });
       return;
     }
     const hit = handle ? s.items.find((x) => x.id === selected) : itemAt(s, p.fx, p.fy);
@@ -1864,7 +1858,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     pickScene, sceneLost, unsetScene, openSetupAt, sceneMenu, setSceneMenu, sceneMenuItems, moveSceneBy, saveAsScene,
     pickRow, setPickRow, choosePick, useMic, useCamera, toggleCamera,
     selected, setSelected, selItem, selSound, thumbs, chooseSource, withItem, inFrame, tallOpts, drawing, setClipping, setDrawing,
-    tallCropDrawn: (it, p, q) => { const crop = cropDrawn(it, p, q, { aspect: tallAspect(it), frame: TALL_RATIO }); if (crop) cropTo(it.id, crop); }, onAirIds: live ? airStack.items.filter((it) => it.on).map((it) => it.id) : [], clipping, overlay, editFrameRef, onFramePointer, onFrameKey, setGuides,
+    tallCropDrawn: (it, p, q) => cropFrom(it, p, q, { aspect: tallAspect(it), frame: TALL_RATIO }), onAirIds: live ? airStack.items.filter((it) => it.on).map((it) => it.id) : [], clipping, overlay, editFrameRef, onFramePointer, onFrameKey, setGuides,
     fileOpening, setFileOpening, addOpenedFile, chooseFolder, choosePlaceholder, chooseMusic,
     spoken, toast, guests, setups, speechOpen, setSpeechOpen, openSettings: () => setSettingsOpen(true), openKeys: () => setKeysOpen(true), toMain: () => goPanel('main'),
     // Asked until there is a stream, or until the person would sooner set up the picture; never in the tools' own session.
