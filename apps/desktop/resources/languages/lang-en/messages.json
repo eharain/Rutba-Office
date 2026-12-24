@@ -766,6 +766,14 @@
     "text": "A different certificate arrived for this address. Use it only if they told you it changed. Issued by {issuer}, thumbprint {thumbprint}.",
     "source": "03ccc7299849"
   },
+  "talk.a-draft-from-an-ai-app": {
+    "text": "A draft from an AI app is waiting. What you have typed is kept.",
+    "source": "9d3ffb4148a0"
+  },
+  "talk.a-draft-from-an-ai-app-2": {
+    "text": "A draft from an AI app. Not sent: read it before you send it.",
+    "source": "d082631f3aa3"
+  },
   "engine.a-drawing-in-line-with-the": {
     "text": "A drawing in line with the text cannot be grouped. Give each one a wrap first (Layout → Wrap Text).",
     "source": "8743a830e6cf"
@@ -1440,6 +1448,10 @@
     "text": "A still lasts",
     "source": "5072abcdd14f"
   },
+  "studio.more-panel.a-still-of-the-picture-kept": {
+    "text": "A still of the picture, kept with your recordings",
+    "source": "688a602cf940"
+  },
   "engine.a-style-can-be-linked-to": {
     "text": "A style can be linked to one level only.",
     "source": "520ee2613122"
@@ -1626,6 +1638,14 @@
   "base.ai-tools.ai-tools-for-name": {
     "text": "AI tools for {name}",
     "source": "ace76f3fb0ec"
+  },
+  "ai-tools.ai-tools-may-also-ask-to": {
+    "text": "AI tools may also ask to send a message or make a meeting link. Each is shown to you first.",
+    "source": "0bf8cc4fbff2"
+  },
+  "ai-tools.ai-tools-may-also-put-words": {
+    "text": "AI tools may also put words in a message box as a draft, for you to read and send.",
+    "source": "b6397d8c1cd1"
   },
   "ai-tools.ai-tools-on-for-this-session": {
     "text": "AI tools on for this session; no AI app connected. Click to change.",
@@ -2215,6 +2235,14 @@
     "text": "Add from a file…",
     "source": "ca82b661b3c0"
   },
+  "common.add-from-this-computer": {
+    "text": "Add from this computer",
+    "source": "d5c477d26df4"
+  },
+  "talk.add-it-below": {
+    "text": "Add it below",
+    "source": "446bd0920e1f"
+  },
   "packs-dialog.add-it-with-add-or-remove": {
     "text": "Add it with Add or remove apps, and it opens what it opens from the next start.",
     "source": "c20c225b6f73"
@@ -2551,9 +2579,9 @@
     "text": "Addresses, separated by commas. Saving with people on the list offers a message with the invitation attached.",
     "source": "a3a16a162304"
   },
-  "broadcast.live-dialog.adds-two-streams-the-wide-one": {
-    "text": "Adds two streams: the wide one with this key, and a tall one. The platform gives each its own key: add the key for the tall one from My streams.",
-    "source": "789084b8b111"
+  "broadcast.live-dialog.adds-two-streams-one-wide-and": {
+    "text": "Adds two streams, one wide and one tall. {platform} gives each its own key.",
+    "source": "fffd0f4a0965"
   },
   "sheets.dialogs.add": {
     "text": "Add…",
@@ -2646,6 +2674,10 @@
   "slides.ribbon.after": {
     "text": "After:",
     "source": "13f844407f91"
+  },
+  "studio.end-card.again": {
+    "text": "Again",
+    "source": "f72894d8fbb3"
   },
   "calendar.agenda": {
     "text": "Agenda",
@@ -3010,6 +3042,10 @@
     "text": "Also",
     "source": "3edc274f12ee"
   },
+  "ai-tools.also-in-the-file": {
+    "text": "Also in the file",
+    "source": "83fbc9bc6125"
+  },
   "studio.settings-dialog.also-keep-the-screen-camera-and": {
     "text": "Also keep the screen, camera and sound apart, to edit as layers in Video",
     "source": "fe0ea013eeab"
@@ -3098,6 +3134,10 @@
     "text": "An AI app wants to do this",
     "source": "eb649e8df174"
   },
+  "ai-tools.an-ai-app-wants-to-make": {
+    "text": "An AI app wants to make a meeting link",
+    "source": "c9f814edc7be"
+  },
   "ai-tools.an-ai-app-wants-to-send": {
     "text": "An AI app wants to send this invitation",
     "source": "f323fbcb05db"
@@ -3105,6 +3145,10 @@
   "ai-tools.an-ai-app-wants-to-send-2": {
     "text": "An AI app wants to send this message",
     "source": "5f36247bfc81"
+  },
+  "ai-tools.an-ai-app-wants-to-send-3": {
+    "text": "An AI app wants to send this message in Talk",
+    "source": "a97181b1c425"
   },
   "ai-tools.an-ai-app-wants-to-write": {
     "text": "An AI app wants to write this to a database engine",
@@ -4145,6 +4189,14 @@
     "text": "Back to 100%",
     "source": "89fc360f012e"
   },
+  "studio.window.back-to-live": {
+    "text": "Back to Live",
+    "source": "5ae1fe13bb65"
+  },
+  "studio.window.back-to-record": {
+    "text": "Back to Record",
+    "source": "b0a0b890653f"
+  },
   "base.people.back-to-my-own-view": {
     "text": "Back to my own view",
     "source": "3927a537e49f"
@@ -4156,6 +4208,10 @@
   "pictures.back-to-the-folder-esc": {
     "text": "Back to the folder (Esc)",
     "source": "aa23bc700af4"
+  },
+  "studio.end-card.back-to-the-picture-ready-for": {
+    "text": "Back to the picture, ready for another",
+    "source": "1a1a8a62ac22"
   },
   "contacts.back-to-your-contacts": {
     "text": "Back to your contacts",
@@ -4733,6 +4789,10 @@
     "text": "Bring in Front of Text",
     "source": "b01fa4d5591c"
   },
+  "studio.more-panel.bring-people-in-from-a-talk": {
+    "text": "Bring people in from a Talk call",
+    "source": "835df721e808"
+  },
   "common.bring-to-front": {
     "text": "Bring to Front",
     "source": "ce67c6954ace"
@@ -4740,6 +4800,10 @@
   "slides.bring-to-front": {
     "text": "Bring to front",
     "source": "520cdb7e4609"
+  },
+  "studio.end-card.broadcast-ended": {
+    "text": "Broadcast ended",
+    "source": "f3ac3dc5ab4f"
   },
   "object-insert.browse": {
     "text": "Browse",
@@ -5078,6 +5142,14 @@
   "voices-dialog.can-be-added-when-this-computer": {
     "text": "Can be added when this computer is online",
     "source": "030abf4e9f18"
+  },
+  "common.can-edit": {
+    "text": "Can edit",
+    "source": "5abe9e1fbc5b"
+  },
+  "common.can-view": {
+    "text": "Can view",
+    "source": "151dc282a69e"
   },
   "common.can-down": {
     "text": "Can: Down",
@@ -5700,6 +5772,10 @@
     "text": "Chinese (Simplified)",
     "source": "237635fca547"
   },
+  "studio.bottom-bar.choose": {
+    "text": "Choose",
+    "source": "c7f937836f5d"
+  },
   "pdf.fields.choose-another": {
     "text": "Choose Another…",
     "source": "3963347885c9"
@@ -5711,6 +5787,10 @@
   "pdf.choose-pdfs": {
     "text": "Choose PDFs",
     "source": "92b741211dd2"
+  },
+  "common.choose-save-as-pdf-in-the": {
+    "text": "Choose Save as PDF in the browser's print window to finish.",
+    "source": "cec5b7986430"
   },
   "pdf.fields.choose-a-picture": {
     "text": "Choose a Picture…",
@@ -5859,6 +5939,10 @@
   "video.ribbon.choose-one": {
     "text": "Choose one",
     "source": "0b24aed53ab6"
+  },
+  "broadcast.live-dialog.choose-one-and-paste-its-stream": {
+    "text": "Choose one and paste its stream key. More can be added at any time, and all of them go out together.",
+    "source": "e39b9a43acff"
   },
   "apps-choice.choose-one-app-at-least": {
     "text": "Choose one app at least.",
@@ -7086,6 +7170,10 @@
     "text": "Copy the formatting here to the next selection",
     "source": "385e4d1fba79"
   },
+  "common.copy-the-link": {
+    "text": "Copy the link",
+    "source": "53132f004487"
+  },
   "studio.guests.copy-the-meeting-link": {
     "text": "Copy the meeting link",
     "source": "dcf78a0af22e"
@@ -8141,6 +8229,10 @@
     "text": "Delete folder…",
     "source": "1058d3b9f3b8"
   },
+  "common.delete-for-good": {
+    "text": "Delete for good",
+    "source": "1c92e637ec2b"
+  },
   "image.delete-inside-the-selection": {
     "text": "Delete inside the selection",
     "source": "753c8d4eb9ee"
@@ -8304,6 +8396,10 @@
   "sheets.delete-name": {
     "text": "Delete {name}",
     "source": "3cf8146e529f"
+  },
+  "common.delete-name-for-good": {
+    "text": "Delete {name} for good?",
+    "source": "47b5dc4781a8"
   },
   "studio.delete-name": {
     "text": "Delete {name}?",
@@ -8512,6 +8608,10 @@
     "text": "Developer Tools",
     "source": "85c1562cd9ce"
   },
+  "common.development-server-no-sign-in-this": {
+    "text": "Development server: no sign-in, this computer only.",
+    "source": "8e164d41cb7d"
+  },
   "common.diagonal-brick": {
     "text": "Diagonal brick",
     "source": "4f20dca8df66"
@@ -8576,13 +8676,33 @@
     "text": "Discard",
     "source": "eb1a70e39274"
   },
+  "common.discard-it": {
+    "text": "Discard it",
+    "source": "b5d2509bcc41"
+  },
+  "talk.discard-the-draft": {
+    "text": "Discard the draft",
+    "source": "9ae7e2edc7f4"
+  },
   "image.discard-the-mark": {
     "text": "Discard the mark",
     "source": "d9da8058ca46"
   },
+  "common.discard-this-copy": {
+    "text": "Discard this copy?",
+    "source": "69ef8f12d822"
+  },
   "image.discard-the-mark-being-drawn-esc": {
     "text": "Discard: the mark being drawn (Esc)",
     "source": "b470c559e7d0"
+  },
+  "ai-tools-dialog.disconnect": {
+    "text": "Disconnect",
+    "source": "acfc5be785a9"
+  },
+  "ai-tools-dialog.disconnect-every-app-listed-they-may": {
+    "text": "Disconnect every app listed. They may connect again while the tools are on.",
+    "source": "3a03e54bba46"
   },
   "common.dismiss": {
     "text": "Dismiss",
@@ -9739,6 +9859,10 @@
     "text": "End the meeting for everyone?",
     "source": "da7516896163"
   },
+  "ai-tools-dialog.end-this-connection-the-app-may": {
+    "text": "End this connection. The app may connect again while the tools are on.",
+    "source": "c77ddb9acf7f"
+  },
   "calendar.end-time": {
     "text": "End time",
     "source": "2e46006a5eeb"
@@ -10184,6 +10308,10 @@
   "video.inspector.everything-under-it": {
     "text": "Everything under it",
     "source": "fab977609714"
+  },
+  "studio.properties.exact-place": {
+    "text": "Exact place",
+    "source": "b6a552c99414"
   },
   "word.references.example": {
     "text": "Example:",
@@ -10644,6 +10772,10 @@
   "image.file-size": {
     "text": "File size",
     "source": "ff0442941bd8"
+  },
+  "common.file-type": {
+    "text": "File type",
+    "source": "ea1df05210c2"
   },
   "locker.file-types": {
     "text": "File types",
@@ -11328,13 +11460,13 @@
     "text": "Follow the speaker",
     "source": "4cfa66ea8839"
   },
-  "studio.follow-pair.follow-the-speaker-needs-a-microphone": {
-    "text": "Follow the speaker needs a microphone for each person. Add the microphones in Set up first.",
-    "source": "0ed3568284a6"
+  "studio.follow-pair.follow-the-speaker-needs-a-microphone-2": {
+    "text": "Follow the speaker needs a microphone for each person. Add the microphones in Arrange first.",
+    "source": "e606360ec378"
   },
-  "studio.follow-pair.follow-the-speaker-needs-a-shot": {
-    "text": "Follow the speaker needs a shot of each person. Make one in Set up first.",
-    "source": "07fc69f3ea52"
+  "studio.follow-pair.follow-the-speaker-needs-a-shot-2": {
+    "text": "Follow the speaker needs a shot of each person. Make one in Arrange first.",
+    "source": "d7f25b62a353"
   },
   "studio.tall-frame.follow-the-wide-again": {
     "text": "Follow the wide again",
@@ -11900,6 +12032,10 @@
     "text": "From the source",
     "source": "81519979cbb6"
   },
+  "common.from-this-computer": {
+    "text": "From this computer",
+    "source": "33bfa89d0595"
+  },
   "calendar.from-address": {
     "text": "From {address}",
     "source": "6d066bb09cc4"
@@ -12040,6 +12176,14 @@
     "text": "GitHub turned the check away for now. Try again in an hour.",
     "source": "607e298f1b12"
   },
+  "common.give-it-a-name-first": {
+    "text": "Give it a name first.",
+    "source": "22e2137ff72d"
+  },
+  "common.give-the-file-a-name": {
+    "text": "Give the file a name.",
+    "source": "3febfed6fc17"
+  },
   "talk-words.give-the-meeting-a-name": {
     "text": "Give the meeting a name.",
     "source": "ca0cc479b89e"
@@ -12111,6 +12255,10 @@
   "common.go-live": {
     "text": "Go live",
     "source": "a9f690169703"
+  },
+  "broadcast.live-dialog.go-live-on-platform": {
+    "text": "Go live on {platform}",
+    "source": "7d2c21203b97"
   },
   "home.go-live-to-the-places-you": {
     "text": "Go live: to the places you stream to, from Live Broadcast",
@@ -12195,6 +12343,22 @@
   "sheets.ribbon.good": {
     "text": "Good",
     "source": "c939327ca16d"
+  },
+  "common.good-for-30-days": {
+    "text": "Good for 30 days",
+    "source": "5c26e1e635ba"
+  },
+  "common.good-for-a-day": {
+    "text": "Good for a day",
+    "source": "f06aacca48fe"
+  },
+  "common.good-for-a-week": {
+    "text": "Good for a week",
+    "source": "dbb17bb41a52"
+  },
+  "common.good-until-date": {
+    "text": "Good until {date}",
+    "source": "69c386cc4562"
   },
   "template-gallery.grade-book": {
     "text": "Grade book",
@@ -13071,6 +13235,10 @@
     "text": "How long each picture is shown",
     "source": "9d8167990ee9"
   },
+  "common.how-long-the-link-is-good": {
+    "text": "How long the link is good for",
+    "source": "5e0a4a22de32"
+  },
   "slides.presenter.how-long-you-have-been-talking": {
     "text": "How long you have been talking",
     "source": "8fbaa3a70084"
@@ -13246,6 +13414,14 @@
   "word.mailings.if-items-in-your-address-block": {
     "text": "If items in your address block are missing or out of order, use Match Fields to identify the correct columns from your list.",
     "source": "02a498c83ad3"
+  },
+  "common.if-you-accept-who-sees-your": {
+    "text": "If you accept, {who} sees your name.",
+    "source": "c38fc61616ad"
+  },
+  "common.if-you-dont-save-your-changes": {
+    "text": "If you don't save, your changes will be lost.",
+    "source": "e8df46decb7d"
   },
   "shell.main.if-you-dont-save-your-changes": {
     "text": "If you don’t save, your changes will be lost.",
@@ -13551,10 +13727,6 @@
   "sheets.dialogs.in-range-a-row-that-repeats": {
     "text": "In {range}, a row that repeats an earlier row in every ticked column is removed. The first of each stays.",
     "source": "ac1519f6f42d"
-  },
-  "studio.shared.in-seconds-s": {
-    "text": "In {seconds} s",
-    "source": "409d14fcc4e2"
   },
   "mail.inbox": {
     "text": "Inbox",
@@ -14456,6 +14628,10 @@
     "text": "It becomes an ordinary file in the same place, and the earlier versions the Locker kept of it are removed. You can lock it again whenever you like.",
     "source": "edc5654cc244"
   },
+  "common.it-cannot-be-brought-back": {
+    "text": "It cannot be brought back.",
+    "source": "00c921389cb6"
+  },
   "locker.it-cannot-be-checked-or-restored": {
     "text": "It cannot be checked or restored. Remove it?",
     "source": "e9d50f1e317d"
@@ -14898,6 +15074,10 @@
     "text": "Keep these settings in the workbook",
     "source": "105699cc6ad7"
   },
+  "studio.more-panel.keep-this-arrangement-under-a-name": {
+    "text": "Keep this arrangement under a name, or open one you kept",
+    "source": "03b9b7c2c113"
+  },
   "word.dialogs.keep-this-row-on-one-page": {
     "text": "Keep this row on one page: do not let it break across pages",
     "source": "770551342505"
@@ -15274,6 +15454,10 @@
     "text": "Later in the show",
     "source": "b84ce13bd310"
   },
+  "mail.later-messages-from-entry-open-with": {
+    "text": "Later messages from {entry} open with Safety off while it is on your Safe Senders list.",
+    "source": "33a507d7f15e"
+  },
   "mail.compose.later-today-9pm": {
     "text": "Later today, 9pm",
     "source": "1c66a953a2b9"
@@ -15441,9 +15625,17 @@
     "text": "Leave this group?",
     "source": "4ed01b5a99b2"
   },
+  "common.leave-name": {
+    "text": "Leave {name}?",
+    "source": "0dc8972f0d9a"
+  },
   "talk.meeting.leave-or-end-the-meeting-for": {
     "text": "Leave, or end the meeting for everyone?",
     "source": "f2d3c9b9f154"
+  },
+  "common.leave": {
+    "text": "Leave...",
+    "source": "77c42545a08f"
   },
   "common.left": {
     "text": "Left",
@@ -15900,6 +16092,14 @@
     "text": "Link to a file or web address",
     "source": "648fd24647a0"
   },
+  "common.link-to-edit": {
+    "text": "Link to edit",
+    "source": "40c1b1651930"
+  },
+  "common.link-to-view": {
+    "text": "Link to view",
+    "source": "535e2cea9b0f"
+  },
   "slides.ribbon.link-a-web-address-on-the": {
     "text": "Link: a web address on the selected shape’s words (Ctrl+K); Ctrl+click follows it",
     "source": "da8709d67bb4"
@@ -16040,6 +16240,10 @@
     "text": "Load Selection: the selection this layer was made from, so the Adjust and Filters tabs change it again",
     "source": "7c9f71bf7487"
   },
+  "common.load-again": {
+    "text": "Load again",
+    "source": "d62bc4a3f39c"
+  },
   "mail.accounts-bulk.load-from-a-file": {
     "text": "Load from a file…",
     "source": "1e922b491a34"
@@ -16147,6 +16351,10 @@
   "locker.locked-folders": {
     "text": "Locked folders",
     "source": "12c075e146b9"
+  },
+  "studio.window.locked-while-you-try-it": {
+    "text": "Locked while you try it",
+    "source": "dc2c2b2127a0"
   },
   "locker.locked-in-n-pieces": {
     "text": "Locked, in {n} pieces",
@@ -16544,6 +16752,14 @@
     "text": "Make my Locker folder",
     "source": "25171aa5fd09"
   },
+  "common.make-the-folder": {
+    "text": "Make the folder",
+    "source": "596068fa57c3"
+  },
+  "ai-tools.make-the-link": {
+    "text": "Make the link",
+    "source": "7fc4275c264a"
+  },
   "locker.make-the-locker": {
     "text": "Make the locker",
     "source": "74f0ca821f4e"
@@ -16555,6 +16771,10 @@
   "word.ribbon.make-this-paragraph-a-heading-so": {
     "text": "Make this paragraph a heading, so it appears in the table of contents",
     "source": "014f8a415de8"
+  },
+  "common.make-this-the-newest": {
+    "text": "Make this the newest",
+    "source": "8778ac4b134c"
   },
   "locker.make-your-locker": {
     "text": "Make your locker",
@@ -17447,6 +17667,10 @@
     "text": "More correction still scans when part of the code is covered or worn, at the cost of a denser code.",
     "source": "584df988caa7"
   },
+  "common.more-files": {
+    "text": "More files",
+    "source": "59413092d39d"
+  },
   "broadcast.live-dialog.more-for-name": {
     "text": "More for {name}",
     "source": "f608d3348f5f"
@@ -17591,6 +17815,10 @@
     "text": "Move down (nudge)",
     "source": "7be06cbf597a"
   },
+  "common.move-here": {
+    "text": "Move here",
+    "source": "56f124777749"
+  },
   "mail.move-it-to-drafts": {
     "text": "Move it to Drafts",
     "source": "067dc5ab9955"
@@ -17678,6 +17906,14 @@
     },
     "source": "ac8833104934"
   },
+  "common.move-name": {
+    "text": "Move {name}",
+    "source": "1b03e9d88da7"
+  },
+  "studio.window.move-size-and-add-what-is": {
+    "text": "Move, size and add what is in the picture (Ctrl+1)",
+    "source": "462c3aa674b3"
+  },
   "base.forms.move-size-take-off-and-put": {
     "text": "Move, size, take off and put back the fields, and rename their labels",
     "source": "0dfa7a469a22"
@@ -17709,6 +17945,10 @@
   "video.inspector.movement-point-n-of-count": {
     "text": "Movement point {n} of {count}",
     "source": "6c8a82fa5a25"
+  },
+  "common.move-2": {
+    "text": "Move…",
+    "source": "cd799da3521d"
   },
   "video.export.moving-the-film-into-place": {
     "text": "Moving the film into place…",
@@ -17796,6 +18036,10 @@
   "talk.invite.my-email-app": {
     "text": "My email app",
     "source": "c7aaaf0507c4"
+  },
+  "common.my-files": {
+    "text": "My files",
+    "source": "985698b7b5c4"
   },
   "studio.window.my-live-setup": {
     "text": "My live setup",
@@ -18459,6 +18703,10 @@
     "text": "Next page (Page Down)",
     "source": "b4b926fb53d0"
   },
+  "studio.flip-strip.next-picture": {
+    "text": "Next picture",
+    "source": "f63910e23254"
+  },
   "common.next-record": {
     "text": "Next record",
     "source": "72366533fb26"
@@ -18490,6 +18738,10 @@
   "slides.ribbon.next-there-are-no-comments-in": {
     "text": "Next: there are no comments in this presentation",
     "source": "c7107bc05455"
+  },
+  "studio.more-panel.next-take-cut-or-fade-and": {
+    "text": "Next, Take, Cut or Fade, and Auto: see a scene before it goes on air",
+    "source": "3e303ef79617"
   },
   "slides.presenter.next-click-step-of-clicks": {
     "text": "Next: click {step} of {clicks}",
@@ -18679,6 +18931,10 @@
     "text": "No cells watched",
     "source": "345e7ac37028"
   },
+  "mail.no-certificate-for-this-address-on": {
+    "text": "No certificate for this address on this computer. Import it, or switch Sign and Encrypt off to send.",
+    "source": "a2557a848979"
+  },
   "word.restrict.no-changes-read-only": {
     "text": "No changes (Read only)",
     "source": "839285d44f0f"
@@ -18735,6 +18991,10 @@
     "text": "No comments yet. New Comment starts one on the active cell.",
     "source": "bd616c574584"
   },
+  "common.no-connection-to-the-server-your": {
+    "text": "No connection to the server. Your changes are sent when it is back.",
+    "source": "0fffe4f9639c"
+  },
   "contacts.no-contacts-yet": {
     "text": "No contacts yet",
     "source": "20e708a4bf22"
@@ -18750,6 +19010,10 @@
   "studio.guests.no-copy-is-kept-while-this": {
     "text": "No copy is kept while this meeting is here. Its people were told it is streamed live, not that it is recorded.",
     "source": "40fd5ed74db7"
+  },
+  "studio.end-card.no-copy-was-kept-on-this": {
+    "text": "No copy was kept on this PC.",
+    "source": "362cdae6177a"
   },
   "slides.custom-shows.no-custom-shows-yet-new-makes": {
     "text": "No custom shows yet. New makes one.",
@@ -18811,9 +19075,21 @@
     "text": "No file was given to rename.",
     "source": "e3913be888bb"
   },
+  "common.no-files-here": {
+    "text": "No files here.",
+    "source": "6a8040c4737e"
+  },
   "locker.no-files-match-that-search": {
     "text": "No files match that search",
     "source": "65e370db68e3"
+  },
+  "common.no-files-match": {
+    "text": "No files match.",
+    "source": "2ccf94bf0ca2"
+  },
+  "common.no-files-yet-start-a-new": {
+    "text": "No files yet. Start a new one, or add one from this computer.",
+    "source": "0782d22c8014"
   },
   "common.no-fill-2": {
     "text": "No fill",
@@ -18870,6 +19146,10 @@
   "inspect.no-items-were-found": {
     "text": "No items were found.",
     "source": "8731ac39925e"
+  },
+  "studio.live-bar.no-key-yet": {
+    "text": "No key yet",
+    "source": "395c854050cd"
   },
   "ui.proofing.no-language-matches": {
     "text": "No language matches.",
@@ -19007,6 +19287,10 @@
     "text": "No picture open",
     "source": "a8f0d10fd41e"
   },
+  "studio.flip-strip.no-pictures": {
+    "text": "No pictures",
+    "source": "f1ceafd07826"
+  },
   "slides.album.no-pictures-yet-file-disk-adds": {
     "text": "No pictures yet. File/Disk… adds them.",
     "source": "0d22e5d1bafa"
@@ -19131,6 +19415,10 @@
     "text": "No sound",
     "source": "0c08def0624f"
   },
+  "studio.end-card.no-sound-was-sent": {
+    "text": "No sound was sent.",
+    "source": "265c621eadde"
+  },
   "word.references.no-sources-in-this-document-yet": {
     "text": "No sources in this document yet. Copy one across, or make a new one.",
     "source": "f69b533ab84a"
@@ -19251,6 +19539,10 @@
     "text": "Nobody else can hold a meeting on it.",
     "source": "2e4dc764891f"
   },
+  "common.nobody-else-has-this": {
+    "text": "Nobody else has this.",
+    "source": "dd148b138112"
+  },
   "studio.guests.nobody-here-yet": {
     "text": "Nobody here yet",
     "source": "a142ffa894ef"
@@ -19282,6 +19574,10 @@
   "mail.dialogs.nobody-yet": {
     "text": "Nobody yet",
     "source": "aca294641f54"
+  },
+  "ai-tools.nobody-the-link-is-given-to": {
+    "text": "Nobody. The link is given to the AI app that asked.",
+    "source": "b7aade908afb"
   },
   "image.words.noir": {
     "text": "Noir",
@@ -19394,6 +19690,10 @@
   "studio.not-available": {
     "text": "Not available",
     "source": "67a926f7008e"
+  },
+  "common.not-available-to-you": {
+    "text": "Not available to you.",
+    "source": "c17a2536fdf2"
   },
   "pictures.batch.not-converted": {
     "text": "Not converted",
@@ -19666,6 +19966,10 @@
     "text": "Nothing has been changed. If you go on, every other file is unlocked, these stay locked, and the key file stays in the folder so they can still be opened later.",
     "source": "5a7ad732e9c1"
   },
+  "studio.live-bar.nothing-has-been-heard-in-the": {
+    "text": "Nothing has been heard in the broadcast for a while.",
+    "source": "312ef399627e"
+  },
   "word.dialogs.nothing-has-been-marked-up-in": {
     "text": "Nothing has been marked up in this document.",
     "source": "6be05f270659"
@@ -19730,6 +20034,10 @@
     "text": "Nothing is on the calendar this month.",
     "source": "ad79258a7f33"
   },
+  "studio.live-bar.nothing-is-reaching-names-the-internet": {
+    "text": "Nothing is reaching {names}. The internet line has stopped, and is tried again by itself.",
+    "source": "b18ab40c3d6c"
+  },
   "voices-dialog.nothing-is-removed-each-comes-back": {
     "text": "Nothing is removed. Each comes back by itself once its version for {version} is ready.",
     "source": "48739878031b"
@@ -19749,6 +20057,10 @@
   "mail.nothing-is-waiting": {
     "text": "Nothing is waiting.",
     "source": "ca4fb9abe74f"
+  },
+  "studio.end-card.nothing-left-this-computer-so-your": {
+    "text": "Nothing left this computer, so your internet line was not tried.",
+    "source": "6a84e37c97ac"
   },
   "sheets.find-names.nothing-left-to-replace": {
     "text": "Nothing left to replace.",
@@ -19861,6 +20173,10 @@
   "notify-dialog.notifications-from-rutba-office-are-turned": {
     "text": "Notifications from Rutba Office are turned off in Windows. Turn them on in the Settings of Windows, under System, Notifications, Rutba Office.",
     "source": "e19167006214"
+  },
+  "common.now": {
+    "text": "Now",
+    "source": "fe18013d93d2"
   },
   "slides.slide-size.now-width-by-height-cm-everything": {
     "text": "Now {width} by {height} cm. Everything on the slides is scaled and centred to suit the new size.",
@@ -20385,6 +20701,18 @@
     "text": "Only these types",
     "source": "ba90201d2626"
   },
+  "mail.only-this-message-is-marked-safe": {
+    "text": "Only this message is marked safe. It did not pass the mail server’s sender checks, so {sender} is not added to Safe Senders.",
+    "source": "b4c1f2d31f76"
+  },
+  "mail.only-this-message-is-marked-safe-2": {
+    "text": "Only this message is marked safe. The mail server recorded no check that it came from {sender}, so the sender is not added to Safe Senders.",
+    "source": "58e01eff6153"
+  },
+  "mail.only-this-message-is-marked-safe-3": {
+    "text": "Only this message is marked safe. The mail server’s checks passed for another address, so {sender} is not added to Safe Senders.",
+    "source": "78e249b21af6"
+  },
   "calendar.only-this-occurrence": {
     "text": "Only this occurrence",
     "source": "faa9c9e3db57"
@@ -20437,6 +20765,10 @@
     "text": "Open .eml files…",
     "source": "5028f6c630ea"
   },
+  "studio.keys-list.open-arrange": {
+    "text": "Open Arrange",
+    "source": "4e836aa54178"
+  },
   "broadcast.live-dialog.open-facebook-live": {
     "text": "Open Facebook Live",
     "source": "63e169918a9f"
@@ -20456,10 +20788,6 @@
   "shell.open-recent": {
     "text": "Open Recent",
     "source": "d2b9f8f8baec"
-  },
-  "studio.keys-list.open-set-up": {
-    "text": "Open Set up",
-    "source": "349b8c01374e"
   },
   "common.open-talk": {
     "text": "Open Talk",
@@ -20636,6 +20964,10 @@
   "talk.open-the-browser-again": {
     "text": "Open the browser again",
     "source": "96e91bde168e"
+  },
+  "common.open-the-copy": {
+    "text": "Open the copy",
+    "source": "36db599e161e"
   },
   "locker.open-the-locked-folder-name": {
     "text": "Open the locked folder {name}",
@@ -20832,6 +21164,10 @@
   "base.orders-with-card-messages-deliveries-weddings": {
     "text": "Orders with card messages, deliveries, weddings and funerals, stems and waste.",
     "source": "5de962e24fe3"
+  },
+  "ai-tools.organisation": {
+    "text": "Organisation",
+    "source": "350be3643ce7"
   },
   "pdf.organise": {
     "text": "Organise",
@@ -21377,6 +21713,10 @@
     "text": "Paste Special…",
     "source": "4dc68adb9dcc"
   },
+  "word.paste-text-only": {
+    "text": "Paste Text Only",
+    "source": "d9f6aabc459d"
+  },
   "studio.live-bar.paste-a-new-key": {
     "text": "Paste a new key",
     "source": "73e7440f7d75"
@@ -21536,6 +21876,10 @@
   "calendar.people-from-contacts-and-talk": {
     "text": "People from Contacts and Talk",
     "source": "5a0150461e0e"
+  },
+  "ai-tools.people-invited": {
+    "text": "People invited",
+    "source": "87bdfa6b945e"
   },
   "talk.invite-email.people-to-invite": {
     "text": "People to invite",
@@ -21773,6 +22117,10 @@
     "text": "Picture {n}",
     "source": "6410a33bb7d1"
   },
+  "studio.flip-strip.picture-n-of-count": {
+    "text": "Picture {n} of {count}",
+    "source": "47c5bc0c2d2f"
+  },
   "image.insert.picture-another-picture-on-a-layer": {
     "text": "Picture: another picture, on a layer of its own",
     "source": "f219ed4464d1"
@@ -21788,6 +22136,10 @@
   "studio.setups-menu.pictures-and-music": {
     "text": "Pictures and music",
     "source": "8fa4a98749d6"
+  },
+  "studio.end-card.pictures-dropped-n": {
+    "text": "Pictures dropped: {n}",
+    "source": "b5fdab0a32a8"
   },
   "mail.print.pictures-from-the-web-are-not": {
     "text": "Pictures from the web are not printed, as the message does not show them.",
@@ -22403,6 +22755,10 @@
   "pictures.pages.previous-page-page-up": {
     "text": "Previous page (Page Up)",
     "source": "46cf81b2cef0"
+  },
+  "studio.flip-strip.previous-picture": {
+    "text": "Previous picture",
+    "source": "e97fa98b4bcc"
   },
   "common.previous-record": {
     "text": "Previous record",
@@ -23204,6 +23560,10 @@
     "text": "Read, prepare and act",
     "source": "92e4df343a43"
   },
+  "common.read-only-2": {
+    "text": "Read-only",
+    "source": "72bb90897ab1"
+  },
   "common.readable": {
     "text": "Readable",
     "source": "bf56ee2fe334"
@@ -23706,13 +24066,13 @@
     "text": "Redo (Ctrl+Y)",
     "source": "3231090430a1"
   },
-  "studio.keys-list.redo-a-change-made-in-set": {
-    "text": "Redo a change made in Set up",
-    "source": "1ac397a95f35"
+  "studio.keys-list.redo-a-change-made-in-arrange": {
+    "text": "Redo a change made in Arrange",
+    "source": "d4d2b094d22b"
   },
-  "studio.window.redo-a-change-made-in-set": {
-    "text": "Redo a change made in Set up (Ctrl+Y).",
-    "source": "1725364a13d4"
+  "studio.window.redo-a-change-made-in-arrange": {
+    "text": "Redo a change made in Arrange (Ctrl+Y).",
+    "source": "9a21a88f05f0"
   },
   "pdf.reduce-file-size": {
     "text": "Reduce File Size",
@@ -24388,6 +24748,10 @@
     "text": "Repeat the selected rows, from row 1",
     "source": "df6e3c77f4b4"
   },
+  "ai-tools.repeats": {
+    "text": "Repeats",
+    "source": "92ee0233f013"
+  },
   "common.replace": {
     "text": "Replace",
     "source": "95e154398a4b"
@@ -24862,6 +25226,10 @@
   "common.riblet": {
     "text": "Riblet",
     "source": "202d7eebbc7e"
+  },
+  "registry.rich-text-rtf": {
+    "text": "Rich Text (.rtf)",
+    "source": "f8d5a0c5883a"
   },
   "word.forms.rich-text-content-control": {
     "text": "Rich Text Content Control",
@@ -25423,6 +25791,10 @@
     "text": "Rutba Office watches only while it is running. Closed with Quit, it tells you of nothing until it is opened again.",
     "source": "647452751dca"
   },
+  "common.rutba-office-version": {
+    "text": "Rutba Office {version}",
+    "source": "d324647b9921"
+  },
   "voices-dialog.rutba-office-version-does-not-have": {
     "text": "Rutba Office {version} does not have {name} built in: the windows will be in English until its language pack is ready.",
     "source": "c954897db32a"
@@ -25531,6 +25903,10 @@
     "text": "SHA-256",
     "source": "bbd07c4fc02c"
   },
+  "studio.scene-strip.showing": {
+    "text": "SHOWING",
+    "source": "a7492af560f1"
+  },
   "base.sql": {
     "text": "SQL",
     "source": "a7056a455639"
@@ -25567,9 +25943,9 @@
     "text": "Safety copy",
     "source": "966a48379b73"
   },
-  "mail.safety.safety-is-off-for-this-message": {
-    "text": "Safety is off for this message: links and pictures can be copied and attachments saved. The next message opens with it on.",
-    "source": "dfcd4fed5228"
+  "mail.safety.safety-is-off-for-this-message-2": {
+    "text": "Safety is off for this message: links and pictures can be copied and attachments saved. It stays off until you turn Safety on again.",
+    "source": "e269d55bef02"
   },
   "mail.safety-is-on-for-this-message": {
     "text": "Safety is on for this message: turn it off at the top of the message to copy or save.",
@@ -25903,6 +26279,10 @@
     "text": "Save to a file…",
     "source": "c19d051709e9"
   },
+  "studio.more-panel.save-what-goes-out-as-a": {
+    "text": "Save what goes out as a recording on this computer",
+    "source": "7c078df09381"
+  },
   "studio.scene-strip.save-what-the-frame-shows-as": {
     "text": "Save what the frame shows as a new scene",
     "source": "04d539ee1ba5"
@@ -25959,9 +26339,17 @@
     "text": "Saved passwords need typing again",
     "source": "ddf7e13701d4"
   },
+  "studio.more-panel.saved-setups": {
+    "text": "Saved setups",
+    "source": "e56037f234d1"
+  },
   "mail.saved-to-drafts": {
     "text": "Saved to Drafts",
     "source": "4329a83a3992"
+  },
+  "mail.saved-to-drafts-on-this-computer": {
+    "text": "Saved to Drafts on this computer only, because it is encrypted.",
+    "source": "bceed7ea3aae"
   },
   "mail.saved-count-file": {
     "forms": {
@@ -26001,10 +26389,6 @@
   "studio.window.saved-n-files-could-not-be": {
     "text": "Saved. {n} files could not be included.",
     "source": "23a919b2efc6"
-  },
-  "studio.window.saves-to-place": {
-    "text": "Saves to {place}",
-    "source": "15d31f5f586a"
   },
   "sheets.saving-as-format-leaves-out": {
     "text": "Saving as {format} leaves out:",
@@ -26257,6 +26641,10 @@
   "mail.search-in": {
     "text": "Search in",
     "source": "fa792556a141"
+  },
+  "common.search-my-files": {
+    "text": "Search my files",
+    "source": "248d4f082b11"
   },
   "mail.dialogs.search-people": {
     "text": "Search people",
@@ -26825,6 +27213,10 @@
     "text": "Send the link to a contact who uses Rutba Office. They join in Talk.",
     "source": "ec69e7a826e5"
   },
+  "common.send-the-link-to-one-person": {
+    "text": "Send the link to one person. It works once, and they sign in to use it.",
+    "source": "b999fced9191"
+  },
   "common.send-to-back": {
     "text": "Send to Back",
     "source": "33e1c6b9be0f"
@@ -27114,10 +27506,6 @@
     "text": "Set them all",
     "source": "fc18be9e0e9f"
   },
-  "studio.window.set-up": {
-    "text": "Set up",
-    "source": "4da10f1fbb17"
-  },
   "studio.scene-strip.set-up-back-soon": {
     "text": "Set up Back soon",
     "source": "2027a7a53a6d"
@@ -27141,6 +27529,10 @@
   "broadcast.live-dialog.set-up-once-here-the-icons": {
     "text": "Set up once here. The icons on the Live panel choose which ones go out.",
     "source": "e83639fc6275"
+  },
+  "broadcast.live-dialog.set-up-the-picture-first": {
+    "text": "Set up the picture first",
+    "source": "a12eaa043966"
   },
   "mail.dialogs.set-up-this-account-here-protocol": {
     "text": "Set up this account here: {protocol} {host}",
@@ -27170,17 +27562,9 @@
     "text": "Settings…",
     "source": "7a04083baf8d"
   },
-  "studio.setups-menu.setup": {
-    "text": "Setup:",
-    "source": "e21aff14fa33"
-  },
   "studio.setups-menu.setups": {
     "text": "Setups",
     "source": "51fcfca5fa0f"
-  },
-  "studio.setups-menu.setups-can-be-changed-when-not": {
-    "text": "Setups can be changed when not recording or live",
-    "source": "9d54f35c1de8"
   },
   "common.seventh-edition": {
     "text": "Seventh Edition",
@@ -27337,6 +27721,22 @@
   "talk.share-screen": {
     "text": "Share screen",
     "source": "5a271ba7ed24"
+  },
+  "common.share-name": {
+    "text": "Share {name}",
+    "source": "2d3c925f1e0c"
+  },
+  "common.share-2": {
+    "text": "Share...",
+    "source": "99487a1c927e"
+  },
+  "common.shared": {
+    "text": "Shared",
+    "source": "e3c4b39d6d50"
+  },
+  "common.shared-with-me": {
+    "text": "Shared with me",
+    "source": "0fd8abc26061"
   },
   "talk.meet-lines.sharing": {
     "text": "Sharing",
@@ -27549,9 +27949,13 @@
     "text": "Show and read aloud",
     "source": "cad1b91fa8e8"
   },
-  "home.show-announcements-from-office-rutba-io": {
-    "text": "Show announcements from office.rutba.io, once a day at most. It sends the version and the operating system, and no identifier of any kind, so what is counted at the other end is \"a copy opened somewhere\", never you. It is also the only way we know the suite is being used at all.",
-    "source": "c22ab06b6afe"
+  "home.show-announcements-from-office-rutba-io-2": {
+    "text": "Show announcements from office.rutba.io, about once a day. It sends the version and the operating system, and no identifier of any kind, so what is counted at the other end is \"a copy opened somewhere\", never you. It is also the only way we know the suite is being used at all.",
+    "source": "b73b9c3abba1"
+  },
+  "studio.more-panel.show-control": {
+    "text": "Show control",
+    "source": "2d90f07f7f32"
   },
   "sheets.ribbon.show-every-formula-instead-of-its": {
     "text": "Show every formula instead of its result (Ctrl+`)",
@@ -27725,9 +28129,17 @@
     "text": "Show: the workbook as the picked view kept it",
     "source": "218714768526"
   },
+  "studio.showing": {
+    "text": "Showing",
+    "source": "d604310a789a"
+  },
   "talk.meet-lines.showing-their-screen": {
     "text": "Showing their screen",
     "source": "1c428d39d527"
+  },
+  "studio.window.showing-name": {
+    "text": "Showing: {name}",
+    "source": "d7f4ff2d6517"
   },
   "studio.spoken-run.shown-only-the-words-type-at": {
     "text": "Shown only, the words type at the standard speed.",
@@ -28084,6 +28496,10 @@
   "video.export.size-in-mb": {
     "text": "Size in MB",
     "source": "1ec351446cd3"
+  },
+  "studio.more-panel.size-quality-folder-and-countdown": {
+    "text": "Size, quality, folder and countdown",
+    "source": "1ef626dc6e82"
   },
   "mail.size-larger-or-smaller-than": {
     "text": "Size: larger or smaller than",
@@ -28497,6 +28913,10 @@
     "text": "Some removed content cannot be put back with Undo. Save a copy first if you may want it again.",
     "source": "a0c21edec972"
   },
+  "common.somebody": {
+    "text": "Somebody",
+    "source": "9a220ba2513a"
+  },
   "talk.meet-lines.somebody-in-the-meeting-cannot-be": {
     "text": "Somebody in the meeting cannot be heard or seen here: their copy of Talk holds another key. They need to leave and join again.",
     "source": "0e0076b93070"
@@ -28689,6 +29109,14 @@
     "text": "Sound only",
     "source": "cabb0be037cd"
   },
+  "studio.end-card.sound-was-heard": {
+    "text": "Sound was heard.",
+    "source": "214e8c504162"
+  },
+  "studio.end-card.sound-was-sent-but-nothing-was": {
+    "text": "Sound was sent, but nothing was heard in it. Check your microphone.",
+    "source": "e93785bd865b"
+  },
   "slides.ribbon.sound-what-plays-as-this-slide": {
     "text": "Sound: what plays as this slide comes in (one of the suite's sounds, a WAV of your own, or one that stops the last)",
     "source": "24c8333f6a54"
@@ -28712,6 +29140,10 @@
   "home.source-code": {
     "text": "Source code",
     "source": "bf046c7395cb"
+  },
+  "common.source-code-and-licence": {
+    "text": "Source code and licence",
+    "source": "5d8ad4f08dcf"
   },
   "engine.source-references-overlap-destination-area": {
     "text": "Source references overlap destination area.",
@@ -29124,9 +29556,9 @@
     "text": "Start something",
     "source": "0c4b50ca224b"
   },
-  "studio.sources-column.start-the-picture-coming-in": {
-    "text": "Start the picture coming in.",
-    "source": "56869f2e5166"
+  "studio.sources-column.start-the-picture": {
+    "text": "Start the picture",
+    "source": "980dfcc7c6e4"
   },
   "slides.ribbon.start-the-show-at-the-first": {
     "text": "Start the show at the first slide (F5)",
@@ -29348,9 +29780,9 @@
     "text": "Stop sharing",
     "source": "b2c78147ed57"
   },
-  "studio.sources-column.stop-the-picture-coming-in": {
-    "text": "Stop the picture coming in.",
-    "source": "ca43a20e3d0b"
+  "studio.sources-column.stop-the-picture": {
+    "text": "Stop the picture",
+    "source": "257b1e3885ee"
   },
   "studio.keys-list.stop-the-recording": {
     "text": "Stop the recording",
@@ -29363,6 +29795,18 @@
   "talk.stop-the-ring-the-call-still": {
     "text": "Stop the ring. The call still waits to be answered.",
     "source": "5e8197b527a9"
+  },
+  "mail.stop-trusting": {
+    "text": "Stop trusting",
+    "source": "acbfaacb08d5"
+  },
+  "mail.stop-trusting-entry": {
+    "text": "Stop trusting {entry}?",
+    "source": "873172aa568f"
+  },
+  "studio.live-bar.stop-trying": {
+    "text": "Stop trying",
+    "source": "859edf64ff53"
   },
   "sheets.dialogs.stop-value": {
     "text": "Stop value",
@@ -29427,6 +29871,14 @@
   "broadcast.live-dialog.stream-key": {
     "text": "Stream key",
     "source": "d69b9cdd3dc4"
+  },
+  "broadcast.live-dialog.stream-key-for-the-tall-one": {
+    "text": "Stream key for the tall one",
+    "source": "a41fcbd2d5e3"
+  },
+  "broadcast.live-dialog.stream-key-for-the-wide-one": {
+    "text": "Stream key for the wide one",
+    "source": "d0f8436505e1"
   },
   "contacts.street": {
     "text": "Street",
@@ -29903,10 +30355,6 @@
     "text": "Take Off",
     "source": "2f9fb8131060"
   },
-  "studio.shared.take-picture": {
-    "text": "Take Picture",
-    "source": "52104e8428b2"
-  },
   "studio.settings-dialog.take-picture-of": {
     "text": "Take Picture of",
     "source": "f693d3770b0f"
@@ -30146,6 +30594,10 @@
   "common.tall": {
     "text": "Tall",
     "source": "0eeb7800d4d0"
+  },
+  "broadcast.live-dialog.tall-needs-a-key-of-its": {
+    "text": "Tall needs a key of its own. Without it now, add it later from My streams: the wide one works by itself.",
+    "source": "b44a52317f7a"
   },
   "studio.live-bar.tall-streams": {
     "text": "Tall streams",
@@ -30779,6 +31231,10 @@
     "text": "That time cannot be used for a meeting.",
     "source": "82359a1b0796"
   },
+  "studio.end-card.that-was-too-short-to-say": {
+    "text": "That was too short to say how it goes. Try it for a few seconds more.",
+    "source": "ab5238760d1d"
+  },
   "engine.that-window-has-closed-since-the": {
     "text": "That window has closed since the list was made.",
     "source": "c7352c412f96"
@@ -30810,6 +31266,10 @@
   "ai-tools.the-ai-tools-may-also-ask": {
     "text": "The AI tools may also ask to send, or to write to a server. Each one is shown to you in Rutba Office first and done only when you press its button.",
     "source": "1cc5468a2cc5"
+  },
+  "ai-tools.the-ai-tools-may-also-set": {
+    "text": "The AI tools may also set it up while it is not on air: scenes, sources and which streams are ticked. Going live and ending a broadcast stay yours.",
+    "source": "98986f056491"
   },
   "ai-tools.the-ai-tools-may-read-it": {
     "text": "The AI tools may read it and prepare new things kept on this computer: drafts, events, contacts, files and records. Nothing is sent.",
@@ -30938,6 +31398,14 @@
   "video.inspector.the-brand-kit-logo": {
     "text": "The brand kit logo",
     "source": "cee5b3c1d63e"
+  },
+  "studio.live-bar.the-broadcast-has-no-sound": {
+    "text": "The broadcast has no sound.",
+    "source": "15e8f181ac19"
+  },
+  "common.the-browsers-print-window": {
+    "text": "The browser's print window",
+    "source": "96f4b4fcd4a7"
   },
   "word.list-dialog.the-bullet-character": {
     "text": "The bullet character.",
@@ -31132,6 +31600,10 @@
       "other": "The conversation: {count} messages, oldest first."
     },
     "source": "d540b252262c"
+  },
+  "common.the-copy-did-not-work-try": {
+    "text": "The copy did not work. Try again.",
+    "source": "c6a72c12f03f"
   },
   "sheets.the-copy-has-the-cells-and": {
     "text": "The copy has the cells and their formats. Charts, pictures, tables and PivotTables stay on the first sheet.",
@@ -31431,6 +31903,10 @@
     "text": "The index is written as Word's INDEX field; on this screen and on paper it is laid in one column, and Word lays it in the columns chosen.",
     "source": "0982f67c44e0"
   },
+  "studio.live-bar.the-internet-line-is-too-slow": {
+    "text": "The internet line is too slow for {names}. Some of the picture may be left out.",
+    "source": "c0f7d1de6849"
+  },
   "calendar.words.the-invitation-is-attached-a-calendar": {
     "text": "The invitation is attached: a calendar program shows it with Accept, Tentative and Decline.",
     "source": "916e39ce6f00"
@@ -31589,6 +32065,10 @@
   "mail.parts.the-mail-server-would-not-delete-2": {
     "text": "The mail server would not delete the folder {folder}. It comes back with the next fetch.",
     "source": "0b5a7fc882e4"
+  },
+  "mail.parts.the-mail-server-would-not-delete-3": {
+    "text": "The mail server would not delete the unencrypted copy of this draft in {folder}. Delete it there yourself.",
+    "source": "f0f263c94972"
   },
   "mail.parts.the-mail-server-would-not-keep": {
     "text": "The mail server would not keep a copy of your sent message in {folder}. The copy here is kept.",
@@ -31934,10 +32414,6 @@
     "text": "The picture as it will be recorded",
     "source": "3192185479e5"
   },
-  "studio.live-panel.the-picture-as-it-will-go": {
-    "text": "The picture as it will go out",
-    "source": "bc06b3ee00fb"
-  },
   "video.inspector.the-picture-comes-up-from-black": {
     "text": "The picture comes up from black where this clip starts and goes down to black where it ends.",
     "source": "2181c1078bfc"
@@ -32173,6 +32649,10 @@
     "text": "The safety copy of {name} was made {when}. Its {n} files are written, unlocked, into a new folder inside the one you choose. Nothing already there is changed.",
     "source": "a34f0ed2f93a"
   },
+  "common.the-same-as-going-live-with": {
+    "text": "The same as going live, with nothing sent out. Nobody can see it.",
+    "source": "d9ad8172c191"
+  },
   "sheets.dialogs.the-same-for-all-of-them": {
     "text": "The same for all of them",
     "source": "eef1cb1cfa61"
@@ -32259,6 +32739,10 @@
   "engine.the-server-answered-status-where-a": {
     "text": "The server answered {status} where a list was asked for.",
     "source": "5145a8cc61f8"
+  },
+  "common.the-server-closed-this-window-the": {
+    "text": "The server closed this window. The latest copy of your changes was kept.",
+    "source": "f65b45231028"
   },
   "engine.the-server-did-not-accept-the": {
     "text": "The server did not accept the user name and password.",
@@ -32384,6 +32868,14 @@
     "text": "The sources were opened for reading only; nothing in them was changed.",
     "source": "86f0cb858980"
   },
+  "studio.end-card.the-speed-did-not-hold-made": {
+    "text": "The speed did not hold: {made} of {asked} pictures a second. Close other programs, or choose a smaller size in Settings.",
+    "source": "358da5a6abdb"
+  },
+  "studio.end-card.the-speed-held-made-of-asked": {
+    "text": "The speed held: {made} of {asked} pictures a second, at {mbps} Mb/s.",
+    "source": "1aaab719ba15"
+  },
   "review.the-spelling-check-could-not-start": {
     "text": "The spelling check could not start.",
     "source": "5ed0ab131866"
@@ -32507,6 +32999,10 @@
   "video.inspector.the-transition-into-this-clip-is": {
     "text": "The transition into this clip is its way in.",
     "source": "580927f3dd13"
+  },
+  "common.the-trash-is-empty": {
+    "text": "The trash is empty.",
+    "source": "e4ceae891bb3"
   },
   "common.the-two-passwords-are-not-the": {
     "text": "The two passwords are not the same.",
@@ -32724,6 +33220,10 @@
     "text": "There are no comments in this presentation.",
     "source": "8c381d208a0d"
   },
+  "common.there-are-no-folders-here": {
+    "text": "There are no folders here.",
+    "source": "745abed4aab4"
+  },
   "shell.there-are-no-other-windows": {
     "text": "There are no other windows.",
     "source": "4f4db1f75e78"
@@ -32748,6 +33248,10 @@
     "text": "There is a folder called {name} there already.",
     "source": "a6b783d2a832"
   },
+  "common.there-is-a-later-copy-of": {
+    "text": "There is a later copy of {name} that was not saved.",
+    "source": "044cc5ef9815"
+  },
   "image.there-is-a-selection-these-change": {
     "text": "There is a selection: these change only what is selected, on a layer of its own. Deselect (Ctrl+D) to change the whole picture.",
     "source": "dddfc8822eae"
@@ -32763,6 +33267,14 @@
   "engine.there-is-already-a-custom-show": {
     "text": "There is already a custom show called \"{name}\".",
     "source": "f41bec4b8848"
+  },
+  "common.there-is-already-a-file-called": {
+    "text": "There is already a file called {name} here.",
+    "source": "35dc6a917cc1"
+  },
+  "common.there-is-already-a-folder-called": {
+    "text": "There is already a folder called {name} here.",
+    "source": "fbbcb10ab7d6"
   },
   "engine.there-is-already-a-worksheet-called": {
     "text": "There is already a worksheet called \"{n}\"",
@@ -33254,13 +33766,37 @@
     "text": "This computer cannot check this certificate, as cameras often make their own. Trust it only if the fingerprint is the one in the camera's own settings.",
     "source": "605ca796b1c8"
   },
+  "studio.live-bar.this-computer-cannot-go-live-yet": {
+    "text": "This computer cannot go live yet",
+    "source": "388f3b63dd14"
+  },
+  "studio.live-bar.this-computer-cannot-keep-up-some": {
+    "text": "This computer cannot keep up. Some of the picture is left out.",
+    "source": "50c5d35d29c4"
+  },
+  "broadcast.live.this-computer-cannot-make-a-live": {
+    "text": "This computer cannot make a live picture as large and as fast as the one chosen. It can make one of 1280 × 720 at 30 frames a second.",
+    "source": "9ed1e6af372c"
+  },
   "broadcast.live.this-computer-cannot-make-the-aac": {
     "text": "This computer cannot make the AAC sound a live stream needs.",
     "source": "618259296483"
   },
+  "broadcast.live.this-computer-cannot-make-the-aac-2": {
+    "text": "This computer cannot make the AAC sound a live stream needs. In Windows Settings, open Optional features and add the Media Feature Pack, then restart the computer. Recording works as before.",
+    "source": "be072933931f"
+  },
   "broadcast.live.this-computer-cannot-make-the-h": {
     "text": "This computer cannot make the H.264 picture a live stream needs.",
     "source": "a62cd6f5be9a"
+  },
+  "broadcast.live.this-computer-cannot-make-the-h-2": {
+    "text": "This computer cannot make the H.264 picture a live stream needs. Update the driver of its graphics card, then restart it. On an N edition of Windows, add the Media Feature Pack under Optional features first. Recording works as before.",
+    "source": "f41d3724f320"
+  },
+  "broadcast.live.this-computer-cannot-make-the-h-3": {
+    "text": "This computer cannot make the H.264 picture a live stream needs. Update the driver of its graphics card, then restart it. Recording works as before.",
+    "source": "fff401f6a81b"
   },
   "studio.net-camera-words.this-computer-cannot-show-the-cameras": {
     "text": "This computer cannot show the camera's H.265 picture. In the camera's own settings, set this stream's video to H.264.",
@@ -33278,6 +33814,10 @@
     "text": "This computer does not show notifications from Rutba Office. What waits is still counted on its icon by the clock.",
     "source": "0946a46fa6b1"
   },
+  "broadcast.live.this-computer-has-no-aac-sound": {
+    "text": "This computer has no AAC sound encoder, which every live stream needs. Stream from another computer. Recording works as before.",
+    "source": "2c202c23e7e6"
+  },
   "studio.this-computer-has-no-keystore-to": {
     "text": "This computer has no keystore to keep a password safely, so the camera is not added with one.",
     "source": "72d201a958d1"
@@ -33293,9 +33833,21 @@
     },
     "source": "c87bafdc6eef"
   },
+  "studio.window.this-computer-is-on-its-battery": {
+    "text": "This computer is on its battery. Plug it in if this will take long.",
+    "source": "816f4fcbcd2b"
+  },
   "common.this-computer-only": {
     "text": "This computer only",
     "source": "601b7ae9d3a9"
+  },
+  "studio.live-bar.this-computer-stays-awake-until-you": {
+    "text": "This computer stays awake until you stop. Closing the lid or a flat battery still ends the broadcast.",
+    "source": "fd8f4c02d6ad"
+  },
+  "studio.window.this-computer-stays-awake-until-you": {
+    "text": "This computer stays awake until you stop. Closing the lid or a flat battery still ends the recording.",
+    "source": "0af4adee675c"
   },
   "voices-dialog.this-computer-uses-languages-add-it": {
     "forms": {
@@ -33375,6 +33927,10 @@
   "word.ribbon.this-document-again-in-another-window": {
     "text": "This document again, in another window",
     "source": "81b40297b357"
+  },
+  "common.this-document-had-to-be-closed": {
+    "text": "This document had to be closed on the server. The latest copy of your changes was kept.",
+    "source": "add87207ebee"
   },
   "engine.this-document-has-never-been-saved": {
     "text": "This document has never been saved, so it needs a name.",
@@ -33519,6 +34075,10 @@
   "locker.this-folder-is-no-longer-in": {
     "text": "This folder is no longer in the locker, so there is nothing to check the copy against. It is overwritten and removed. This cannot be undone.",
     "source": "016e4d7f2c7a"
+  },
+  "common.this-folder-is-read-only-choose": {
+    "text": "This folder is read-only. Choose another.",
+    "source": "39ca82441bf4"
   },
   "mail.this-folder-search-only-the-folder": {
     "text": "This folder: search only the folder that is open",
@@ -33979,6 +34539,10 @@
     "text": "This slide's transition is now on every slide",
     "source": "06a8481a47e7"
   },
+  "broadcast.live-dialog.this-stream-is-part-of-the": {
+    "text": "This stream is part of the broadcast now. Removing it stops it.",
+    "source": "8fe9b572cc29"
+  },
   "video.export.this-system-cannot-record-video": {
     "text": "This system cannot record video.",
     "source": "5e1d9b2ef85b"
@@ -34014,6 +34578,10 @@
   "slides.this-video-plays-in-powerpoint-this": {
     "text": "This video plays in PowerPoint; this window cannot show its picture, so it stands as a plain poster.",
     "source": "d7fae08ff39e"
+  },
+  "read-aloud.bar.this-voice-is-slow-on-this": {
+    "text": "This voice is slow on this computer.",
+    "source": "3320630426e9"
   },
   "mail.this-week": {
     "text": "This week",
@@ -34054,6 +34622,10 @@
   "sheets.design.this-workbook-name": {
     "text": "This workbook: {name}",
     "source": "c3a79b4c98e7"
+  },
+  "common.this-works-in-the-rutba-office": {
+    "text": "This works in the Rutba Office desktop program. It is not part of the online version.",
+    "source": "2f3eb5455a03"
   },
   "calendar.room-desk.this-works-only-while-this-copy": {
     "text": "This works only while this copy of Office is open on this computer. While it is closed, the mail waits in the room's Inbox and is answered when Office next opens.",
@@ -34649,6 +35221,10 @@
     "text": "Trellis",
     "source": "ef64848a4dfe"
   },
+  "studio.end-card.trial-ended": {
+    "text": "Trial ended",
+    "source": "ca3e2ae82ec1"
+  },
   "common.triangle": {
     "text": "Triangle",
     "source": "a0252691b5dc"
@@ -34745,6 +35321,10 @@
     "text": "Try again",
     "source": "d8b8392e2c54"
   },
+  "common.try-it-first": {
+    "text": "Try it first",
+    "source": "07cff7eceeb9"
+  },
   "template-gallery.try-other-words": {
     "text": "Try other words.",
     "source": "2a5ed12cfe24"
@@ -34752,6 +35332,10 @@
   "talk.meeting.try-the-microphone-again": {
     "text": "Try the microphone again",
     "source": "a9a9b0e3cf5e"
+  },
+  "studio.trying-nobody-can-see-this": {
+    "text": "Trying: nobody can see this",
+    "source": "aa31cd4427a6"
   },
   "image.insert.tue": {
     "text": "Tue",
@@ -34817,6 +35401,18 @@
     "text": "Turn off Windows Hello",
     "source": "52ba933205f0"
   },
+  "studio.live-bar.turn-off-the-tall-streams": {
+    "text": "Turn off the tall streams?",
+    "source": "98ff52da21bd"
+  },
+  "studio.live-bar.turn-off-the-wide-streams": {
+    "text": "Turn off the wide streams?",
+    "source": "05704c35f433"
+  },
+  "studio.live-bar.turn-off-name": {
+    "text": "Turn off {name}?",
+    "source": "855e3180196a"
+  },
   "locker.turn-on-touch-id": {
     "text": "Turn on Touch ID",
     "source": "0269040c7172"
@@ -34845,6 +35441,14 @@
     "text": "Turn the page's sound on",
     "source": "d2af1c3fd2d7"
   },
+  "studio.sources-column.turn-name-off": {
+    "text": "Turn {name} off",
+    "source": "1ad657221f37"
+  },
+  "studio.sources-column.turn-name-on": {
+    "text": "Turn {name} on",
+    "source": "52c1d65f4446"
+  },
   "word.drawings.turn-hold-shift-for-steps-of": {
     "text": "Turn: hold Shift for steps of 15°",
     "source": "33a28bd614b9"
@@ -34856,6 +35460,10 @@
   "voices-dialog.turned-off-withdrawn-by-its-makers": {
     "text": "Turned off: withdrawn by its makers",
     "source": "14e4c1da3583"
+  },
+  "studio.live-bar.turning-it-off-stops-this-stream": {
+    "text": "Turning it off stops this stream. The broadcast stays open.",
+    "source": "ff02d50542da"
   },
   "colour.names.turquoise": {
     "text": "Turquoise",
@@ -35005,13 +35613,13 @@
     "text": "Type words to find them anywhere, the body included. Add any of these; click one to add it to the search.",
     "source": "e72e37f629a5"
   },
-  "studio.spoken-run.type-words-to-show-read-aloud": {
-    "text": "Type words to show, read aloud, or both, as you go",
-    "source": "ab4c38c0c662"
-  },
   "video.type-words-to-show-read-aloud": {
     "text": "Type words to show, read aloud, or both, at the playhead",
     "source": "af653107afac"
+  },
+  "studio.more-panel.type-words-and-have-them-shown": {
+    "text": "Type words, and have them shown, read aloud, or both",
+    "source": "9e53baf76278"
   },
   "slides.comments.type-your-comment-mentions-someone": {
     "text": "Type your comment… @ mentions someone",
@@ -35089,13 +35697,13 @@
     "text": "Undo / Redo",
     "source": "49c1588ef595"
   },
-  "studio.keys-list.undo-a-change-made-in-set": {
-    "text": "Undo a change made in Set up",
-    "source": "9136f48bbaa2"
+  "studio.keys-list.undo-a-change-made-in-arrange": {
+    "text": "Undo a change made in Arrange",
+    "source": "1a58d737576c"
   },
-  "studio.window.undo-a-change-made-in-set": {
-    "text": "Undo a change made in Set up (Ctrl+Z). Changes made on the {panel} panel are not undone.",
-    "source": "4d0e3104348f"
+  "studio.window.undo-a-change-made-in-arrange": {
+    "text": "Undo a change made in Arrange (Ctrl+Z). Changes made on the {panel} panel are not undone.",
+    "source": "d95487210fc5"
   },
   "mail.undo-window": {
     "text": "Undo window",
@@ -35540,6 +36148,10 @@
     "text": "Use",
     "source": "c36d819e7bc6"
   },
+  "studio.live-bar.use-1280-720": {
+    "text": "Use 1280 × 720",
+    "source": "3a522c3938e5"
+  },
   "sheets.queries.use-first-row-as-headers": {
     "text": "Use First Row as Headers",
     "source": "c3facef58f6d"
@@ -35639,6 +36251,10 @@
   "studio.record-extras.use-the-screen": {
     "text": "Use the screen",
     "source": "d1ee28081f95"
+  },
+  "read-aloud.bar.use-the-system-voice": {
+    "text": "Use the system voice",
+    "source": "53a751acc4cc"
   },
   "mail.use-these-servers": {
     "text": "Use these servers",
@@ -35752,13 +36368,25 @@
     "text": "Version {version} is ready. Restart to update, or it installs when you quit.",
     "source": "597cef31b5bb"
   },
+  "common.version-version-running-in-your-browser": {
+    "text": "Version {version}, running in your browser.",
+    "source": "f952730af423"
+  },
   "qrcode.version-version-n-by-n-modules": {
     "text": "Version {version}, {n} by {n} modules",
     "source": "062f382fbcf2"
   },
+  "common.versions": {
+    "text": "Versions",
+    "source": "f89ea27036ac"
+  },
   "locker.versions-kept-of-each-file": {
     "text": "Versions kept of each file",
     "source": "d0dadd49eff8"
+  },
+  "common.versions-of-name": {
+    "text": "Versions of {name}",
+    "source": "498bb3f45bb8"
   },
   "common.vertical": {
     "text": "Vertical",
@@ -36128,6 +36756,10 @@
     "text": "What answers at this address is not a camera stream. Trying again.",
     "source": "87d5fe1b7097"
   },
+  "studio.more-panel.what-each-key-does-here": {
+    "text": "What each key does here",
+    "source": "cccf049f8b53"
+  },
   "talk.report.what-happened-if-you-want-to": {
     "text": "What happened, if you want to say",
     "source": "ad9d5c00cb5e"
@@ -36176,6 +36808,10 @@
     "text": "What the lines do",
     "source": "573064e5a609"
   },
+  "common.what-the-link-lets-somebody-do": {
+    "text": "What the link lets somebody do",
+    "source": "1c063e3ceca5"
+  },
   "word.dialogs.what-the-table-is": {
     "text": "What the table is",
     "source": "453e2e17e07c"
@@ -36216,13 +36852,9 @@
     "text": "What was exported",
     "source": "30bb99005008"
   },
-  "studio.record-extras.what-will-be-made": {
-    "text": "What will be made",
-    "source": "5ad7fe261b80"
-  },
-  "studio.record-extras.what-will-be-made-and-where": {
-    "text": "What will be made, and where. Change it in Settings.",
-    "source": "273f81d58814"
+  "common.what-was-not-saved-in-it": {
+    "text": "What was not saved in it will be lost.",
+    "source": "e4f5198ceeda"
   },
   "common.what-you-do-in-a-line": {
     "text": "What you do, in a line",
@@ -36235,6 +36867,10 @@
   "contacts.what-column-holds": {
     "text": "What {column} holds",
     "source": "a86d67120618"
+  },
+  "common.what-name-may-do": {
+    "text": "What {name} may do",
+    "source": "d83bec152d2d"
   },
   "base.people.what-role-may-do-with-table": {
     "text": "What {role} may do with {table}",
@@ -36303,6 +36939,10 @@
   "template-gallery.where-a-project-stands-progress-milestones": {
     "text": "Where a project stands: progress, milestones, risks and next steps",
     "source": "39077b3adc07"
+  },
+  "broadcast.live-dialog.where-do-you-want-to-go": {
+    "text": "Where do you want to go live?",
+    "source": "285a50bca73f"
   },
   "video.inspector.where-it-colours": {
     "text": "Where it colours",
@@ -36395,6 +37035,10 @@
   "base.who-is-in-the-building-passes": {
     "text": "Who is in the building, passes, hosts, contractors' inductions and deliveries.",
     "source": "b2307ab3ac50"
+  },
+  "ai-tools.who-is-told": {
+    "text": "Who is told",
+    "source": "f6fa41911eab"
   },
   "talk.server-share.who-may-hold-meetings-on-name": {
     "text": "Who may hold meetings on {name}",
@@ -36764,6 +37408,10 @@
     "text": "Work inside the apps above",
     "source": "d04fb4933f0b"
   },
+  "common.work-that-was-not-saved": {
+    "text": "Work that was not saved",
+    "source": "6e9b9ec6e1df"
+  },
   "common.workbook": {
     "text": "Workbook",
     "source": "26b91175df9d"
@@ -37049,6 +37697,10 @@
     "text": "You joined this meeting on another computer.",
     "source": "c2cb6546c29d"
   },
+  "common.you-may-no-longer-change-name": {
+    "text": "You may no longer change {name}. Use Save As to keep your work in a new file.",
+    "source": "094bf7eccbc3"
+  },
   "talk.lines.you-named-this-group-title": {
     "text": "You named this group {title}",
     "source": "83c1de004ff9"
@@ -37089,6 +37741,10 @@
     "text": "You were taken out of this meeting and cannot join it again.",
     "source": "1b337da7a50e"
   },
+  "common.you-will-not-see-it-any": {
+    "text": "You will not see it any more. To have it again you need a new invitation.",
+    "source": "16a5a7a5a807"
+  },
   "talk-words.you-will-record-this-meeting-on": {
     "text": "You will record this meeting on your computer and may share the recording.",
     "source": "358da48259cf"
@@ -37128,6 +37784,10 @@
   "talk.your-browser-opens-at-auth-rutba": {
     "text": "Your browser opens at auth.rutba.io to sign in, as everywhere on Rutba.",
     "source": "991246ea37de"
+  },
+  "common.your-browser-stopped-a-new-tab": {
+    "text": "Your browser stopped a new tab from opening.",
+    "source": "f94c189f5ed7"
   },
   "calendar.invite-card.your-calendar-has-the-new-details": {
     "text": "Your calendar has the new details.",
@@ -37876,6 +38536,10 @@
     "text": "formulas, which become their results",
     "source": "87296ee2c4f6"
   },
+  "common.from-the-folder-name": {
+    "text": "from the folder {name}",
+    "source": "43c13c668d72"
+  },
   "common.from-format": {
     "text": "from {format}",
     "source": "f7bacffaa6bc"
@@ -37887,6 +38551,10 @@
   "sheets.frozen-panes": {
     "text": "frozen panes",
     "source": "5b02a5498472"
+  },
+  "ai-tools-dialog.going-live-stays-yours": {
+    "text": "going live stays yours",
+    "source": "ad3fb0d4d78f"
   },
   "word.drawings.group": {
     "text": "group",
@@ -39679,6 +40347,20 @@
     },
     "source": "225195d4df31"
   },
+  "ai-tools.count-line-there-is-more-than": {
+    "forms": {
+      "one": "{count} line. There is more than shows here: scroll to the end to read it all.",
+      "other": "{count} lines. There is more than shows here: scroll to the end to read it all."
+    },
+    "source": "0d64ba83e7f7"
+  },
+  "ai-tools.count-line-you-have-reached-the": {
+    "forms": {
+      "one": "{count} line. You have reached the end.",
+      "other": "{count} lines. You have reached the end."
+    },
+    "source": "b929404eedfe"
+  },
   "pdf.redact.count-link": {
     "forms": {
       "one": "{count} link",
@@ -40519,6 +41201,14 @@
     "text": "{font} is not on this computer, so the words are drawn in another face until it is.",
     "source": "26497d1f9f62"
   },
+  "common.format-cannot-hold-a-password-the": {
+    "text": "{format} cannot hold a password. The file is not encrypted.",
+    "source": "d9d084baefaf"
+  },
+  "common.format-cannot-hold-everything-saving-now": {
+    "text": "{format} cannot hold everything. Saving now writes the {format} file.",
+    "source": "47680b2a7b0a"
+  },
   "common.from-to-to": {
     "text": "{from} to {to}",
     "source": "ba318cc195ce"
@@ -40699,6 +41389,10 @@
   "video.names-is-not-a-sound-or": {
     "text": "{names} is not a sound or a video file, so it was not added to the list.",
     "source": "47fb534b82d0"
+  },
+  "studio.live-bar.names-will-stop-the-broadcast-stays": {
+    "text": "{names} will stop. The broadcast stays open.",
+    "source": "34919fdb5cb3"
   },
   "read-aloud.bar.name-added": {
     "text": "{name} (added)",
@@ -40903,6 +41597,10 @@
     "text": "{name} is holding as many meetings as it is set to.",
     "source": "39d0e214aab5"
   },
+  "common.name-is-in-my-files": {
+    "text": "{name} is in My files.",
+    "source": "1a8cb8cde6d6"
+  },
   "locker.name-is-in-an-older-format": {
     "text": "{name} is in an older format. Saving it makes {saved} beside it, in the same locked folder.",
     "source": "25f899dbe396"
@@ -40975,6 +41673,10 @@
     "text": "{name} is open where it lies, read only. It is being indexed for search.",
     "source": "749ec97c4e3a"
   },
+  "studio.more-panel.name-is-open-open-another-or": {
+    "text": "{name} is open. Open another, or change this one.",
+    "source": "db011425b857"
+  },
   "talk.meet-lines.name-is-outside-the-hours-it": {
     "text": "{name} is outside the hours it is set to hold meetings.",
     "source": "0fd5a4d65419"
@@ -40994,6 +41696,10 @@
   "pdf.name-is-protected-and-its-pages": {
     "text": "{name} is protected, and its pages cannot be inserted yet.",
     "source": "021690ba29f1"
+  },
+  "common.name-is-read-only-give-another": {
+    "text": "{name} is read-only. Give another name.",
+    "source": "8121b7db3058"
   },
   "locker.name-is-ready-to-send": {
     "text": "{name} is ready to send",
@@ -41037,6 +41743,10 @@
   "talk.meet-lines.name-lets-people-in-you-can": {
     "text": "{name} lets people in: you can come in once they are in the meeting.",
     "source": "a94d45e86dc5"
+  },
+  "common.name-may-now-be-open-for": {
+    "text": "{name} may now be open for editing somewhere else. Use Save As to keep your changes in a new file.",
+    "source": "9e1d48e3b82d"
   },
   "talk.meet-lines.name-must-be-updated-before-it": {
     "text": "{name} must be updated before it can hold meetings.",
@@ -41566,6 +42276,18 @@
     "text": "{sender} added to Safe Senders",
     "source": "ba44aad0cc85"
   },
+  "mail.sender-is-a-safe-sender-but": {
+    "text": "{sender} is a safe sender, but the mail server recorded no check that this message came from them, so Safety stays on.",
+    "source": "7152d3b63e81"
+  },
+  "mail.sender-is-a-safe-sender-but-2": {
+    "text": "{sender} is a safe sender, but the mail server’s checks passed for another address, not this sender’s, so Safety stays on.",
+    "source": "b2d28b0e5dc2"
+  },
+  "mail.sender-is-a-safe-sender-but-3": {
+    "text": "{sender} is a safe sender, but this message did not pass the mail server’s sender checks, so Safety stays on.",
+    "source": "727f5102e117"
+  },
   "sheets.sheet-is-protected-locked-cells-take": {
     "text": "{sheet} is protected: locked cells take no edits.",
     "source": "594b0cdf2a12"
@@ -41661,6 +42383,14 @@
     "text": "{type} (played as {fallback})",
     "source": "991e681df1b4"
   },
+  "common.used-of-total-used": {
+    "text": "{used} of {total} used",
+    "source": "86be292e903c"
+  },
+  "common.used-used": {
+    "text": "{used} used",
+    "source": "ba2df5e9f5c2"
+  },
   "base.user-at-host-database-database": {
     "text": "{user} at {host}, database {database}.",
     "source": "264f174b9c34"
@@ -41688,6 +42418,14 @@
   "talk.lines.who-cannot-be-put-in-any": {
     "text": "{who} cannot be put in any more groups.",
     "source": "0f22eeabe17d"
+  },
+  "common.who-invites-you-to-edit-name": {
+    "text": "{who} invites you to edit {name}",
+    "source": "2cb41b1f6c00"
+  },
+  "common.who-invites-you-to-view-name": {
+    "text": "{who} invites you to view {name}",
+    "source": "20e72ba79254"
   },
   "talk.lines.who-left-this-group": {
     "text": "{who} left this group",

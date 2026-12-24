@@ -1,24 +1,24 @@
 {
   "id": "lang-en",
-  "version": "2.29.0",
+  "version": "2.30.0",
   "revision": 1,
   "from": null,
   "signatureChecked": true,
   "envelope": {
-    "sha512": "Mj2PkmylsRDOReuzohFpKqomZF6LHVspEtBUW8p7mDAXKCFVhZuzkQf33od6SN1cWTHz36W12WRt7dum0PhgiA=="
+    "sha512": "MhqCQvQ7XUDbzkbL26+sNSppnNjqqCi7A/Xm/imlEsQ+aes6/ob9JwXZ2Pv+p7UDM2rw+CBQ3gslmXAqbowQxQ=="
   },
   "files": {
     "LICENSE.txt": {
       "sha512": "lZv7fPP4yk2KjfLYdj7ic0gTKl7smGQrcot+JDqzvEFnA4g8yEKoKj1ed9XREPlJvDJbllaiJNmL3HJtMZJtHA=="
     },
     "manifest.json": {
-      "sha512": "g3Bab5umL3jYnyVH8PPmTIReUpeZQmSef3Os9R4k1G2AtkOmyLWJXvPlJ13rOFNQixctIX1tevH9igZq4IoHMA=="
+      "sha512": "bRzLuxAOUJuUfaHS90ASwm78s1qourIe33ypLWNiIYyhyiiUnh/1l3yNGdooQRYqAGXRyKVZlkEroP3pk7SeJQ=="
     },
     "messages.json": {
-      "sha512": "gmo9ycWD9c1dkFCCIkMQYirNzb0jpFIPqFVhxmU4sW6BtNhAC4w+jd3cVuDo1sKHpOL/CiucvOvk7+wU6tX6ow=="
+      "sha512": "m8WRCTuPeHKusuYFH2UntwTL2ygsIO7bLJKyFFdzsuKo3cA12dsk7E+tGj2ZKdjFakdDRR1b6se0l72//782lg=="
     },
     "versions.json": {
-      "sha512": "tkWYdoEUPjxdTQgiZMfLtzN24Mrg52Ml5DnO9ASK21mA499Z1B8aT7HKkUWW563v3oSylp5i4RO/GD0kEEod+g=="
+      "sha512": "lCF2jCGpYqaH1FnlVHc+eHlpDJHBAn2we0XbtciPS7YU1QU3uakVuQ45MmW2lIdkiRFRwIaWaUQEtR84LnFemw=="
     }
   }
 }
