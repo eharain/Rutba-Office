@@ -24,6 +24,7 @@ import { LiveDialog, Logo, platformName } from '../apps/broadcast/live-dialog.js
 import { LiveSession } from '../apps/broadcast/live-session.js';
 import { whyNotLive, SMALLER } from '../apps/broadcast/live.js';
 import { makeTallProgram } from './tall-program.js';
+import { UnsetWindowAsk } from './unset-window.js';
 
 const clock = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -148,12 +149,13 @@ function Group({ group, named, label, said, platforms, onToggleGroup, onToggle, 
  * @param {(() => object|null)} [p.makeTall]  a tall picture's Program, in place of the one made here
  * @param {string} [p.rateText]  said when the picture's bitrate has been lowered
  * @param {number|null} [p.viewers]  how many are watching, when a platform says
+ * @param {{ name: string, choose: () => void }} [p.unset]  the scene on air shows a window with none chosen: asked about before going live
  * @param {{ current: object }} [p.control]  filled with { end, setList, ready, add, try, phase, dropped }: the window ends the broadcast when it closes, tells the bar of a change made in My streams from the settings, and asks for a platform's key
  * @param {(o: { count: number, platforms: object|null }) => void} [p.onStreams]  told how many streams there are, once they are read, and the platforms
  * @param {(size: number, fps: number) => number} [p.bitrateFor]  the bitrate of a picture of another size
  * @param {(o: { size: number, fps: number }) => void} [p.onSmaller]  the person took the smaller picture this computer can make
  */
-export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, onStreams = null, tryHere = true, bitrateFor = null, onSmaller = null }) {
+export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, unset = null, onStreams = null, tryHere = true, bitrateFor = null, onSmaller = null }) {
   const [streams, setStreams] = useState([]);
   const [platforms, setPlatforms] = useState(null);
   const [onKept, setOnKept] = useState([]);
@@ -162,6 +164,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   const [since, setSince] = useState(0);
   const [dialog, setDialog] = useState(null); // null, or { start } for My streams
   const [asking, setAsking] = useState(false);
+  const [unsetAsk, setUnsetAsk] = useState(false);
   const [pressed, setPressed] = useState(null); // null, or { ids, shape } for the question a press opened
   const [count, setCount] = useState(null); // seconds left before going live, while counting down
   const [, setTick] = useState(0);
@@ -420,7 +423,9 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   // Go live counts down first, as Record does, so a click can still be taken back (S18 point 20).
   const goRef = useRef(goLive);
   goRef.current = goLive;
-  const press = () => { if (countdown > 0) setCount(countdown); else goLive(); };
+  const go = () => { setUnsetAsk(false); if (countdown > 0) setCount(countdown); else goLive(); };
+  // A window with none chosen is black to the audience: said before anything goes out (S69).
+  const press = () => { if (unset) setUnsetAsk(true); else go(); };
   useEffect(() => {
     if (count == null) return undefined;
     if (count <= 0) { setCount(null); goRef.current(); return undefined; }
@@ -539,6 +544,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
           onMend={() => { const id = pressedTiles[0].id; setPressed(null); setDialog({ start: { id } }); }}
           onOff={turnOff} onClose={() => setPressed(null)} />
       ) : null}
+      {unsetAsk && unset ? <UnsetWindowAsk name={unset.name} onGo={go} onChoose={() => { setUnsetAsk(false); unset.choose(); }} onClose={() => setUnsetAsk(false)} /> : null}
       {asking ? (
         <Dialog title={t('studio.live-bar.end-the-broadcast')} className="lv-ask" onClose={() => setAsking(false)} actions={(
           <>

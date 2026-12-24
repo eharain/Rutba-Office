@@ -71,6 +71,7 @@ import { speaksIntoRecording, linesOf } from '@rutba/studio/spoken';
 import { SPOKEN_CSS } from '../spoken/voices.js';
 import { useGuests, GUESTS_CSS } from './guests.js';
 import { automaticShot, rotationKeys, shotsFrom } from './rotation.js';
+import { unsetWindow } from './unset-window.js';
 
 const DISK_EVERY_MS = 5000;
 const COPY_EVERY_MS = 5000;
@@ -1798,6 +1799,11 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     </div>
   );
 
+  const emptyWindow = isLive ? unsetWindow(airStack) : null;
+  const unsetOnAir = emptyWindow ? {
+    name: scenes.find((sc) => sc.key === airStack.scene)?.name || t('studio.window.a-window'),
+    choose: () => { goPanel('main'); setPickRow({ kind: 'window', item: emptyWindow.id, current: '' }); if (!busyRef.current) loadSources(); },
+  } : null;
   const airName = scenes.find((sc) => sc.key === airStack.scene)?.name;
   // What happens now and the time left on the disk; the size, frames, quality and folder are said once, in Settings.
   const status = (
@@ -1878,7 +1884,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       <style>{MORE_CSS}</style>
       <style>{SPOKEN_CSS + STUDIO_SPOKEN_CSS}</style>
       {isLive ? <style>{liveKit.LIVE_CSS}</style> : null}
-      {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onStreams={setLiveStreams} tryHere={!s.whereTo} bitrateFor={liveKit.liveBitrate} onSmaller={change} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} />, liveBarHost) : null}
+      {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onStreams={setLiveStreams} tryHere={!s.whereTo} bitrateFor={liveKit.liveBitrate} onSmaller={change} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} unset={unsetOnAir} />, liveBarHost) : null}
       {isLive && liveOpen ? <liveKit.LiveDialog shell={shell} toast={toast} onChanged={(list) => liveControl.current?.setList(list)} onReady={(ids) => liveControl.current?.ready(ids)} onClose={() => setLiveOpen(false)} /> : null}
       <style>{FLIP_CSS}</style>
       <style>{GUESTS_CSS}</style>
