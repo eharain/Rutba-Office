@@ -1265,7 +1265,7 @@
   "common.footers": {"english":"Footers","space":{"short":11,"medium":21,"complete":32},"source":"9e15b6b84e36","was":"common.footers"},
   "common.format": {"english":"Format","space":{"short":9,"medium":18,"complete":36},"source":"2f343666aaa8","was":"common.format"},
   "common.format-cannot-hold": {"english":"{format} cannot hold everything. Saving now writes the {format} file.","space":{"short":67,"medium":118,"complete":177},"source":"47680b2a7b0a"},
-  "common.format-file-cannot": {"english":"A {format} file cannot hold a password. It is not encrypted.","space":{"short":55,"medium":102,"complete":153},"source":"5b9a0a524b9f"},
+  "common.format-cannot-hold-password": {"english":"{format} cannot hold a password. The file is not encrypted.","space":{"short":55,"medium":101,"complete":152},"source":"d9d084baefaf"},
   "common.format-painter": {"english":"Format Painter","space":{"short":12,"medium":24,"complete":48},"source":"3eb4f02294be","was":"common.format-painter"},
   "common.formula": {"english":"Formula","space":{"short":11,"medium":21,"complete":32},"source":"d00bd4ec32e4","was":"common.formula"},
   "common.forward": {"english":"Forward","space":{"short":11,"medium":21,"complete":32},"source":"f1c65e14817e","was":"common.forward"},

@@ -525,7 +525,7 @@ export function useProtection({ app, shell, doc, setDoc, toast, items = [], note
       const meta = await shell.doc.setPassword({ id: doc.id, password });
       setDoc((d) => ({ ...d, ...meta }));
       // A file in a format that holds no password is not called encrypted (B208).
-      if (meta.noPassword) toast(t('common.format-file-cannot', { format: meta.noPassword }), { ms: 6000 });
+      if (meta.noPassword) toast(t('common.format-cannot-hold-password', { format: meta.noPassword }), { ms: 6000 });
       else toast(password ? t('protect.encrypted-password-save') : t('protect.password-removed-save', { noun: t(noun) }), { tone: 'good', ms: 5200 });
       setView('info');
     } catch (err) {

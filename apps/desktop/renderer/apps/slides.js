@@ -905,7 +905,7 @@ export default function Slides({ app, shell, boot }) {
         // Once, as the window moves to a file that is not in Office's own format.
         if (saved.converted?.from && saved.path !== doc.path) toast(t('common.format-cannot-hold', { format: saved.converted.from.toUpperCase() }), { ms: 5200 });
         // The document has a password and the file just written holds none (B208).
-        if (saved.noPassword) toast(t('common.format-file-cannot', { format: saved.noPassword }), { ms: 6000 });
+        if (saved.noPassword) toast(t('common.format-cannot-hold-password', { format: saved.noPassword }), { ms: 6000 });
         // The question on closing shuts the window on true: after a copy alone the work is still unsaved (B211).
         return Boolean(saved.id);
       } catch (err) {
