@@ -30,7 +30,7 @@ import { ChunkReader, chunkMessage, encodeAmf0, decodeAmf0 } from '@rutba/stream
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { LIVE_LOG } from './live-notes.js';
 import { withScreenStandIn } from './verify-recorder.js';
-import { seedSetup, restoreSetup, pictureFirst, FIRST_SCREEN, allWorded, PANEL, IN_PANEL, IN_MORE, CLOSE_MORE } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, pictureFirst, FIRST_SCREEN, allWorded, PANEL, IN_PANEL, IN_MORE, CLOSE_MORE, SETUP_OPEN } from './verify-studio-seed.js';
 import { drawnAs } from './verify-keys.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 
@@ -358,6 +358,27 @@ async function liveChecks(h, { dir }) {
     const goAfterTrial = await js(`({ first: window.__goAtFirst, now: document.querySelector('.lv-go')?.disabled === false })`);
     check('broadcast live: after a trial Go live waits a moment where Stop trying was, so a second press does not start a broadcast, and is then ready',
       goAfterTrial.first === 'waits' && goAfterTrial.now, JSON.stringify(goAfterTrial));
+
+    // The camera switched off under a scene that has one (S78): said over the picture, not in it, and asked about at Go live.
+    const layersNow = () => js(`document.querySelector('.st-canvas')?.dataset.layers || ''`);
+    const noteOver = () => js(`(() => { const n = document.querySelector('.st-camera-off'); const f = document.querySelector('.st-canvas'); if (!n || !f) return null; const a = n.getBoundingClientRect(); const b = f.getBoundingClientRect(); return { text: n.querySelector('span')?.textContent, inside: a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom, drawn: n.contains(f) || f.contains(n) }; })()`);
+    const noteBefore = await noteOver();
+    await click('.st-camera-toggle');
+    const noted = await seen('.st-camera-off', 'the camera said to be off');
+    const leftOut = await ok(until(async () => (await layersNow()) === 'window', 'the camera out of the picture', 8000));
+    const note = await noteOver();
+    await capture('live-camera-off.png');
+    await click('.lv-go');
+    const cameraAsked = await seen('.lv-ask-camera', 'the question about the camera');
+    await capture('live-camera-asked.png');
+    const heldBack = ingest.seen.connections.length === callsBefore && await js(`Boolean(document.querySelector('.lv-go')) && !document.querySelector('.lv-end')`);
+    await click('.lv-ask-camera .lv-camera-on');
+    const camBack = await ok(until(async () => (await layersNow()) === 'window camera', 'the camera back', 15000));
+    await wait(1000);
+    const notLive = ingest.seen.connections.length === callsBefore && await js(`Boolean(document.querySelector('.lv-go')) && !document.querySelector('.lv-ask') && !document.querySelector('.st-camera-off')`);
+    check('broadcast live: with the camera off under a scene that has one, the preview says so with a button, Go live asks first and nothing goes out, and turning the camera on from the question brings it back without going live',
+      noteBefore === null && noted && leftOut && note?.text === drawnAs('The camera is off, so this scene is shown without it.') && note.inside && !note.drawn && cameraAsked && heldBack && camBack && notLive,
+      JSON.stringify({ noteBefore, noted, leftOut, note, cameraAsked, heldBack, camBack, notLive }));
     await js(NOTE_SOUND);
     await click('.lv-go');
     const went = await ok(until(async () => (await tileState(a)) === 'live', 'the stream live', 30000));
@@ -378,6 +399,11 @@ async function liveChecks(h, { dir }) {
     globalThis.__rutbaPower.unplug();
     const saidBattery = await ok(until(() => js(`document.body.textContent.includes(${JSON.stringify(drawnAs('This computer is on its battery. Plug it in if this will take long.'))})`), 'the battery said', 4000));
     globalThis.__rutbaPower.plug();
+    // The service takes the pictures; whether viewers see them is its own to say (S81).
+    const sendingSaid = { bar: await says(), tile: await js(`document.querySelector(${JSON.stringify(tile(a))})?.textContent || ''`) };
+    check('broadcast live: a stream that has just begun is said to be sending, not live, with its name and to look there for whether viewers see it',
+      sendingSaid.bar.some((x) => x.of === 'sending' && x.text === drawnAs('Sending to {names}. Check there that viewers can see it.', { names: 'Stream A' })) && /sending/i.test(sendingSaid.tile),
+      JSON.stringify(sendingSaid));
     const barLive = await js(`({ air: document.querySelector('.lv-air')?.textContent, end: document.querySelector('.lv-end')?.textContent, go: Boolean(document.querySelector('.lv-go')), tip: document.querySelector(${JSON.stringify(tile(a))})?.textContent })`);
     await capture('live-bar-live.png');
     check('broadcast live: live on the one stream that is on, the other left alone; the metadata, the H.264 and AAC configurations (well formed: an avcC record, AAC-LC) and a key frame first, every frame whole NAL units, frames on a rising clock, sound alongside, a copy recording, LIVE on the picture and the bar, and the one button is End broadcast',
@@ -631,6 +657,29 @@ async function liveChecks(h, { dir }) {
       why(a.id).includes('stream pressed') && why(b.id).includes('stream pressed') && lines.some((l) => l.what === 'dropped') && lines.some((l) => l.what === 'ended' && l.why === 'ended') && lines.at(-1)?.what === 'closed'
         && !/check-key|rtmp|127\.0\.0\.1|Stream [AB]/.test(text),
       JSON.stringify({ log: Boolean(log), n: lines.length, whats: [...new Set(lines.map((l) => l.what))], a: why(a.id), b: why(b.id), last: lines.at(-1)?.what }));
+
+    // A new session with a setup saved (S80): Go live asks once whether to open it, and opening it starts nothing.
+    const callsAtEnd = ingest.seen.connections.length;
+    await js(IN_MORE('.st-setup-btn'));
+    await seen('.rw-menu [data-key="reset-new-session"]', 'Reset in the Setups menu', 4000);
+    await click('.rw-menu [data-key="reset-new-session"]');
+    await wait(500);
+    await click('.st-confirm-ok');
+    const cleanNow = await ok(until(async () => /New session/.test(await js(SETUP_OPEN)), 'a new session', 8000));
+    await js(CLOSE_MORE);
+    if ((await tileState(a)) === 'off') await click(`${tile(a)} .lv-tile-go`);
+    const canGo = await ok(until(() => js(`document.querySelector('.lv-go')?.disabled === false`), 'Go live ready in the new session', 8000));
+    await click('.lv-go');
+    const setupsAsked = await seen('.lv-ask-setups', 'the question about the setups');
+    const setupsOffered = await js(`[...document.querySelectorAll('.lv-ask-setups .lv-ask-list button')].map((n) => n.textContent)`);
+    await capture('live-setups-asked.png');
+    await click('.lv-ask-setups .lv-ask-list button');
+    const openedSetup = await ok(until(async () => !/New session/.test(await js(SETUP_OPEN)), 'the setup opened', 8000));
+    await js(CLOSE_MORE);
+    await wait(1000);
+    const noneWent = ingest.seen.connections.length === callsAtEnd && await js(`!document.querySelector('.lv-end') && !document.querySelector('.lv-ask')`);
+    check('broadcast live: Go live from a new session nobody arranged asks whether to open a saved setup, and opening one from the question starts no broadcast',
+      cleanNow && canGo && setupsAsked && setupsOffered.length === 1 && openedSetup && noneWent, JSON.stringify({ cleanNow, canGo, setupsAsked, setupsOffered, openedSetup, noneWent }));
 
     const complaints = await errorsIn(win);
     check('broadcast live: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');
