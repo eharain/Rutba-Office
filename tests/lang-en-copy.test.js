@@ -1,9 +1,10 @@
 // The English copy Office carries (C15, L9; private design 1.4), as the
 // release build checks it (tools/check-english-copy.mjs, run by dist.js):
 // no copy, a copy taken unchecked or signed with another key, a changed
-// file, and a copy at this Office's version that lacks labels or has stale
-// ones are all refused; a copy for an earlier Office passes with its gaps
-// reported. Then the copy this branch carries, through the same check.
+// file, a copy that lacks labels or has stale ones, and one that is not at
+// this Office's version are all refused; the last passes in a test build that
+// asks for it, with its gaps reported. Then the copy this branch carries,
+// through the same check.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -15,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { keyOf, hashOf, codeLabels } from '../packages/office-shell/src/electron/language-packs.js';
 import { envelopeOf, fileEntry } from '../tools/make-addon-vectors.mjs';
 import { takeLangEn } from '../tools/take-lang-en.mjs';
-import { englishCopyFaults, COPY_DIR } from '../tools/check-english-copy.mjs';
+import { englishCopyFaults, COPY_DIR, EARLIER } from '../tools/check-english-copy.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -67,20 +68,43 @@ test('a release refuses no copy, an unchecked one, another key, a changed file, 
     takeLangEn({ from: released(path.join(root, 'r5'), { entries: { 'shell.close': { text: 'Close', source: H(LABELS[0]) }, 'shell.saved': { text: 'Saved {name}', source: H(LABELS[1]) }, 'shell.gone': { text: 'Gone', source: H({ message: 'Gone' }) } } }), to: stale, keys: [pem], labels: LABELS, office: OFFICE });
     assert.match(check(stale).faults.join(), /1 entries the code no longer uses \(first: shell\.gone\)/);
 
-    // The fallback: a copy for an earlier Office passes, its gaps said.
+    // A copy of another version: refused, and let through by a test build alone, its gaps said.
     const earlier = path.join(root, 'earlier');
     takeLangEn({ from: released(path.join(root, 'r6'), { version: '2.0.0', entries: { 'shell.close': { text: 'Close', source: H(LABELS[0]) } } }), to: earlier, keys: [pem], labels: LABELS, office: '2.0.0' });
-    const r = check(earlier);
+    const refused = check(earlier);
+    assert.equal(refused.faults.length, 1);
+    assert.match(refused.faults[0], /^the copy is lang-en 2\.0\.0 r1, not .*: 1 labels uncovered, 0 stale\. A release carries its own/);
+    const r = check(earlier, { earlier: true });
     assert.deepEqual(r.faults, []);
-    assert.equal(r.report, 'the copy is lang-en 2.0.0 r1, for an earlier Office: 1 labels uncovered, 0 stale');
+    assert.equal(r.report, `the copy is lang-en 2.0.0 r1, not ${OFFICE}: 1 labels uncovered, 0 stale (a test build, not a release)`);
+    // Refused though it covers every label: the version alone is enough.
+    const whole = path.join(root, 'whole');
+    takeLangEn({ from: released(path.join(root, 'r7'), { version: '2.0.0' }), to: whole, keys: [pem], labels: LABELS, office: '2.0.0' });
+    assert.match(check(whole).faults.join(), /0 labels uncovered, 0 stale\. A release carries its own/);
+    // What the switch lets through is the version, and nothing else.
+    fs.appendFileSync(path.join(earlier, 'lang-en', 'messages.json'), ' ');
+    assert.match(check(earlier, { earlier: true }).faults.join(), /changed since it was signed/);
+    assert.match(check(lacking, { earlier: true }).faults.join(), /lacks 1 labels/);
+    assert.match(check(unchecked, { earlier: true }).faults.join(), /without its signature checked/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('the copy this branch carries, as the release build checks it', (t) => {
+test('only a build that asks for it lets the last release\'s English stand in, and no release does', () => {
+  const at = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+  assert.match(at('apps/desktop/build/dist.js'), /'check-english-copy\.mjs'\), \.\.\.process\.argv\.slice\(2\)\.filter\(\(a\) => a === '--earlier-english'\)\]/);
+  assert.equal(EARLIER, '--earlier-english');
+  for (const f of ['.github/workflows/release.yml', '.github/workflows/candidate.yml', 'package.json', 'apps/desktop/package.json']) assert.doesNotMatch(at(f), /earlier-english/, f);
+  const run = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'check-english-copy.mjs'), '--earlier'], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /does not know --earlier:/);
+});
+
+// Between the number moving and the new lang-en being taken the last copy is still here: its gaps are said, and the release build refuses it.
+test('the copy this branch carries, as a test build checks it', (t) => {
   const labels = codeLabels(read(path.join(ROOT, 'packages', 'office-ui', 'src', 'catalogues', 'labels.json')));
-  const r = englishCopyFaults({ dir: COPY_DIR, office: OFFICE, contract: CONTRACT, labels });
+  const r = englishCopyFaults({ dir: COPY_DIR, office: OFFICE, contract: CONTRACT, labels, earlier: true });
   if (!fs.existsSync(path.join(COPY_DIR, 'lang-en.pack.json'))) {
     // Taken at the release step (RELEASING.md): until then the release build refuses, as it must.
     assert.match(r.faults.join(), /there is no English copy/);

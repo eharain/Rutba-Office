@@ -76,15 +76,16 @@ RELEASING.md).
   the signature with the contract's packages key) and commit the copy by
   itself, before the record run. Built from the frozen candidate, it holds
   every label X uses. The release build (`npm run dist`) refuses with no
-  copy, with one taken `--unchecked` or signed with another key, and with a
-  copy at X that lacks a label or has a stale one
+  copy, with one taken `--unchecked` or signed with another key, with a
+  copy that is not at X, and with one that lacks a label or has a stale one
   (`node tools/check-english-copy.mjs` says which). Taking it is a step of
   every release: with no copy taken, `npm run dist` stops there.
 - **If that lang-en is not ready,** the release waits. A release must carry
-  a complete English pack. With the last released copy still in place the
-  check does not fail: it reports how many labels are uncovered or stale,
-  and the build goes on. So read what it says. It must name lang-en X "as
-  this Office's labels".
+  a complete English pack, and with the last released copy still in place
+  the build stops. A test build made before then says so:
+  `npm run dist:win --workspace=@rutba/office-desktop -- --earlier-english`.
+  It reports how many labels are uncovered or stale and goes on. Never build
+  a release with it.
 - **What a missing label looks like.** A packed copy does not show it as the
   code writes it. It shows the last part of the label's key, with spaces for
   the hyphens and without the name or number the label should hold:
