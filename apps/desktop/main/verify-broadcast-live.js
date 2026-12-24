@@ -30,7 +30,7 @@ import { ChunkReader, chunkMessage, encodeAmf0, decodeAmf0 } from '@rutba/stream
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { LIVE_LOG } from './live-notes.js';
 import { withScreenStandIn } from './verify-recorder.js';
-import { seedSetup, restoreSetup, pictureFirst, FIRST_SCREEN, allWorded, PANEL, IN_PANEL, IN_MORE } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, pictureFirst, FIRST_SCREEN, allWorded, PANEL, IN_PANEL, IN_MORE, CLOSE_MORE } from './verify-studio-seed.js';
 import { drawnAs } from './verify-keys.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 
@@ -202,6 +202,20 @@ async function liveChecks(h, { dir }) {
     check('broadcast live: with no stream the window asks where to go live; the platform, its key and Save are three presses to a stream that is on, and Go live can be pressed',
       askedFirst.platforms === 10 && askedFirst.scenes === 0 && askedFirst.controls.length <= 16 && allWorded(askedFirst.controls) && keyOnly.platforms === 0 && /lv-keyfield/.test(keyOnly.at) && firstOn,
       JSON.stringify({ askedFirst, keyOnly, firstOn }));
+    // The screen that stream leads to, as someone new has it: Show control is off for them, so it is put off for the count and on again after.
+    const showControl = async (on) => {
+      const pressed = await js(IN_MORE('.st-control input'));
+      await ok(until(() => js(`Boolean(document.querySelector('.st-auto')) === ${on}`), 'Show control', 5000));
+      await js(CLOSE_MORE);
+      await ok(until(() => js(`!document.querySelector('.st-morebox')`), 'More put away', 5000));
+      return pressed;
+    };
+    const putOff = await showControl(false);
+    const newScreen = await js(`({ scenes: document.querySelectorAll('.st-scene').length, control: Boolean(document.querySelector('.st-auto')), controls: ${FIRST_SCREEN} })`);
+    const putOn = await showControl(true);
+    check('broadcast live: with its first stream on, Live Broadcast shows 16 controls or fewer, each with its words',
+      newScreen.scenes > 0 && !newScreen.control && newScreen.controls.length > 4 && newScreen.controls.length <= 16 && allWorded(newScreen.controls),
+      JSON.stringify({ count: newScreen.controls.length, newScreen, putOff, putOn }));
     for (const d of await js(`window.rutbaOffice.live.destinations()`)) await js(`window.rutbaOffice.live.removeDestination({ id: ${JSON.stringify(d.id)} })`);
     await win.webContents.reload();
     await until(() => js(`Boolean(document.querySelector('.st-livebar .lv-bar'))`), 'the Live Broadcast window', 10000);
