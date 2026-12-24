@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
-import { tlsOptions, certificateProblem } from '../apps/desktop/main/engines/tls.js';
+import { tlsOptions, certificateProblem, sameComputer, keyProblem } from '../apps/desktop/main/engines/tls.js';
 import { connect } from '../apps/desktop/main/engines/postgres.js';
 import { makeIdentities } from './fixtures/smime-keys.js';
 
@@ -58,4 +58,18 @@ test('a server whose certificate cannot be checked is refused before anything is
   } finally {
     server.close();
   }
+});
+
+test('only this computer counts as this computer', () => {
+  for (const host of ['localhost', 'LOCALHOST', '127.0.0.1', '127.0.1.1', '::1', '[::1]', ' localhost ']) assert.equal(sameComputer(host), true, host);
+  for (const host of ['', null, undefined, '192.168.18.85', 'localhost.example.com', '127.0.0.1.example.com', '10.127.0.0.1', 'db.local', '::ffff:127.0.0.1']) assert.equal(sameComputer(host), false, String(host));
+});
+
+test('a MySQL server that would give its key over a plain connection: the words say to encrypt, and about nothing else', () => {
+  const said = keyProblem({ code: 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED', message: 'whatever the driver says' }, 'db.local');
+  assert.match(said, /^db\.local .*nothing was sent to it.*An encrypted connection \(SSL\).*Accept a certificate/s);
+  assert.equal(keyProblem({ code: 'ER_ACCESS_DENIED_ERROR', message: 'Access denied' }, 'db.local'), null);
+  // The code is the driver's own word: a later driver that calls it something else fails here.
+  const driver = path.join(import.meta.dirname, '..', 'node_modules', 'mysql2', 'lib', 'auth_plugins');
+  assert.ok(fs.readdirSync(driver).some((f) => fs.readFileSync(path.join(driver, f), 'utf8').includes('PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED')));
 });

@@ -390,7 +390,7 @@ test('a MySQL table kept as a copy: the engine stopped and started, a clash, del
   const u = new URL(MY);
   const settings = { host: u.hostname, port: Number(u.port) || 3306, database: u.pathname.slice(1), user: decodeURIComponent(u.username), ssl: false };
   const password = decodeURIComponent(u.password);
-  const my = await mysql.createConnection({ ...settings, password });
+  const my = await mysql.createConnection({ ...settings, password, allowPublicKeyRetrieval: true });
   try {
     await my.query('DROP TABLE IF EXISTS datafiles_sync_test, datafiles_sync_test_plain');
     await my.query('CREATE TABLE datafiles_sync_test (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(80) NOT NULL, price DECIMAL(10,2), active TINYINT(1) DEFAULT 1)');

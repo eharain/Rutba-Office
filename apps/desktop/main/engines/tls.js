@@ -16,3 +16,18 @@ export function certificateProblem(err, host) {
   if (!UNCHECKED.test(text)) return null;
   return `The certificate of ${host} could not be checked, so nothing was sent to it. If this is your own server with its own certificate, turn on "Accept a certificate that cannot be checked" for this link.`;
 }
+
+/** Is this address the computer Office itself runs on? Nobody on a network stands between the two. */
+export const sameComputer = (host) => /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$/i.test(String(host ?? '').trim());
+
+/**
+ * MySQL 8 signs a person in with a key of the server's when the connection is
+ * not encrypted, and a key asked for over a network can be swapped on the way
+ * for one that gives the password away. The driver refuses that, and on
+ * another computer so does Office: this says what to do, or null if it was
+ * something else.
+ */
+export function keyProblem(err, host) {
+  if (err?.code !== 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED') return null;
+  return `${host} signs people in with a password that is only safe over an encrypted connection, so nothing was sent to it. Turn on "An encrypted connection (SSL)" where the link is made, or under Password on a table already linked. If it is your own server with its own certificate, turn on "Accept a certificate that cannot be checked" as well.`;
+}
