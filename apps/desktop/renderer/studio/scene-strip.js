@@ -43,7 +43,7 @@ export function SceneStrip({ s, editing = false, small = false }) {
   const { scenes, stack, media } = s;
   useThumbs(ref, media, stack, scenes);
   const numbered = scenes.filter((sc) => sc.key !== BACK_SOON && sc.key !== SOUND_ONLY);
-  return (
+  const row = (
     <div ref={ref} className={`st-scenes${small ? ' small' : ''}`} role="toolbar" aria-label={t('common.scenes')}>
       {scenes.map((sc) => {
         const n = numbered.indexOf(sc);
@@ -94,12 +94,17 @@ export function SceneStrip({ s, editing = false, small = false }) {
           </span>
         );
       })}
-      {editing ? (
-        <button type="button" className="st-scene st-scene-save" data-tip={t('studio.scene-strip.save-frame-shows')} aria-label={t('studio.scene-strip.save-frame-shows')} disabled={!s.anyShown} onClick={s.saveAsScene}>
-          <Icon name="plus" size={15} />{t('studio.scene-strip.save-as-scene')}
-        </button>
-      ) : null}
       {s.sceneMenu ? <Menu x={s.sceneMenu.x} y={s.sceneMenu.y} items={s.sceneMenuItems(s.sceneMenu.sc)} onClose={() => s.setSceneMenu(null)} /> : null}
+    </div>
+  );
+  if (!editing) return row;
+  // Beside the row and not in it: the row scrolls, and the button may lie on no scene (S70).
+  return (
+    <div className="st-scenes-beside">
+      {row}
+      <button type="button" className="st-scene st-scene-save" data-tip={t('studio.scene-strip.save-frame-shows')} aria-label={t('studio.scene-strip.save-frame-shows')} disabled={!s.anyShown} onClick={s.saveAsScene}>
+        <Icon name="plus" size={15} />{t('studio.scene-strip.save-as-scene')}
+      </button>
     </div>
   );
 }

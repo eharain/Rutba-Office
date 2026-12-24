@@ -83,6 +83,8 @@ export const STUDIO_CSS = `
 .st-pointer-note { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-2); background: var(--sunken); color: var(--ink-2); font-size: 12.5px; }
 .st-pointer-note > span { flex: 1; min-width: 0; }
 .st-scenes { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; padding: 2px 2px 6px; }
+.st-scenes-beside { display: flex; align-items: stretch; gap: 10px; min-width: 0; }
+.st-scenes-beside > .st-scenes { flex: 0 1 auto; min-width: 0; }
 .st-scenes-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
 .st-scenes-hint { color: var(--ink-3); font-size: 12px; }
 .st-click-to { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
@@ -113,8 +115,8 @@ export const STUDIO_CSS = `
 .st-scene-foot { display: flex; align-items: center; gap: 6px; padding: 5px 8px; min-height: 28px; min-width: 0; }
 .st-scene-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-scene kbd { font: inherit; font-size: 11px; font-weight: 600; color: var(--ink-3); background: var(--sunken); border-radius: 4px; padding: 0 5px; }
-/* It stays whole at the row's end; when the scenes are more than the row holds, they scroll under it. */
-.st-scene-save { position: sticky; inset-inline-end: 0; z-index: 1; box-sizing: border-box; padding: 4px 8px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; align-items: center; justify-content: center; gap: 6px; flex-direction: row; color: var(--ink-2); border-style: dashed; min-height: 80px; }
+/* Beside the row, and whole however many scenes the row scrolls. */
+.st-scene-save { width: 128px; margin-block: 2px 6px; box-sizing: border-box; padding: 4px 8px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; align-items: center; justify-content: center; gap: 6px; flex-direction: row; color: var(--ink-2); border-style: dashed; min-height: 80px; }
 .st-scene-save:disabled { color: var(--ink-3); cursor: default; }
 .st-pick { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 760px; max-height: 100%; margin: auto; padding: 12px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r-2); }
 .st-pick-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

@@ -182,6 +182,19 @@ test('a scene with a source not found keeps its own name; the mark and its tip s
   for (const attr of ['aria-label', 'data-tip']) assert.match(mark, new RegExp(`${attr}="[^"]*HD webcam[^"]*"`));
 });
 
+test('Save as scene stands beside the row of scenes, not in it, so it lies on none (S70)', async () => {
+  const html = await drawStrip({ editing: true });
+  const beside = html.indexOf('st-scenes-beside');
+  const save = html.lastIndexOf('<button', html.indexOf('st-scene-save'));
+  assert.ok(beside > 0 && save > beside, 'both stand in one line');
+  // Every element of the row is closed before the button starts.
+  const row = html.slice(html.lastIndexOf('<div', html.indexOf('role="toolbar"')), save);
+  assert.equal([...row.matchAll(/<div\b/g)].length, [...row.matchAll(/<\/div>/g)].length);
+  assert.doesNotMatch(await drawStrip({ editing: false }), /st-scene-save|st-scenes-beside/);
+  const css = fs.readFileSync(new URL('../apps/desktop/renderer/studio/css.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(/^\.st-scene-save \{[^}]*\}/m.exec(css)[0], /sticky|z-index/);
+});
+
 test('a scene says SHOWING until a stream is live, and ON AIR only then (B153)', async () => {
   const before = await drawStrip({ editing: false, isLive: true, onAirKey: 'wide' });
   assert.match(before, /class="st-tag air showing">SHOWING</);
