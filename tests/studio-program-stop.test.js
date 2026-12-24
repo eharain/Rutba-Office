@@ -75,3 +75,42 @@ test('takes kept on their own: each keeps its own count, one that failed and one
   assert.deepEqual(r.takes.map((k) => [k.role, k.written, k.duration]), [['camera', 0, 12], ['screen', 4200, 12]]);
   assert.equal(r.failed, 'gone', 'and the failure is said');
 });
+
+/** A recorder that is told to stop and never says it has; `gives` is what it hands over later. */
+const silentPart = (written, take = null) => {
+  const pushed = [];
+  const p = { rec: { state: 'recording', stop() { this.state = 'inactive'; } }, stopped: new Promise(() => {}), writer: { push: (b) => pushed.push(b), done: async () => ({ written, failed: null }), written }, take, pushed };
+  p.rec.ondataavailable = (e) => p.writer.push(e.data);
+  return p;
+};
+const stoppedSoon = async (Program, parts) => {
+  Program.prototype.stopWithin = 40;
+  let timer;
+  const hung = new Promise((_, no) => { timer = setTimeout(() => no(new Error('Stop never answered')), 3000); });
+  try { return await Promise.race([stopped(Program, parts), hung]); } finally { clearTimeout(timer); }
+};
+
+test('a recorder that never says it has stopped: Stop answers all the same, keeps what was written and says it may be cut short', async () => {
+  const { Program } = await loadProgram();
+  const main = silentPart(7_000_000);
+  const r = await stoppedSoon(Program, { main });
+  assert.equal(r.path, 'D:/films/program.webm');
+  assert.equal(r.written, 7_000_000);
+  assert.ok(r.failed, 'and the window says so');
+  assert.equal(main.rec.ondataavailable, null, 'nothing that comes later is written behind the finished file');
+});
+
+test('one take that never answers does not lose the others', async () => {
+  const { Program } = await loadProgram();
+  const good = partOf({ written: 4200, failed: null }, takeOf('screen'));
+  good.rec.ondataavailable = () => {};
+  const r = await stoppedSoon(Program, { side: [silentPart(100, takeOf('camera')), good] });
+  assert.deepEqual(r.takes.map((k) => [k.role, k.written]), [['camera', 100], ['screen', 4200]]);
+  assert.ok(r.failed);
+  assert.ok(good.rec.ondataavailable, 'one that answered is left as it was');
+});
+
+test('a recorder that never answers and gave nothing is an error, not an empty recording', async () => {
+  const { Program } = await loadProgram();
+  await assert.rejects(stoppedSoon(Program, { main: silentPart(0) }), /could not be kept/);
+});
