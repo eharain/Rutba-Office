@@ -207,6 +207,7 @@ export function createAddonsService({
       return fs.readFileSync(fileURLToPath(address), 'utf8');
     }
     const r = await fetchImpl(address, { headers: { 'user-agent': 'Rutba-Office' }, redirect: 'follow', signal: AbortSignal.timeout(60_000) });
+    if (r.status === 404) throw new DownloadError('no-list', `The list of add-ons could not be fetched (${r.status}).`);
     if (!r.ok) throw new DownloadError('http', `The list of add-ons could not be fetched (${r.status}).`);
     return r.text();
   };
@@ -217,6 +218,7 @@ export function createAddonsService({
    * running version, the release's built-in copy when the network fails.
    * @returns {Promise<{ feed: object, from: 'network'|'bundled' } | { feed: null, why: string }>}
    */
+  const unpublished = new Set();
   async function feedFor(version, { refresh = true } = {}) {
     if (!refresh && feeds.has(version)) return feeds.get(version);
     const keys = contract.keys?.packages || [];
@@ -234,10 +236,14 @@ export function createAddonsService({
         throw new Error(taken.why);
       }
       remember(taken.seen, taken.hashes);
+      unpublished.delete(version);
       const got = { feed, from: 'network' };
       feeds.set(version, got);
       return got;
     } catch (err) {
+      // The releases answered, and there is no list for this version: not the same as a computer that is offline (B238).
+      if (err?.code === 'no-list') unpublished.add(version);
+      else unpublished.delete(version);
       if (version === office && bundled?.feed && verifyFeed(bundled.feed, bundled.sig, keys) && bundled.feed.office === office) {
         const got = { feed: bundled.feed, from: 'bundled', why: err?.message || String(err) };
         if (!feeds.has(version)) feeds.set(version, got);
@@ -367,6 +373,8 @@ export function createAddonsService({
       engine: engineState(),
       automatic: stores.settings.get(AUTO_KEY, true) !== false,
       feed: known ? { office: known.office, sequence: known.sequence, state: known.state, from: feeds.get(office).from } : null,
+      // No list, since none is published for this version; the computer itself is online.
+      noList: !known && unpublished.has(office),
       installed, offered,
       // Every language there is (L4): the built-in list with the feed's entries over it, for the languages not offered yet.
       languages: languagesKnown(known?.packs || []),

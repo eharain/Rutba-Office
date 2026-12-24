@@ -8908,6 +8908,7 @@ export default {
   "voices-dialog.name-not-used": "{name} is not used until its {version} version is ready.",
   "voices-dialog.name-show-new": "{name} will show new labels in English until its {version} version is ready.",
   "voices-dialog.newer-revision-ready": "A newer revision is ready",
+  "voices-dialog.no-list-voices": "There is no list of voices and languages for this version of Rutba Office yet. What is added below still works.",
   "voices-dialog.no-network-voice": "With no network, a voice or language can be added from its file: a .zip published with the Rutba Office add-ons, brought from another computer. Choose Add from a file.",
   "voices-dialog.not-added": "Not added",
   "voices-dialog.not-ready-version": "Not ready for this version yet",
