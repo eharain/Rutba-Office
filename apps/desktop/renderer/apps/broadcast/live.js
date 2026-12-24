@@ -15,9 +15,12 @@
 
 import { t } from '@rutba/office-ui';
 import { SoundClock } from './sound-clock.js';
+import { within } from './within.js';
 
 const KEY_EVERY_US = 2_000_000;
 const AUDIO_KBPS = 128;
+/** The longest an encoder is waited for at its end, before it is closed as it is (B235). */
+const LAST_MS = 1500;
 
 /** The H.264 profiles tried, the level each needs for its size and rate. */
 function avcCandidates(width, height, fps) {
@@ -213,7 +216,7 @@ export class LiveEncoder {
     await this.sound?.stop();
     const enc = this.video;
     if (!enc || enc.state === 'closed') return;
-    try { await enc.flush(); } catch { /* closing */ }
+    try { await within(enc.flush(), LAST_MS); } catch { /* closing */ }
     try { enc.close(); } catch { /* closed */ }
   }
 }
@@ -288,11 +291,12 @@ export class LiveSound {
 
   async stop() {
     this.running = false;
-    try { await this.reader?.cancel(); } catch { /* done */ }
+    // The track first: nothing more is heard from here, whatever the rest does.
     try { this.soundTrack?.stop(); } catch { /* ended */ }
+    try { await within(this.reader?.cancel(), LAST_MS); } catch { /* done */ }
     const enc = this.audio;
     if (!enc || enc.state === 'closed') return;
-    try { await enc.flush(); } catch { /* closing */ }
+    try { await within(enc.flush(), LAST_MS); } catch { /* closing */ }
     try { enc.close(); } catch { /* closed */ }
   }
 }
