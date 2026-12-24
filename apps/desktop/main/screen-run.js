@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow } from 'electron';
-import { readImage, writeImage, readText, writeText } from '@rutba/office-shell/electron/clipboard';
+import { memoryClipboard, useClipboard } from '@rutba/office-shell/electron/clipboard';
 import { consoleMessage } from './console-message.js';
 import { FEATURES } from './screen-features.js';
 
@@ -190,6 +190,9 @@ async function photograph(win, file) {
 }
 
 export async function runFeatureScreens({ windows, outDir, samples, doc, stores, mail, broadcast }) {
+  // Copy Text puts what it read on the clipboard. The person's own is never
+  // read or written here, whatever the run was started with (B219).
+  useClipboard(memoryClipboard());
   const asked = (process.env.RUTBA_SCREENS_FEATURES || '').split(',').filter(Boolean);
   const list = FEATURES.filter((f) => asked.includes(f.name));
   fs.mkdirSync(outDir, { recursive: true });
@@ -199,9 +202,6 @@ export async function runFeatureScreens({ windows, outDir, samples, doc, stores,
     const { seedMail } = await import('./seed-mail.js');
     await seedMail({ stores, mail, name: process.env.RUTBA_SMOKE_SEED_NAME || undefined }).catch((e) => console.log(`seeding failed: ${e.message}`));
   }
-  // Copy Text puts what it read on the clipboard, which is the person's:
-  // what was on it goes back at the end.
-  const held = { text: await readText(), image: await readImage() };
   const lines = [];
   // The first window stays to the end: closing the last window quits the
   // application, and a run of thirty would end after its first.
@@ -261,8 +261,6 @@ export async function runFeatureScreens({ windows, outDir, samples, doc, stores,
     }
     await wait(300);
   }
-  if (!held.image.isEmpty()) await writeImage(held.image);
-  else await writeText(held.text);
   const report = lines.join('\n');
   fs.writeFileSync(path.join(outDir, 'report.txt'), `${report}\n`);
   return lines.every((l) => !l.startsWith('FAIL'));
