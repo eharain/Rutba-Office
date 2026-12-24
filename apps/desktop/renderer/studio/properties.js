@@ -9,6 +9,7 @@ import { Seg } from './parts.js';
 import { Toggle } from './toggle.js';
 import { KIND_ICON, itemName, kindName } from './list.js';
 import { SpokenTitleProps } from './spoken-run.js';
+import { WebListProps } from './web-list-props.js';
 
 // Each Place, a small box in the frame as it would sit.
 const PLACE_BOX = {
@@ -102,6 +103,7 @@ export function ItemProps({ s, item, exact, setExact }) {
           {s.spoken ? <SpokenTitleProps s={s} item={item} Field={Field} /> : null}
         </>
       ) : null}
+      {item.kind === 'web' ? <WebListProps key={item.id} s={s} item={item} allowLoopback={Boolean(window.__rutbaLocalPages)} /> : null}
       {item.kind === 'picture' ? <Button icon="picture" label={t('common.change-2')} className="st-change-picture" onClick={barAct.change} /> : null}
     </div>
   );

@@ -71,7 +71,7 @@ export function createWebSources({ allowLoopback = false, frameRate = 30, share 
     if (!page.win.isDestroyed()) sendEvent(page.owner, event, { id: page.id, ...payload });
   };
 
-  const stateOf = (page) => ({ status: page.status, reported: page.reported, index: page.index, count: page.count, title: page.title, picture: page.picture, pictures: page.pictures, loop: page.loop, width: page.width, height: page.height, sound: page.sound });
+  const stateOf = (page) => ({ status: page.status, reported: page.reported, index: page.index, count: page.count, title: page.title, name: page.name, picture: page.picture, pictures: page.pictures, loop: page.loop, width: page.width, height: page.height, sound: page.sound });
   const tellState = (page) => tell(page, 'web:state', stateOf(page));
 
   /** The page did not answer: say so, and try again after a while. */
@@ -173,7 +173,7 @@ export function createWebSources({ allowLoopback = false, frameRate = 30, share 
     wc.setAudioMuted(!sound);
     wc.setFrameRate(frameRate);
 
-    const page = { id, url, width, height, sound, loop, win, owner, closed: false, status: 'loading', reported: false, index: 0, count: 0, title: '', picture: 0, pictures: null, tries: 0, retry: null, partition, shared, frames: null, textured: false, wait: null };
+    const page = { id, url, width, height, sound, loop, win, owner, closed: false, status: 'loading', reported: false, index: 0, count: 0, title: '', name: '', picture: 0, pictures: null, tries: 0, retry: null, partition, shared, frames: null, textured: false, wait: null };
     page.frames = shared
       ? new SharedPicture({ send: (info, done) => handOver(page, info, done), ready: () => page.status !== 'unavailable', onCannot: () => asPixels(page) })
       : new PixelPicture({ send: (f) => tell(page, 'web:frame', { ...f, width: page.width, height: page.height }) });
@@ -193,6 +193,14 @@ export function createWebSources({ allowLoopback = false, frameRate = 30, share 
       page.title = String(s?.title ?? '').slice(0, 200);
       page.pictures = Number.isInteger(s?.pictures) && s.pictures >= 0 ? s.pictures : null;
       page.picture = page.pictures && Number.isInteger(s?.picture) ? Math.max(0, s.picture) : 0;
+      tellState(page);
+    });
+
+    // The page's own title, for the list of a source with several addresses. One made up from the address is not one.
+    wc.on('page-title-updated', (_e, name, given) => {
+      const said = given ? String(name).trim().slice(0, 120) : '';
+      if (page.closed || page.badResponse || page.status === 'unavailable' || said === page.name) return;
+      page.name = said;
       tellState(page);
     });
 

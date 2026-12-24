@@ -43,6 +43,7 @@ import { Program } from './program.js';
 import { whileStopping } from './stopping.js';
 import { answerLive, spareOf, spareSoundsOf } from './live-remote.js';
 import { WebPageDialog, FLIP_CSS } from './flip-strip.js';
+import { WEB_LIST_CSS } from './web-list-props.js';
 import { useNetCamera } from './net-camera-dialog.js';
 import { TALL_FRAME_CSS } from './tall-frame.js';
 import { makeTallProgram } from './tall-program.js';
@@ -528,6 +529,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     program.current?.setStack(airStack, { fade: fadeNext.current });
     fadeNext.current = 0;
   }, [airStack]);
+  // A web page source set to go to the next by itself goes on from what is on air.
+  useEffect(() => { if (loaded) media.web.onAir(airStack); }, [media, loaded, airStack]);
   useEffect(() => {
     const next = previewProgram.current;
     if (!next) return;
@@ -1873,7 +1876,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       {isLive ? <style>{liveKit.LIVE_CSS}</style> : null}
       {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onStreams={setLiveStreams} tryHere={!s.whereTo} bitrateFor={liveKit.liveBitrate} onSmaller={change} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} />, liveBarHost) : null}
       {isLive && liveOpen ? <liveKit.LiveDialog shell={shell} toast={toast} onChanged={(list) => liveControl.current?.setList(list)} onReady={(ids) => liveControl.current?.ready(ids)} onClose={() => setLiveOpen(false)} /> : null}
-      <style>{FLIP_CSS}</style>
+      <style>{FLIP_CSS}{WEB_LIST_CSS}</style>
       <style>{GUESTS_CSS}</style>
       {guests.dialog}
       {renaming && saved ? <NameDialog title={t('common.rename')} label={t('common.name')} value={nameToChange(saved.path)} okLabel={t('common.rename')} onOk={renameSaved} onClose={() => setRenaming(false)} /> : null}
@@ -1881,7 +1884,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       {moreOpen && loaded ? <MorePanel s={s} onClose={() => setMoreOpen(false)} /> : null}
       <style>{TALL_FRAME_CSS}</style>
       {netCamera.dialog}
-      {askWeb ? <WebPageDialog allowLoopback={Boolean(window.__rutbaLocalPages)} onClose={() => setAskWeb(false)} onAdd={({ url, name }) => { setAskWeb(false); changeStack((s) => addItem(s, { kind: 'web', ref: url, name, sound: false }).stack); }} /> : null}
+      {askWeb ? <WebPageDialog allowLoopback={Boolean(window.__rutbaLocalPages)} onClose={() => setAskWeb(false)} onAdd={({ url, refs, name }) => { setAskWeb(false); changeStack((s) => addItem(s, { kind: 'web', ref: url, refs, name, sound: false }).stack); }} /> : null}
       {settingsOpen ? (
         <StudioSettings settings={settings} setupName={setup.name} kept={!setup.clean} busy={busy} live={isLive} noCopy={noCopy} pictureKey={pictureKey} apart={!isLive && !into} title={settingsLabel.replace('…', '')} change={change} chooseFolder={chooseFolder} onClose={() => setSettingsOpen(false)} />
       ) : null}
