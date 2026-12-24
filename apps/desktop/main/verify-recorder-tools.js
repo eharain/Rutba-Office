@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { app, BrowserWindow } from 'electron';
 import { buildDocx } from '@rutba/ooxml/build';
 import { probeMedia } from '@rutba/media/probe';
+import { powerStandIn } from './verify-recorder.js';
 import { seedSetup, readSetup } from './verify-studio-seed.js';
 
 /**
@@ -24,6 +25,7 @@ export async function verifyRecorderTools(h, { dir }) {
   const { open, check, wait } = h;
   const standIn = globalThis.__rutbaScreenStandIn;
   globalThis.__rutbaScreenStandIn = false;
+  powerStandIn();
   let child = null;
   let js = null;
   const folder = path.join(app.getPath('userData'), 'For the recorder tools check');

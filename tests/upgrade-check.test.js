@@ -277,12 +277,17 @@ test('an upgrade that takes away what the older copy left is caught; the browser
   try {
     fs.mkdirSync(path.join(dir, 'mail', 'one'), { recursive: true });
     fs.mkdirSync(path.join(dir, 'Cache'));
+    fs.mkdirSync(path.join(dir, 'GPUPersistentCache', 'DawnGraphiteCache', 'Q2URJCNG'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'GPUPersistentCache', 'DawnGraphiteCache', 'Q2URJCNG', 'cache.db'), 'x');
+    // Only at the top of the profile, where Chromium keeps it: a folder of that name in a person's own is theirs.
+    fs.mkdirSync(path.join(dir, 'mail', 'GPUPersistentCache'));
+    fs.writeFileSync(path.join(dir, 'mail', 'GPUPersistentCache', 'index'), 'x');
     fs.writeFileSync(path.join(dir, 'settings.json'), '{}');
     fs.writeFileSync(path.join(dir, 'mail', 'one', 'index'), 'x');
     fs.writeFileSync(path.join(dir, 'Cache', 'data_0'), 'x');
     fs.writeFileSync(path.join(dir, 'mail', 'one', 'a.lock'), 'x');
     const before = profileFiles(dir);
-    assert.deepEqual(before, ['mail/one/a.lock', 'mail/one/index', 'settings.json']);
+    assert.deepEqual(before, ['mail/GPUPersistentCache/index', 'mail/one/a.lock', 'mail/one/index', 'settings.json']);
     fs.rmSync(path.join(dir, 'mail', 'one', 'a.lock'));
     assert.deepEqual(goneFromProfile(before, profileFiles(dir)), []);
     fs.rmSync(path.join(dir, 'mail', 'one', 'index'));

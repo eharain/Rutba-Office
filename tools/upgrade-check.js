@@ -72,8 +72,12 @@ export function seedProfile(dir, { document, token }) {
   return { settings, recent, document };
 }
 
-/** Chromium's own folders in a profile: they come and go with no meaning for a person's work. */
-const BROWSER_PARTS = /^(cache|code cache|gpucache|dawncache|dawngraphitecache|dawnwebgpucache|shadercache|grshadercache|blob_storage|session storage|local storage|network|shared dictionary|service worker|webstorage|crashpad|sentry|logs?)$/i;
+/**
+ * Chromium's own folders in a profile: they come and go with no meaning for a person's work.
+ * GPUPersistentCache holds the drawing programs it has compiled, in folders named for its own
+ * version: a newer Chromium clears an older one's and makes them again.
+ */
+const BROWSER_PARTS = /^(cache|code cache|gpucache|gpupersistentcache|dawncache|dawngraphitecache|dawnwebgpucache|shadercache|grshadercache|blob_storage|session storage|local storage|network|shared dictionary|service worker|webstorage|crashpad|sentry|logs?)$/i;
 
 /** Every file of Office's own in a profile, as a path from its folder. */
 export function profileFiles(dir) {

@@ -364,18 +364,27 @@ async function recorderChecks(h, { dir }) {
 }
 
 /**
+ * The computer's own power stood in for (globalThis.__rutbaPower,
+ * machine-fakes.js). Outside the machine lane main.js has done it by now. In
+ * that lane every check that records or goes live does it before its first
+ * window holds the computer awake, those that use the real screen too, and it
+ * stays: what listens for the battery is told of one power only, the one in
+ * place at the first hold of the run.
+ */
+export function powerStandIn() {
+  if (!globalThis.__rutbaPower) awake.use({ power: globalThis.__rutbaPower = fakePower() });
+}
+
+/**
  * Run `checks` with the screen stood in for: while it runs, the shell lists
  * this application's own windows and records Chromium's stand-in screen for
  * them (globalThis.__rutbaScreenStandIn, read by capture.sources), so the
  * recorder's checks need nothing of the desktop. Put back as it was after.
  *
- * The computer's own power is stood in for as well (globalThis.__rutbaPower,
- * machine-fakes.js). Outside the machine lane main.js has done it by now; in
- * that lane it is done here, before the first window holds anything, and it
- * stays, as what listens for the battery is told of one power only.
+ * The computer's own power is stood in for as well (powerStandIn).
  */
 export async function withScreenStandIn(checks) {
-  if (!globalThis.__rutbaPower) awake.use({ power: globalThis.__rutbaPower = fakePower() });
+  powerStandIn();
   const was = globalThis.__rutbaScreenStandIn;
   globalThis.__rutbaScreenStandIn = true;
   try {
@@ -400,6 +409,7 @@ export async function verifyRecorderScreen(h, { dir }) {
   const ok = (p) => p.then(() => true).catch(() => false);
   const folder = path.join(dir, 'real-screen-recordings');
   const docFile = path.join(dir, 'rec-real-screen.docx');
+  powerStandIn();
   const standIn = globalThis.__rutbaScreenStandIn;
   globalThis.__rutbaScreenStandIn = false;
   let js = null;
