@@ -13,12 +13,15 @@ import { KINDS } from './sniff.js';
  * README, and a stale URL in any of them is a support request.
  */
 export const SITE = {
-  home: 'https://office.rutba.io',
+  home: 'https://rutba.tech',
   // Opened from About, Help > Contact Us and the Feedback buttons, so every
-  // installed copy depends on it: office.rutba.io/contact must always answer.
-  // The site's `npm run check:facts` fails if that page goes (management repo,
-  // portal/apps/office). Messages there are emailed and kept in the console.
-  contact: 'https://office.rutba.io/contact',
+  // installed copy depends on it: rutba.tech/contact must always answer, and so
+  // must office.rutba.io/contact, which copies before 2.30 open. The office
+  // site's `npm run check:facts` fails if that older page goes (management repo,
+  // portal/apps/office).
+  contact: 'https://rutba.tech/contact',
+  // Where the version check asks for an announcement (main/announce.js).
+  announcements: 'https://office.rutba.io',
   help: 'https://office.rutba.io/help',
   source: 'https://github.com/eharain/Rutba-Office',
   releases: 'https://github.com/eharain/Rutba-Office/releases',
@@ -255,6 +258,7 @@ export const WRITABLE = {
   word: [
     { kind: 'docx', label: 'Word Document (.docx)' },
     { kind: 'odt', label: 'OpenDocument Text (.odt)' },
+    { kind: 'rtf', label: 'Rich Text (.rtf)' },
     { kind: 'pdf', label: 'PDF Document (.pdf)' },
     { kind: 'txt', label: 'Plain Text (.txt)' },
     { kind: 'md', label: 'Markdown (.md)' },

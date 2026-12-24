@@ -5,7 +5,7 @@
   "type": "module",
   "license": "AGPL-3.0-or-later",
   "description": "Rutba Office: free, open-source desktop office suite for Windows, with Mail, Calendar, Contacts, Documents, Worksheets, Presentations, Pictures, Video and more. One installer, on an engine we own.",
-  "homepage": "https://office.rutba.io",
+  "homepage": "https://rutba.tech",
   "author": "Tech Style Ltd <hello@tech-style.co> (https://tech-style.co)",
   "workspaces": [
     "packages/*",

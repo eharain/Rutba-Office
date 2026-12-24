@@ -31,13 +31,14 @@ Nothing else. No cookie is sent or stored, no identifier is generated, no
 identifier is persisted, and `credentials` is `omit` so the browser stack cannot
 add one. There is no second request, no beacon, and no body.
 
-**At most once every 20 hours per copy**, and only from the launcher window —
-opening six documents does not make six requests.
+**About once a day per copy**, never within 20 hours of the last time, and only
+from the launcher window: opening six documents does not make six requests.
 
 ## What the server should answer
 
 `200` with a JSON object, or `204` / an empty object when there is nothing to
-say. Anything else is treated as "nothing to say".
+say. An object with no `title` counts as empty. An empty answer clears a notice
+the program was still showing.
 
 ```json
 {
@@ -68,9 +69,8 @@ the person as an error**:
 
 - no network, DNS not answering, a firewall in the way
 - a redirect to a captive portal or a login page
-- `404`, `500`, or anything that is not `200`
-- a body that is not JSON, or JSON that is not an object, or an object with no
-  `title`
+- `404`, `500`, or any status that does not mean success
+- a body that is not JSON
 - an answer that takes longer than 4 seconds
 
 When a check fails, the last announcement that was fetched successfully is still

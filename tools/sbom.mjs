@@ -301,7 +301,7 @@ export function buildSbom({ lock = JSON.parse(fs.readFileSync(path.join(root, 'p
         version: app.version,
         supplier: { name: 'Tech Style Ltd', url: ['https://tech-style.co'] },
         licenses: licenses(app.license),
-        externalReferences: [{ type: 'vcs', url: 'https://github.com/eharain/Rutba-Office' }, { type: 'website', url: 'https://office.rutba.io' }],
+        externalReferences: [{ type: 'vcs', url: 'https://github.com/eharain/Rutba-Office' }, { type: 'website', url: 'https://rutba.tech' }],
         properties: [{ name: 'rutba:commit', value: commitOf() || 'unknown' }],
         components: own,
       },

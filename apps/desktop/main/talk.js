@@ -80,7 +80,7 @@ const ASK_MS = 15000;
 /** Asking with Rutba's email waits for the email to be decided: up to 20 s on a slow relay. */
 const ASK_MAIL_MS = 30000;
 /** Where a friend without Rutba Office gets it (D-2026-10-21-28). */
-export const DOWNLOAD_URL = 'https://office.rutba.io/download';
+export const DOWNLOAD_URL = 'https://rutba.tech/download';
 const BACKOFF = [2, 4, 8, 15, 30];
 const HISTORY_CAP = 5000;
 

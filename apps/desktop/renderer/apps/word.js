@@ -495,9 +495,9 @@ export default function Word({ app, shell, boot }) {
         // saying what may be done and where.
         if (opened.model?.protection?.enforced) patchView({ restrict: true });
         if (opened.path) shell.app.addRecent({ path: opened.path, app: 'word' }).catch(() => {});
-        // What saving will actually do, which is not one answer: a .md
-        // opened here saves as .md, and an .rtf cannot be saved at all
-        // until it is given a new name. Both used to be promised a .docx.
+        // What saving will actually do, which is not one answer: a .md, .rtf,
+        // .odt, .txt or .html file opened here saves back in its own format, and
+        // an old .doc cannot be written, so Save as writes a .docx.
         if (opened.converted?.from) {
           const was = opened.converted.from.toUpperCase();
           toast(
@@ -534,10 +534,18 @@ export default function Word({ app, shell, boot }) {
       try {
         // `conformance` is a Save As's choice of form; left out, the file keeps its own.
         const saved = await shell.doc.save({ id: doc.id, path: target, ...(conformance ? { conformance } : {}) });
-        setDoc((d) => ({ ...d, ...saved, dirty: false }));
+        // Only a save that leaves the document in its file answers with the document: a PDF is a
+        // copy made, and the window keeps its own file and its unsaved mark. The mark is the
+        // service's own, so words typed while a slow save ran stay marked unsaved.
+        if (saved.id) setDoc((d) => ({ ...d, ...saved }));
         shell.app.addRecent({ path: saved.path, app: 'word' }).catch(() => {});
         toast(t('common.saved-name', { name: saved.path.split(/[\\/]/).pop() }), { tone: 'good' });
-        return true;
+        // Once, as the window moves to a file that is not in Office's own format.
+        if (saved.converted?.from && saved.path !== doc.path) toast(t('common.format-cannot-hold', { format: saved.converted.from.toUpperCase() }), { ms: 5200 });
+        // The document has a password and the file just written holds none (B208).
+        if (saved.noPassword) toast(t('common.format-cannot-hold-password', { format: saved.noPassword }), { ms: 6000 });
+        // The question on closing shuts the window on true: after a copy alone the work is still unsaved (B211).
+        return Boolean(saved.id);
       } catch (err) {
         toast(err.message, { tone: 'bad' });
         return false;
