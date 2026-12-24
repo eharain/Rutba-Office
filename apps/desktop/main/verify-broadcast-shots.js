@@ -14,7 +14,7 @@
 // when it is quiet); a shot picked by hand turns it off. Run alone with
 // RUTBA_VERIFY_ONLY=broadcast-shots.
 
-import { seedSetup, restoreSetup, readSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, readSetup, pictureFirst, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { measureStudioRoom, setupSceneFaults } from './verify-studio-room.js';
 
@@ -50,6 +50,7 @@ export async function verifyBroadcastShots(h, { dir }) {
     js = (code) => win.webContents.executeJavaScript(code);
     kept = await seedSetup(js, { app: 'broadcast', stack: START_STACK, studio: { size: 720, fps: 30, countdown: 0, folder: dir, minimise: false } });
     await win.webContents.reload();
+    await pictureFirst(js, until);
     await until(() => js(`Boolean(document.querySelector('.st-canvas')) && Boolean(document.querySelector('.st-livebar'))`), 'the Live Broadcast window', 10000);
     await until(() => js(`(document.querySelector('.st-air .st-canvas')?.dataset.layers || '') === 'camera'`), 'the front camera live', 15000);
 
@@ -69,8 +70,8 @@ export async function verifyBroadcastShots(h, { dir }) {
     // The bar over the panel holds the one Go live button; Back soon is the last scene.
     const line = await js(`[Boolean(document.querySelector('.st-livebar .lv-go')), !document.querySelector('.st-record'), [...document.querySelectorAll('.st-panels [data-panel]')].map((n) => n.textContent).join(' | '), [...document.querySelectorAll('.st-scene[data-scene]')].pop()?.dataset.scene].join(' ')`);
     const keys = await js(`[...document.querySelectorAll('.st-scene[data-scene]')].map((n) => n.dataset.scene + '=' + n.textContent.replace(/^\\d/, '')).join(' | ')`);
-    check('broadcast shots: Go live is on the bar over the Live panel, the panels are Set up and Live, Back soon comes last, and each camera has a shot of its own, named, with the wide one of both and no single Camera shot',
-      line === 'true true Set up | Live back-soon' && /cam:camera-1=Camera 1/.test(keys) && /cam:camera-2=Camera 2/.test(keys) && /wide=Everyone/.test(keys) && !/(^| )camera=/.test(keys),
+    check('broadcast shots: Go live is on the bar over the Live panel, Arrange is the one way to the other panel, Back soon comes last, and each camera has a shot of its own, named, with the wide one of both and no single Camera shot',
+      line === 'true true Arrange back-soon' && /cam:camera-1=Camera 1/.test(keys) && /cam:camera-2=Camera 2/.test(keys) && /wide=Everyone/.test(keys) && !/(^| )camera=/.test(keys),
       JSON.stringify({ line, keys }));
 
     // The wide shot put up: both cameras on air, faded in.

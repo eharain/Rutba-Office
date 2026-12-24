@@ -16,7 +16,7 @@
 import path from 'node:path';
 import { BrowserWindow } from 'electron';
 import { emptyStack } from '@rutba/studio/stack';
-import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL, IN_MORE, OPEN_MORE, OPEN_GUESTS } from './verify-studio-seed.js';
 import { startIngest } from './verify-broadcast-live.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { standInIntroducer } from './verify-talk.js';
@@ -69,13 +69,13 @@ export async function verifyBroadcastGuests(h, { dir }) {
     const click = (sel) => js(`(${q(sel)}?.click(), 1)`);
     const seen = (sel, what, ms = 8000) => ok(until(() => js(`Boolean(${q(sel)})`), what, ms));
     const gone = (sel, what, ms = 8000) => ok(until(() => js(`!${q(sel)}`), what, ms));
-    // Keep a copy as the window has it: on, greyed, and whether it says why.
-    const copy = () => js(`(() => { const n = ${q('.st-keep-copy input')}; return n ? { on: n.checked, greyed: n.disabled, says: Boolean(${q('.st-no-copy')}) } : null; })()`);
+    // Keep a copy as the window has it, in More: on, greyed, and whether the Live panel says why.
+    const copy = () => js(OPEN_MORE).then(() => js(`(() => { const n = ${q('.st-keep-copy input')}; return n ? { on: n.checked, greyed: n.disabled, says: Boolean(${q('.st-no-copy')}) } : null; })()`));
     const copyIs = (want, what) => ok(until(() => copy().then((c) => Boolean(c) && c.on === want.on && c.greyed === want.greyed && c.says === want.says), what, 8000));
     // The last button of the dialog on top: the one that says yes to its question.
     const yes = () => js(`([...[...document.querySelectorAll('.rw-dialog')].at(-1).querySelectorAll('button')].at(-1)?.click(), 1)`);
     const ask = async () => {
-      await click('.st-guests-btn');
+      await js(OPEN_GUESTS);
       await seen('.st-guests-row[data-contact="u-ben"] input', 'Ben to ask in');
       await click('.st-guests-row[data-contact="u-ben"] input');
       await ok(until(() => js(`${q('.st-guests-invite')}?.disabled === false`), 'Invite ready', 6000));
@@ -96,16 +96,18 @@ export async function verifyBroadcastGuests(h, { dir }) {
     // Computer sound's row in Set up: how it stands, and whether it says it is kept out.
     const computerSound = () => js(`(() => { const n = ${q('.st-snd[data-kind="system"]')}; return n ? { state: n.dataset.state, says: Boolean(n.querySelector('.st-snd-held')?.textContent.trim()) } : null; })()`);
     const soundIs = (state, says, what) => ok(until(() => computerSound().then((c) => Boolean(c) && c.state === state && c.says === says), what, 12000));
-    const openGuests = async () => { await click('.st-guests-btn'); return seen('.st-guests', 'Guests'); };
+    const openGuests = async () => { await js(OPEN_GUESTS); return seen('.st-guests', 'Guests'); };
     const closeGuests = async () => { await js(`(${q('.st-guests-invite')}?.previousElementSibling?.click(), 1)`); return gone('.st-guests', 'Guests closed'); };
     const benIs = (where) => ok(until(() => js(`${q('.st-guests-here .st-guests-row[data-person="u-ben"]')}?.dataset.where === ${JSON.stringify(where)}`), `Ben ${where}`, 12000));
     // The eye of the seat the guest sits in, among the sources in Set up.
     const SEAT = '.st-card[data-kind="guest"][data-state="live"]';
 
-    const there = await seen('.st-guests-btn', 'Guests in Live Broadcast', 15000);
+    // Guests and Keep a copy are in More until there are people here.
+    await js(OPEN_MORE);
+    const there = await seen('.st-morebox .st-guests-open', 'Guests in Live Broadcast', 15000);
     await until(() => js(`Boolean(${q('.st-keep-copy input')})`), 'Keep a copy', 8000).catch(() => {});
     const asFound = await copy();
-    if (asFound?.on) await click('.st-keep-copy input');
+    if (asFound?.on) await js(IN_MORE('.st-keep-copy input'));
     const free = await copyIs({ on: false, greyed: false, says: false }, 'Keep a copy off and free');
     // Computer sound is open and in the mix before anyone is here.
     await toSetup();
@@ -195,7 +197,7 @@ export async function verifyBroadcastGuests(h, { dir }) {
 
     // With Keep a copy on first, the meeting is one that is recorded as well: the guest is told both before joining,
     // and the switch stays the person's.
-    await click('.st-keep-copy input');
+    await js(IN_MORE('.st-keep-copy input'));
     const on = await copyIs({ on: true, greyed: false, says: false }, 'Keep a copy on');
     const made2 = await ask();
     const told2 = await benHeard(`m.type === 'meet.invited' && m.meeting.id === ${JSON.stringify(made2.id || '')} && m.meeting.live === true && m.meeting.recorded === true`, 'Ben asked in, told it is streamed and recorded');
