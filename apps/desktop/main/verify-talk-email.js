@@ -67,7 +67,7 @@ export async function verifyTalkEmail({ open, check, until, errorsIn }) {
       const out = {};
       for (const r of rows.filter((x) => x.subject === 'Our calls, on Talk')) {
         const m = await window.rutbaOffice.mail.message({ accountId: ${JSON.stringify(account.id)}, folder: 'Sent', id: r.id ?? r.uid });
-        out[JSON.stringify(r.to || '').includes('chen@') ? 'chen' : 'eve'] = { hello: /^Hello (Chen Wei|Eve Stone),/.exec(m?.text || '')?.[1] || '', note: /supplier day/.test(m?.text || ''), link: /\\/i\\/[\\w-]{16,}/.exec(m?.text || '')?.[0] || '', join: /rutba\\.tech\\/download\\?invite=/.test(m?.text || '') };
+        out[JSON.stringify(r.to || '').includes('chen@') ? 'chen' : 'eve'] = { hello: /^Hello (Chen Wei|Eve Stone),/.exec(m?.text || '')?.[1] || '', note: /supplier day/.test(m?.text || ''), link: /\\/i\\/[\\w-]{16,}/.exec(m?.text || '')?.[0] || '', join: /office\\.rutba\\.io\\/download\\?invite=/.test(m?.text || '') };
       }
       return out;
     })()`);

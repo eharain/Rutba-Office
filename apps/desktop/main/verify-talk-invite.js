@@ -49,7 +49,7 @@ export async function verifyTalkInvite({ open, check, until, wait, errorsIn }) {
         const row = rows.find((r) => /Rutba Talk/.test(r.subject || '') && JSON.stringify(r.to || '').includes('chen@example.com'));
         if (!row) continue;
         const m = await window.rutbaOffice.mail.message({ accountId: a.id, folder: 'Sent', id: row.id ?? row.uid });
-        return { subject: row.subject, link: /\\/i\\/[\\w-]{16,}/.test(m?.text || ''), join: /rutba\\.tech\\/download\\?invite=/.test(m?.text || '') };
+        return { subject: row.subject, link: /\\/i\\/[\\w-]{16,}/.test(m?.text || ''), join: /office\\.rutba\\.io\\/download\\?invite=/.test(m?.text || '') };
       }
       return null;
     })()`);
