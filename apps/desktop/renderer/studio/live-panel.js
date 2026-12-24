@@ -64,7 +64,7 @@ function LiveRoom({ s }) {
   ];
   // "On air" is said only when it is true (B153): until a stream is live, the picture is showing.
   const onAirLabel = airNow ? t('studio.live-panel.on-air') : t('studio.showing');
-  const transition = <Seg value={stack.transition} options={[['cut', t('common.cut')], ['fade', t('common.fade')]]} label={t('common.transition')} className="st-transition" onChange={(v) => s.changeStack((st) => ({ ...st, transition: v }))} />;
+  const transition = <Seg value={stack.transition} options={[['cut', t('common.straight-cut')], ['fade', t('common.fade-between')]]} label={t('common.transition')} className="st-transition" onChange={(v) => s.changeStack((st) => ({ ...st, transition: v }))} />;
   return (
     <div className="st-panel" data-panel="live">
       {s.savedBand}
