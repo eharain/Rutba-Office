@@ -365,6 +365,8 @@ export async function verifyVideoFixes(h, { dir }) {
     await click(`${row(at('slow.wav'))} .vd-lib-add-sound`);
     const fetching = await ok(until(() => has(`${row(at('slow.wav'))}.fetching .vd-audio-cancel`), 'the row says it is being fetched', 8000));
     const says = await js(`${q(`${row(at('slow.wav'))} .vd-audio-fetching`)}?.textContent.trim().length || 0`);
+    // The row says so before the request has reached the other end, which is busy at times: it is waited for, and counted once.
+    await ok(until(() => web.seen.slow >= 1 || null, 'the request arrived', 8000));
     const asked = web.seen.slow;
     await click(`${row(at('slow.wav'))} .vd-audio-cancel`);
     const stopped = await ok(until(() => js(`!${q(`${row(at('slow.wav'))}.fetching`)}`), 'the row as it was', 8000));
