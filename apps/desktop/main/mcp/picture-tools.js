@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { withinFolders } from './access.js';
+import { withinFolders, writeOnce } from './access.js';
 import { lockerWatch, isLockerName } from './locker-marks.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
@@ -430,10 +430,9 @@ export function pictureHandlers({ pictures = async () => null, image = async () 
       if (!sheet.shown) return refusal(`None of the pictures could be read, so no sheet was made: ${some(sheet.unread.map((u) => `${path.basename(u.file)} (${u.why})`), 4)}.`);
       const undo = folderFor(path.dirname(to));
       try {
-        fs.writeFileSync(to, sheet.bytes, { flag: 'wx' });
+        writeOnce(to, sheet.bytes);
       } catch (err) {
         undo();
-        if (err.code === 'EEXIST') throw new Error(`${path.basename(to)} appeared meanwhile, and the AI tools never overwrite a file. Nothing was written. Choose another name.`);
         throw err;
       }
       const lines = [`Made ${to}: ${count(sheet.shown, 'picture', 'pictures')} on ${count(sheet.pages, 'page', 'pages')}, each with its file name. The pictures themselves are as they were.`];

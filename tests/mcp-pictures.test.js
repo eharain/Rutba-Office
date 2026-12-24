@@ -463,6 +463,26 @@ test('a sheet of small copies: a PDF with every picture and its name, an unreada
   assert.match(textOf(wrong), /must end in \.pdf/);
 });
 
+test('a contact sheet that cannot be written whole leaves no file and no new folder (B230)', async (t) => {
+  const { tools, work, put } = setup();
+  put('set/a.png', png(20, 20));
+  const real = fs.writeFileSync;
+  let part = false;
+  // The disk fills after the first bytes.
+  t.mock.method(fs, 'writeFileSync', (to, bytes, ...more) => {
+    if (typeof to !== 'number' && !String(to).endsWith('all.pdf')) return real(to, bytes, ...more);
+    real(to, Buffer.from(bytes).subarray(0, 10), ...more);
+    part = true;
+    throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+  });
+  const said = await tools.call('make_contact_sheet', { folder: 'set', to: 'sheets/all.pdf' });
+  t.mock.restoreAll();
+  assert.equal(part, true, 'some of it was written');
+  assert.equal(said.isError, true);
+  assert.equal(fs.existsSync(path.join(work, 'sheets')), false);
+  assert.deepEqual(fs.readdirSync(path.join(work, 'set')), ['a.png']);
+});
+
 test('a changed copy of one picture: resized, cropped, turned, in another format, always a new file', async () => {
   const { tools, work, read, put } = setup();
   const photo = put('side.jpg', sidePhoto());

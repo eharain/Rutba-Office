@@ -456,3 +456,23 @@ export function readLog(dir, limit = 100) {
     return [];
   }
 }
+
+/** A new file written once: one that appeared since it was looked for is left as it is, and one that could not be written whole is taken away. */
+export function writeOnce(file, bytes) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  let handle;
+  try {
+    handle = fs.openSync(file, 'wx');
+  } catch (err) {
+    if (err.code === 'EEXIST') throw new Error(`${path.basename(file)} appeared meanwhile, and the AI tools never overwrite a file. Nothing was written. Choose another name.`);
+    throw err;
+  }
+  try {
+    fs.writeFileSync(handle, bytes);
+  } catch (err) {
+    fs.closeSync(handle);
+    fs.rmSync(file, { force: true });
+    throw err;
+  }
+  fs.closeSync(handle);
+}
