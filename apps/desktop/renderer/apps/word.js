@@ -811,7 +811,7 @@ export default function Word({ app, shell, boot }) {
           // The window menu's own Paste as Plain Text offers the words and no page.
           const offered = e.dataTransfer ? [...e.dataTransfer.types] : null;
           const bare = Boolean(offered?.includes('text/plain') && !offered.includes('text/html'));
-          pasteFromClipboard([...ops], { plain: wordsOnly.current || bare, pictures: !wordsOnly.current });
+          pasteFromClipboard([...ops], { plain: wordsOnly.current || bare, pictures: !wordsOnly.current }).catch((err) => toast(err.message, { tone: 'bad' }));
           return;
         }
         case 'insertFromDrop': {
@@ -819,7 +819,7 @@ export default function Word({ app, shell, boot }) {
           const text = e.dataTransfer?.getData('text/plain');
           if (text) ops.push({ op: 'pasteText', text });
           else {
-            shell.clipboard.readText().then((clip) => clip && apply({ op: 'pasteText', text: clip }));
+            shell.clipboard.readText().then((clip) => clip && apply({ op: 'pasteText', text: clip })).catch((err) => toast(err.message, { tone: 'bad' }));
             return;
           }
           break;
