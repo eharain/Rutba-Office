@@ -15,7 +15,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { app } from 'electron';
 import { emptyStack, addItem } from '@rutba/studio/stack';
-import { seedSetup, restoreSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, pictureFirst, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { labelKeyed, drawnAs } from './verify-keys.js';
 
 const COLOURS = [[200, 30, 30], [30, 180, 60], [30, 60, 200]];
@@ -112,6 +112,7 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
     const studio = { size: 720, fps: 30, countdown: 0, liveCopy: false, minimise: false, shot: 'program', shotTimer: 0 };
     kept = await seedSetup(js, { app: 'broadcast', stack: emptyStack(), studio });
     await win.webContents.reload();
+    await pictureFirst(js, until);
     await until(() => js(`Boolean(document.querySelector('.st-canvas')) && Boolean(document.querySelector('.st-livebar'))`), 'the Live Broadcast window', 10000);
     await js(`window.__rutbaLocalPages = true, 1`);
     const toPanel = async (p, shows) => { await js(PANEL(p)); await until(() => js(IN_PANEL(shows)), `the ${shows} panel`, 5000); };
@@ -194,7 +195,8 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
     const clearStack = async () => {
       await seedSetup(js, { app: 'broadcast', stack: emptyStack(), studio });
       await win.webContents.reload();
-      await until(() => js(`Boolean(document.querySelector('.st-canvas')) && Boolean(document.querySelector('.st-livebar'))`), 'the Live Broadcast window', 10000);
+      await pictureFirst(js, until);
+    await until(() => js(`Boolean(document.querySelector('.st-canvas')) && Boolean(document.querySelector('.st-livebar'))`), 'the Live Broadcast window', 10000);
       await js(`window.__rutbaLocalPages = true, 1`);
       await until(async () => (await pages()).length === 0, 'the page closed', 8000).catch(() => {});
     };
@@ -305,6 +307,7 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
     const both = addItem(paged.stack, { kind: 'camera', ref: '', name: '', on: true, live: true });
     await seedSetup(js, { app: 'broadcast', stack: both.stack, studio });
     await win.webContents.reload();
+    await pictureFirst(js, until);
     await until(() => js(`Boolean(document.querySelector('.st-canvas')) && Boolean(document.querySelector('.st-livebar'))`), 'the Live Broadcast window', 10000);
     await toPanel('setup', 'setup');
     await click('.st-frame-shape [data-value="tall"]');

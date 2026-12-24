@@ -12,6 +12,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createReader } from '../read-aloud/reader.js';
 import { offsetOfSelected } from '../read-aloud/start.js';
+import { hasWords } from '@rutba/office-shell/speech-text';
 import { ReadAloudBar } from '../read-aloud/bar.js';
 import { Button, Icon, Spacer, Chip, Empty, Spinner, Panel, Content, Dialog, Field, Select, ZoomSlider, useToast, useMenu, useCommands, useWheelZoom, menuItems, t, tn, msg, language } from '@rutba/office-ui';
 import { StartPage, START_PAGE_CSS, wantsStart } from '../start-page.js';
@@ -894,11 +895,16 @@ export default function Slides({ app, shell, boot }) {
       try {
         // `conformance` is a Save As's choice of form; left out, the file keeps its own.
         const saved = await shell.doc.save({ id: doc.id, path: target, ...(conformance ? { conformance } : {}) });
-        setDoc((d) => ({ ...d, ...saved, dirty: false }));
+        // Only a save that leaves the document in its file answers with the document: a PDF is a
+        // copy made, and the window keeps its own file and its unsaved mark. The mark is the
+        // service's own, so words typed while a slow save ran stay marked unsaved.
+        if (saved.id) setDoc((d) => ({ ...d, ...saved }));
         shell.app.addRecent({ path: saved.path, app: 'slides' }).catch(() => {});
         // What was saved is what this computer has now seen.
         noteSeen(doc, saved.path).catch(() => {});
         toast(t('common.saved-name', { name: saved.path.split(/[\\/]/).pop() }), { tone: 'good' });
+        // Once, as the window moves to a file that is not in Office's own format.
+        if (saved.converted?.from && saved.path !== doc.path) toast(t('common.format-cannot-hold', { format: saved.converted.from.toUpperCase() }), { ms: 5200 });
         return true;
       } catch (err) {
         toast(err.message, { tone: 'bad' });
@@ -2202,13 +2208,19 @@ export default function Slides({ app, shell, boot }) {
           return;
         }
         const langOf = (paragraphs) => (paragraphs || []).flatMap((p) => p.runs || []).find((r) => r.lang)?.lang || null;
+        // Its menu is opened: an added voice is loaded while the person picks (B181).
+        if (arg === 'open') {
+          reader().warm((slide?.shapes || []).map((s) => langOf(s.text?.paragraphs)).find(Boolean) || null).catch(() => {});
+          return;
+        }
         const boxes = arg === 'notes' ? [] : (slide?.shapes || []).filter((s) => s.text?.paragraphs?.length).map((s) => ({
           text: s.text.paragraphs.map((p) => p.plain || (p.runs || []).map((r) => r.text).join('')).join('\n'),
           source: { shape: s.id },
           language: langOf(s.text.paragraphs),
+          lines: true, // each a paragraph of the box
         }));
         const notes = arg === 'slide' || !slide?.notes ? [] : [{ text: slide.notes, source: { notes: true }, language: null }];
-        const pieces = [...boxes, ...notes].filter((p) => p.text && p.text.trim());
+        const pieces = [...boxes, ...notes].filter((p) => hasWords(p.text));
         if (!pieces.length) return toast(arg === 'notes' ? t('slides.slide-no-notes') : t('slides.nothing-read-slide'));
         // With words selected in the box picked on this slide, from the first selected word on (S25).
         const caret = lastCaret.current;

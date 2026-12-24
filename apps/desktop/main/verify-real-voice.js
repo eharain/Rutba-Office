@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { probeMedia } from '@rutba/media/probe';
 import { emptyStack } from '@rutba/studio/stack';
-import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL, RECORDING, PRESS_RECORD } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL, IN_MORE, RECORDING, PRESS_RECORD } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { GATE_VOICE, GATE_PACKS_ENV } from './gate-packs.js';
 import { verifyTypedTypewriter } from './verify-typed-typewriter.js';
@@ -56,7 +56,7 @@ export async function verifyRealVoice(h, { dir }) {
     await until(() => js(`Boolean(document.querySelector('.st-canvas'))`), 'the Recorder window', 15000);
     await js(PANEL('main'));
     await until(() => js(IN_PANEL('record')), 'the Record panel', 6000).catch(() => {});
-    await js(`document.querySelector('.st-typed-open')?.click(), 1`);
+    await js(IN_MORE('.st-typed-open'));
     const box = await ok(until(() => js(`Boolean(document.querySelector('.st-typed .spoken-box-text')) && Boolean(document.querySelector('.st-typed select'))`), 'the Text to speech box with its voice', 15000));
     await js(`(() => { const n = document.querySelector('.st-typed .spoken-box-text'); if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(n, ${JSON.stringify(WORDS)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     await js(`document.querySelector('.st-typed input.spoken-choice-both')?.click(), 1`);

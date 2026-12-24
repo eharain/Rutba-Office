@@ -89,6 +89,7 @@
   "tests/windows-toasts.test.js": "what reg.exe would print is test data and the system is handed in; nothing of the computer is read",
   "tests/gate-hosts.test.js": "its Windows paths are test data, read as text the same on any system",
   "tests/video-export-steps.test.js": "its Windows paths are test data, joined as text by Export's own rules the same on any system",
+  "tests/read-aloud-start.test.js": "the platform is a word a stand-in shell answers with, and the Windows voices are test data",
   "tests/studio-first-screen.test.js": "its Windows paths are test data, drawn as text and renamed by the end card's own rules the same on any system",
   "tests/word-paste.test.js": "the clipboard is only a word in it: what other programs put there is test data",
   "tests/video-text-marks.test.js": "it paints on a stand-in canvas and reads the Video sources as text, the same on any system",

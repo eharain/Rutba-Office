@@ -16,6 +16,52 @@ export const PART_GAP = 0.12;
 // comma, a long or short dash between spaces, an ellipsis.
 const CLAUSE_END = new RegExp(`[,;:${String.fromCharCode(0x060c, 0x061b, 0x3001, 0x2026)}](?=\\s|$)|\\s[${String.fromCharCode(0x2013, 0x2014)}](?=\\s)`, 'gu');
 
+// What gives a line something to say (B181). A letter or a number does, and so
+// does a mark a voice reads as a word when it stands alone: &, +, %, @, #, =,
+// a currency sign, a degree sign, a trade mark, a tick or a face. A rule
+// (---, ***, ____, =====), a bullet, a box and characters nobody sees do not,
+// even where a Windows voice would say "asterisk" or "black small square".
+const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
+const READ_AS_WORDS = /[&+%@#=\u00d7\u00f7\u00b0\u00a9\u00ae\p{Sc}\p{Extended_Pictographic}]/gu;
+const DECORATION = /[\u25a0-\u25ff\u2b1b\u2b1c\u2b1d\u2b1e]/u; // squares, triangles and circles: bullets, not words
+/** The most marks a line of marks holds and is still read: more of them is a rule drawn across the page. */
+const MARKS_READ_MOST = 3;
+
+/** Has this text anything a voice says? */
+export function hasWords(text) {
+  const s = String(text ?? '');
+  if (LETTER_OR_NUMBER.test(s)) return true;
+  const marks = (s.match(READ_AS_WORDS) || []).filter((m) => !DECORATION.test(m));
+  if (!marks.length || marks.length > MARKS_READ_MOST) return false;
+  return marks.length < 2 || new Set(marks).size > 1;
+}
+
+/** A line that begins a list's own line: a bullet or a dash, or a number or one letter with its point or bracket, then a space. */
+const LIST_LINE = /^[ \t\u00a0]*(?:[-*+\u00b7\u2013\u2014\u2022\u2023\u2043\u2219\u25a0-\u25ff\u2713\u2714\u27a2\uf0a7\uf0b7]|\(?(?:\p{N}{1,3}|\p{L})[.)])[ \t\u00a0]+\S/u;
+/** A line shorter than this, with a capital or a number after it, was ended there by the person (an address), not by the page's edge. */
+export const WRAPPED_LINE_LEAST = 40;
+
+/**
+ * A paragraph's text with the line ends the page's width made turned into
+ * spaces, one character for one, so every offset into it stays right (B181).
+ * A line of its own keeps its line end: a list's line, the one after a blank
+ * line, and one that follows a line shorter than `short` without going on in
+ * small letters (an address). `short` 0 keeps the lists' lines alone.
+ */
+export function unwrapped(text, { short = WRAPPED_LINE_LEAST } = {}) {
+  const s = String(text ?? '').replace(/\r(?=\n)/g, ' ').replace(/[\r\v\u2028\u2029]/g, '\n');
+  if (!s.includes('\n')) return s;
+  const lines = s.split('\n');
+  let out = lines[0];
+  for (let i = 1; i < lines.length; i++) {
+    const before = lines[i - 1].trim();
+    const line = lines[i];
+    const own = !before || !line.trim() || LIST_LINE.test(line) || (before.length < short && !/^\s*\p{Ll}/u.test(line));
+    out += (own ? '\n' : ' ') + line;
+  }
+  return out;
+}
+
 /** A text's sentences, trimmed, none empty. */
 export function sentencesIn(text, language) {
   const s = String(text ?? '');

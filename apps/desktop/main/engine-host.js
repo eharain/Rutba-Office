@@ -102,9 +102,10 @@ export function engineContext({ registry, electron, names }) {
  * @param {(url: string) => Promise<object>} [o.importer]
  * @param {(file: string) => boolean} [o.held]  whether the module is in an add-ons folder whose imports are held (pack-resolve.js)
  * @param {() => Array<{ word: string, say: string, matchCase?: boolean }>} [o.words]  the pronunciation list, read at each call (S32)
+ * @param {() => boolean} [o.onBattery]  whether the computer runs on its battery now: a voice is not loaded ahead of a reading then (B181)
  * @returns {Promise<{ namespaces: object, methods: object, engine: string|null, problem: string|null, stop: () => void }>}
  */
-export async function loadEngine({ registry, contract, electron = null, budgetMs = ENGINE_BUDGET_MS, importer = (url) => import(url), held = isHeld, words = () => [] }) {
+export async function loadEngine({ registry, contract, electron = null, budgetMs = ENGINE_BUDGET_MS, importer = (url) => import(url), held = isHeld, words = () => [], onBattery = () => Boolean(electron?.powerMonitor?.isOnBatteryPower?.()) }) {
   const none = (problem = null, engine = null) => ({ namespaces: {}, methods: {}, engine, problem, stop: () => {} });
   const engine = registry?.engine?.();
   if (!engine) return none();
@@ -133,7 +134,13 @@ export async function loadEngine({ registry, contract, electron = null, budgetMs
   }
   // Exactly the contract's calls, each answered as a promise; anything else the service has stays inside it.
   // Every window's added voice is said through `say` here (Read Aloud, the Recorder, Live Broadcast, Video).
-  const wrapped = Object.fromEntries((sp.calls || []).map((c) => [c, c === 'say' ? (args) => sayInParts((a) => service.say(a), args, words) : async (args) => service[c](args)]));
+  // An empty text with `warm: 'ahead'` asks only that the voice be loaded, before a word is wanted: not done on the battery.
+  const say = async (args) => {
+    let saving = false;
+    if (args?.warm === 'ahead') try { saving = onBattery(); } catch { /* not known: loaded */ }
+    return saving ? { samples: new Float32Array(0), rate: 24000 } : sayInParts((a) => service.say(a), args, words);
+  };
+  const wrapped = Object.fromEntries((sp.calls || []).map((c) => [c, c === 'say' ? say : async (args) => service[c](args)]));
   return {
     namespaces: { [sp.namespace]: wrapped },
     methods: { [sp.namespace]: [...sp.calls] },

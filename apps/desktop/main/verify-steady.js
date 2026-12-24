@@ -26,6 +26,11 @@
 //   - releaseWatch() and strayReleases(): where the page heard the button let
 //     go during a drag. A drag that stopped half way (07.0152, 23 Dec 2026)
 //     says in its detail whether a release the check never sent ended it.
+//   - entryWatch() and entryHeard(): what the page saw while a cell was typed
+//     into. An entry lost in a gate (B122: one in a run, never the same cell,
+//     and not brought about since) says in the check's detail whether F2 came,
+//     whether the editor opened, and whether the page had lost the keyboard
+//     when it went. It is a record only: nothing is tried again on it.
 //
 // None of this passes a window that does the wrong thing: every try is judged
 // by the same test as before, and the tries are in the detail.
@@ -131,6 +136,30 @@ export const releasesHeard = (js) => js(`(window.__rutbaReleases || []).slice()`
 
 /** Of the releases a drag's page heard, those that are not where the check let go (`to`): the check sent none of them. */
 export const strayReleases = (heard, to) => (heard || []).filter((r) => Math.abs(r.x - Math.round(to.x)) > 1 || Math.abs(r.y - Math.round(to.y)) > 1);
+
+/**
+ * Begin noting, in a sheet window's page, what happens to the next entry: a
+ * trusted 'F2' or 'Enter' arriving, the cell's 'editor' opening and 'gone', the
+ * page's own 'blur' and 'focus' (the window, not a field). Each with the
+ * milliseconds since this was asked.
+ */
+export const entryWatch = (js) => js(`(() => {
+  const at = performance.now();
+  if (window.__rutbaEntry) { window.__rutbaEntry.at = at; window.__rutbaEntry.seen.length = 0; return 1; }
+  const watch = window.__rutbaEntry = { at, seen: [] };
+  const say = (what) => { if (watch.seen.length < 40) watch.seen.push(what + ' ' + Math.round(performance.now() - watch.at)); };
+  for (const type of ['blur', 'focus']) window.addEventListener(type, (e) => { if (e.target === window) say(type); });
+  window.addEventListener('keydown', (e) => { if (e.isTrusted && (e.key === 'F2' || e.key === 'Enter')) say(e.key); }, true);
+  let open = Boolean(document.querySelector('.sh-editor'));
+  new MutationObserver(() => {
+    const now = Boolean(document.querySelector('.sh-editor'));
+    if (now !== open) { open = now; say(now ? 'editor' : 'gone'); }
+  }).observe(document.body, { childList: true, subtree: true });
+  return 1;
+})()`);
+
+/** What has been noted since entryWatch, in order. */
+export const entryHeard = (js) => js(`(window.__rutbaEntry?.seen || []).slice()`);
 
 /** Whether a drag that did nothing may be tried again: its press reached nothing, or landed beside the handle. */
 export const missed = (landed) => !landed || landed.handle !== true;

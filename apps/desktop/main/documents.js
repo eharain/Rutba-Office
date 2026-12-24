@@ -142,8 +142,6 @@ const KIND_APP = { doc: APPS.word.short, sheet: APPS.sheets.short, deck: APPS.sl
  * written, so it needs Save as.
  */
 const EXPORTS = { doc: ['pdf', 'rtf', 'odt', 'txt', 'md', 'html'], sheet: ['csv', 'tsv', 'ods'], deck: ['odp'] };
-/** What a workbook saved as becomes: the file the window has open from then on (B91). */
-const SHEET_SAVES_AS = new Set(['csv', 'tsv', 'ods']);
 
 /** Blocks in the neutral reader shape → paragraphs `buildDocx` understands. */
 function blocksToParagraphs(blocks) {
@@ -1435,7 +1433,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       }
       session.path = now;
       if (session.version === version) session.dirty = false;
-      session.converted = null;
+      ownFormat(session, path.extname(name).toLowerCase());
       forgetRecovery(session);
       return { ...session.meta(), path: now, stat: { size: mem.stat(now)?.size ?? 0 } };
     }
@@ -1463,7 +1461,8 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     }
     session.path = to;
     if (session.version === version) session.dirty = false;
-    session.converted = null;
+    if (native) ownFormat(session, ext);
+    else becomes(session, ext.replace('.', ''));
     forgetRecovery(session);
     return { ...session.meta(), path: to, stat: { size } };
   }
@@ -3685,20 +3684,45 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
   /** One window Save (`saveAsync`), in its turn: the bytes taken now, compressed off the main thread, then written. */
   /**
    * Save, or Save As, to a format the engine does not write as its own: an
-   * export. A workbook saved as a .csv, .tsv or .ods becomes that file, as in
-   * Excel: the window takes its name, the unsaved mark goes, and the next
-   * Save writes it again (B91: in 2.28.0 the window kept the .xlsx name and
-   * its mark, so the save looked as if it had done nothing). A PDF stays an
-   * export, as Excel's does.
+   * export. Saved as one of the other formats its kind writes (a .rtf, .odt,
+   * .txt, .md, .html, .csv, .tsv, .ods or .odp), the document becomes that
+   * file, as in Office: the window takes its name, the unsaved mark goes, and
+   * the next Save writes it again, never the file it was before (B91 for
+   * workbooks, B205 for documents and presentations). A PDF stays an export.
    */
   function savedAsOther(session, to, format, version = session.version, { delimited, ...done } = exportTo(session, to, format)) {
-    if (session.kind !== 'sheet' || !SHEET_SAVES_AS.has(format)) return { ...done, path: to };
+    if (format === 'pdf' || !EXPORTS[session.kind]?.includes(format)) return { ...done, path: to };
     session.path = to;
     if (session.version === version) session.dirty = false;
-    session.converted = { from: format, writesBack: true, ...(delimited ? { delimiter: delimited.delimiter } : {}) };
-    if (delimited) session.delimited = delimited;
+    becomes(session, format, delimited);
     forgetRecovery(session);
     return { ...session.meta(), ...done, path: to };
+  }
+
+  /**
+   * The open document is now a file in a format that is not Office's own, with
+   * the converted state that opening that file would give it. A Markdown file's
+   * front matter, links and footnotes have no place in a document: they are
+   * kept on the session for the next .md written.
+   */
+  function becomes(session, format, delimited = null) {
+    if (session.converted?.markdown) session.markdown = session.converted.markdown;
+    session.source = format;
+    session.converted = {
+      from: format,
+      writesBack: true,
+      ...(delimited ? { delimiter: delimited.delimiter } : {}),
+      ...(format === 'md' && session.markdown ? { markdown: session.markdown } : {}),
+    };
+    if (delimited) session.delimited = delimited;
+  }
+
+  /** Saved in one of Office's own formats: no longer a converted file. */
+  function ownFormat(session, ext) {
+    if (!session.converted) return;
+    if (session.converted.markdown) session.markdown = session.converted.markdown;
+    session.source = ext.replace('.', '');
+    session.converted = null;
   }
 
   async function saveAsyncNow(session, { path: target, conformance = null }) {
@@ -3721,7 +3745,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     await writingAsync(to, () => writeWholeAsync(to, bytes));
     session.path = to;
     if (session.version === version) session.dirty = false;
-    session.converted = null;
+    ownFormat(session, ext);
     forgetRecovery(session);
     return { ...session.meta(), path: to, stat: { size: fs.statSync(to).size } };
   }
@@ -4312,7 +4336,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       writing(to, () => writeWhole(to, bytes));
       session.path = to;
       session.dirty = false;
-      session.converted = null;
+      ownFormat(session, ext);
       // What is on disk is now what is on screen, so the recovery copy is
       // not wanted: leaving it would offer a person their own saved work
       // back after the next crash, as if it had been lost.
@@ -4825,7 +4849,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       // a document cannot carry.
       if (ext === 'md') {
         const frame = session.engine.render();
-        writeWhole(target, paragraphsToMarkdown(frame.blocks || [], session.converted?.markdown || {}, frame.listLabels || null), 'utf8');
+        writeWhole(target, paragraphsToMarkdown(frame.blocks || [], session.converted?.markdown || session.markdown || {}, frame.listLabels || null), 'utf8');
         return { path: target, format: 'md' };
       }
 

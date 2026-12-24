@@ -189,11 +189,12 @@ test('the check with a real voice is a part verify-apps.js runs, and a run is gi
     assert.ok(apps.includes(`part('${app}', () => ${fn}(`), `${id} is a part of the window checks`);
     assert.ok(VERIFY_APPS.includes(app), `${app} is an app the gate runs`);
   }
-  assert.ok(apps.includes(`only.includes('${SPEECH_ONLY}')`), 'and it runs alone by its name');
+  for (const name of SPEECH_ONLY) assert.ok(apps.includes(`only.includes('${name}')`), `${name} runs alone by its name`);
   assert.ok(GATE_SPEECH_PACKS.includes('speech-engine') && GATE_SPEECH_PACKS.includes(GATE_VOICE));
   // By the environment of a run: everything, the part alone, its app, its id, or none of them.
   assert.equal(speechWanted({}), true, 'a run of everything');
   assert.equal(speechWanted({ RUTBA_VERIFY_ONLY: 'real-voice' }), true);
+  assert.equal(speechWanted({ RUTBA_VERIFY_ONLY: 'read-aloud-voice' }), true);
   assert.equal(speechWanted({ RUTBA_VERIFY_ONLY: 'read-aloud' }), false);
   assert.equal(speechWanted({ RUTBA_VERIFY_ONLY: 'read-aloud, real-voice' }), true);
   assert.equal(speechWanted({ RUTBA_VERIFY_APPS: 'word,mail' }), false);
@@ -201,7 +202,8 @@ test('the check with a real voice is a part verify-apps.js runs, and a run is gi
   assert.equal(speechWanted({ RUTBA_VERIFY_APPS: 'recorder', RUTBA_VERIFY_PART_IDS: 'recorder#verifyRecorder' }), false, 'another part of the same app');
   assert.equal(speechWanted({ RUTBA_VERIFY_APPS: 'recorder', RUTBA_VERIFY_PART_IDS: 'recorder#verifyRealVoice' }), true);
   assert.equal(speechWanted({ RUTBA_VERIFY_PART_IDS: 'recorder#*' }), true, 'the whole app, asked by id');
-  assert.equal(speechWanted({ RUTBA_VERIFY_APPS: 'recorder', RUTBA_VERIFY_SKIP_IDS: 'recorder#verifyRealVoice' }), false, 'another piece of the app runs it');
+  assert.equal(speechWanted({ RUTBA_VERIFY_APPS: 'recorder', RUTBA_VERIFY_SKIP_IDS: PARTS_NEEDING_SPEECH.join(',') }), false, 'another piece of the app runs them');
+  assert.equal(speechWanted({ RUTBA_VERIFY_APPS: 'recorder', RUTBA_VERIFY_SKIP_IDS: 'recorder#verifyRealVoice' }), true, 'one of them is still run here');
   assert.deepEqual(partsNeedingSpeech({ apps: ['word'] }), []);
   assert.deepEqual(partsNeedingSpeech({ apps: VERIFY_APPS }), [...PARTS_NEEDING_SPEECH]);
   assert.deepEqual(partsNeedingSpeech({ apps: VERIFY_APPS, partIds: ['word#main'] }), []);
@@ -211,7 +213,7 @@ test('the check with a real voice is a part verify-apps.js runs, and a run is gi
 test('a gate run that includes the check with a real voice is refused at its start without the speech packs or the key the engine is checked with', () => {
   const all = { verifying: true, apps: VERIFY_APPS, partIds: [], office: OFFICE, releaseKeys: 1 };
   const withSpeech = releaseFolder({ ids: [...GATE_LANGUAGE_PACKS, ...GATE_SPEECH_PACKS] });
-  assert.match(speechRefusal({ ...all, release: undefined }), /^The gate will not start: its window checks include recorder#verifyRealVoice, which speaks with a real added voice\. RUTBA_GATE_PACKS is not set/);
+  assert.match(speechRefusal({ ...all, release: undefined }), /^The gate will not start: its window checks include recorder#verifyRealVoice and recorder#verifyReadAloudVoice, which speak with a real added voice\. RUTBA_GATE_PACKS is not set/);
   assert.match(speechRefusal({ ...all, release: releaseFolder() }), /has no signed speech-engine, speech-en-kokoro, speech-kokoro-82m-q8, voice-kokoro-af-heart/);
   assert.match(speechRefusal({ ...all, release: withSpeech, releaseKeys: 0 }), /knows the public half of the release pack key: .*pack-keys\.json.*RUTBA_PACK_PUBLIC_KEY/);
   assert.equal(speechRefusal({ ...all, release: withSpeech }), null);

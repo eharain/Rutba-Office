@@ -16,7 +16,7 @@
 
 import path from 'node:path';
 import { emptyStack } from '@rutba/studio/stack';
-import { seedSetup, restoreSetup, readSetup, CHECK_SOUNDS, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, readSetup, CHECK_SOUNDS, PANEL, IN_PANEL, PICTURE_RUN } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { discover } from '@rutba/netcam';
 import { startCamera } from '../../../tests/netcam-server.js';
@@ -187,14 +187,15 @@ export async function verifyStudioNetcam(h, { dir }) {
     check('network camera: a camera that drops its connection is no longer shown as live, is asked again without the person doing anything, and its picture comes back',
       waits && back && again && drawnAgain, JSON.stringify({ waits, lost, back, again, drawnAgain }));
 
-    // Stopped on its card, the camera is let go: nothing is read from it while no source needs it.
-    await click(`${CARD} .st-run`);
+    // Stopped from its row's menu, the camera is let go: nothing is read from it while no source needs it.
+    const runs = [];
+    runs.push(await js(PICTURE_RUN(CARD)));
     const stopped = await ok(until(() => js(`${q(CARD)}?.dataset.state !== 'live'`), 'the camera stopped', 8000));
     const letGo = await ok(until(() => camera.players.size === 0 || null, 'no connection to the camera', 10000));
-    await click(`${CARD} .st-run`);
+    runs.push(await js(PICTURE_RUN(CARD)));
     const started = await ok(until(() => js(`${q(CARD)}?.dataset.state === 'live'`), 'the camera live once more', 25000));
-    check('network camera: Stop on the camera\'s card lets go of the camera, with no connection kept to it, and Start reads it again',
-      stopped && letGo && started, JSON.stringify({ stopped, letGo, started, players: camera.players.size }));
+    check('network camera: Stop the picture in the menu of the camera\'s row lets go of the camera, with no connection kept to it, and Start the picture reads it again',
+      runs.join() === '1,1' && stopped && letGo && started, JSON.stringify({ runs, stopped, letGo, started, players: camera.players.size }));
 
     /* ---- cameras found on the network ---- */
     // The camera added by its address goes first: Remove on its card, and Office forgets it. A found camera is

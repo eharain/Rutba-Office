@@ -7,12 +7,23 @@
 // put itself in the sentence's place: the words stay as they are, Space
 // pauses and reads on, and Escape stops. A click in the page makes the caret
 // the person's own: what they type next stops the reading and goes there.
-// Run alone with RUTBA_VERIFY_ONLY=read-aloud.
+// A Windows voice reads the document's sentences as one utterance and the
+// bar follows it by itself; a PDF begins with its first page and reads the
+// rest from the file behind it (B181).
+// Run alone with RUTBA_VERIFY_ONLY=read-aloud. With an added voice that this
+// computer makes slowly, the bar says so and has the system's voice one press
+// away: RUTBA_VERIFY_ONLY=read-aloud-voice, with RUTBA_GATE_PACKS set.
+//
+// No sound comes out of the speakers. The system's voice is spoken at volume
+// 0 (a muted page would speak nothing and say nothing of where it is), and
+// the window is muted while an added voice may play.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildDocx } from '@rutba/ooxml/build';
 import { buildPptx } from '@rutba/presentation';
+import pdfWriter from '@rutba/pdf';
+import { GATE_VOICE, GATE_PACKS_ENV } from './gate-packs.js';
 import { labelKeyed } from './verify-keys.js';
 
 const SENTENCES = ['The first sentence is read here.', 'A second one follows it.', 'The next paragraph holds the third.'];
@@ -34,7 +45,35 @@ function kit({ wait }, dir) {
       await wait(500);
       fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, name), (await wc.capturePage()).toPNG());
     };
-    return { js, tab, ribbon, inBar, box, capture };
+    // From here on what this window hands the system's voice is said without a sound, and written down as it goes.
+    // An added voice's sound goes to the speakers through a gain of nothing, so it plays its length and is not heard.
+    // Muting the page instead would not do: a muted page's system voice ends at once, and the reading with it.
+    const quiet = () => js(`(() => {
+      if (window.__said) return true;
+      window.__said = [];
+      const speak = SpeechSynthesis.prototype.speak;
+      SpeechSynthesis.prototype.speak = function (u) {
+        u.volume = 0;
+        const row = { text: u.text, where: document.querySelector('.read-aloud-where')?.textContent || '', marks: [] };
+        window.__said.push(row);
+        for (const kind of ['start', 'boundary', 'end']) u.addEventListener(kind, (e) => row.marks.push([kind, Math.round(performance.now()), e.charIndex]));
+        return speak.call(this, u);
+      };
+      const connect = AudioNode.prototype.connect;
+      window.__hushed = 0;
+      AudioNode.prototype.connect = function (to, ...rest) {
+        if (!(to instanceof AudioDestinationNode)) return connect.call(this, to, ...rest);
+        const none = this.context.createGain();
+        none.gain.value = 0;
+        connect.call(none, to);
+        connect.call(this, none);
+        window.__hushed += 1;
+        return to;
+      };
+      return true;
+    })()`);
+    const said = () => js('window.__said || []');
+    return { js, tab, ribbon, inBar, box, capture, quiet, said };
   };
   // A strip: over its column from edge to edge, one row high, and the column under it as wide as before.
   const strip = (bar, column, before) => Boolean(bar && column && before) && bar.h <= 48 && Math.abs(bar.w - column.w) <= 2 && Math.abs(column.w - before.w) <= 2 && bar.y <= column.y;
@@ -51,7 +90,8 @@ export async function verifyReadAloudDocuments({ open, check, until, wait, press
     const file = path.join(root, 'read.docx');
     fs.writeFileSync(file, buildDocx({ styles: true, paragraphs: [{ text: `${SENTENCES[0]} ${SENTENCES[1]}` }, { text: SENTENCES[2] }] }));
     const win = await open('word', file);
-    const { js, tab, ribbon, inBar, box, capture } = tools(win.webContents);
+    const { js, tab, ribbon, inBar, box, capture, quiet, said } = tools(win.webContents);
+    await quiet();
     await until(() => js(`Boolean(document.querySelector('.wd-page [data-block="1"]'))`), 'the paragraphs', 8000);
     const before = await box('.wd-scroll');
     await tab('Review');
@@ -143,6 +183,28 @@ export async function verifyReadAloudDocuments({ open, check, until, wait, press
     check('read-aloud: a click in the page and a letter typed stop the reading in Documents, and the letter goes where the click was',
       Boolean(spot) && thirdBefore === SENTENCES[2] && typed && closed && first2 === `${SENTENCES[0]} ${SENTENCES[1]}`,
       JSON.stringify({ spot, thirdBefore, thirdAfter: await third(), typed, closed, first2 }));
+    // Left to itself, a Windows voice has every sentence in one utterance, so there is no long quiet between two,
+    // and the bar follows it from the first to the last by the words it says it has come to (B181).
+    if (process.platform === 'win32') {
+      const second2 = 'It is read to the end by itself.';
+      const whole = path.join(root, 'whole.docx');
+      fs.writeFileSync(whole, buildDocx({ styles: true, paragraphs: [{ text: `${SENTENCES[0]} ${second2}` }, { text: '---' }, { text: SENTENCES[2] }] }));
+      const win2 = await open('word', whole);
+      const w = tools(win2.webContents);
+      await w.quiet();
+      await until(() => w.js(`Boolean(document.querySelector('.wd-page [data-block="2"]'))`), 'the paragraphs to read whole', 8000);
+      await w.js(`(() => { window.__where = []; setInterval(() => { const s = document.querySelector('.read-aloud-where')?.textContent || ''; if (s && window.__where[window.__where.length - 1] !== s) window.__where.push(s); }, 40); return 1; })()`);
+      await w.tab('Review');
+      await until(async () => (await w.ribbon('Read Aloud')) === 'clicked', 'the Read Aloud button to read whole', 5000).catch(() => {});
+      const started = await until(async () => (await w.said()).some((u) => u.marks.some(([kind]) => kind === 'boundary')), 'the voice to begin', 20000).then(() => true).catch(() => false);
+      const ended = await until(() => w.js(`!document.querySelector('.read-aloud-bar')`), 'the reading to come to its end', 40000).then(() => true).catch(() => false);
+      const spoke = await w.said();
+      const where = await w.js('window.__where');
+      const numbers = where.map((s) => Number((/\d+/.exec(s) || [0])[0]));
+      check('read-aloud: a Windows voice reads the sentences of Documents as one utterance, a line of marks left out, and the bar follows it to the end',
+        started && ended && spoke.length === 1 && [SENTENCES[0], second2, SENTENCES[2]].every((s) => spoke[0].text.includes(s)) && !spoke[0].text.includes('---') && numbers.join() === '1,2,3',
+        JSON.stringify({ started, ended, where, spoke }));
+    }
     const errors = await errorsIn(win);
     check('read-aloud: Documents reported nothing', !errors.length, errors.join(' | '));
   } catch (err) {
@@ -160,7 +222,8 @@ export async function verifyReadAloudPresentations({ open, check, until, wait, e
     const file = path.join(root, 'read.pptx');
     fs.writeFileSync(file, buildPptx({ title: 'Read', slides: [{ layout: 'title', title: SENTENCES[0] }, { layout: 'title', title: SENTENCES[1] }] }));
     const win = await open('slides', file);
-    const { js, tab, ribbon, box, capture } = tools(win.webContents);
+    const { js, tab, ribbon, box, capture, quiet } = tools(win.webContents);
+    await quiet();
     await until(() => js(`document.querySelectorAll('.sl-thumb').length >= 2`), 'the slides', 8000);
     const before = await box('.sl-stage');
     await tab('Review');
@@ -178,5 +241,96 @@ export async function verifyReadAloudPresentations({ open, check, until, wait, e
     check('read-aloud: Presentations reported nothing', !errors.length, errors.join(' | '));
   } catch (err) {
     check('read-aloud: the Presentations checks ran', false, err?.stack || String(err));
+  }
+}
+
+/**
+ * A PDF is read from its first page while the pages after it are still being read from the file (B181).
+ * @param {object} h the harness: open, check, until, wait, errorsIn
+ * @param {{ dir: string }} args where the file is made
+ */
+export async function verifyReadAloudPdf({ open, check, until, wait, errorsIn }, { dir }) {
+  const { root, tools } = kit({ wait }, dir);
+  const PAGES = 40;
+  try {
+    const file = path.join(root, 'read.pdf');
+    const doc = new pdfWriter.PdfDocument({ title: 'Read', created: '2026-12-24T09:00:00Z' });
+    for (let n = 1; n <= PAGES; n++) doc.addPage(null).text(`Words on page ${n}.`, 72, 110, { font: 'Helvetica', size: 14 });
+    fs.writeFileSync(file, doc.toBuffer());
+    const win = await open('pdf', file);
+    const { js, ribbon, quiet, said, inBar, capture } = tools(win.webContents);
+    await quiet();
+    await until(() => js(`document.querySelectorAll('.pdf-page canvas[data-drawn]').length > 0`), 'the first page drawn', 20000);
+    const pressed = await until(async () => (await ribbon('Read Aloud')) === 'clicked', 'the Read Aloud button of a PDF', 5000).then(() => true).catch(() => false);
+    const began = await until(async () => (await said()).length > 0, 'the voice to be given the first page', 10000).then(() => true).catch(() => false);
+    const first = (await said())[0] || null;
+    await inBar('Pause');
+    const where = () => js(`document.querySelector('.read-aloud-where')?.textContent || ''`);
+    const count = (s) => Number((/(\d+)\D*$/.exec(s) || [0, 0])[1]);
+    const all = await until(async () => count(await where()) === PAGES, 'the words of every page', 20000).then(() => true).catch(() => false);
+    await capture('read-aloud-04-pdf.png');
+    check('read-aloud: a PDF is read from its first page before the pages after it are read from the file, and they follow',
+      pressed && began && first.text.includes('page 1.') && !first.text.includes(`page ${PAGES}.`) && count(first.where) < PAGES && all,
+      JSON.stringify({ pressed, began, first, where: await where() }));
+    await inBar('Stop reading');
+    const errors = await errorsIn(win);
+    check('read-aloud: the PDF app reported nothing', !errors.length, errors.join(' | '));
+  } catch (err) {
+    check('read-aloud: the PDF checks ran', false, err?.stack || String(err));
+  }
+}
+
+/**
+ * An added voice that this computer makes slower than it plays: the bar says so while the first sound is waited
+ * for, and has the system's voice one press away; the voice changes on that press and not before (B181).
+ * @param {object} h the harness: open, check, until, wait, errorsIn
+ * @param {{ dir: string }} args where the file is made
+ */
+export async function verifyReadAloudVoice({ open, check, until, wait, errorsIn }, { dir }) {
+  const { root, tools } = kit({ wait }, dir);
+  let js = null;
+  const keys = ['readAloud.work', 'readAloud.voices'];
+  let kept = null;
+  try {
+    if (!process.env[GATE_PACKS_ENV]) { check(`read-aloud: ${GATE_PACKS_ENV} names the folder of signed packs`, false, 'not set'); return; }
+    const file = path.join(root, 'slow.docx');
+    fs.writeFileSync(file, buildDocx({ styles: true, paragraphs: Array.from({ length: 12 }, (_, i) => ({ text: `Paragraph ${i + 1} has one sentence of some length in it. Then it has another, which is as long.` })) }));
+    const before = await open('home');
+    const settings = (code) => before.webContents.executeJavaScript(code);
+    kept = await settings(`Promise.all(${JSON.stringify(keys)}.map((key) => window.rutbaOffice.store.get({ key, fallback: null })))`);
+    // As if this voice had been measured here before: four seconds of work for each second of sound.
+    await settings(`window.rutbaOffice.store.set({ key: 'readAloud.work', value: { [${JSON.stringify(GATE_VOICE)}]: 4 } })`);
+    js = settings;
+    const win = await open('word', file);
+    // Muted until the window's own silence is in place.
+    win.webContents.setAudioMuted(true);
+    const w = tools(win.webContents);
+    if ((await w.quiet()) !== true) throw new Error('the window could not be made silent');
+    win.webContents.setAudioMuted(false);
+    await until(() => w.js(`Boolean(document.querySelector('.wd-page [data-block="3"]'))`), 'the paragraphs for the slow voice', 8000);
+    await w.tab('Review');
+    await until(async () => (await w.ribbon('Read Aloud')) === 'clicked', 'the Read Aloud button for the slow voice', 5000).catch(() => {});
+    const option = `added:${GATE_VOICE}`;
+    const PICK = `[...document.querySelectorAll('.read-aloud-bar select')].find((s) => [...s.options].some((o) => o.value === ${JSON.stringify(option)}))`;
+    const offered = await until(() => w.js(`Boolean(${PICK})`), 'the added voice in the bar', 30000).then(() => true).catch(() => false);
+    if (offered) await w.js(`(() => { const s = ${PICK}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(option)}); s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    const look = () => w.js(`({ slow: document.querySelector('.read-aloud-slow')?.textContent || null, button: document.querySelector('.read-aloud-use-system')?.textContent.trim() || null, voice: (${PICK})?.value ?? null, said: window.__said.length, hushed: window.__hushed, bar: document.querySelector('.read-aloud-bar')?.textContent.slice(-160) ?? null })`);
+    const told = await until(async () => { const l = await look(); return Boolean(l.slow && l.button); }, 'the bar to say the voice is slow here', 8000).then(() => true).catch(() => false);
+    const slow = await look();
+    await wait(1500);
+    const later = await look();
+    await w.capture('read-aloud-05-slow.png');
+    check('read-aloud: with an added voice this computer makes slowly, the bar says so and offers the system voice, and the voice stays the one chosen',
+      offered && told && slow.voice === option && later.voice === option && later.said === slow.said, JSON.stringify({ offered, told, slow, later }));
+    await w.js(`document.querySelector('.read-aloud-use-system')?.click(), 1`);
+    const changed = await until(async () => { const l = await look(); return l.voice === '' && !l.slow && !l.button && l.said > later.said; }, 'the system voice to read on', 8000).then(() => true).catch(() => false);
+    check('read-aloud: one press changes to the system voice, which reads on, and the bar says no more of it', changed, JSON.stringify(await look()));
+    await w.inBar('Stop reading');
+    const errors = [...(await errorsIn(win)), ...(await errorsIn(before))];
+    check('read-aloud: nothing went wrong with the slow voice', !errors.length, errors.join(' | '));
+  } catch (err) {
+    check('read-aloud: the checks with an added voice ran', false, err?.stack || String(err));
+  } finally {
+    if (js && kept) for (const [i, key] of keys.entries()) await js(`window.rutbaOffice.store.set({ key: ${JSON.stringify(key)}, value: ${JSON.stringify(kept[i] ?? {})} })`).catch(() => {});
   }
 }

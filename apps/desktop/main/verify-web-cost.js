@@ -15,7 +15,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { app } from 'electron';
 import { emptyStack, addItem } from '@rutba/studio/stack';
-import { seedSetup, restoreSetup, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, pictureFirst, PANEL, IN_PANEL } from './verify-studio-seed.js';
 
 const SECONDS = Number(process.env.RUTBA_COST_SECONDS) || 8;
 
@@ -87,6 +87,7 @@ export async function verifyWebCost({ open, check, until, wait }, { dir }) {
       const was = await seedSetup(js, { app: 'broadcast', stack: scene(moving), studio });
       kept ||= was;
       await win.webContents.reload();
+      await pictureFirst(js, until);
       await until(() => js(`document.querySelector('.st-air-canvas')?.dataset.layers.includes('camera')`), 'the program', 15000);
       if (moving !== null) await until(() => js(`document.querySelector('.st-air-canvas').dataset.layers.includes('web')`), 'the page', 15000);
       if (tall) {

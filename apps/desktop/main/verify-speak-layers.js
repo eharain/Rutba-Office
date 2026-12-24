@@ -14,7 +14,7 @@
 // broadcast#verifySpeakLive, video#verifySpeakVideo).
 
 import { emptyStack } from '@rutba/studio/stack';
-import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, CHECK_SOUNDS, pictureFirst, PANEL, IN_PANEL, IN_MORE } from './verify-studio-seed.js';
 import { labelKeyed } from './verify-keys.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { BrowserWindow } from 'electron';
@@ -46,12 +46,12 @@ function choicesRight(list, voiced) {
 async function studioTyped(h, js, name) {
   const { check, until, wait } = h;
   const ok = (p) => p.then(() => true).catch(() => false);
-  const opened = await js(click('.st-typed-open'));
+  const opened = await js(IN_MORE('.st-typed-open'));
   const shown = await ok(until(() => js(`Boolean(document.querySelector('.st-typed .spoken-box-text'))`), 'the Text to speech box', 4000));
   const voiced = await js(`Boolean(document.querySelector('.st-typed .spoken-voice'))`);
   const offered = await js(`Boolean(document.querySelector('.st-typed .spoken-box-novoice .spoken-add-voice'))`);
   const choices = await js(choicesIn('.st-typed'));
-  check(`${name}: Text to speech under the frame opens a box with the choice of three, shown and read aloud, read aloud only and shown only, those that read aloud only with a voice (and a voice offered without one)`,
+  check(`${name}: Text to speech in More opens a box with the choice of three, shown and read aloud, read aloud only and shown only, those that read aloud only with a voice (and a voice offered without one)`,
     opened === 1 && shown && choicesRight(choices, voiced) && (voiced || offered), JSON.stringify({ opened, shown, voiced, offered, choices }));
 
   await js(typeInto('.st-typed .spoken-box-text', TWO_LINES));
@@ -103,6 +103,7 @@ export async function verifySpeakLive(h, { dir }) {
   try {
     kept = await seedSetup(js, { app: 'broadcast', stack: { ...emptyStack(), sounds: CHECK_SOUNDS(false) }, studio: { size: 720, fps: 30, countdown: 0, folder: dir, liveCopy: false, minimise: false } });
     await win.webContents.reload();
+    await pictureFirst(js, until);
     await until(() => js(`Boolean(document.querySelector('.st-canvas')) && Boolean(document.querySelector('.st-livebar'))`), 'the Live Broadcast window', 15000);
     await js(PANEL('main'));
     await until(() => js(IN_PANEL('live')), 'the Live panel', 6000).catch(() => {});
