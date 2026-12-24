@@ -28,6 +28,9 @@ import { NetCameras } from './net-camera.js';
 import { netCameraTrouble } from './net-camera-words.js';
 import { GuestSources } from './guest-source.js';
 
+/** What is left of a microphone's level while a voice reads over it by itself: half, about 6 dB down. */
+const MIC_LOWERED = 0.5;
+
 const stopAll = (stream) => { for (const k of stream?.getTracks() || []) { try { k.stop(); } catch { /* ended */ } } };
 
 /** Where the playing video elements are kept: in the page, a pixel, unseen (a video outside the page was not always given a still window's frames). */
@@ -420,7 +423,8 @@ export class StudioMedia {
         this.sounds.set(s.id, n);
         this.openSound(s, n);
       }
-      n.gain.gain.value = s.muted ? 0 : s.gain;
+      n.level = s.muted ? 0 : s.gain;
+      n.gain.gain.value = this.levelOut(n);
       this.route(n);
     }
     await this.syncMusic(stack);
@@ -429,6 +433,15 @@ export class StudioMedia {
 
   /** Whether a sound is kept out of the mix for the guests' sake: the computer's own sound, while a guest's voice is played here. */
   shut(n) { return Boolean(n?.system && this.guests.playing); }
+
+  /** The level a sound goes out at: its own, a microphone's halved while lines read by themselves are heard (read-again.js). */
+  levelOut(n) { return n.level * (this.micsLowered && n.kind === 'mic' ? MIC_LOWERED : 1); }
+
+  /** The microphones lowered while a voice speaks over them, and put back after; their own levels are kept. */
+  lowerMics(on) {
+    this.micsLowered = Boolean(on);
+    for (const n of this.sounds.values()) if (n.kind === 'mic' && n.level != null) n.gain.gain.setTargetAtTime(this.levelOut(n), this.ctx.currentTime, 0.1);
+  }
 
   route(n) {
     try { n.gain.disconnect(this.out); } catch { /* not joined */ }

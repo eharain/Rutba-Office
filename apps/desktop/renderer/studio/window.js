@@ -68,6 +68,7 @@ import { SetupPanel } from './setup-panel.js';
 import { clock, watchingNow } from './shared.js';
 import { MorePanel, MORE_CSS } from './more-panel.js';
 import { useSpokenRun, STUDIO_SPOKEN_CSS } from './spoken-run.js';
+import { useReadAgain } from './read-again.js';
 import { speaksIntoRecording, linesOf } from '@rutba/studio/spoken';
 import { SPOKEN_CSS } from '../spoken/voices.js';
 import { useGuests, GUESTS_CSS } from './guests.js';
@@ -890,6 +891,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const airNow = live && wentOut;
   const liveRef = useRef(live);
   liveRef.current = live;
+  // A title's lines read again every so many minutes, while the broadcast is out.
+  useReadAgain({ live: airNow, stack, spoken, media, toast });
 
   /** Between the panels. Set up while live works on Next and leaves the picture on air alone; back from it, what was changed waits in Next for Take. */
   const goPanel = useCallback((to) => {

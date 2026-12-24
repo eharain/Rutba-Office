@@ -732,15 +732,21 @@ export function rowsTyped(rows, shown) {
 
 // ── the studio: a title's lines ─────────────────────────────────────────────
 
+/** The longest a title waits before it is read again while live, in minutes. */
+export const AGAIN_MAX = 240;
+
 /** A title's spoken settings as stored, or anything, as settings. */
 export function normaliseSpoken(raw) {
     const r = raw && typeof raw === 'object' ? raw : {};
     const speed = Number(r.speed);
+    const again = Math.round(Number(r.again) || 0);
     return {
         show: r.show === undefined ? true : Boolean(r.show),
         play: r.play === undefined ? true : Boolean(r.play),
         voice: typeof r.voice === 'string' ? r.voice.slice(0, 120) : '',
         speed: SPOKEN_SPEEDS.includes(speed) ? speed : 1,
+        // Read again by itself while live, every so many minutes (S83): there only when it was asked for.
+        ...(again >= 1 && again <= AGAIN_MAX ? { again } : {}),
     };
 }
 

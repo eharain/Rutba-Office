@@ -36,6 +36,7 @@ import { linesOf, typedLinesOf, LINE_GAP, spokenCueLog, readingSeconds, TYPED_LI
 import { noVoiceText, useAddedVoices, voiceOrFirst, makeLine, useLinePlayer, AddVoiceButton, VoiceFields, SpeakChoice, SpeakBox, LineList } from '../spoken/voices.js';
 import { wait, sayLine } from './say-line.js';
 import { lineIndexAt } from '../read-aloud/start.js';
+import { ReadAgainChoice, againText } from './read-again.js';
 
 /**
  * The reading of a title's lines.
@@ -241,6 +242,7 @@ export function SpokenTitleProps({ s, item, Field }) {
         <>
           <VoiceFields Row={Row} voices={run.voices} voice={voice?.id} speed={sp.speed || 1} onVoice={(v) => setSpoken({ voice: v })} onSpeed={(v) => setSpoken({ speed: v })} />
           <SpeakChoice show={sp.show !== false} play={sp.play !== false} onChange={setSpoken} />
+          {s.isLive ? <ReadAgainChoice Row={Row} value={sp.again} onChange={(again) => setSpoken({ again })} /> : null}
           {sp.play !== false ? <HearSwitch run={run} /> : null}
           {/* A line heard here plays to the speakers, which a microphone would pick up: not while recording or live. */}
           <LineList lines={lines} lengths={reading ? run.state.lengths : []} current={reading ? run.state.index : -1} playing={player.playing} disabled={hearing || reading || Boolean(s.recording) || Boolean(s.live)} onPlay={hear} />
@@ -299,7 +301,7 @@ export function SpokenStrip({ s }) {
             <ReadButton s={s} item={it} compact />
             <span className="st-spoken-name">{it.label || it.text || t('common.title')}</span>
             <span className="st-spoken-now" dir="auto">
-              {reading ? `${run.state.index + 1}/${run.state.count} ${lines[run.state.index] || ''}` : tn(lines.length, 'base.documents.count-line')}
+              {reading ? `${run.state.index + 1}/${run.state.count} ${lines[run.state.index] || ''}` : [tn(lines.length, 'base.documents.count-line'), s.isLive ? againText(it) : ''].filter(Boolean).join(' · ')}
             </span>
           </span>
         );
