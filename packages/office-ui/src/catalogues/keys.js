@@ -2562,7 +2562,6 @@ export default {
   "engine.pdf-no-pages": "A PDF with no pages is not a document. Add a page first.",
   "engine.pdf-protected-password": "This PDF is protected with a password, and changing the pages of a protected PDF is not built yet.",
   "engine.pdfs-cross-references": "This PDF's cross-references are damaged, so a text layer cannot be added to it as it is. Save a copy first, then recognise the copy.",
-  "engine.picture-cannot-go": "A picture cannot go inside a table cell yet \u2014 move the caret out of the table.",
   "engine.picture-no-longer": "That picture is no longer in the file.",
   "engine.picture-read-no": "The picture to read has no pixels.",
   "engine.pivot-column-without": "Pivot Column without adding up needs one value a cell; some rows share one",

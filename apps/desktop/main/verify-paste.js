@@ -213,6 +213,25 @@ export async function verifyPaste({ open, check, until, wait, errorsIn }, { dir,
     const aloneUndone = await undone();
     check('paste: a picture copied by itself is pasted as the picture, not as its address', alone && !named && aloneUndone, JSON.stringify({ alone, named, aloneUndone }));
 
+    // The caret in a table cell: the picture lands in that cell, no wider than it, and the words stay.
+    await writeParts({ text: 'cell', html: '<table><tr><td>zzleft</td><td>zzright</td></tr></table>' });
+    await put();
+    await button('Paste');
+    const celled = await ok(until(async () => (await seen()).cells === start.cells + 2, 'a table to paste into', 8000));
+    await wait(400);
+    await js(`(() => { const n = [...document.querySelectorAll('td .wd-block[data-block] *')].find((s) => !s.children.length && s.textContent.includes('zzright')); const r = document.createRange(); r.selectNodeContents(n); r.collapse(false); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); return true; })()`);
+    await wait(250);
+    await writeImage(nativeImage.createFromBuffer(fs.readFileSync(files.png)).resize({ width: 900, height: 300 }));
+    await button('Paste');
+    const inCell = `(() => { const img = [...document.querySelectorAll('td')].find((c) => c.textContent.includes('zzright'))?.querySelector('img.wd-image'); if (!img) return null; const i = img.getBoundingClientRect(); const c = img.closest('td').getBoundingClientRect(); return { inside: i.left >= c.left - 1 && i.right <= c.right + 1, shape: Math.round((i.width / i.height) * 10) / 10 }; })()`;
+    const landed = await ok(until(async () => Boolean(await js(inCell)), 'the picture in the cell', 8000));
+    await wait(400);
+    const where = await js(inCell);
+    await press(wc, 'Z', { modifiers: ['control'] });
+    const cellUndone = (await ok(until(async () => { const s = await seen(); return s.pictures === start.pictures && s.cells === start.cells + 2; }, 'the picture undone', 6000))) && await undone();
+    check('paste: a picture pasted in a table cell lands in that cell, no wider than it, and one Undo takes it out',
+      celled && landed && where?.inside && where.shape === 3 && cellUndone, JSON.stringify({ celled, landed, where, cellUndone }));
+
     // Two hundred pages: the window answers while the engine works.
     const long = `<p>${'Made up words that fill a line of the page and say nothing. '.repeat(6)}</p>`.repeat(16);
     await writeParts({ text: 'long', html: Array.from({ length: 200 }, (_, i) => `<h2>zzpart ${i}</h2>${long}`).join('') });
