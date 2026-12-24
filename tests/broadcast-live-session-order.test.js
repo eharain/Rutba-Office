@@ -194,3 +194,35 @@ test('Try again waits for the change before it, and does nothing for a stream th
   await s.restart('b');
   assert.deepEqual(shell.calls, [], 'nothing starts after the end');
 });
+
+test('End closes the streams and stops the sound first when a picture encoder never answers (B235)', async (ctx) => {
+  const { LiveSession } = await loadSession();
+  const shell = fakeShell(0);
+  const s = new LiveSession({ shell, media: {}, program, fps: 30, kbps: 4500 });
+  await s.open({ ids: ['a'], streams: STREAMS });
+  shell.calls.length = 0;
+  s.encoders.get('wide').stop = () => { shell.calls.push(['pictures']); return new Promise(() => {}); };
+  s.sound.stop = async () => { shell.calls.push(['sound']); };
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const ended = s.end();
+  for (let i = 0; i < 40; i += 1) { await Promise.resolve(); await new Promise((r) => setImmediate(r)); ctx.mock.timers.tick(500); }
+  await ended;
+  assert.deepEqual(shell.calls, [['sound'], ['pictures'], ['stop']]);
+  assert.equal(s.sound, null);
+});
+
+test('End closes the streams when the sound or a change still being made never answers (B235)', async (ctx) => {
+  const { LiveSession } = await loadSession();
+  const shell = fakeShell(0);
+  const s = new LiveSession({ shell, media: {}, program, fps: 30, kbps: 4500 });
+  await s.open({ ids: ['a'], streams: STREAMS });
+  shell.calls.length = 0;
+  s.sound.stop = () => new Promise(() => {});
+  s.queue = new Promise(() => {});
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const ended = s.end();
+  for (let i = 0; i < 40; i += 1) { await Promise.resolve(); await new Promise((r) => setImmediate(r)); ctx.mock.timers.tick(500); }
+  await ended;
+  assert.deepEqual(shell.calls, [['stop']]);
+  assert.equal(s.encoders.size, 0);
+});

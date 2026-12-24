@@ -23,8 +23,11 @@
 
 import { shapeOf, shapesOn, onChanges } from '@rutba/stream/bar';
 import { LiveEncoder, LiveSound, AUDIO_KBPS } from './live.js';
+import { within } from './within.js';
 
 const SHAPES = ['wide', 'tall'];
+/** The longest the end waits for each of its steps, so that the streams are always closed (B235). */
+const STEP_MS = 4000;
 
 export class LiveSession {
   /**
@@ -183,11 +186,13 @@ export class LiveSession {
   /** The end: encoders and sound stopped, every stream closed. Gives back what the broadcast said at its end, with `tried` after a trial. */
   async end() {
     this.ended = true;
-    // A change still being made finishes first (it stops at the next step), so nothing it starts is left behind.
-    await this.queue.catch(() => {});
-    for (const shape of [...this.encoders.keys()]) await this.retire(shape).catch(() => {});
-    await this.sound?.stop().catch(() => {});
+    // The sound first (B235): once End is pressed nobody is heard, whatever the pictures' encoders do.
+    const { sound } = this;
     this.sound = null;
+    if (sound) await within(sound.stop(), STEP_MS);
+    // A change still being made finishes (it stops at the next step), so nothing it starts is left behind.
+    await within(this.queue, STEP_MS);
+    await within(Promise.all([...this.encoders.keys()].map((shape) => this.retire(shape).catch(() => {}))), STEP_MS);
     return this.shell.live.stop().catch(() => null);
   }
 }
