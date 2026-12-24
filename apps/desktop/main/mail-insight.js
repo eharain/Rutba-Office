@@ -24,6 +24,12 @@
 
 import { bare, isImported, resultHeaders, trustedHeaders } from './mail-server.js';
 
+/** Text as far as its last `>`: all of it that can hold a whole `<…>`, so that a search for one never runs to the end for nothing. */
+const uptoLastClose = (value) => {
+  const text = String(value || '');
+  return text.slice(0, text.lastIndexOf('>') + 1);
+};
+
 /**
  * Tracking networks worth naming.
  *
@@ -142,7 +148,7 @@ function remoteHosts(html) {
     found.push({ host: url.hostname, url: url.href, how, pixel: tiny });
   };
 
-  for (const m of String(html || '').matchAll(/<img\b([^>]*)>/gi)) {
+  for (const m of uptoLastClose(html).matchAll(/<img\b([^>]*)>/gi)) {
     const tag = m[1];
     const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
     if (src) add(src, 'image', tag);
@@ -207,7 +213,7 @@ export function unsubscribeOffer(message) {
   const raw = header('list-unsubscribe');
   if (!raw) return null;
 
-  const targets = [...String(raw).matchAll(/<([^>]+)>/g)].map((m) => m[1].trim());
+  const targets = [...uptoLastClose(raw).matchAll(/<([^>]+)>/g)].map((m) => m[1].trim());
   const http = targets.find((t) => /^https?:/i.test(t)) || null;
   const mailto = targets.find((t) => /^mailto:/i.test(t)) || null;
   // RFC 8058 asks for an https address: a one-click POST is never sent in the clear.
@@ -363,7 +369,8 @@ export function insightFor(message, { names = [] } = {}) {
 export function listName(value) {
   const raw = String(value || '').trim();
   if (!raw) return null;
-  const id = /<([^>]*)>/.exec(raw)?.[1]?.trim() || '';
-  const name = raw.replace(/<[^>]*>/g, '').trim().replace(/^"(.*)"$/, '$1').trim();
+  const closed = uptoLastClose(raw);
+  const id = /<([^>]*)>/.exec(closed)?.[1]?.trim() || '';
+  const name = (closed.replace(/<[^>]*>/g, '') + raw.slice(closed.length)).trim().replace(/^"(.*)"$/, '$1').trim();
   return name || id || raw;
 }

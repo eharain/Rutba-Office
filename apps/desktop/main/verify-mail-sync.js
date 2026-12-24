@@ -57,9 +57,11 @@ export async function verifyMailSync(h) {
     check('mail sync: an account\'s mail is fetched as the Mail window opens, with nobody pressing Get mail', listed, listed ? 'all five listed' : await js(`[...document.querySelectorAll('.ml-row .ml-subject')].map((n) => n.textContent).join(' | ') || 'nothing listed'`));
 
     const button = (label) => `((list) => list.find((n) => ${labelKeyed(label, { tip: true, start: true })}(n) && !n.disabled && n.offsetParent !== null) || list.find((n) => (n.dataset.tip || n.title || n.getAttribute('aria-label') || n.textContent || '').trim().startsWith(${JSON.stringify(label)}) && !n.disabled && n.offsetParent !== null))([...document.querySelectorAll('.rw-btn, button')])`;
+    // Answers whether the row was there to click: a click on no row leaves the message before it open.
     const select = async (s) => {
-      await js(`(${rowOf(s)})?.click(), 1`);
+      const there = await until(() => js(`(() => { const row = ${rowOf(s)}; if (!row) return false; row.click(); return true; })()`), `${s} in the list to click`, 6000).then(() => true).catch(() => false);
       await until(() => js(`(document.querySelector('.ml-reader h2')?.textContent || '').includes(${JSON.stringify(s)})`), `${s} open`, 6000).catch(() => {});
+      return there;
     };
     const menuPick = (label) => js(`(() => { const b = ((list) => list.find((n) => ${labelKeyed(label, { start: true })}(n) && !n.disabled) || list.find((n) => n.textContent.trim().startsWith(${JSON.stringify(label)}) && !n.disabled))([...document.querySelectorAll('.rw-menu [role^="menuitem"]')]); if (!b) return false; b.click(); return true; })()`);
 
@@ -75,11 +77,13 @@ export async function verifyMailSync(h) {
     check('mail sync: a message opened is read at the server, and marked unread and starred from the list it is so there too', read && unread && starred, JSON.stringify({ read, picked, unread, starred, flags: flagsOf(subjects.mark) }));
 
     // Deleted from the list: in the server's Trash.
-    await select(subjects.del);
-    const opened = await js(`(document.querySelector('.ml-reader h2')?.textContent || '').includes(${JSON.stringify(subjects.del)})`);
+    const rowClicked = await select(subjects.del);
+    const showing = await js(`document.querySelector('.ml-reader h2')?.textContent || ''`);
+    const marked = await js(`[...document.querySelectorAll('.ml-row.selected .ml-subject')].map((n) => n.textContent).join(' | ')`);
+    const opened = showing.includes(subjects.del);
     const clicked = await until(() => js(`(() => { const b = ${button('Delete')}; if (!b) return false; b.click(); return true; })()`), 'the Delete button', 6000).then(() => true).catch(() => false);
     const trashed = await until(() => !at('INBOX').includes(subjects.del) && at('Trash').includes(subjects.del), 'in the Trash at the server', 8000).then(() => true).catch(() => false);
-    check('mail sync: a message deleted from the list is in the server\'s Trash', trashed, JSON.stringify({ opened, clicked, inbox: at('INBOX').includes(subjects.del), trash: at('Trash').includes(subjects.del) }));
+    check('mail sync: a message deleted from the list is in the server\'s Trash', trashed, JSON.stringify({ opened, clicked, inbox: at('INBOX').includes(subjects.del), trash: at('Trash').includes(subjects.del), ...(trashed ? {} : { rowClicked, showing, marked, inTrash: at('Trash') }) }));
 
     // Moved with Move to.
     await select(subjects.move);

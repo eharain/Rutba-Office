@@ -354,6 +354,14 @@ function extensionFor(type) {
 /** The parts of S/MIME that carry the signature or the encrypted message. */
 const SMIME_PARTS = /^application\/(x-)?pkcs7-(signature|mime)$/i;
 
+/** A date without the zone's name some mail writes after it in brackets: `+0000 (UTC)`. */
+function withoutZoneName(date) {
+  const text = date.trimEnd();
+  if (!text.endsWith(')')) return date;
+  const open = text.indexOf('(', text.lastIndexOf(')', text.length - 2) + 1);
+  return open < 0 ? date : text.slice(0, open).trimEnd();
+}
+
 /**
  * Parse a whole message.
  * @param {Uint8Array|string|Buffer} input raw RFC 5322 bytes
@@ -372,7 +380,7 @@ export function parseMessage(input, { light = false } = {}) {
   const texts = collectText(root, { plain: [], html: [] });
   const attachments = collectAttachments(root);
   const date = h.get('date');
-  const parsedDate = date ? new Date(date.replace(/\s*\([^)]*\)\s*$/, '')) : null;
+  const parsedDate = date ? new Date(withoutZoneName(date)) : null;
 
   return {
     subject: decodeWords(h.get('subject') || ''),

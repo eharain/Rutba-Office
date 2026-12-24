@@ -28,9 +28,16 @@ export function readAddresses(value, decode = (words) => words) {
   const out = [];
   let held = [];
   let group = null; // { name, first } while between `name:` and its `;`
-  let raw; let phrase; let comments; let angle; let inAngle; let before; let broken;
+  let raw; let started; let hasAt; let phrase; let comments; let angle; let inAngle; let before; let broken;
 
-  const start = () => { raw = ''; phrase = []; comments = []; angle = null; inAngle = false; before = null; broken = false; };
+  const start = () => { raw = ''; started = false; hasAt = false; phrase = []; comments = []; angle = null; inAngle = false; before = null; broken = false; };
+
+  /** What has been read of this entry, and what is asked of it at every colon, noted as it comes. */
+  const take = (piece) => {
+    raw += piece;
+    started ||= /\S/.test(piece);
+    hasAt ||= piece.includes('@');
+  };
 
   const add = (name, address) => {
     const said = decode(name).replace(/^"(.*)"$/s, '$1').trim();
@@ -54,8 +61,8 @@ export function readAddresses(value, decode = (words) => words) {
     const whole = raw.trim();
     if (broken || inAngle) {
       flushHeld();
-      const last = /^([^<]*)<([^<>\s"()]+@[^<>\s"()]+)>$/.exec(whole);
-      if (last) add(last[1], last[2]);
+      const last = lastAddress(whole);
+      if (last) add(last.name, last.address);
       else if (whole) out.push({ name: null, address: whole, display: whole });
     } else if (angle !== null) {
       const words = nameOf(before);
@@ -109,35 +116,35 @@ export function readAddresses(value, decode = (words) => words) {
     if (c === '"' || c === '[') {
       const to = closing(i, c === '"' ? '"' : ']');
       const span = text.slice(i, to < 0 ? text.length : to + 1);
-      raw += span;
+      take(span);
       if (to < 0) { broken = true; break; }
       push(c === '"' ? { raw: span, quoted: span.slice(1, -1).replace(/\\(.)/gs, '$1') } : { text: span });
       i = to;
     } else if (c === '(') {
       const { to, words } = comment(i);
-      raw += text.slice(i, to < 0 ? text.length : to + 1);
+      take(text.slice(i, to < 0 ? text.length : to + 1));
       if (to < 0) { broken = true; break; }
       if (angle === null) comments.push(words);
       push({ comment: words });
       i = to;
     } else if (inAngle) {
-      raw += c;
+      take(c);
       if (c === '>') inAngle = false;
       else angle += c;
     } else if (c === ',' || c === ';') {
       end(c);
       if (c === ';') group = null;
-    } else if (c === ':' && !group && angle === null && raw.trim() && !raw.includes('@')) {
+    } else if (c === ':' && !group && angle === null && started && !hasAt) {
       flushHeld();
       group = { name: nameOf(phrase), gap: /\s/.test(text[i + 1] || '') ? ' ' : '', first: out.length };
       start();
     } else {
-      raw += c;
+      take(c);
       if (c === '<' && angle === null) { before = phrase.slice(); angle = ''; inAngle = true; }
       else push({ text: c });
     }
   }
-  const unclosedEmpty = group && out.length === group.first && !raw.trim() && !held.length;
+  const unclosedEmpty = group && out.length === group.first && !started && !held.length;
   end(null);
   flushHeld();
   // A group ends in `;`. Without one, the "group" was a colon in a name.
@@ -150,6 +157,16 @@ export function readAddresses(value, decode = (words) => words) {
     }
   }
   return out;
+}
+
+/** The one `<…>` a broken entry ends in, and the name before it, or null. */
+function lastAddress(whole) {
+  const open = whole.indexOf('<');
+  if (open < 0 || !whole.endsWith('>')) return null;
+  const address = whole.slice(open + 1, -1);
+  const at = address.indexOf('@', 1);
+  if (at < 0 || at === address.length - 1 || /[<>\s"()]/.test(address)) return null;
+  return { name: whole.slice(0, open), address };
 }
 
 /** An address without the old route some mail wrote in front of it (`<@a,@b:c@d>`). */
