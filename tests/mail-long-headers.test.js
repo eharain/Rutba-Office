@@ -4,8 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readAddresses } from '@rutba/office-shell/addresses';
-import { parseMessage } from '@rutba/mailbox/mime';
-import { insightFor, listName } from '../apps/desktop/main/mail-insight.js';
+import { attachmentFileName, parseMessage, withoutTrailing } from '@rutba/mailbox/mime';
+import { authenticationReport, insightFor, listName, senderVouched } from '../apps/desktop/main/mail-insight.js';
+import { stampOf, trustedHeaders } from '../apps/desktop/main/mail-server.js';
+import { emlFileName } from '../apps/desktop/main/mail-eml.js';
 
 const LIMIT = 3000;
 const within = (what, run) => {
@@ -55,4 +57,36 @@ test('a long List-Unsubscribe, List-ID or picture tag never closed is read quick
   assert.equal(listName('"Weekly News" <news.example.com>'), 'Weekly News');
   assert.equal(listName('<news.example.com>'), 'news.example.com');
   assert.equal(listName('News <a> <b'), 'News  <b');
+});
+
+const DOTS = `${'.'.repeat(100000)}x`;
+const NAMES = ['mx.host.example'];
+
+test('a long server name in Authentication-Results is read quickly', () => {
+  const mail = message('From: a@b.example', `Authentication-Results: ${DOTS}; dmarc=pass`);
+  within('the stamp', () => stampOf(mail));
+  within('the headers', () => trustedHeaders(mail, NAMES));
+  within('the report', () => authenticationReport(mail, NAMES));
+  assert.equal(within('the sender', () => senderVouched(mail, NAMES)).ok, false);
+});
+
+test('a long domain in header.from or in the From is read quickly', () => {
+  const said = (from, checked) => message(`From: ${from}`, `Authentication-Results: mx.host.example; dmarc=pass header.from=${checked}`);
+  assert.equal(within('header.from', () => senderVouched(said('a@b.example', DOTS), NAMES)).ok, false);
+  assert.equal(within('the From', () => senderVouched(said(`a@${DOTS}`, 'b.example'), NAMES)).ok, false);
+  assert.equal(senderVouched(said('a@b.example', 'b.example.'), NAMES).ok, true);
+});
+
+test('a long file name or subject is made into a file name quickly', () => {
+  assert.equal(within('the attachment', () => attachmentFileName(DOTS)).length, 200);
+  within('the subject', () => emlFileName({ subject: DOTS }));
+  assert.equal(attachmentFileName('report.pdf. .'), 'report.pdf');
+  assert.equal(emlFileName({ subject: 'Hello...' }), 'Hello.eml');
+});
+
+test('only what stands at the end is taken off', () => {
+  assert.equal(withoutTrailing('a..b. .', '. '), 'a..b');
+  assert.equal(withoutTrailing('a.b', '.'), 'a.b');
+  assert.equal(withoutTrailing('...', '.'), '');
+  assert.equal(withoutTrailing('', '.'), '');
 });

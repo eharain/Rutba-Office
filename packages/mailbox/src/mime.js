@@ -468,10 +468,16 @@ export function attachmentExtension(name) {
   return (/^[A-Za-z0-9_~+-]*/.exec(last)[0] || '').toLowerCase();
 }
 
+/** Text without any of `chars` at its end, counted back from there: read once, however many there are. */
+export function withoutTrailing(text, chars) {
+  let end = text.length;
+  while (end && chars.includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
 export function attachmentFileName(name, fallback = 'attachment') {
-  let base = String(name ?? '').split(/[\\/]/).pop()
-    .replace(/[<>:"|?*\u0000-\u001f\u007f]/g, '_')
-    .replace(/[. ]+$/, '')
+  let base = withoutTrailing(String(name ?? '').split(/[\\/]/).pop()
+    .replace(/[<>:"|?*\u0000-\u001f\u007f]/g, '_'), '. ')
     .trim();
   if (!base || /^\.+$/.test(base)) return fallback;
   if (DEVICE_NAMES.test(base)) base = `_${base}`;

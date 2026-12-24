@@ -22,6 +22,7 @@
 // contacts anybody, and the unsubscribe is only ever *offered* — the person
 // presses it, we never leave a list on their behalf.
 
+import { withoutTrailing } from '@rutba/mailbox/mime';
 import { bare, isImported, resultHeaders, trustedHeaders } from './mail-server.js';
 
 /** Text as far as its last `>`: all of it that can hold a whole `<…>`, so that a search for one never runs to the end for nothing. */
@@ -286,7 +287,7 @@ export function authenticationReport(message, names = []) {
 const fromList = (message) => (Array.isArray(message?.from) ? message.from : message?.from ? [message.from] : []);
 /** The first From address, lower case. */
 export const addressOf = (message) => String(fromList(message)[0]?.address || '').trim().toLowerCase();
-const domainOf = (value) => String(value || '').trim().toLowerCase().split('@').pop().replace(/\.+$/, '');
+const domainOf = (value) => withoutTrailing(String(value || '').trim().toLowerCase().split('@').pop(), '.');
 
 /** Whether a domain a check vouched for is the From's: itself, one under it, or one above it. */
 const aligned = (checked, from) => checked === from

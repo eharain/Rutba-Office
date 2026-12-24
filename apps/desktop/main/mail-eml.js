@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { withoutTrailing } from '@rutba/mailbox/mime';
 
 /** The most of one file read as a message: anything larger is not one. */
 export const EML_LIMIT = 100 * 1024 * 1024;
@@ -78,11 +79,10 @@ export function appendFlags(marks) {
 
 /** A file name for a message saved as .eml: its subject, made safe on every system, and never empty. */
 export function emlFileName(message, fallback = 'message') {
-  const base = String(message?.subject || '')
+  const base = withoutTrailing(String(message?.subject || '')
     .replace(/[\u0000-\u001f<>:"/\\|?*]+/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/[. ]+$/, '')
+    .trim(), '. ')
     .slice(0, 80);
   const safe = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(base) ? `${base}_` : base;
   return `${safe || fallback}.eml`;

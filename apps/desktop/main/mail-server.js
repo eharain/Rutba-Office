@@ -6,6 +6,8 @@
 // fetched from it. Until enough mail agrees nothing is learnt, and no header
 // vouches for a sender.
 
+import { withoutTrailing } from '@rutba/mailbox/mime';
+
 /** How many of the newest fetched Inbox messages are looked at. */
 const SAMPLE = 200;
 /** What a name needs before it is believed: messages, share of them, From domains and days. */
@@ -43,7 +45,7 @@ export const resultHeaders = (message) => (message?.headers || [])
 function idOf(header) {
   const first = bare(header.value).split(';')[0];
   if (first.includes('=')) return '';
-  return (first.trim().split(/\s+/)[0] || '').toLowerCase().replace(/\.+$/, '');
+  return withoutTrailing((first.trim().split(/\s+/)[0] || '').toLowerCase(), '.');
 }
 
 /** The domain a server name sits under, or null where that would be a suffix anyone can register under. */

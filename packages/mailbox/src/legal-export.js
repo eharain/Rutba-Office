@@ -27,18 +27,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { toRfc822 } from './rfc822.js';
-import { attachmentFileName } from './mime.js';
+import { attachmentFileName, withoutTrailing } from './mime.js';
 import { messagePdf, combinedPdf, summaryPdf, dateText, PDF_LABELS } from './message-pdf.js';
 
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 /** A file name made from a subject: safe on every system, and short. */
 function nameFrom(n, subject) {
-  const base = String(subject || '')
+  const base = withoutTrailing(String(subject || '')
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/[. ]+$/, '')
+    .trim(), '. ')
     .slice(0, 60);
   return `${String(n).padStart(4, '0')}${base ? ` ${base}` : ''}`;
 }
