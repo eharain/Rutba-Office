@@ -68,7 +68,7 @@ export function safeEntryFor(list, address) {
  *
  * @param {object} message as the store keeps it
  * @param {{ marked?: boolean, safe?: string[], blocked?: string[], names?: string[] }} o its mark, the account's two sender lists, and its server's learnt names
- * @returns {{ off: boolean, why: null|'message'|'sender', held: null|'none'|'failed'|'other', sender: string, entry: string|null }}
+ * @returns {{ off: boolean, why: null|'message'|'sender', held: null|'none'|'learning'|'failed'|'other', sender: string, entry: string|null }}
  *   `held` says why a safe sender's message keeps Safety on; `entry` is the
  *   Safe Senders entry covering its sender, which is blocked by none.
  */

@@ -307,8 +307,9 @@ const aligned = (checked, from) => checked === from
  * learnt for it (mail-server.js): while none is, nothing is vouched for. Nor
  * is mail brought in from a file.
  *
- * @returns {{ ok: boolean, why: null|'none'|'failed'|'other' }}
- *   'none' when no check is known to be the server's, 'failed' when one did not pass,
+ * @returns {{ ok: boolean, why: null|'none'|'learning'|'failed'|'other' }}
+ *   'none' when no check is recorded, 'learning' when one is and no name is learnt yet
+ *   to know the server's by, 'failed' when one did not pass,
  *   'other' when what passed was not this sender's.
  */
 export function senderVouched(message, names = []) {
@@ -319,7 +320,7 @@ export function senderVouched(message, names = []) {
   const address = addressOf(message);
   const from = domainOf(address);
   if (fromList(message).length !== 1 || !address.includes('@') || !from) return { ok: false, why: 'other' };
-  if (!names.length) return { ok: false, why: 'none' };
+  if (!names.length) return { ok: false, why: 'learning' };
   for (const clause of trustedHeaders(message, names).flatMap((h) => bare(h.value).split(';'))) {
     const result = /^\s*(spf|dkim|dmarc)\s*=\s*([a-z]+)/i.exec(clause);
     if (!result || result[2].toLowerCase() !== 'pass') continue;
