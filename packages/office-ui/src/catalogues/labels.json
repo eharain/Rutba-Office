@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10407,
+"count": 10408,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -1278,6 +1278,7 @@
   "common.footer": {"english":"Footer","space":{"short":9,"medium":18,"complete":27},"source":"26c87bb51e69","was":"common.footer"},
   "common.footers": {"english":"Footers","space":{"short":11,"medium":21,"complete":32},"source":"9e15b6b84e36","was":"common.footers"},
   "common.format": {"english":"Format","space":{"short":9,"medium":18,"complete":36},"source":"2f343666aaa8","was":"common.format"},
+  "common.format-cannot-hold": {"english":"{format} cannot hold everything. Saving now writes the {format} file.","space":{"short":67,"medium":118,"complete":177},"source":"47680b2a7b0a"},
   "common.format-painter": {"english":"Format Painter","space":{"short":12,"medium":24,"complete":48},"source":"3eb4f02294be","was":"common.format-painter"},
   "common.formula": {"english":"Formula","space":{"short":11,"medium":21,"complete":32},"source":"d00bd4ec32e4","was":"common.formula"},
   "common.forward": {"english":"Forward","space":{"short":11,"medium":21,"complete":32},"source":"f1c65e14817e","was":"common.forward"},

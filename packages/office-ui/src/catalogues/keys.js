@@ -1278,6 +1278,7 @@ export default {
   "common.footer": "Footer",
   "common.footers": "Footers",
   "common.format": "Format",
+  "common.format-cannot-hold": "{format} cannot hold everything. Saving now writes the {format} file.",
   "common.format-painter": "Format Painter",
   "common.formula": "Formula",
   "common.forward": "Forward",
