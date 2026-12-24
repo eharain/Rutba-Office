@@ -565,7 +565,7 @@ function HomeStatus({ version, recent, shell }) {
 
       {/* The footer is where somebody looks for who made this and how to ask. */}
       <a className="home-link" href={SITE.home} onClick={(e) => { e.preventDefault(); open(SITE.home); }}>
-        office.rutba.io
+        rutba.tech
       </a>
       <a className="home-link" href={SITE.contact} onClick={(e) => { e.preventDefault(); open(SITE.contact); }}>
         {t('home.contact-us')}
@@ -694,13 +694,13 @@ function About({ version, shell, update, onCheck, onInstall, onToggleAuto, onVoi
             <dt>{t('common.website')}</dt>
             <dd>
               <a className="home-link inline" href={SITE.home} onClick={(e) => { e.preventDefault(); open(SITE.home); }}>
-                office.rutba.io
+                rutba.tech
               </a>
             </dd>
             <dt>{t('home.contact')}</dt>
             <dd>
               <a className="home-link inline" href={SITE.contact} onClick={(e) => { e.preventDefault(); open(SITE.contact); }}>
-                office.rutba.io/contact
+                rutba.tech/contact
               </a>
             </dd>
             <dt>{t('home.licence')}</dt>

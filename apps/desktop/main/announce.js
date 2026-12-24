@@ -52,7 +52,7 @@ function clean(payload) {
     // Only ever our own site, and only ever https. An announcement endpoint
     // that has been tampered with must not become a way to send people
     // anywhere, and must never be able to hand back a file: or javascript: URL.
-    const parsed = new URL(url, SITE.home);
+    const parsed = new URL(url, SITE.announcements);
     if (parsed.protocol === 'https:' && /(^|\.)rutba\.io$/.test(parsed.hostname)) link = parsed.href;
   } catch {
     /* no link, which is fine — most announcements are a sentence */
@@ -93,7 +93,7 @@ export function createAnnouncementService({ stores, broadcast }) {
     if (!enabled()) return { announcement: null, enabled: false, checkedAt };
     if (!force && Date.now() - checkedAt < EVERY) return { announcement: held, enabled: true, checkedAt };
 
-    const url = new URL('/announcement', SITE.home);
+    const url = new URL('/announcement', SITE.announcements);
     url.searchParams.set('v', app.getVersion());
     url.searchParams.set('os', process.platform);
 
@@ -153,7 +153,7 @@ export function createAnnouncementService({ stores, broadcast }) {
     status: () => ({
       enabled: enabled(),
       checkedAt: stores.settings.get('announcements.checkedAt', 0),
-      endpoint: new URL('/announcement', SITE.home).href,
+      endpoint: new URL('/announcement', SITE.announcements).href,
       sends: ['the version of Rutba Office', 'the operating system name'],
       sendsNot: ['any identifier', 'any document', 'anything about what you opened'],
     }),

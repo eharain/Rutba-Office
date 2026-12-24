@@ -125,4 +125,4 @@ to draw and to move clips; and the month view's events at full size where a
 day has room.
 
 Problems with accessibility are welcome at
-[office.rutba.io/contact](https://office.rutba.io/contact).
+[rutba.tech/contact](https://rutba.tech/contact).
