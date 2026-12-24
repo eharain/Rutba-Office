@@ -25,11 +25,15 @@ import { releaseAssets, sha512Of } from '../tools/publish-release.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const VERSION = '2.29.0';
-const INSTALLER = Buffer.from('the installer of 2.29.0, a stand-in for a hundred megabytes');
+const BUILD = JSON.parse(read('apps/desktop/package.json')).version;
+// This build's own version, and the next minor after it: read, not written here, so a new number needs no change.
+const VERSION = BUILD;
+const NEXT = BUILD.replace(/^(\d+)\.(\d+)\..*$/, (_, major, minor) => `${major}.${Number(minor) + 1}.0`);
+/** A version as a pattern reads it, its dots only dots. */
+const inPattern = (version) => version.replaceAll('.', '\\.');
+const INSTALLER = Buffer.from(`the installer of ${VERSION}, a stand-in for a hundred megabytes`);
 const SHA = sha256Of(INSTALLER);
 const TEMPLATE = read('apps/desktop/build/install.cmd.template');
-const BUILD = JSON.parse(read('apps/desktop/package.json')).version;
 
 const pair = () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
@@ -115,18 +119,18 @@ test('the zip holds the one script under a name with no version, and is the same
   assert.ok(zip.equals(installZip()), 'made again, the same bytes');
   assert.ok(zip.equals(installZip({ version: BUILD })), 'this build\'s version is the floor');
   // Another version's build writes its own floor, under the same names.
-  const next = installZip({ version: '2.30.0' });
+  const next = installZip({ version: NEXT });
   assert.ok(!next.equals(zip));
   assert.deepEqual(readZip(next).entries.map((e) => e.name), ['Install-Rutba-Office.cmd']);
-  assert.ok(next.equals(installZip({ version: '2.30.0' })), 'the same bytes again');
+  assert.ok(next.equals(installZip({ version: NEXT })), 'the same bytes again');
 });
 
 test('a zip is held to this version\'s script, byte for byte', () => {
   assert.deepEqual(installZipProblems({ zip: installZip() }), []);
-  assert.deepEqual(installZipProblems({ zip: installZip({ version: '2.30.0' }), version: '2.30.0' }), []);
+  assert.deepEqual(installZipProblems({ zip: installZip({ version: NEXT }), version: NEXT }), []);
   // A zip whose floor is another version's is not this release's: an older floor would take an older release.
   assert.match(installZipProblems({ zip: installZip({ version: '2.28.0' }) })[0], /is not the one this build ships/);
-  assert.match(installZipProblems({ zip: installZip(), version: '2.30.0' })[0], /is not the one this build ships/);
+  assert.match(installZipProblems({ zip: installZip(), version: NEXT })[0], /is not the one this build ships/);
   const other = installZip({ template: TEMPLATE.replace('goto :bad_file', 'rem goto :bad_file') });
   assert.match(installZipProblems({ zip: other })[0], /the script in rutba-office-install\.zip is not the one this build ships: it could fetch or accept another file/);
   assert.match(installZipProblems({ zip: Buffer.from('not a zip at all') })[0], /cannot be read as a zip/);
@@ -137,8 +141,8 @@ test('a zip is held to this version\'s script, byte for byte', () => {
 });
 
 test('the signed checksum names the version, the file and its SHA-256, and holds only under a key the script trusts', () => {
-  assert.equal(installChecksumName(VERSION), 'Rutba-Office-2.29.0-win-x64.exe.sha256.txt');
-  assert.equal(installChecksumWords({ version: VERSION, sha256: SHA }), `Rutba Office installer checksum\nversion: 2.29.0\nfile: Rutba-Office-2.29.0-win-x64.exe\nsha256: ${SHA}\n`);
+  assert.equal(installChecksumName(VERSION), `Rutba-Office-${VERSION}-win-x64.exe.sha256.txt`);
+  assert.equal(installChecksumWords({ version: VERSION, sha256: SHA }), `Rutba Office installer checksum\nversion: ${VERSION}\nfile: Rutba-Office-${VERSION}-win-x64.exe\nsha256: ${SHA}\n`);
   const keys = [main.pem, recovery.pem];
   assert.equal(installChecksumHolds({ text: checksum(main.key), version: VERSION, sha256: SHA, keys }), true);
   assert.equal(installChecksumHolds({ text: Buffer.from(checksum(recovery.key)), version: VERSION, sha256: SHA, keys }), true);
@@ -155,7 +159,7 @@ test('the signed checksum names the version, the file and its SHA-256, and holds
     assert.throws(() => installChecksumWords({ version, sha256 }), /is not a version|SHA-256 is not 64/);
   }
   assert.throws(() => installChecksumText({ version: VERSION, sha256: SHA, signature: 'short' }), /not the base64 of 64 bytes/);
-  assert.equal(installerUrl(VERSION), 'https://github.com/eharain/Rutba-Office/releases/download/v2.29.0/Rutba-Office-2.29.0-win-x64.exe');
+  assert.equal(installerUrl(VERSION), `https://github.com/eharain/Rutba-Office/releases/download/v${VERSION}/Rutba-Office-${VERSION}-win-x64.exe`);
 });
 
 test('the build writes it into the release folder, and it is one of the files that go up with every version', () => {
@@ -165,10 +169,10 @@ test('the build writes it into the release folder, and it is one of the files th
     const { out } = writeInstallZip(dir);
     assert.equal(path.basename(out), 'rutba-office-install.zip');
     assert.deepEqual(installZipProblems({ zip: fs.readFileSync(out) }), []);
-    for (const tag of ['v2.29.0', 'v2.30.0']) assert.ok(releaseAssets(fs.readdirSync(dir), tag).includes('rutba-office-install.zip'), tag);
+    for (const tag of [`v${VERSION}`, `v${NEXT}`]) assert.ok(releaseAssets(fs.readdirSync(dir), tag).includes('rutba-office-install.zip'), tag);
     // 2.28.0's zip, left in the build folder, is not this version's and does not go up again.
     fs.writeFileSync(path.join(dir, 'rutba-office-2.28.0-install.zip'), 'old');
-    assert.deepEqual(releaseAssets(fs.readdirSync(dir), 'v2.29.0'), ['rutba-office-install.zip']);
+    assert.deepEqual(releaseAssets(fs.readdirSync(dir), `v${VERSION}`), ['rutba-office-install.zip']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -257,11 +261,11 @@ test('run on Windows: the latest release is fetched, both checks pass, and the i
   const [plain, silent, other] = await Promise.all([run(), run({ args: ['/S'] }), run({ sums: checksum(recovery.key) })]);
   for (const r of [plain, silent, other]) {
     assert.equal(r.code, 0, r.out);
-    assert.match(r.out, /The latest release is 2\.29\.0/);
+    assert.ok(r.out.includes(`The latest release is ${VERSION}`), r.out);
     assert.match(r.out, /The file matches and its checksum is signed\./);
     assert.deepEqual(r.left, [], 'nothing left behind');
   }
-  assert.match(plain.out, /START \[\] .*rutba-office-install\\Rutba-Office-2\.29\.0-win-x64\.exe/);
+  assert.match(plain.out, new RegExp(String.raw`START \[\] .*rutba-office-install\\Rutba-Office-${inPattern(VERSION)}-win-x64\.exe`));
   assert.match(silent.out, /START \[\/S\] /);
   assert.match(silent.out, /Installing silently/);
   assert.deepEqual(plain.asked, ['/api/latest', `/download/v${VERSION}/${installChecksumName(VERSION)}`, `/download/v${VERSION}/${installerName(VERSION)}`]);
@@ -270,16 +274,16 @@ test('run on Windows: the latest release is fetched, both checks pass, and the i
 test('run on Windows: a release older than the build that wrote the script is refused before anything is downloaded, and a newer one installs', { skip: !canRun && 'needs Windows, its curl and Windows PowerShell' }, async () => {
   assert.equal(VERSION, BUILD, 'the stand-in release is this build');
   // 2.28.0, its checksum signed with a key the script trusts and GitHub listing its own SHA-256: still refused (R7).
-  const [older, newer] = await Promise.all([run({ version: '2.28.0' }), run({ version: '2.30.0' })]);
+  const [older, newer] = await Promise.all([run({ version: '2.28.0' }), run({ version: NEXT })]);
   assert.equal(older.code, 1, older.out);
-  assert.match(older.out, /GitHub named a release older than 2\.29\.0, the one this script came with,/);
+  assert.match(older.out, new RegExp(`GitHub named a release older than ${inPattern(VERSION)}, the one this script came with,`));
   assert.match(older.out, /so nothing was downloaded/);
   assert.doesNotMatch(older.out, /START \[|The latest release is/);
   assert.deepEqual(older.asked, ['/api/latest'], 'nothing was downloaded');
   assert.deepEqual(older.left, [], 'nothing left behind');
   assert.equal(newer.code, 0, newer.out);
-  assert.match(newer.out, /The latest release is 2\.30\.0/);
-  assert.match(newer.out, /START \[\] .*Rutba-Office-2\.30\.0-win-x64\.exe/);
+  assert.ok(newer.out.includes(`The latest release is ${NEXT}`), newer.out);
+  assert.match(newer.out, new RegExp(String.raw`START \[\] .*Rutba-Office-${inPattern(NEXT)}-win-x64\.exe`));
 });
 
 test('run on Windows: an unsigned, wrongly signed or missing checksum, or a file GitHub does not list, starts nothing', { skip: !canRun && 'needs Windows, its curl and Windows PowerShell' }, async () => {
@@ -291,7 +295,7 @@ test('run on Windows: an unsigned, wrongly signed or missing checksum, or a file
     'another version': [{ sums: checksum(main.key, { version: '2.28.0' }) }, /is not signed by the makers of Rutba Office/],
     'an update signature': [{ sums: `${installChecksumWords({ version: VERSION, sha256: SHA })}signature: ${updateSig}\n` }, /is not signed by the makers of Rutba Office/],
     'a spoiled signature': [{ sums: checksum(main.key).replace(/signature: (.)/, (all, c) => `signature: ${c === 'A' ? 'B' : 'A'}`) }, /is not signed by the makers of Rutba Office/],
-    missing: [{ sums: null }, /The signed checksum of Rutba-Office-2\.29\.0-win-x64\.exe could not be downloaded/],
+    missing: [{ sums: null }, new RegExp(String.raw`The signed checksum of Rutba-Office-${inPattern(VERSION)}-win-x64\.exe could not be downloaded`)],
     // A file other than the one GitHub lists stops at the first check, whatever its checksum says.
     'not the file listed': [{ installer: Buffer.from('a changed installer'), listed: SHA, sums: checksum(main.key, { sha256: sha256Of(Buffer.from('a changed installer')) }) }, /does not match the SHA-256 GitHub lists for it/],
     // And GitHub listing a changed file with its own SHA-256 is not enough: the signed checksum names the one the makers built.
