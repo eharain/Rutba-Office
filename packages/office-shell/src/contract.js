@@ -708,6 +708,7 @@ export const EVENTS = [
   'win:frameMenu',    // { x, y, link, linkText, src, media, selection }   a right-click inside such a frame: what was under the pointer, for the window's own menu
   'live:status',      // { live, destinations }  Go Live's destinations as they connect, stream, drop and come back
   'app:open-file',    // { path }            OS asked us to open a document
+  'recent:renamed',   // { from, to }        a file was renamed in Office, for a window that holds it by its path
   'app:command',      // { command, args }   menu / accelerator
   'app:link',         // { invite } | { meet } | { mailto }   a rutba-office:// link Office was opened with, or what another window asked for, for the window of its app already open
   'mail:progress',    // { accountId, folder, done, total, phase }

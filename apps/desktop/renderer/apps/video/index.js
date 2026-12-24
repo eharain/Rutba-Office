@@ -19,6 +19,7 @@ import { Spacer, Chip, Empty, Button, Icon, Panel, Content, useToast, useCommand
 import { History } from '@rutba/editing/history';
 import { timecode } from '@rutba/media/timeline';
 import { PlayMeter, METER_CSS } from './meter.js';
+import { samePath, withRenamed } from './renamed.js';
 import { buildPlan, startAudioPreview, soundLayers, clipFromSoundLayer, driveVideoElements, pauseVideoElements, unsupportedReason, loadVideo, releaseVideos, frameToSourcePoint } from '@rutba/studio/host';
 import {
   emptyProject, normaliseProject, addMedia, splitAt, splitAll, trimStart, trimEnd, removeClips, closeGap, copyClips,
@@ -583,6 +584,19 @@ function VideoEditor({ app, shell, boot }) {
       toast(t('video.captions-could-not', { reason: err.message }), { tone: 'bad', ms: 8000 });
     }
   }, [shell, path, toast]);
+
+  // A file this window holds was renamed in Office: it goes by its new name here too, in every undo step as well (B218).
+  useEffect(() => shell.on('recent:renamed', ({ from, to }) => {
+    media.renamed(from, to);
+    const next = withRenamed(docRef.current, from, to);
+    for (const step of [...history.current.past, ...history.current.future]) step.state = withRenamed(step.state, from, to);
+    clipboard.current = withRenamed(clipboard.current, from, to);
+    setPath((p) => (samePath(p, from) ? to : p));
+    if (next === docRef.current) return;
+    docRef.current = next;
+    setDoc(next);
+    setDirty(true); // the project on disk still says the old name
+  }), [shell, media]);
 
   /** Read a .rvid and make it this window's project. */
   const openProject = useCallback(async (file, { bytes = null, recovered = null } = {}) => {
