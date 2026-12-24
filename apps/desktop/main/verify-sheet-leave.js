@@ -8,22 +8,58 @@
 // with another window in front, and the question is answered each way. The
 // question is the platform's own box; it is answered here and never shown.
 //
+// The same question after a save that did not put everything in the window's
+// file (B210, B211): words typed while a slow save ran, and a PDF, which is a
+// copy. The window stays, marked unsaved.
+//
 // Run alone with RUTBA_VERIFY_ONLY=sheet-leave.
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { dialog } from 'electron';
 import { buildXlsx } from '@rutba/ooxml/build';
+import { isEncryptedPackage } from '@rutba/office-formats/crypt';
 import { readsDayFirst } from '@rutba/formula';
 import { validationSpec } from '../renderer/apps/sheets/rule-specs.js';
 import { raise } from './verify-steady.js';
 
 /**
- * @param {object} h the harness: open, check, until, wait, press, typeText, errorsIn, doc
+ * Every file read, file write and compression in this process, kept waiting
+ * until the answer is called: a slow disk, for as long as a check needs one.
+ * A save runs on the document service's own thread, where nothing here can
+ * reach it, but all threads share Node's few workers for such work. Each is
+ * given a read of a pipe that says nothing until it is let go.
+ */
+async function slowDisk() {
+  const workers = Number(process.env.UV_THREADPOOL_SIZE) || 4;
+  const name = `\\\\.\\pipe\\rutba-office-slow-${process.pid}-${Date.now()}`;
+  const ends = [];
+  const server = net.createServer((s) => { s.on('error', () => {}); ends.push(s); });
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(name, resolve); });
+  const files = [];
+  for (let i = 0; i < workers; i++) files.push(await fs.promises.open(name, 'r+'));
+  const reads = files.map((f) => f.read(Buffer.alloc(1), 0, 1, null).catch(() => {}));
+  return async () => {
+    while (ends.length < workers) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    for (const s of ends) s.write('.');
+    await Promise.all(reads);
+    await Promise.all(files.map((f) => f.close().catch(() => {})));
+    for (const s of ends) s.destroy();
+    server.close();
+  };
+}
+
+/**
+ * @param {object} h the harness: open, check, until, wait, press, typeText, errorsIn, doc, and idle, which
+ *   answers true once the document service owes the windows nothing, or false after the time given
  * @param {{ dir: string }} args where the workbooks are written
  */
 export async function verifySheetLeave(h, { dir }) {
-  const { open, check, until, wait, press, typeText, errorsIn, doc } = h;
+  const { open, check, until, wait, press, typeText, errorsIn, doc, idle } = h;
   const realAsk = dialog.showMessageBox;
+  const realPick = dialog.showSaveDialog;
+  let letGo = null;
+  const release = async () => { const go = letGo; letGo = null; await go?.(); };
   let win = null;
   let other = null;
   const write = (name, rows) => {
@@ -40,10 +76,14 @@ export async function verifySheetLeave(h, { dir }) {
 
   // A workbook in a window of its own, and what is done to it.
   const workbook = async (file) => {
+    const known = new Set(doc.sessions().map((s) => s.id));
     const w = await open('sheets', file);
     const wc = w.webContents;
     const js = (code) => wc.executeJavaScript(code);
-    const session = doc.sessions().filter((s) => s.kind === 'sheet' && s.path === file).pop();
+    // A new workbook has no file yet: it is the one that was not there before.
+    const own = () => doc.sessions().filter((s) => s.kind === 'sheet' && (file ? s.path === file : !s.path && !known.has(s.id))).pop();
+    if (!file) await until(() => Boolean(own()), 'the new workbook', 10000);
+    const session = own();
     const textOf = (ref) => cellIn(doc.model({ id: session.id }), ref)?.text ?? '';
     const editor = () => js(`(() => { const e = document.querySelector('.sh-editor'); return e ? e.value ?? e.textContent : null; })()`);
     // A press of the mouse in the middle of an element, or `from` pixels from its left edge.
@@ -303,10 +343,123 @@ export async function verifySheetLeave(h, { dir }) {
     check('sheets: closed after only the looks of some words were changed, it asks, and Save saves the looks',
       bolded && looksOpen && looks.gone && looks.asked === 1 && JSON.stringify(looks.runs) === JSON.stringify([['Old ', false], ['words', true]]), JSON.stringify({ bolded, looksOpen, ...looks }));
     if (!looks.gone) await closeWith(book, DISCARD);
+
+    const saidSaved = (b, name) => until(() => b.js(`[...document.querySelectorAll('.rw-toast')].some((n) => n.textContent.includes(${JSON.stringify(name)}))`), 'the window to say it saved', 8000).then(() => true, () => false);
+    const typeInto = async (b, ref, text) => { await b.begin(ref, text); await press(b.wc, 'Return'); await until(() => b.textOf(ref) === text, `${ref} to hold ${text}`, 5000); };
+
+    const slowFile = write('slow', plain);
+    book = await workbook(slowFile);
+    await typeInto(book, 'A1', 'Before');
+    await book.js(`(() => { window.__saveKeys = 0; window.addEventListener('keydown', (e) => { if (e.ctrlKey && e.key.toLowerCase() === 's') window.__saveKeys += 1; }, true); return 1; })()`);
+    // The save has taken its words once it waits for a worker, and it is the only thing the window waits for then.
+    // Each step is kept, so a failure says which of them did not happen.
+    const steps = { quietBefore: await idle(5000) };
+    letGo = await slowDisk();
+    const untouched = fs.readFileSync(slowFile);
+    await press(book.wc, 's', { modifiers: ['control'] });
+    steps.keyReachedThePage = await until(() => book.js('window.__saveKeys > 0'), 'Ctrl+S to reach the page', 5000).then(() => true, () => false);
+    await wait(500);
+    steps.saveBegunAndHeld = !(await idle(1500));
+    await typeInto(book, 'A2', 'During');
+    steps.stillHeldAfterTyping = !(await idle(300)) && fs.readFileSync(slowFile).equals(untouched);
+    await release();
+    const slowSaid = await saidSaved(book, path.basename(slowFile));
+    await wait(300);
+    const slow = { ...steps, ...await closeWith(book, CANCEL) };
+    slow.file = await onDisk(slowFile, (m) => [cellIn(m, 'A1')?.text, cellIn(m, 'A2')?.text ?? '']);
+    check('sheets: words typed while a slow save ran are still unsaved, and closing asks', Object.values(steps).every(Boolean) && slowSaid && !slow.gone && slow.asked === 1 && slow.file[0] === 'Before' && slow.file[1] !== 'During', JSON.stringify({ slowSaid, ...slow }));
+    if (!slow.gone) {
+      // Saved again with nothing typed meanwhile, there is nothing to ask.
+      await book.back();
+      await press(book.wc, 's', { modifiers: ['control'] });
+      await until(async () => (await onDisk(slowFile, (m) => cellIn(m, 'A2')?.text)) === 'During', 'the second save', 8000).catch(() => {});
+      await wait(600);
+      const calmed = await closeWith(book, CANCEL);
+      check('sheets: once they are saved too, it closes and asks nothing', calmed.gone && calmed.asked === 0, JSON.stringify(calmed));
+      if (!calmed.gone) await closeWith(book, DISCARD);
+    } else check('sheets: once they are saved too, it closes and asks nothing', false, 'the window had closed already');
+
+    // A new workbook, an entry open in it, and Save given a PDF for its name. Worksheets offers PDF there and
+    // then says it cannot write one, so nothing is made: whatever it says, the work is not in a file yet.
+    const pdfFile = path.join(dir, 'sheet-leave-copy.pdf');
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: pdfFile });
+    book = await workbook(null);
+    await book.begin('A1', 'Only here');
+    await book.away();
+    const copied = await closeWith(book, SAVE);
+    await wait(1200);
+    copied.pdf = fs.existsSync(pdfFile);
+    copied.gone = book.w.isDestroyed();
+    copied.said = copied.gone ? null : await errorsIn(book.w);
+    copied.holds = copied.gone ? null : book.textOf('A1');
+    copied.again = copied.gone ? null : await closeWith(book, CANCEL);
+    check('sheets: Save on closing given a PDF keeps the window, the entry and the unsaved mark',
+      !copied.gone && copied.asked === 1 && copied.holds === 'Only here' && !copied.again.gone && copied.again.asked === 1, JSON.stringify(copied));
+
+    // The same window given a workbook's name saves and closes.
+    const kept = path.join(dir, 'sheet-leave-kept.xlsx');
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: kept });
+    if (copied.gone) check('sheets: given a workbook\'s name there, it saves and closes', false, 'the window had closed already');
+    else {
+      const last = await closeWith(book, SAVE);
+      last.file = fs.existsSync(kept) ? await onDisk(kept, (m) => cellIn(m, 'A1')?.text) : null;
+      check('sheets: given a workbook\'s name there, it saves and closes', last.gone && last.asked === 1 && last.file === 'Only here', JSON.stringify(last));
+      if (!last.gone) await closeWith(book, DISCARD);
+    }
+
+    // A workbook with a password, saved as a format that cannot hold one: told once, its lock gone, and encrypted again as .xlsx.
+    const secret = path.join(dir, 'sheet-leave-secret.xlsx');
+    fs.writeFileSync(secret, buildXlsx({ sheets: [{ name: 'Sheet1', rows: [['Private', 1]] }] }));
+    book = await workbook(secret);
+    await book.js(`(() => { window.__told = []; new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) { const one = n.matches?.('.rw-toast') ? n : n.querySelector?.('.rw-toast'); if (one) window.__told.push(one.textContent.trim()); } }).observe(document.body, { childList: true, subtree: true }); return 1; })()`);
+    // A label newer than the lang-en copy Office carries shows as its key's name until that copy is made again.
+    const told = async () => (await book.js('window.__told')).filter((s) => /^CSV cannot hold a password\b|^format cannot hold password$/.test(s)).length;
+    const shut = (file) => { try { return isEncryptedPackage(fs.readFileSync(file)); } catch { return null; } };
+    // What File, Info says of it.
+    const lock = async () => {
+      await book.js(`document.querySelector('.rw-appmark').click(), 1`);
+      await until(() => book.js(`[...document.querySelectorAll('.rw-menu button')].some((n) => n.textContent.trim() === 'Info')`), 'the Info item', 5000).catch(() => {});
+      await book.js(`[...document.querySelectorAll('.rw-menu button')].find((n) => n.textContent.trim() === 'Info')?.click(), 1`);
+      await until(() => book.js(`Boolean(document.querySelector('.pw-info-encryption'))`), 'Info', 5000).catch(() => {});
+      const said = await book.js(`({ aes: document.querySelector('.pw-info-encryption')?.textContent === 'AES-256', notes: document.querySelectorAll('[data-card="protect"] .pw-card-notes li').length })`);
+      await book.js(`document.querySelector('.pw-info-close')?.click(), 1`);
+      await wait(300);
+      return said;
+    };
+    const saveAs = async (file) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+      await press(book.wc, 's', { modifiers: ['control', 'shift'] });
+      await until(() => fs.existsSync(file), path.basename(file), 8000).catch(() => {});
+      await saidSaved(book, path.basename(file));
+      await wait(500);
+    };
+    await doc.setPassword({ id: doc.sessions().find((x) => x.path === secret).id, password: 'Tr0ub4dor&3' });
+    await press(book.wc, 's', { modifiers: ['control'] });
+    await until(() => shut(secret) === true, 'the workbook to be encrypted', 8000).catch(() => {});
+    await wait(500);
+    const pass = { first: { shut: shut(secret), lock: await lock(), told: await told() } };
+    const plainFile = path.join(dir, 'sheet-leave-secret.csv');
+    asked.length = 0;
+    await saveAs(plainFile);
+    pass.csv = { shut: shut(plainFile), told: await told(), asked: asked.length, lock: await lock() };
+    await typeInto(book, 'A2', 'More');
+    await press(book.wc, 's', { modifiers: ['control'] });
+    await until(() => fs.readFileSync(plainFile, 'utf8').includes('More'), 'the .csv saved again', 8000).catch(() => {});
+    await wait(500);
+    pass.again = { more: fs.readFileSync(plainFile, 'utf8').includes('More'), told: await told() };
+    const shutAgain = path.join(dir, 'sheet-leave-secret-2.xlsx');
+    await saveAs(shutAgain);
+    pass.back = { shut: shut(shutAgain), told: await told(), lock: await lock() };
+    check('sheets: a workbook with a password saved as .csv says once that the file has none, and its lock goes',
+      pass.first.shut && pass.first.lock.aes && pass.first.lock.notes === 1 && pass.first.told === 0 && pass.csv.shut === false && pass.csv.told === 1 && pass.csv.asked === 0 && !pass.csv.lock.aes && pass.csv.lock.notes === 0 && pass.again.more && pass.again.told === 1, JSON.stringify(pass));
+    check('sheets: saved as .xlsx again it is encrypted, and its lock is back', pass.back.shut === true && pass.back.told === 1 && pass.back.lock.aes, JSON.stringify(pass.back));
+    await closeWith(book, DISCARD);
   } catch (err) {
     const said = win && !win.isDestroyed() ? await errorsIn(win).catch(() => []) : [];
     check('sheets: the checks of an entry left half typed ran', false, err.message + (said.length ? '. The window said: ' + said.join(' | ') : ''));
   } finally {
     dialog.showMessageBox = realAsk;
+    dialog.showSaveDialog = realPick;
+    await release();
   }
 }
