@@ -214,7 +214,7 @@ export const METHODS = {
     'deleteFolder', // ({ accountId, folder }) -> { folders, removed }  with what is inside it
     'queue',        // ({ accountId, draft, at, holdSeconds }) -> outbox item
     'outbox',       // () -> items still waiting to go
-    'unsend',       // ({ id }) -> the item, taken back
+    'unsend',       // ({ id, toDrafts?, hold? }) -> the item, taken back; { held } when only stopped from going
     'sendNow',      // ({ id }) -> { sent, error }  the same queue, at its front
     'rules',        // () -> [rule]
     'saveRule',     // ({ rule }) -> rule

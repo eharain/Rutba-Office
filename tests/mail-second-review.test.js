@@ -269,3 +269,30 @@ test('taken back into Drafts: if saving fails once the hold has run out, there i
   assert.equal(f.service.outbox()[0].held, undefined, 'it waits as it did');
   assert.equal(f.service.unsend({ id: item.id }).draft.text, 'The words');
 });
+
+test('taken back but neither saved nor opened: the message stays in the Outbox and does not go, now or after a restart', async () => {
+  const f = fixture();
+  const item = f.service.queue({ accountId: f.account.id, draft: { to: 'a@b.com', subject: 'Undone', text: 'The words' }, holdSeconds: 8 });
+  f.service.saveDraft = async () => { throw new Error('disk full'); };
+  await assert.rejects(f.service.unsend({ id: item.id, toDrafts: true }), /disk full/);
+  assert.deepEqual(f.service.unsend({ id: item.id, hold: true }), { held: true });
+  f.clock.at += 24 * 3600_000;
+  await f.service.pumpOutbox();
+  const again = createMailService({ stores: f.stores, holdBlob: () => ({ url: '' }), broadcast: () => {}, userData: f.userData, now: () => f.clock.at, smtp: { async send({ draft }) { f.sent.push(draft); return { messageId: 'm' }; } } });
+  await again.pumpOutbox();
+  assert.equal(f.sent.length, 0);
+  assert.deepEqual(again.outbox().map((o) => [o.id, o.held]), [[item.id, 'back']]);
+  // Sent, or taken into a form, when the person says so.
+  assert.equal((await again.sendNow({ id: item.id })).sent, true);
+  assert.equal(f.sent[0].text, 'The words');
+  assert.equal(again.outbox().length, 0);
+});
+
+test('a message that cannot be copied back is held all the same, with its words', () => {
+  const f = fixture();
+  const item = f.service.queue({ accountId: f.account.id, draft: { to: 'a@b.com', subject: 'Undone', text: 'The words' }, sendAt: later(f) });
+  assert.deepEqual(f.service.unsend({ id: item.id, hold: true }), { held: true });
+  assert.equal(f.service.unsend({ id: item.id }).draft.text, 'The words');
+  assert.equal(f.service.outbox().length, 0);
+  assert.equal(f.service.unsend({ id: item.id, hold: true }), null, 'one that is gone');
+});

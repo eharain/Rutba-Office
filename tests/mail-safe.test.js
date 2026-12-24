@@ -19,6 +19,8 @@ const message = (address, results = [], { id = '<one@work.example>' } = {}) => (
   date: '2026-12-01T09:00:00.000Z',
   headers: results.map((value) => ({ key: 'authentication-results', name: 'Authentication-Results', value })),
 });
+/** What the account's server is known to call itself. */
+const LEARNT = ['mx.example.com'];
 const PASSED = 'mx.example.com; spf=pass smtp.mailfrom=sam@work.example; dkim=pass header.d=work.example; dmarc=pass header.from=work.example';
 
 test('a message marked safe is remembered by account, Message-ID and sender, and forgotten again', () => {
@@ -53,7 +55,7 @@ test('the messages remembered are bounded, the longest kept going first', () => 
 });
 
 test('the server\'s checks vouch for a sender only when they passed for the From\'s own domain', () => {
-  const vouched = (results, address = 'sam@work.example') => senderVouched(message(address, results));
+  const vouched = (results, address = 'sam@work.example', names = LEARNT) => senderVouched(message(address, results), names);
   assert.deepEqual(vouched([PASSED]), { ok: true, why: null });
   assert.deepEqual(vouched(['mx.example.com; dkim=pass header.i=@work.example header.s=a']), { ok: true, why: null });
   assert.deepEqual(vouched(['mx.example.com; spf=pass (example.com: sender allowed) smtp.mailfrom=bounce@mail.work.example']), { ok: true, why: null });
@@ -66,10 +68,13 @@ test('the server\'s checks vouch for a sender only when they passed for the From
   // A check that did not pass.
   assert.deepEqual(vouched(['mx.example.com; spf=fail smtp.mailfrom=sam@work.example; dkim=none']), { ok: false, why: 'failed' });
   assert.deepEqual(vouched(['mx.example.com; spf=none; dkim=none']), { ok: false, why: 'failed' });
+  // Which name the account's server signs with is not known yet: a pass may be the sender's own words, a failure still counts.
+  assert.deepEqual(vouched([PASSED], undefined, []), { ok: false, why: 'none' });
+  assert.deepEqual(vouched(['mx.example.com; spf=fail smtp.mailfrom=sam@work.example; dkim=none'], undefined, []), { ok: false, why: 'failed' });
 });
 
 test('a forged From address is not vouched for', () => {
-  const forged = (results) => senderVouched(message('sam@work.example', results)).ok;
+  const forged = (results) => senderVouched(message('sam@work.example', results), LEARNT).ok;
   // Another domain's own checks pass, under a From it has no right to.
   assert.equal(forged(['mx.example.com; spf=pass smtp.mailfrom=x@elsewhere.example; dkim=pass header.d=elsewhere.example; dmarc=none']), false);
   // Words in a comment or a quoted address are not a result.
@@ -82,20 +87,22 @@ test('a forged From address is not vouched for', () => {
   assert.equal(forged(['mx.example.com; dkim=pass header.d=notwork.example']), false);
   assert.equal(forged(['mx.example.com; dkim=pass header.d=example']), false);
   // Two senders in one From.
-  assert.equal(senderVouched({ ...message('sam@work.example', [PASSED]), from: [{ address: 'sam@work.example' }, { address: 'x@elsewhere.example' }] }).ok, false);
+  assert.equal(senderVouched({ ...message('sam@work.example', [PASSED]), from: [{ address: 'sam@work.example' }, { address: 'x@elsewhere.example' }] }, LEARNT).ok, false);
 });
 
 test('how a message opens: its own mark, then a safe sender that the server vouches for', () => {
   const safe = ['sam@work.example', '@partner.example'];
-  assert.deepEqual(safetyFor(message('sam@work.example', [PASSED]), {}), { off: false, why: null, held: null, sender: 'sam@work.example', entry: null });
-  assert.deepEqual(safetyFor(message('sam@work.example', [PASSED]), { safe }), { off: true, why: 'sender', held: null, sender: 'sam@work.example', entry: 'sam@work.example' });
-  assert.deepEqual(safetyFor(message('sam@work.example'), { safe }), { off: false, why: null, held: 'none', sender: 'sam@work.example', entry: 'sam@work.example' });
-  assert.equal(safetyFor(message('sam@work.example', ['mx.example.com; spf=softfail']), { safe }).held, 'failed');
-  assert.equal(safetyFor(message('sam@work.example', ['mx.example.com; spf=pass smtp.mailfrom=x@elsewhere.example']), { safe }).held, 'other');
+  const names = LEARNT;
+  assert.deepEqual(safetyFor(message('sam@work.example', [PASSED]), { names }), { off: false, why: null, held: null, sender: 'sam@work.example', entry: null });
+  assert.deepEqual(safetyFor(message('sam@work.example', [PASSED]), { safe, names }), { off: true, why: 'sender', held: null, sender: 'sam@work.example', entry: 'sam@work.example' });
+  assert.equal(safetyFor(message('sam@work.example', [PASSED]), { safe }).held, 'none', 'the name of the server is not learnt yet');
+  assert.deepEqual(safetyFor(message('sam@work.example'), { safe, names }), { off: false, why: null, held: 'none', sender: 'sam@work.example', entry: 'sam@work.example' });
+  assert.equal(safetyFor(message('sam@work.example', ['mx.example.com; spf=softfail']), { safe, names }).held, 'failed');
+  assert.equal(safetyFor(message('sam@work.example', ['mx.example.com; spf=pass smtp.mailfrom=x@elsewhere.example']), { safe, names }).held, 'other');
   // Marked: off whatever the server said.
   assert.equal(safetyFor(message('sam@work.example'), { marked: true }).off, true);
   // Blocked outweighs a safe entry for the domain.
-  const blocked = safetyFor(message('lee@partner.example', ['mx.example.com; dmarc=pass']), { safe, blocked: ['lee@partner.example'] });
+  const blocked = safetyFor(message('lee@partner.example', ['mx.example.com; dmarc=pass header.from=partner.example']), { safe, names, blocked: ['lee@partner.example'] });
   assert.deepEqual([blocked.off, blocked.entry], [false, null]);
   assert.equal(safeEntryFor(safe, 'lee@partner.example'), '@partner.example');
   assert.equal(safeEntryFor([...safe, 'lee@partner.example'], 'lee@partner.example'), 'lee@partner.example');
@@ -107,7 +114,7 @@ test('an address written inside the From name is not the sender the server is as
     'From: "Bank <help@bank.example>" <x@other.example>', 'To: You <you@example.com>', 'Subject: Figures', '', 'Hello.',
   ].join('\r\n');
   const read = parseMessage(Buffer.from(raw));
-  const opened = safetyFor(read, { safe: ['help@bank.example'] });
+  const opened = safetyFor(read, { safe: ['help@bank.example'], names: LEARNT });
   assert.deepEqual([opened.off, opened.sender, opened.entry], [false, 'x@other.example', null]);
 });
 
@@ -127,10 +134,10 @@ function setUp() {
   const accountId = mail.addAccount({ account: { email: 'me@example.com', name: 'Me', imap: { host: 'h', port: 993 }, smtp: { host: 'h', port: 465 } }, password: 'secret' }).id;
   let n = 0;
   /** A message arriving: its row, wherever it was filed. */
-  const arrive = async (from, subject, { results = null, spam = false } = {}) => {
+  const arrive = async (from, subject, { results = null, spam = false, server = 'mx.example.com' } = {}) => {
     n++;
     const raw = [...(results ? [`Authentication-Results: ${results}`] : []), ...(spam ? ['X-Spam-Flag: YES'] : []), `From: <${from}>`, 'To: <me@example.com>', `Subject: ${subject}`, `Date: ${new Date(Date.UTC(2026, 11, 1) + n * 60000).toUTCString()}`, `Message-ID: <s${n}@test>`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', 'Hello.', ''].join('\r\n');
-    await mail.deliverTest({ accountId, raw });
+    await mail.deliverTest({ accountId, raw, server });
     for (const folder of ['Inbox', 'Junk']) {
       const row = mail.messages({ accountId, folder, limit: 200 }).rows.find((r) => r.subject === subject);
       if (row) return { accountId, folder, id: row.id };
@@ -246,4 +253,17 @@ test('Never Block Sender marks the message safe and leaves the list to the windo
   mail.listSender({ accountId, address: 'news@letters.example', list: 'safe' });
   await mail.markSafe({ ...ids(one), sender: false });
   assert.deepEqual([opens(one).off, mail.junk({ accountId }).safe], [true, ['news@letters.example']]);
+});
+
+test('while the server\'s name is not learnt, no sender is trusted by its checks: only the one message is marked', async () => {
+  const { mail, arrive, opens, accountId } = setUp();
+  const one = await arrive(SAM, 'One', { results: vouching(SAM), server: null });
+  assert.equal((await mail.markSafe(ids(one))).held, 'none');
+  assert.equal(opens(one).off, true, 'the message itself');
+  assert.deepEqual(mail.junk().safe, [], 'the sender is not added');
+  mail.listSender({ accountId, address: SAM, list: 'safe' });
+  const two = await arrive(SAM, 'Two', { results: vouching(SAM), server: null });
+  assert.deepEqual([opens(two).off, opens(two).held], [false, 'none']);
+  const three = await arrive(SAM, 'Three', { results: vouching(SAM) });
+  assert.equal(opens(three).off, true, 'once it is learnt');
 });

@@ -231,7 +231,7 @@ export async function verifyMailSafety(h, { dir }) {
     const setSafe = (safe) => mail('setJunk', own ? { accountId, patch: { safe } } : { patch: { safe } });
     forget = () => setSafe([]);
     // A message delivered with what the server that took it in recorded of its sender.
-    const checked = (n, subject, results) => mail('deliverTest', { accountId, folder: 'Inbox', raw: `Authentication-Results: mx.example.com; ${results}\r\n${raw(n, subject)}` });
+    const checked = (n, subject, results, server = 'mx.example.com') => mail('deliverTest', { accountId, folder: 'Inbox', server, raw: `Authentication-Results: mx.example.com; ${results}\r\n${raw(n, subject)}` });
     const PASSED = 'spf=pass smtp.mailfrom=sam@work.example; dkim=pass header.d=work.example';
 
     await read('Safety: the report');
@@ -251,15 +251,19 @@ export async function verifyMailSafety(h, { dir }) {
     await setSafe(['sam@work.example']);
     await read('Safety: the next one');
     const held = { on: await onNow(), note: await noteNow() };
+    // The same checks before Mail knows which name its own server signs with: the sender may have written them.
+    await checked(40, 'Safety: too early', PASSED, null);
+    await read('Safety: too early');
+    const early = { on: await onNow(), note: await noteNow() };
     await checked(2, 'Safety: vouched', PASSED);
     await read('Safety: vouched');
     const trusted = { on: await onNow(), note: await noteNow() };
     await checked(3, 'Safety: forged', 'spf=fail smtp.mailfrom=sam@work.example; dmarc=fail header.from=work.example');
     await read('Safety: forged');
     const forged = { on: await onNow(), note: await noteNow() };
-    check('mail safety: a safe sender the server vouches for opens with Safety off; one it recorded no check for, or one that failed, opens with it on and a line says why',
-      trusted.on === false && trusted.note === '' && held.on === true && held.note === 'none' && forged.on === true && forged.note === 'failed',
-      JSON.stringify({ trusted, held, forged }));
+    check('mail safety: a safe sender the server vouches for opens with Safety off; one it recorded no check for, one whose checks nobody can say are the server's, or one that failed, opens with it on and a line says why',
+      trusted.on === false && trusted.note === '' && held.on === true && held.note === 'none' && early.on === true && early.note === 'none' && forged.on === true && forged.note === 'failed',
+      JSON.stringify({ trusted, held, early, forged }));
 
     // Turned on for the vouched one: Stop trusting, answered as a person would.
     await read('Safety: vouched');

@@ -54,6 +54,7 @@ test('only the topmost header of a learnt name is read, and a second copy spoils
   assert.equal(vouched(names, pass('mx.forged.example'), pass('mx.example.com')), false);
   assert.equal(vouched(names, pass('mx.example.com'), pass('mx.example.com')), false, 'a second copy');
   assert.equal(vouched(names, MICROSOFT), false);
+  assert.equal(vouched([], pass('mx.example.com')), false, 'nothing learnt yet');
   assert.equal(vouched([''], MICROSOFT), true);
   assert.equal(vouched([''], MICROSOFT, MICROSOFT), false);
   assert.equal(vouched([''], pass('mx.forged.example')), false);
@@ -114,11 +115,11 @@ test('a safe sender on a new account, a learnt one, and after the server changes
   };
   const names = () => stores.settings.get('mail.servers')?.[accountId]?.names;
 
-  // A new account: the topmost header is read as it stands, as before.
+  // A new account: nobody is vouched for until the name its server signs with is learnt.
   const early = bank('mx.example.com');
   await mail.sync({ accountId });
   assert.deepEqual(names(), []);
-  assert.equal(safety(early).off, true);
+  assert.deepEqual([safety(early).off, safety(early).held], [false, 'none']);
 
   others(30, 'mx.example.com');
   const honest = bank('mx.example.com');

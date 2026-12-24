@@ -1786,11 +1786,13 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
      * automatic replies without a network connection to an inbox — the same
      * way `fakeTransport` proves a send without a network connection to send
      * it on. Refused outside a check run: this is a seam for the harness,
-     * not a feature for a real mailbox.
+     * not a feature for a real mailbox. `server` is the name the account's
+     * own server signs its checks with, as if learnt from earlier mail.
      */
-    deliverTest: ({ accountId, folder = 'Inbox', raw }) => {
+    deliverTest: ({ accountId, folder = 'Inbox', raw, server = null }) => {
       if (!CHECK_RUN) throw new Error('deliverTest only runs during verification.');
       find(accountId); // throws its own message if the account is not set up
+      if (server) serverNames.stand(accountId, [server]);
       const parsed = parseMessage(raw);
       parsed.unread = true;
       const ids = [];
@@ -2315,11 +2317,19 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
      * it cannot be stopped, and the person is told rather than given a draft of
      * something the recipient also gets. With `toDrafts`, it is saved to Drafts
      * first. What was kept for it goes last, once the message is safe elsewhere.
+     * With `hold`, it stays in the Outbox and does not go, now or after a
+     * restart, until the person sends it or takes it back.
      */
-    unsend: ({ id, toDrafts = false }) => {
+    unsend: ({ id, toDrafts = false, hold = false }) => {
       if (goingNow.has(id)) return { sending: true };
       const item = stores.settings.get('mail.outbox', []).find((o) => o.id === id) || null;
       if (!item) return null;
+      const mark = (change) => stores.settings.set('mail.outbox', stores.settings.get('mail.outbox', []).map((o) => (o.id === id ? { ...o, ...change } : o)));
+      if (hold) {
+        mark({ held: 'back' });
+        broadcast?.('mail:outbox', {});
+        return { held: true };
+      }
       const draft = takeBackKept(item.draft);
       const release = () => {
         stores.settings.set('mail.outbox', stores.settings.get('mail.outbox', []).filter((o) => o.id !== id));
@@ -2330,7 +2340,6 @@ export function createMailService({ stores, holdBlob, broadcast, userData, oauth
       if (!toDrafts) return release();
       // Held while it is saved, so that it cannot go in the meantime. If it
       // cannot be saved it waits as before, and for a few seconds at least.
-      const mark = (change) => stores.settings.set('mail.outbox', stores.settings.get('mail.outbox', []).map((o) => (o.id === id ? { ...o, ...change } : o)));
       mark({ held: true });
       return Promise.resolve()
         .then(() => service.saveDraft({ accountId: item.accountId, draft }))

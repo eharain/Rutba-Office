@@ -1424,8 +1424,21 @@ function MailWindow({ app, shell, opened = null }) {
         item = await shell.mail.unsend({ id, toDrafts: true });
       } catch (err) {
         // It could not be saved: into the form all the same, marked as not saved.
+        // The Outbox has the only copy until the form is free to take it, and
+        // keeps it, unsent, when the message being written cannot be put away.
         toast(err.message, { tone: 'bad', ms: 7000 });
-        item = await shell.mail.unsend({ id });
+        try {
+          const kept = await shell.mail.unsend({ id, hold: true });
+          if (kept?.held && (await leaveFormRef.current?.()) === false) {
+            setOutbox(await shell.mail.outbox());
+            refreshList();
+            return toast(t('mail.not-sent-yet'), { tone: 'bad', ms: 7000 });
+          }
+          item = await shell.mail.unsend({ id });
+        } catch (again) {
+          setOutbox(await shell.mail.outbox());
+          return toast(again.message, { tone: 'bad', ms: 7000 });
+        }
       }
       setOutbox(await shell.mail.outbox());
       if (item?.sending) return toast(t('mail.message-being-sent'), { tone: 'bad', ms: 7000 });
@@ -1464,8 +1477,15 @@ function MailWindow({ app, shell, opened = null }) {
   /** Cancel a scheduled send. The words are not thrown away — they go to Drafts. */
   const cancelOutboxItem = useCallback(
     async (item) => {
-      const back = await shell.mail.unsend({ id: item.id, toDrafts: true });
-      setOutbox(await shell.mail.outbox());
+      let back;
+      try {
+        back = await shell.mail.unsend({ id: item.id, toDrafts: true });
+      } catch (err) {
+        toast(err.message, { tone: 'bad', ms: 7000 });
+        return;
+      } finally {
+        setOutbox(await shell.mail.outbox());
+      }
       if (back?.sending) {
         toast(t('mail.message-being-sent'), { tone: 'bad', ms: 7000 });
         return;
@@ -3410,9 +3430,9 @@ function MailWindow({ app, shell, opened = null }) {
                   <span className="grow">
                     <div className="who">{item.draft?.subject || t('mail.no-subject')}</div>
                     <div className="what">
-                      {t('mail.to-to', { to: item.draft?.to || '' })} · {new Date(item.at) > new Date() ? t('mail.sends-when', { when: new Date(item.at).toLocaleString() }) : t('mail.sending-now')}
+                      {t('mail.to-to', { to: item.draft?.to || '' })} · {item.held === 'back' ? t('mail.not-sent-yet') : new Date(item.at) > new Date() ? t('mail.sends-when', { when: new Date(item.at).toLocaleString() }) : t('mail.sending-now')}
                       {unified ? ` · ${accounts.find((a) => a.id === item.accountId)?.email || item.accountId}` : ''}
-                      {item.held ? ` · ${t('mail.rutba-office-stopped')}` : ''}
+                      {item.held && item.held !== 'back' ? ` · ${t('mail.rutba-office-stopped')}` : ''}
                       {item.error ? ` · ${t('mail.last-try-failed', { error: item.error })}` : ''}
                     </div>
                     <div className="ml-outbox-actions">

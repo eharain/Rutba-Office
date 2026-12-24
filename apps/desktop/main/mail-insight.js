@@ -296,11 +296,12 @@ const aligned = (checked, from) => checked === from
  * signature or SPF sender of that domain. A pass for another domain says
  * nothing about who the From is.
  *
- * With `names` learnt for the account's server, only its own header counts
- * (mail-server.js). Mail brought in from a file is never vouched for.
+ * Only the header of the account's own server counts, known by the `names`
+ * learnt for it (mail-server.js): while none is, nothing is vouched for. Nor
+ * is mail brought in from a file.
  *
  * @returns {{ ok: boolean, why: null|'none'|'failed'|'other' }}
- *   'none' when the server recorded no check, 'failed' when one did not pass,
+ *   'none' when no check is known to be the server's, 'failed' when one did not pass,
  *   'other' when what passed was not this sender's.
  */
 export function senderVouched(message, names = []) {
@@ -311,8 +312,8 @@ export function senderVouched(message, names = []) {
   const address = addressOf(message);
   const from = domainOf(address);
   if (fromList(message).length !== 1 || !address.includes('@') || !from) return { ok: false, why: 'other' };
-  const read = names.length ? trustedHeaders(message, names) : resultHeaders(message).slice(0, 1);
-  for (const clause of read.flatMap((h) => bare(h.value).split(';'))) {
+  if (!names.length) return { ok: false, why: 'none' };
+  for (const clause of trustedHeaders(message, names).flatMap((h) => bare(h.value).split(';'))) {
     const result = /^\s*(spf|dkim|dmarc)\s*=\s*([a-z]+)/i.exec(clause);
     if (!result || result[2].toLowerCase() !== 'pass') continue;
     const method = result[1].toLowerCase();

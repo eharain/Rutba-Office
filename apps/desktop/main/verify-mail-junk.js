@@ -184,7 +184,7 @@ export async function verifyMailJunk(h) {
       `Authentication-Results: mx.example.com; spf=${result} smtp.mailfrom=${FRIEND}; dmarc=${result} header.from=pals.example`,
       raw([FRIEND, subject, 'You are a winner, send your bank details to claim the cash prize transfer.'], n),
     ].join('\r\n');
-    const send = (subject, n, result = 'pass') => mail('deliverTest', { accountId, folder: 'Inbox', raw: fromFriend(subject, n, result) });
+    const send = (subject, n, result = 'pass') => mail('deliverTest', { accountId, folder: 'Inbox', raw: fromFriend(subject, n, result), server: 'mx.example.com' });
     await send('Photos from the weekend', 300);
     const friendFiled = (await subjectsIn('Junk')).includes('Photos from the weekend');
     await safetyOf('Junk', 'Photos from the weekend');

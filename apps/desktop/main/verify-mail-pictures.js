@@ -51,7 +51,7 @@ export async function verifyMailPictures(h) {
     await until(() => js(`document.querySelectorAll('.ml-accounts button').length > 0`), 'the seeded account in the sidebar', 8000);
     const accountId = await js(`(async () => (await window.rutbaOffice.mail.accounts())[0]?.id || null)()`);
     const mail = (method, args) => js(`window.rutbaOffice.mail.${method}(${JSON.stringify(args)})`);
-    const deliver = (folder, message, results = null) => mail('deliverTest', { accountId, folder, raw: results ? `Authentication-Results: mx.example.com; ${results}\r\n${message}` : message });
+    const deliver = (folder, message, results = null) => mail('deliverTest', { accountId, folder, raw: results ? `Authentication-Results: mx.example.com; ${results}\r\n${message}` : message, ...(results ? { server: 'mx.example.com' } : {}) });
     await deliver('Inbox', raw(0, 'first', 'Pictures: the report'));
     await deliver('Inbox', raw(1, 'other', 'Pictures: from a stranger', 'kim@stranger.example'), 'spf=pass smtp.mailfrom=kim@stranger.example; dkim=pass header.d=stranger.example');
     const folders = await mail('folders', { accountId });

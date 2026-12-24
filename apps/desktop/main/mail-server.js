@@ -3,8 +3,8 @@
 // A reader may rely only on the headers its own server wrote (RFC 8601,
 // sections 4.1 and 5): anyone can put one in a message they send. No provider
 // has to say what its server calls itself, so it is learnt from the mail
-// fetched from it. Until enough mail agrees nothing is learnt, and the topmost
-// header is read as it stands.
+// fetched from it. Until enough mail agrees nothing is learnt, and no header
+// vouches for a sender.
 
 /** How many of the newest fetched Inbox messages are looked at. */
 const SAMPLE = 200;
@@ -217,5 +217,8 @@ export function createServerNames({ settings, store, account, now = Date.now }) 
     }
   }
 
-  return { namesFor, learn };
+  /** For `deliverTest` alone: names taken as learnt, without the mail they are learnt from. */
+  const stand = (accountId, names) => settings.set(KEY, { ...(settings.get(KEY, null) || {}), [accountId]: { host: hostOf(accountId), since: null, names } });
+
+  return { namesFor, learn, stand };
 }

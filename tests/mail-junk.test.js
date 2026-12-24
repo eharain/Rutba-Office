@@ -256,8 +256,10 @@ test('a message the server called junk is let in on a Safe Sender\'s or a contac
     headers: [{ key: 'x-spam-flag', value: 'YES' }, ...(auth ? [{ key: 'authentication-results', value: auth }] : [])],
   });
   assert.deepEqual(junkVerdict(flagged(null), s), { junk: true, why: 'server', score: null }, 'not recorded: the From may be anyone');
-  assert.equal(junkVerdict(flagged('mx.example; spf=fail; dkim=none; dmarc=fail'), s).why, 'server', 'forged');
-  assert.deepEqual(junkVerdict(flagged('mx.example; spf=pass; dkim=pass; dmarc=pass header.from=work.example'), s), { junk: false, why: 'safe', score: null }, 'really them');
+  assert.equal(junkVerdict(flagged('mx.example; spf=fail; dkim=none; dmarc=fail'), s, { names: ['mx.example'] }).why, 'server', 'forged');
+  const passed = flagged('mx.example; spf=pass; dkim=pass; dmarc=pass header.from=work.example');
+  assert.equal(junkVerdict(passed, s).why, 'server', 'no telling yet whose checks those are');
+  assert.deepEqual(junkVerdict(passed, s, { names: ['mx.example'] }), { junk: false, why: 'safe', score: null }, 'really them');
   const contact = { from: [{ address: 'pal@home.example' }], subject: 'hi', text: 'x', headers: [{ key: 'x-spam-flag', value: 'YES' }] };
   assert.equal(junkVerdict(contact, s, { isContact: () => true }).why, 'server');
   const clean = { from: [{ address: 'boss@work.example' }], subject: 'Lunch', text: 'x', headers: [] };
@@ -290,7 +292,7 @@ test('a flagged message is let in on a listed or known name only when a check th
   ];
   for (const [why, from, to] of ways) {
     const domain = from.split('@')[1];
-    const kept = (...auth) => junkVerdict(flagged(from, to, ...auth), s, { isContact });
+    const kept = (...auth) => junkVerdict(flagged(from, to, ...auth), s, { isContact, names: ['mx.example'] });
     assert.equal(kept(`mx.example; dmarc=pass header.from=${domain}`).why, why, 'DMARC');
     assert.equal(kept(`mx.example; spf=pass smtp.mailfrom=bounce@${domain}`).why, why, 'SPF of its own domain');
     assert.equal(kept(`mx.example; dkim=pass header.d=${domain}`).why, why, 'DKIM of its own domain');
