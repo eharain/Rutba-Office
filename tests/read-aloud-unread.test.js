@@ -95,6 +95,20 @@ test('voices the system lists a moment late are waited for: nothing is said befo
   reader.stop();
 });
 
+test('the state says how many voices the system has listed, and the bar asks for its list again when that changes (B181)', async () => {
+  const { synth, reader, last } = setUp([]);
+  await reader.read([{ text: 'This is English.', language: 'en-GB', source: {} }]);
+  assert.equal(last().listed, 0);
+  assert.deepEqual(await reader.voicesFor('en-GB'), []);
+  synth.arrive([{ name: 'David', lang: 'en-US' }]);
+  assert.equal(last().listed, 1);
+  assert.equal((await reader.voicesFor('en-GB')).length, 1, 'the voice "Use the system voice" is offered for');
+  const bar = fs.readFileSync(path.join(here, '..', 'apps/desktop/renderer/read-aloud/bar.js'), 'utf8');
+  assert.match(bar, /const listed = state\?\.listed \|\| 0;/);
+  assert.match(bar, /reader\.voicesFor\(language\)[\s\S]{0,200}\[reader, language, listed\]\);/);
+  reader.stop();
+});
+
 test('the reader opens Voices and languages in a window of its own', () => {
   const made = [];
   globalThis.SpeechSynthesisUtterance = class {};

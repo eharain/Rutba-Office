@@ -12,6 +12,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createReader } from '../read-aloud/reader.js';
 import { offsetOfSelected } from '../read-aloud/start.js';
+import { hasWords } from '@rutba/office-shell/speech-text';
 import { ReadAloudBar } from '../read-aloud/bar.js';
 import { Button, Icon, Spacer, Chip, Empty, Spinner, Panel, Content, Dialog, Field, Select, ZoomSlider, useToast, useMenu, useCommands, useWheelZoom, menuItems, t, tn, msg, language } from '@rutba/office-ui';
 import { StartPage, START_PAGE_CSS, wantsStart } from '../start-page.js';
@@ -2202,13 +2203,19 @@ export default function Slides({ app, shell, boot }) {
           return;
         }
         const langOf = (paragraphs) => (paragraphs || []).flatMap((p) => p.runs || []).find((r) => r.lang)?.lang || null;
+        // Its menu is opened: an added voice is loaded while the person picks (B181).
+        if (arg === 'open') {
+          reader().warm((slide?.shapes || []).map((s) => langOf(s.text?.paragraphs)).find(Boolean) || null).catch(() => {});
+          return;
+        }
         const boxes = arg === 'notes' ? [] : (slide?.shapes || []).filter((s) => s.text?.paragraphs?.length).map((s) => ({
           text: s.text.paragraphs.map((p) => p.plain || (p.runs || []).map((r) => r.text).join('')).join('\n'),
           source: { shape: s.id },
           language: langOf(s.text.paragraphs),
+          lines: true, // each a paragraph of the box
         }));
         const notes = arg === 'slide' || !slide?.notes ? [] : [{ text: slide.notes, source: { notes: true }, language: null }];
-        const pieces = [...boxes, ...notes].filter((p) => p.text && p.text.trim());
+        const pieces = [...boxes, ...notes].filter((p) => hasWords(p.text));
         if (!pieces.length) return toast(arg === 'notes' ? t('slides.slide-no-notes') : t('slides.nothing-read-slide'));
         // With words selected in the box picked on this slide, from the first selected word on (S25).
         const caret = lastCaret.current;

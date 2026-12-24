@@ -42,9 +42,9 @@ export const GATE_LANGUAGE_PACKS = Object.freeze(['lang-ur', 'lang-ar', 'lang-hi
 export const GATE_VOICE = 'voice-kokoro-af-heart';
 export const GATE_SPEECH_PACKS = Object.freeze(['speech-engine', 'speech-en-kokoro', 'speech-kokoro-82m-q8', GATE_VOICE]);
 
-/** The parts that speak with a real voice, and the name that runs them alone (RUTBA_VERIFY_ONLY). */
-export const PARTS_NEEDING_SPEECH = Object.freeze(['recorder#verifyRealVoice']);
-export const SPEECH_ONLY = 'real-voice';
+/** The parts that speak with a real voice, and the name that runs each alone (RUTBA_VERIFY_ONLY). */
+export const PARTS_NEEDING_SPEECH = Object.freeze(['recorder#verifyRealVoice', 'recorder#verifyReadAloudVoice']);
+export const SPEECH_ONLY = Object.freeze(['real-voice', 'read-aloud-voice']);
 
 /**
  * Whether a run of window checks, by its environment, includes a part that
@@ -55,7 +55,7 @@ export const SPEECH_ONLY = 'real-voice';
 export function speechWanted(env = process.env) {
   const list = (name) => String(env[name] || '').split(',').map((x) => x.trim()).filter(Boolean);
   const only = list('RUTBA_VERIFY_ONLY');
-  if (only.length) return only.includes(SPEECH_ONLY);
+  if (only.length) return SPEECH_ONLY.some((name) => only.includes(name));
   if (PARTS_NEEDING_SPEECH.every((id) => list('RUTBA_VERIFY_SKIP_IDS').includes(id))) return false;
   const ids = list('RUTBA_VERIFY_PART_IDS');
   if (ids.length) return PARTS_NEEDING_SPEECH.some((id) => ids.includes(id) || ids.includes(`${id.split('#')[0]}#*`));
@@ -101,7 +101,7 @@ export function speechRefusal({ verifying, apps = [], partIds = [], release = nu
   if (!verifying) return null;
   const parts = partsNeedingSpeech({ apps, partIds });
   if (!parts.length) return null;
-  const start = `The gate will not start: its window checks include ${parts.join(', ')}, which speaks with a real added voice.`;
+  const start = `The gate will not start: its window checks include ${parts.join(' and ')}, which speak${parts.length > 1 ? '' : 's'} with a real added voice.`;
   if (!release) return `${start} ${GATE_PACKS_ENV} is not set: set it to the packages release folder of ${office} (dist/v${office} in the packages repository, the signed ${GATE_SPEECH_PACKS.join(', ')}).`;
   const problem = releaseProblem(release, { office, ids: GATE_SPEECH_PACKS });
   if (problem) return `${start} ${problem}`;

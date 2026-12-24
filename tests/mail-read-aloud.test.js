@@ -453,3 +453,9 @@ test('the docked form takes the keys again on a stop the person asked for, or wh
   assert.equal(refocusAfterReading({}), false, 'typing in Search or a dialog, or a folder chosen, as the reading ended');
   assert.equal(refocusAfterReading(), false);
 });
+
+test('the lines of a list in a message stay lines, each read as a sentence of its own, and lines the program wrapped are joined (B181)', () => {
+  assert.deepEqual(wordsToRead({ text: 'Please bring:\n- the keys\n- the red folder\n- two chairs' }), ['Please bring:\n- the keys\n- the red folder\n- two chairs']);
+  assert.deepEqual(wordsToRead({ text: 'We meet on Monday at nine in the small room by the\nstairs, and it will not take long.' }), ['We meet on Monday at nine in the small room by the stairs, and it will not take long.']);
+  assert.deepEqual(wordsToRead({ text: 'One.\n\n---\n\n\u2022\n\nTwo.' }), ['One.', 'Two.']);
+});

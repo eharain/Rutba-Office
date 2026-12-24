@@ -4722,6 +4722,8 @@ export default {
   "read-aloud.bar.preparing-next-sentence": "Preparing the next sentence.",
   "read-aloud.bar.sentence-n-count": "Sentence {n} of {count}",
   "read-aloud.bar.system-voice": "System voice",
+  "read-aloud.bar.use-system-voice": "Use the system voice",
+  "read-aloud.bar.voice-slow-computer": "This voice is slow on this computer.",
   "read-aloud.pronunciation.count-word-read": ["{count} word read from the file.","{count} words read from the file."],
   "read-aloud.pronunciation.export-the": "Export the pronunciations",
   "read-aloud.pronunciation.import": "Import pronunciations",

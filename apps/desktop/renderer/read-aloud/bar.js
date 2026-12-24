@@ -2,7 +2,9 @@
 // speed, and the voice for the language being read. The apps put it where
 // their windows have room; the reader (reader.js) does the reading. When
 // nothing on the computer reads the language, the bar says so in plain
-// words and opens Voices and languages, where a voice is added.
+// words and opens Voices and languages, where a voice is added. When the
+// added voice is made slower than it plays (B181), the bar says so and has
+// the system's voice one press away; the voice changes only on that press.
 
 import React, { useEffect, useState } from 'react';
 import { Button, t } from '@rutba/office-ui';
@@ -12,11 +14,13 @@ import { SPEEDS } from './reader.js';
 export function ReadAloudBar({ reader, state, onClose, className = '' }) {
   const language = state?.item?.language || null;
   const [voices, setVoices] = useState([]);
+  // The system lists its voices a moment after the first window asks: the list here is asked for again when they come.
+  const listed = state?.listed || 0;
   useEffect(() => {
     let live = true;
     reader.voicesFor(language).then((v) => live && setVoices(v)).catch(() => live && setVoices([]));
     return () => { live = false; };
-  }, [reader, language]);
+  }, [reader, language, listed]);
 
   const current = state?.voice;
   // The system's own voice, chosen or by default, is the first option; a system voice by name is its own.
@@ -57,6 +61,8 @@ export function ReadAloudBar({ reader, state, onClose, className = '' }) {
       {state?.unread ? <span className="read-aloud-said read-aloud-unread" role="status">{t('read-aloud.bar.no-voice-language', { language: languageName(state.unread) })}</span> : null}
       {state?.unread && reader.voicesWindow ? <Button ghost className="read-aloud-voices" onClick={() => reader.voicesWindow()}>{t('common.voices-and')}</Button> : null}
       {state?.preparing ? <span className="read-aloud-said read-aloud-preparing" role="status">{t('read-aloud.bar.preparing-next-sentence')}</span> : null}
+      {state?.slow ? <span className="read-aloud-said read-aloud-slow" role="status">{t('read-aloud.bar.voice-slow-computer')}</span> : null}
+      {state?.slow && voices.some((v) => v.kind === 'system') ? <Button ghost className="read-aloud-use-system" onClick={() => reader.setVoice(language, null)}>{t('read-aloud.bar.use-system-voice')}</Button> : null}
       {state?.said ? <span className="read-aloud-said" role="status">{t(state.said)}</span> : null}
       <span style={{ flex: 1 }} />
       <Button ghost icon="close" title={t('common.stop-reading')} onClick={onClose} />
