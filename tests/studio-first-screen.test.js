@@ -194,6 +194,16 @@ test("Recorder's first screen: what to record, the picture, the sound and camera
   assert.ok(words.length + 2 <= 14, `${words.length + 2} controls`);
   const recording = draw(RecordPanel, { s: studioState({ phase: 'recording', recording: true, elapsed: 1000 }) });
   assert.match(textOf(recording), /Pause/);
+  // The button's words are what a press does, so a pressed state beside them would say it twice (B217).
+  for (const paused of [false, true]) {
+    const pause = draw(RecordPanel, { s: studioState({ phase: 'recording', recording: true, paused, elapsed: 1000 }) }).match(/<button[^>]*st-pause[^>]*>/)[0];
+    assert.doesNotMatch(pause, /aria-pressed/);
+  }
+  assert.match(textOf(draw(RecordPanel, { s: studioState({ phase: 'recording', recording: true, paused: true, elapsed: 1000 }) })), /Resume/);
+  // A stream's tile says On, Off or Live in its label.
+  const tile = studio('live-bar.js').match(/<button[^\n]*lv-tile-go[^\n]*/)[0];
+  assert.match(tile, /aria-label=\{label\}/);
+  assert.doesNotMatch(tile, /aria-pressed/);
 });
 
 test('Show control: Next, Take, Cut and Fade, and Auto are on the Live screen when it is on, and not when it is off', async () => {

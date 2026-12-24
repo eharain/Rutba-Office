@@ -104,7 +104,7 @@ function Tile({ tile, said, platforms, onToggle, onAddKey }) {
   const tip = streamTrouble(name, tile, said) || label;
   return (
     <div className={`lv-tile${tile.on ? ' on' : ''}${noKey ? ' quiet' : ''}`} data-id={d.id} data-state={tile.state} data-on={tile.on ? '1' : '0'}>
-      <button type="button" className="lv-tile-go" aria-pressed={noKey ? undefined : tile.on} aria-label={label} title={tip} onClick={() => (noKey ? onAddKey(d.id) : onToggle(d.id))}>
+      <button type="button" className="lv-tile-go" aria-label={label} title={tip} onClick={() => (noKey ? onAddKey(d.id) : onToggle(d.id))}>
         <Logo platform={d.platform} platforms={platforms} size={20} muted={!tile.on} />
         <span className="lv-name" dir="auto">{d.name}</span>
         {tile.state === 'refused' ? null : <span className={`lv-word${tone}`}>{word}</span>}
