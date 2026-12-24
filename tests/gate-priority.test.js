@@ -5,8 +5,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
-import fs from 'node:fs';
-import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { raiseOwn, raiseTrees, run, priorityNote, gateSection, listProcessesAsync, treeOf } from '../tools/gate.js';
 
@@ -16,22 +14,20 @@ const P = os.constants.priority;
 // candidate run of 16 Nov 2026 read 10 there where these tests asked for 0, and the release runs them too.
 const notRaised = (priority) => priority > P.PRIORITY_ABOVE_NORMAL;
 
-// A process (and what it starts) that is the test's own and not the gate's: started by a launcher that
-// ends at once, so its parent is gone. The gate running these tests walks its own tree every 10 s and
-// raises what is new, and in the recorded run of 16 Nov 2026 it raised the tree below before the test
-// had looked ("normal until raised"). Answers it as the gate keeps a child: { pid, startedAt }.
-// Detached, or Windows ends it with the launcher (Node keeps its children in a job that closes with it); a
-// console program started with no console of its own is given a window host (conhost.exe), which is the
-// console's and is left out by name below. The launcher has no pipes (one would pass down to the tree and
-// hold the wait open): it writes the id to a file.
-async function startOutsideGate(file, args, { verbatim = false } = {}) {
-  const options = { stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: verbatim };
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rutba-priority-'));
-  const idFile = path.join(dir, 'pid');
-  const launcher = `const c = require('child_process').spawn(${JSON.stringify(file)}, ${JSON.stringify(args)}, ${JSON.stringify(options)}); c.unref(); require('fs').writeFileSync(${JSON.stringify(idFile)}, String(c.pid));`;
-  execFileSync(process.execPath, ['-e', launcher], { stdio: 'ignore', windowsHide: true });
-  const pid = Number(fs.readFileSync(idFile, 'utf8'));
-  fs.rmSync(dir, { recursive: true, force: true });
+// A process (and what it starts) that is the test's own and not the gate's: Windows' management service
+// starts it, so nothing in the gate's tree is ever its parent. The gate running these tests walks its own tree
+// every 10 s and raises what is new. A launcher that ended at once was not enough: a walk that listed the
+// processes while the launcher was still there reached what it had started and raised it before the test had
+// looked (the gate's run of 24 Dec 2026). Answers it as the gate keeps a child: { pid, startedAt }.
+// The command line is handed over in the environment, so PowerShell reads none of its quotes. Its window is
+// hidden; a console program is given a window host (conhost.exe), which is left out by name below.
+async function startOutsideGate(commandLine) {
+  const create = '$s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; '
+    + '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:RUTBA_TEST_LINE; ProcessStartupInformation = $s }; '
+    + '"$($r.ReturnValue) $($r.ProcessId)"';
+  const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', create], { encoding: 'utf8', windowsHide: true, env: { ...process.env, RUTBA_TEST_LINE: commandLine } });
+  const [failed, pid] = out.trim().split(' ').map(Number);
+  assert.equal(failed, 0, `Windows started the process: ${out.trim()}`);
   for (const end = Date.now() + LONG; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) {
     const made = (await listProcessesAsync()).find((p) => p.pid === pid);
     if (made) return { pid, startedAt: made.created };
@@ -68,7 +64,7 @@ test('a process that has ended, or is not ours to raise, is passed over and the 
 });
 
 test('on this computer a process the gate started is raised for real', { skip: process.platform !== 'win32' && 'raising a priority needs the right to on Linux; the gate raises on Windows' }, async () => {
-  const child = await startOutsideGate(process.execPath, ['-e', `setTimeout(() => {}, ${LIVES})`]);
+  const child = await startOutsideGate(`"${process.execPath}" -e "setTimeout(() => {}, ${LIVES})"`);
   try {
     assert.ok(notRaised(os.getPriority(child.pid)), 'not raised until the gate raises it');
     assert.equal(raiseOwn([child.pid]), 1);
@@ -83,7 +79,7 @@ test('what the gate\'s child starts is raised too: an Electron window three down
   // cmd.exe starts node, which starts node: the gate raises its child, and the walk raises the rest.
   // /s and the outer quotes: cmd.exe takes the line as it is, quotes and all.
   const inner = `require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, ${LIVES})'], { stdio: 'ignore' }); setTimeout(() => {}, ${LIVES})`;
-  const child = await startOutsideGate('cmd.exe', ['/d', '/s', '/c', `""${process.execPath}" -e "${inner}""`], { verbatim: true });
+  const child = await startOutsideGate(`cmd.exe /d /s /c ""${process.execPath}" -e "${inner}""`);
   try {
     // The gate's own listing, taken once it has answered. On a busy computer one listing can pass its 30 s and
     // answer nothing (the gate then walks again ten seconds later), and the old processes here held only 30 s,

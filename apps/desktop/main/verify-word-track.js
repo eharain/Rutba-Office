@@ -64,8 +64,11 @@ export async function verifyWordTrack(h, { file }) {
       pressedTrack === 'clicked' && trackedOn === true,
       `${pressedTrack}; trackRevisions=${model().trackRevisions}`
     );
-    const pressedShown = await js(`(() => { const b = ((list) => list.find((n) => ${labelKeyed("Track Changes", { tip: true, start: true })}(n)) || list.find((n) => (n.title || n.dataset.tip || '').startsWith('Track Changes')))([...document.querySelectorAll('.rw-ribbon .rw-btn')]); return b ? b.getAttribute('aria-pressed') === 'true' : null; })()`);
-    check('word: the Track Changes button reads pressed', pressedShown !== false, `pressed=${pressedShown}`);
+    const readPressed = () => js(`(() => { const b = ((list) => list.find((n) => ${labelKeyed("Track Changes", { tip: true, start: true })}(n)) || list.find((n) => (n.title || n.dataset.tip || '').startsWith('Track Changes')))([...document.querySelectorAll('.rw-ribbon .rw-btn')]); return b ? b.getAttribute('aria-pressed') === 'true' : null; })()`);
+    // The document answers before the ribbon is drawn again, so the button is waited for, not read once.
+    await until(async () => (await readPressed()) === true, 'the button to read pressed', 5000).catch(() => {});
+    const pressedShown = await readPressed();
+    check('word: the Track Changes button reads pressed', pressedShown === true, `pressed=${pressedShown}`);
 
     // Display for Review → All Markup, so the change is shown inline.
     await clickRibbon('Display for Review');
