@@ -75,7 +75,7 @@ function LiveRoom({ s }) {
             <>
               <div className="st-pane st-next-pane">
                 <span className="st-pane-label">{t('common.next')}</span>
-                <div className="st-pane-frame"><Frame canvas={s.canvases.next} className="st-next" label={t('common.next')}><PickRow s={s} /></Frame></div>
+                <div className="st-pane-frame"><Frame canvas={s.canvases.next} className="st-next" label={t('common.next')}><PickRow s={s} />{s.cameraNote(stack)}</Frame></div>
               </div>
               <div className="st-take">
                 <button type="button" className="st-act primary st-take-btn" data-tip={t('studio.live-panel.take-send-next')} onClick={() => s.take(stack.transition)}><Icon name="chevronRight" size={16} />{t('studio.live-panel.take')}</button>

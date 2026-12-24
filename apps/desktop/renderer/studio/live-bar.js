@@ -153,7 +153,7 @@ function Group({ group, named, label, said, platforms, onToggleGroup, onToggle, 
  * @param {(size: number, fps: number) => number} [p.bitrateFor]  the bitrate of a picture of another size
  * @param {(o: { size: number, fps: number }) => void} [p.onSmaller]  the person took the smaller picture this computer can make
  */
-export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, onStreams = null, tryHere = true, bitrateFor = null, onSmaller = null }) {
+export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, onStreams = null, tryHere = true, bitrateFor = null, onSmaller = null, before = null }) {
   const [streams, setStreams] = useState([]);
   const [platforms, setPlatforms] = useState(null);
   const [onKept, setOnKept] = useState([]);
@@ -420,7 +420,9 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   // Go live counts down first, as Record does, so a click can still be taken back (S18 point 20).
   const goRef = useRef(goLive);
   goRef.current = goLive;
-  const press = () => { if (countdown > 0) setCount(countdown); else goLive(); };
+  // The window may ask something first (before-live.js), and goes on from there.
+  const go = () => { if (countdown > 0) setCount(countdown); else goRef.current(); };
+  const press = () => { if (!before?.(go)) go(); };
   useEffect(() => {
     if (count == null) return undefined;
     if (count <= 0) { setCount(null); goRef.current(); return undefined; }
