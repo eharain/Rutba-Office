@@ -31,6 +31,7 @@ import { buildXlsx } from '@rutba/ooxml/build';
 import { readsDayFirst } from '@rutba/formula';
 import { formatValue } from '@rutba/sheet-view/numfmt';
 import { keySelector, labelKeyed } from './verify-keys.js';
+import { entryHeard, entryWatch } from './verify-steady.js';
 import { validationSpec } from '../renderer/apps/sheets/rule-specs.js';
 
 /** How many styles the Cell Styles menu names: Normal, the headings, Title, Total and the rest. */
@@ -123,8 +124,12 @@ export async function verifySheet228(h, { dir }) {
       await wait(150);
     };
     const editing = () => js(`Boolean(document.querySelector('.sh-editor'))`);
+    // An entry whose words found no editor, or whose cell is empty after it, with what the page saw of it (verify-steady.js).
+    const lost = [];
+    const lostEntries = () => (lost.length ? `; entries lost ${JSON.stringify(lost)}` : '');
     // An entry made in the cell's own editor: the cell picked, F2, the words put in the editor as typing puts them, Enter.
     const enter = async (ref, text) => {
+      await entryWatch(js);
       await click(ref);
       await press(wc, 'F2');
       await until(editing, `the editor on ${ref}`, 5000).catch(() => {});
@@ -140,6 +145,7 @@ export async function verifySheet228(h, { dir }) {
       await press(wc, 'Return');
       await until(async () => !(await editing()), `the entry in ${ref} to be taken`, 5000).catch(() => {});
       await wait(150);
+      if (!set || !textOf(ref)) lost.push({ ref, editor: set, saw: await entryHeard(js) });
       return set;
     };
     // A control by its label's key, whatever words the window draws for it, else by its words.
@@ -203,9 +209,9 @@ export async function verifySheet228(h, { dir }) {
     check('sheets: a date, a time, a percentage, an amount of money and a grouped number typed into cells are numbers shown in those formats, on the right',
       /^\d{1,2}\/\d{1,2}\/2026$/.test(d.text || '') && t.text === '14:30' && /^12\.50?%$/.test(p.text || '') && m.text === '£1,250.50' && n.text === '1,250'
         && [d, t, p, m, n].every((c) => c.align === 'right') && textOf('C1') === 'TRUE',
-      `${JSON.stringify(typed.slice(0, 5))}; all five numbers ${JSON.stringify(textOf('C1'))}; dates read day first ${dayFirst}`);
+      `${JSON.stringify(typed.slice(0, 5))}; all five numbers ${JSON.stringify(textOf('C1'))}; dates read day first ${dayFirst}${lostEntries()}`);
     check('sheets: a cell set to Text keeps 0123 as typed', x.text === '0123' && x.align !== 'right' && textOf('C2') === 'TRUE',
-      `${JSON.stringify(x)}; is text ${JSON.stringify(textOf('C2'))}`);
+      `${JSON.stringify(x)}; is text ${JSON.stringify(textOf('C2'))}${lostEntries()}`);
 
     // B26: G1 is empty and F1's words lie over it. A press there is a press on G1.
     await click('A1');
@@ -299,7 +305,7 @@ export async function verifySheet228(h, { dir }) {
     await enter('F10', '=SUM(Table1[Qty])');
     check('sheets: a table just made is known at once to a formula in it and to one outside it',
       tableMade && textOf('D10') === '6' && textOf('F10') === '8',
-      `table made ${tableMade}; D10 ${JSON.stringify(textOf('D10'))}; F10 ${JSON.stringify(textOf('F10'))}`);
+      `table made ${tableMade}; D10 ${JSON.stringify(textOf('D10'))}; F10 ${JSON.stringify(textOf('F10'))}${lostEntries()}`);
 
     // B33: Outside Borders is a box and nothing inside it.
     const edges = (ref) => { const b = cell(ref)?.style?.border || {}; return ['top', 'right', 'bottom', 'left'].filter((k) => Boolean(b[k])).join(' ') || 'none'; };
@@ -339,7 +345,7 @@ export async function verifySheet228(h, { dir }) {
     await until(() => textOf('E17') === '500', 'the table to fill', 6000).catch(() => {});
     check('sheets: Data Table fills the table from the dialog',
       tableAsked && filled && textOf('E15') === '50' && textOf('E16') === '200' && textOf('E17') === '500',
-      `asked ${tableAsked}; Fill pressed ${filled}; E15 to E17 ${JSON.stringify([textOf('E15'), textOf('E16'), textOf('E17')])}`);
+      `asked ${tableAsked}; Fill pressed ${filled}; E15 to E17 ${JSON.stringify([textOf('E15'), textOf('E16'), textOf('E17')])}${lostEntries()}`);
     if (await js(`Boolean(document.querySelector('.rw-dialog'))`)) { await press(wc, 'Escape'); await wait(300); }
 
     // B52: Goal Seek says what it found.
@@ -354,7 +360,7 @@ export async function verifySheet228(h, { dir }) {
     const said = await js(`(() => { const r = document.querySelector('.rw-dialog .ml-result'); return r ? { good: r.classList.contains('good'), words: r.textContent.trim() } : null; })()`);
     check('sheets: Goal Seek says the value it found, and the cell holds it',
       seekAsked && Boolean(said?.good) && /420/.test(said.words) && textOf('B14') === '420' && textOf('B16') === '42',
-      `asked ${seekAsked}; said ${JSON.stringify(said)}; B14 ${JSON.stringify(textOf('B14'))}; B16 ${JSON.stringify(textOf('B16'))}`);
+      `asked ${seekAsked}; said ${JSON.stringify(said)}; B14 ${JSON.stringify(textOf('B14'))}; B16 ${JSON.stringify(textOf('B16'))}${lostEntries()}`);
     if (await js(`Boolean(document.querySelector('.rw-dialog'))`)) { await press(wc, 'Escape'); await wait(300); }
     if (await js(`Boolean(document.querySelector('.rw-dialog'))`)) { await pressOn('Close', { within: '.rw-dialog' }); }
 
@@ -368,7 +374,7 @@ export async function verifySheet228(h, { dir }) {
     const down = [15, 16, 17].map((r) => [textOf(`G${r}`), textOf(`H${r}`), textOf(`I${r}`)]);
     check('sheets: Ctrl+D repeats the first row of the selection in the rows under it, and makes no series of it',
       Boolean(top[0]) && down.every((row) => JSON.stringify(row) === JSON.stringify(top)),
-      `first row ${JSON.stringify(top)}; under it ${JSON.stringify(down)}`);
+      `first row ${JSON.stringify(top)}; under it ${JSON.stringify(down)}${lostEntries()}`);
 
     // B54: a formula that gives a date shows a date.
     await enter('A19', DATE);
@@ -376,7 +382,7 @@ export async function verifySheet228(h, { dir }) {
     await enter('A21', '=DATE(2026,11,30)');
     check('sheets: a formula that gives a date shows the date, not its number',
       Boolean(textOf('A19')) && textOf('A21') === textOf('A19') && textOf('A21') !== '46356',
-      `typed ${JSON.stringify(textOf('A19'))}; the formula ${JSON.stringify(textOf('A21'))}`);
+      `typed ${JSON.stringify(textOf('A19'))}; the formula ${JSON.stringify(textOf('A21'))}${lostEntries()}`);
 
     // B60: the four loan functions. Since 4c641710 (B84) a loan formula typed in a General cell brings
     // Excel's Currency format of the region, as Excel does: "£"#,##0.00;[Red]-"£"#,##0.00 in Britain, the
@@ -398,7 +404,7 @@ export async function verifySheet228(h, { dir }) {
     }
     check('sheets: IPMT, PPMT, CUMIPMT and CUMPRINC give the interest and the principal of a loan, as money paid out',
       lent.every((l) => CURRENCY.test(l.format || '') && /^-/.test(l.text || '') && l.text === l.paidOut) && new Set(lent.map((l) => l.format)).size === 1,
-      JSON.stringify(lent));
+      JSON.stringify(lent) + lostEntries());
 
     // B30, B41, B47: a list rule acts in the window.
     await apply(select('F19'), { op: 'validation', spec: validationSpec({ kind: 'list', list: 'Tea, Coffee, Milk', prompt: 'Pick a drink' }) });
@@ -480,7 +486,7 @@ export async function verifySheet228(h, { dir }) {
     check('sheets: the Watch Window sits under the grid and above the sheet tabs, and its values read as the cells do',
       JSON.stringify(watch.values) === JSON.stringify([textOf('A3'), textOf('A4')]) && /%$/.test(watch.values[0] || '') && /^£/.test(watch.values[1] || '')
         && Boolean(watch.pane && watch.grid && watch.tabs) && watch.grid.bottom <= watch.pane.top + 1 && watch.pane.bottom <= watch.tabs.top + 1,
-      JSON.stringify(watch));
+      JSON.stringify(watch) + lostEntries());
     await js(`(() => { const b = [...document.querySelectorAll('.sh-watch-head button')].pop(); b?.click(); return 1; })()`);
     await until(() => js(`!document.querySelector('.sh-watch')`), 'the Watch Window to close', 4000).catch(() => {});
 

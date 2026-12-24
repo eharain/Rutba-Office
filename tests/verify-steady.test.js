@@ -8,8 +8,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { steadily, still, missed, raise, strayReleases } from '../apps/desktop/main/verify-steady.js';
+import { entryHeard, entryWatch, steadily, still, missed, raise, strayReleases } from '../apps/desktop/main/verify-steady.js';
 
 const MAIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'desktop', 'main');
 const read = (f) => fs.readFileSync(path.join(MAIN, f), 'utf8');
@@ -102,6 +103,36 @@ test('a release the check did not send is told from its own by where the button 
   assert.deepEqual(strayReleases(null, to), []);
 });
 
+test('what the page saw of a lost entry tells a key that never came from an editor that went (B122)', async () => {
+  const on = { blur: [], focus: [], keydown: [] };
+  let editor = false;
+  let changed = () => {};
+  const window = { addEventListener: (type, f) => on[type].push(f) };
+  const page = vm.createContext({
+    window,
+    document: { body: {}, querySelector: () => (editor ? {} : null) },
+    performance: { now: () => 0 },
+    MutationObserver: class { constructor(f) { changed = f; } observe() {} },
+  });
+  const js = async (code) => vm.runInContext(code, page);
+  const send = (type, e = {}) => on[type].forEach((f) => f({ target: window, isTrusted: true, ...e }));
+  const show = (now) => { editor = now; changed(); };
+  const heard = async () => [...await entryHeard(js)].map((s) => s.split(' ')[0]);
+
+  await entryWatch(js);
+  send('keydown', { key: 'Enter' });
+  assert.deepEqual(await heard(), ['Enter'], 'F2 never came');
+
+  await entryWatch(js);
+  send('keydown', { key: 'F2' }); show(true); send('blur'); show(false); send('keydown', { key: 'Enter' });
+  assert.deepEqual(await heard(), ['F2', 'editor', 'blur', 'gone', 'Enter'], 'the page lost the keyboard and the editor went');
+
+  await entryWatch(js);
+  send('keydown', { key: 'F2' }); show(true); show(false);
+  send('blur', { target: {} }); send('keydown', { key: 'F2', isTrusted: false });
+  assert.deepEqual(await heard(), ['F2', 'editor', 'gone'], 'the editor went of itself; a field\'s blur and a made key are not noted');
+});
+
 test('the checks that try again say so in their detail, and judge every try by the same test', () => {
   const ribbon = read('verify-ribbon.js');
   assert.match(ribbon, /const tipped = await steadily\(js, async \(n\) => \{/);
@@ -123,6 +154,10 @@ test('the checks that try again say so in their detail, and judge every try by t
   assert.match(word, /if \(resized \|\| !stray\.length \|\| n === 3\) break;/, 'a drag nothing cut is not made again');
   assert.match(word, /'the cut drag undone'/);
   assert.match(word, /tries, releases: heard\.length, stray: cut \}/, 'and the detail says what cut it');
+  // An entry lost in the sheet's part says what the page saw of it, and is not made again.
+  const sheet = read('verify-sheet-228.js');
+  assert.match(sheet, /if \(!set \|\| !textOf\(ref\)\) lost\.push\(\{ ref, editor: set, saw: await entryHeard\(js\) \}\);/);
+  assert.doesNotMatch(sheet, /steadily\(/);
   // The library waits on its own list, and no check here waits a fixed time for a file to be read.
   const video = read('verify-video-library.js');
   assert.match(video, /'the clip in the library', SIGNAL_WAIT\)/);
