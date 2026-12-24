@@ -142,6 +142,9 @@ const KIND_APP = { doc: APPS.word.short, sheet: APPS.sheets.short, deck: APPS.sl
  * written, so it needs Save as.
  */
 const EXPORTS = { doc: ['pdf', 'rtf', 'odt', 'txt', 'md', 'html'], sheet: ['csv', 'tsv', 'ods'], deck: ['odp'] };
+// A file's second spelling writes the same format, to the name it has (B209).
+const SPELLINGS = { htm: 'html', markdown: 'md' };
+const formatName = (ext) => SPELLINGS[ext] || ext;
 
 /** Blocks in the neutral reader shape → paragraphs `buildDocx` understands. */
 function blocksToParagraphs(blocks) {
@@ -837,6 +840,8 @@ class Session {
     // recovery index.
     this.password = null;
     this.keyCache = null;
+    // The file a save has already said holds no password (B208).
+    this.toldPlain = null;
   }
 
   /** The package the engine saves from, where it has one. */
@@ -864,6 +869,22 @@ class Session {
     this.password = password ? String(password) : null;
     this.keyCache = this.password ? {} : null;
     this.keyWarming = null;
+    this.toldPlain = null;
+  }
+
+  /**
+   * Whether the file the document stands on is under its password (B208).
+   * .rtf, .odt, .txt, .md, .html, .csv, .tsv, .ods and .odp hold none: they are
+   * written plain, while the session keeps the password for the next save in a
+   * format that does. An old .doc, .xls or .ppt is converted too and is not
+   * written back, so its sign stays. A recovered copy says no format, so its
+   * path does.
+   */
+  passwordProtects() {
+    if (!this.password) return false;
+    if (this.converted) return !this.converted.writesBack;
+    const ending = this.source === 'recovered' ? formatName(path.extname(this.path || '').slice(1).toLowerCase()) : '';
+    return !EXPORTS[this.kind].includes(ending);
   }
 
   /**
@@ -939,7 +960,7 @@ class Session {
       source: this.source,
       converted: this.converted,
       readOnly: false,
-      encrypted: Boolean(this.password),
+      encrypted: this.passwordProtects(),
       conformance: this.conformance,
       canUndo: Boolean(this.engine?.canUndo),
       canRedo: Boolean(this.engine?.canRedo),
@@ -1464,7 +1485,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     if (native) ownFormat(session, ext);
     else becomes(session, ext.replace('.', ''));
     forgetRecovery(session);
-    return { ...session.meta(), path: to, stat: { size } };
+    return { ...session.meta(), path: to, stat: { size }, ...(native ? {} : saidPlain(session, to, ext.replace('.', ''))) };
   }
 
   /**
@@ -3690,13 +3711,25 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
    * the next Save writes it again, never the file it was before (B91 for
    * workbooks, B205 for documents and presentations). A PDF stays an export.
    */
-  function savedAsOther(session, to, format, version = session.version, { delimited, ...done } = exportTo(session, to, format)) {
-    if (format === 'pdf' || !EXPORTS[session.kind]?.includes(format)) return { ...done, path: to };
+  function savedAsOther(session, to, asked, version = session.version, { delimited, ...done } = exportTo(session, to, asked)) {
+    const format = formatName(asked);
+    if (format === 'pdf' || !EXPORTS[session.kind]?.includes(format)) return { ...done, path: to, ...saidPlain(session, to, format, { copy: true }) };
     session.path = to;
     if (session.version === version) session.dirty = false;
     becomes(session, format, delimited);
     forgetRecovery(session);
-    return { ...session.meta(), ...done, path: to };
+    return { ...session.meta(), ...done, path: to, ...saidPlain(session, to, format) };
+  }
+
+  /**
+   * What a save adds to its answer when the file it wrote holds no password and
+   * the document has one: the format, for the window to say so. Once for each
+   * file; a copy (a PDF) is a new file each time.
+   */
+  function saidPlain(session, to, format, { copy = false } = {}) {
+    if (!session.password || (!copy && session.toldPlain === to)) return {};
+    if (!copy) session.toldPlain = to;
+    return { noPassword: formatName(format).toUpperCase() };
   }
 
   /**
@@ -3705,7 +3738,8 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
    * front matter, links and footnotes have no place in a document: they are
    * kept on the session for the next .md written.
    */
-  function becomes(session, format, delimited = null) {
+  function becomes(session, asked, delimited = null) {
+    const format = formatName(asked);
     if (session.converted?.markdown) session.markdown = session.converted.markdown;
     session.source = format;
     session.converted = {
@@ -3719,6 +3753,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
 
   /** Saved in one of Office's own formats: no longer a converted file. */
   function ownFormat(session, ext) {
+    session.toldPlain = null;
     if (!session.converted) return;
     if (session.converted.markdown) session.markdown = session.converted.markdown;
     session.source = ext.replace('.', '');
@@ -4244,7 +4279,9 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
         // threads while the person goes on working.
         session.warmKey();
       }
-      return session.meta();
+      const meta = session.meta();
+      if (!next || meta.encrypted) return meta;
+      return { ...meta, noPassword: (session.converted?.from || path.extname(session.path || '').slice(1)).toUpperCase() };
     },
 
     model: ({ id, ...opts }) => modelOf(get(id), opts),
@@ -4658,7 +4695,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
   return service;
 
   function exportTo(session, target, format) {
-    const ext = (format || path.extname(target).replace('.', '')).toLowerCase();
+    const ext = formatName((format || path.extname(target).replace('.', '')).toLowerCase());
 
     // A copy in another of the kind's own formats — Presentations' Save as
     // Show, a template — labelled for its name, with the open document left

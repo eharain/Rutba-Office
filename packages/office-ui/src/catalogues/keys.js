@@ -1279,6 +1279,7 @@ export default {
   "common.footers": "Footers",
   "common.format": "Format",
   "common.format-cannot-hold": "{format} cannot hold everything. Saving now writes the {format} file.",
+  "common.format-file-cannot": "A {format} file cannot hold a password. It is not encrypted.",
   "common.format-painter": "Format Painter",
   "common.formula": "Formula",
   "common.forward": "Forward",

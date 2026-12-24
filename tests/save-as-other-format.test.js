@@ -211,3 +211,58 @@ test('a file opened from the Locker says what it is after each Save, and a .md k
   assert.match(sealed[1], /LATERWORDS/);
   setMemoryFiles(null);
 });
+
+/* ── the second spellings, .htm and .markdown (B209) ─────────────────────── */
+
+const SPELLINGS = [
+  ['page.htm', 'html', '<!doctype html><html><head><title>p</title></head><body><p>FIRSTWORDS here.</p></body></html>', /<p[ >][\s\S]*LATERWORDS/],
+  ['notes.markdown', 'md', '---\ntitle: Kept\n---\n\nFIRSTWORDS here.\n', /^---\ntitle: Kept\n---[\s\S]*LATERWORDS/],
+];
+
+for (const how of ['save', 'saveAsync']) {
+  for (const [name, format, text, written] of SPELLINGS) {
+    test(`Ctrl+S (${how}) writes an opened ${name} back to the same file`, async () => {
+      const { service, file, home } = setup();
+      fs.writeFileSync(file(name), text);
+      const opened = service.open({ path: file(name) });
+      assert.equal(opened.converted.writesBack, true, 'the window is told it saves back');
+      type(service, opened.id, 'LATERWORDS ');
+      const saved = await service[how]({ id: opened.id });
+      assert.equal(saved.path, file(name));
+      assert.equal(saved.dirty, false);
+      assert.equal(saved.converted.from, format);
+      assert.equal(saved.converted.writesBack, true);
+      assert.match(fs.readFileSync(file(name), 'utf8').replace(/\r\n/g, '\n'), written);
+      assert.deepEqual(fs.readdirSync(home).filter((f) => !f.startsWith('recovery')), [name], 'no second file');
+      service.close({ id: opened.id });
+    });
+
+    test(`Save As to a ${path.extname(name)} name (${how}) makes it the document's file`, async () => {
+      const { service, file, docx } = setup();
+      const opened = service.open({ path: docx() });
+      const target = file(`Copy${path.extname(name)}`);
+      const saved = await service[how]({ id: opened.id, path: target });
+      assert.equal(saved.path, target);
+      assert.equal(saved.name, path.basename(target));
+      assert.equal(saved.converted.from, format);
+      type(service, opened.id, 'LATERWORDS ');
+      assert.equal((await service[how]({ id: opened.id })).path, target);
+      assert.match(wordsOf(service, target), /LATERWORDS/);
+    });
+  }
+}
+
+test('a .markdown opened from the Locker is written back under its own name', async () => {
+  const home = tempDir('rl-saveas-mem-');
+  const table = createMemoryFiles({ root: path.join(home, 'locker', 'mem') });
+  setMemoryFiles(table);
+  const service = createDocumentService({ holdBlob: () => ({}) });
+  const sealed = [];
+  const p = table.add({ name: 'notes.markdown', bytes: Buffer.from('FIRSTWORDS here.\n'), save: async (b) => { sealed.push(Buffer.from(b).toString('utf8')); } });
+  const opened = service.open({ path: p });
+  type(service, opened.id, 'LATERWORDS ');
+  const saved = await service.saveAsync({ id: opened.id });
+  assert.equal(saved.path, p);
+  assert.match(sealed[0], /LATERWORDS/);
+  setMemoryFiles(null);
+});
