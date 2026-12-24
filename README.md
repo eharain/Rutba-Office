@@ -84,7 +84,7 @@ The Windows builds are not code-signed, so SmartScreen warns on first run.
 That warning is telling you the truth: Windows cannot name a publisher for an
 unsigned file. This note will change when a signed release ships.
 
-Privacy policy: Rutba Office collects no user data at all. See [Privacy](#privacy)
+Privacy policy: Rutba Office does not track what you do. See [Privacy](#privacy)
 below.
 
 The Windows installer keeps **one copy** of Rutba Office on a machine: it
