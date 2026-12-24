@@ -78,6 +78,14 @@ const colLabel = (n) => {
 /** A 0-based row/column as Excel writes a cell reference, e.g. (1, 4) → "E2". */
 const refText = (row, col) => colLabel(col) + (row + 1);
 
+/** The rich cell editor's words as the engine takes them: the looks that are set, and no others. */
+const cellRuns = (paragraphs) =>
+  paragraphsToRuns(paragraphs).map(({ text, bold, italic, underline, strike, size, font, color, colorXml, vertAlign }) => {
+    const r = { text, bold, italic, underline, strike, size, font, color, colorXml, vertAlign };
+    for (const k of Object.keys(r)) if (r[k] === undefined || r[k] === false || r[k] === null) delete r[k];
+    return r;
+  });
+
 /**
  * A selection move that scrolled nothing answers with the selection and the
  * active cell's fields rather than a frame; the cells already on screen are
@@ -554,8 +562,6 @@ export default function Sheets({ app, shell, boot }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Closing a window with unsaved work must ask, not discard.
-  useDirtyGuard({ shell, dirty: doc?.dirty, name: doc?.name, onSave: () => save(false) });
   // The file chosen opens in a window of its own, as in Word and Excel: this
   // window and its unsaved work stay as they are, so there is nothing to ask
   // (B94: 2.28.0 asked first and, with changes unsaved, opened nothing).
@@ -983,17 +989,38 @@ export default function Sheets({ app, shell, boot }) {
     (paragraphs, move = 'down') => {
       if (richDone.current || !paragraphs) return Promise.resolve();
       richDone.current = true;
-      const runs = paragraphsToRuns(paragraphs).map(({ text, bold, italic, underline, strike, size, font, color, colorXml, vertAlign }) => {
-        const r = { text, bold, italic, underline, strike, size, font, color, colorXml, vertAlign };
-        for (const k of Object.keys(r)) if (r[k] === undefined || r[k] === false || r[k] === null) delete r[k];
-        return r;
-      });
+      const runs = cellRuns(paragraphs);
       const text = runs.map((r) => r.text).join('');
       closeEditor();
       return dispatch({ op: 'updateDraft', text }, { op: 'commitEdit', move, runs }).then(sayRefusal);
     },
     [dispatch, closeEditor, sayRefusal]
   );
+
+  // Closing a window with unsaved work must ask, not discard. An entry still
+  // open counts when it says something other than its cell, in its words or
+  // only in their looks: it stays open while the person is in another window
+  // (B206), so the close must ask about it, and Save puts it in its cell
+  // before the file is written. One refused there leaves the window open,
+  // with the reason said.
+  const entryLooks = editing ? cellRich.current?.paragraphs ?? richStart?.paragraphs : null;
+  const entryChanged = Boolean(editing) && draft != null && (draft !== (editing.startedFrom ?? '')
+    || Boolean(entryLooks && JSON.stringify(cellRuns(entryLooks)) !== JSON.stringify(cellRuns(runsToParagraphs(editing.runs || [{ text: draft }])))));
+  useDirtyGuard({
+    shell,
+    dirty: doc?.dirty || entryChanged,
+    name: doc?.name,
+    onSave: async () => {
+      if (entryChanged) {
+        const next = await (cellRich.current ? commitRich(cellRich.current.paragraphs, 'none') : commitDraft('none'));
+        if (next === null) return false;
+        let said = null;
+        try { said = JSON.parse(next?.opResult || 'null')?.refusal ?? null; } catch { said = null; }
+        if (said?.style === 'stop') return false;
+      }
+      return save(false);
+    },
+  });
 
   /** The ribbon's font buttons while a cell is typed in: to the words chosen there, when some are. */
   const FONT_KEYS = { bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strike', fontName: 'font', fontSize: 'size', fontColour: 'color' };
@@ -2229,7 +2256,9 @@ export default function Sheets({ app, shell, boot }) {
           onSelect={trackCaret}
           onKeyUp={trackCaret}
           onScroll={(e) => followScroll(e.target)}
-          onBlur={() => editing && commitDraft('none')}
+          // The window losing the keyboard is not the end of the entry: the field is still the page's own
+          // then, and the typing goes on where it was on coming back, as in Excel (B206).
+          onBlur={() => { if (editing && document.activeElement !== editorRef.current) commitDraft('none'); }}
         />
         {paint ? <div className="sh-paint sh-paint-cell" aria-hidden="true">{paintedText(draft ?? '')}</div> : null}
       </div>
