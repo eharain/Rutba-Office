@@ -4,7 +4,11 @@
 // line beside sound and picture that opens when the answer arrives. Nothing
 // leaves the process.
 
-export function fakeRtc({ microphone = true, camera = true } = {}) {
+export function fakeRtc({ microphone = true, camera = true, prints = false } = {}) {
+  /** What the checks set: whether an answered connection finds its way, and the figures a connection gives. */
+  const line = { opens: true };
+  // A set-up as a call between two reads it: the fingerprint of the connection's keys on a line of its own.
+  const sdpOf = (kind, n) => `${kind}:${n}${prints ? `\r\na=fingerprint:sha-256 AB:${String(n).padStart(2, '0')}\r\n` : ''}`;
   const pcs = [];
   const asked = [];
 
@@ -27,34 +31,35 @@ export function fakeRtc({ microphone = true, camera = true } = {}) {
   }
   class PeerConnection {
     constructor(config) {
-      Object.assign(this, { config, transceivers: [], localDescription: null, remoteDescription: null, candidates: [], closed: false, connectionState: 'new', channel: null });
+      Object.assign(this, { config, transceivers: [], localDescription: null, remoteDescription: null, candidates: [], closed: false, connectionState: 'new', channel: null, restarts: 0 });
       pcs.push(this);
       this.n = pcs.length;
     }
     addTransceiver(kind) {
-      const tr = { receiver: { track: { kind } }, sender: { track: null, replaceTrack: async (t) => { tr.sender.track = t; } }, direction: 'recvonly' };
+      const tr = { receiver: { track: { kind } }, sender: { track: null, replaceTrack: async (t) => { tr.sender.track = t; }, parameters: { encodings: [{ active: true }] }, getParameters: () => structuredClone(tr.sender.parameters), setParameters: async (p) => { tr.sender.parameters = p; } }, direction: 'recvonly' };
       this.transceivers.push(tr);
       return tr;
     }
     getTransceivers() { return this.transceivers; }
     createDataChannel(label) { this.channel = new Channel(); this.channel.label = label; return this.channel; }
-    async createOffer() { return { type: 'offer', sdp: `offer:${this.n}` }; }
-    async createAnswer() { return { type: 'answer', sdp: `answer:${this.n}` }; }
+    restartIce() { this.restarts += 1; }
+    async createOffer() { return { type: 'offer', sdp: sdpOf('offer', this.n) }; }
+    async createAnswer() { return { type: 'answer', sdp: sdpOf('answer', this.n) }; }
     async setLocalDescription(d) { this.localDescription = d; }
     async setRemoteDescription(d) {
       this.remoteDescription = d;
-      const other = pcs[Number(String(d.sdp).split(':')[1]) - 1];
+      const other = pcs[parseInt(String(d.sdp).split(':')[1], 10) - 1];
       if (!other) throw new Error('a set-up from nobody');
       if (d.type === 'offer') {
         // The side that answers: the same two lines, and its end of the line beside them.
-        this.addTransceiver('audio');
-        this.addTransceiver('video');
+        if (!this.transceivers.length) { this.addTransceiver('audio'); this.addTransceiver('video'); }
+        if (!other.channel) return;
         const mine = new Channel();
         mine.other = other.channel;
         other.channel.other = mine;
         this.channel = mine;
         this.ondatachannel?.({ channel: mine });
-      } else {
+      } else if (line.opens) {
         other.open();
         this.open();
       }
@@ -65,11 +70,15 @@ export function fakeRtc({ microphone = true, camera = true } = {}) {
       if (this.channel) { this.channel.readyState = 'open'; this.channel.onopen?.(); }
     }
     fail() { this.connectionState = 'failed'; this.onconnectionstatechange?.(); }
+    quiet() { this.connectionState = 'disconnected'; this.onconnectionstatechange?.(); }
+    /** The figures of this connection, set by a check: what it can send, what of it is lost, and what comes in. */
+    async getStats() { return new Map((this.figures || []).map((s, i) => [i, s])); }
     async addIceCandidate(c) { this.candidates.push(c); }
     close() { this.closed = true; this.connectionState = 'closed'; }
   }
 
   return {
+    line,
     PeerConnection,
     MediaStream: Stream,
     Track,

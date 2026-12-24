@@ -339,7 +339,8 @@ function Tile({ person, local, onAgain = null }) {
         {person.muted ? <Icon name="micOff" size={13} /> : null}
         {person.hand ? <span aria-hidden="true">{HAND}</span> : null}
         <span>{person.me ? t('common.you') : nameOf(person)}</span>
-        {!person.me && !person.connected && !person.failed ? <small>{t('talk.meeting.connecting')}</small> : null}
+        {!person.me && !person.connected && !person.failed ? <small>{person.line === 'again' ? t('talk.meeting.joining-again') : t('talk.meeting.connecting')}</small> : null}
+        {!person.me && person.connected && person.line === 'poor' ? <small data-line="poor">{t('talk.meeting.poor-connection')}</small> : null}
       </span>
       {/* Someone who could not be reached: who, the likely reason, and a way to try again. */}
       {!person.me && person.failed ? (
@@ -434,6 +435,7 @@ export function MeetingView({ shell, room, toast, asked, onShare, onStudio = nul
       {step && step !== 'in' ? <p className="tk-meet-step" role="status" data-step={step}><Spinner /><span>{serverStepText(step, meeting.starter)}</span></p> : null}
       {step === 'in' && mesh.unreadable ? <p className="tk-device-fault in" role="alert" data-fault="unreadable"><span>{unreadableText(Boolean(mesh.unreadableAll))}</span></p> : null}
       {step === 'in' && mesh.encrypted && !mesh.unreadable ? <p className="tk-meet-held in" role="note" data-carried="yes"><Icon name="lock" size={13} /><span>{serverNotice()}</span></p> : null}
+      {mesh.poor ? <p className="tk-meet-step" role="status" data-line="mine"><span>{t('talk.connection-poor')}</span></p> : null}
       {mesh.micFault && !mesh.mic ? <p className="tk-device-fault in" role="alert" data-fault="microphone"><span>{deviceWords('microphone', mesh.micFault)}</span><Button label={t('voices-dialog.try-again')} className="tk-device-again" onClick={() => mesh.retryMic()} /></p> : null}
       {mesh.cameraFault && !mesh.camera ? <p className="tk-device-fault in" role="alert" data-fault="camera"><span>{deviceWords('camera', mesh.cameraFault)}</span></p> : null}
       <div className="tk-meet-body">

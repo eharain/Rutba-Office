@@ -552,3 +552,21 @@ test('more than four people: three tiles across, then four, and a long list scro
   assert.match(many, /class="tk-tiles many"/);
   assert.equal(count(many, 'data-person="u-') >= 17, true);
 });
+
+test('a poor or lost line: whose it is, on their tile or, when it is this person\'s own, across the top', async () => {
+  const { MeetingView } = await screens();
+  const props = { shell, toast: noop, asked: async () => false, onShare: noop };
+  const r = (line, connected = true) => room({ people: [
+    { id: 'u-a', name: 'Amira Khan', me: true, connected: true, muted: false, camera: false, sharing: false, hand: false },
+    { id: 'u-ben', name: 'Ben Ortiz', me: false, connected, failed: false, line, muted: false, camera: false, sharing: false, hand: false, stream: null },
+  ] });
+  const good = draw(MeetingView, { ...props, room: r('') });
+  assert.doesNotMatch(good, /data-line/);
+  assert.match(draw(MeetingView, { ...props, room: r('poor') }), /Ben Ortiz<\/span><small data-line="poor">Poor connection<\/small>/);
+  const again = textOf(draw(MeetingView, { ...props, room: r('again', false) }));
+  assert.ok(again.includes('Joining again…') && !again.includes('Connecting'));
+  assert.ok(textOf(draw(MeetingView, { ...props, room: r('', false) })).includes('Connecting'), 'the first time it is only connecting');
+  const mine = r('');
+  mine.mesh.poor = true;
+  assert.match(draw(MeetingView, { ...props, room: mine }), /role="status" data-line="mine"><span>Your connection is poor\.<\/span>/);
+});

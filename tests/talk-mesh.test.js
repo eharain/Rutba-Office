@@ -236,10 +236,12 @@ test("each connection uses the relays the set-up names, and the other side's own
   assert.deepEqual(rtc.pcs[1].config.iceServers, [{ urls: ['stun:two.example'] }, relay]);
 });
 
-test('someone gone is let go, and a connection that fails says so', async () => {
-  const { meshes, settle } = callOf(['a', 'b', 'c']);
+test('someone gone is let go, and a connection that never comes up says so', async () => {
+  const { meshes, settle, rtc } = callOf(['a', 'b', 'c']);
   for (const m of Object.values(meshes)) await m.start();
   meshes.b.call({ id: 'a' });
+  await settle();
+  rtc.line.opens = false;
   meshes.c.call({ id: 'a' });
   await settle();
   const pcOfB = [...meshes.a.peers.values()].find((p) => p.id === 'b').pc;
@@ -298,13 +300,15 @@ test('leaving closes every connection and lets go of the microphone, camera and 
 
 /* ── a connection that failed, tried again (2.27.0) ── */
 
-/** Two people connected, then the connection between them failed at both ends. */
+/** Two people whose computers did not reach each other: the connection failed at both ends. (One that was up is joined again by itself.) */
 async function failedPair() {
   const it = callOf(['a', 'b']);
   await it.meshes.a.start();
   await it.meshes.b.start();
+  it.rtc.line.opens = false;
   it.meshes.b.call({ id: 'a', name: 'Amira' });
   await it.settle();
+  it.rtc.line.opens = true;
   it.meshes.a.peers.get('b').pc.fail();
   it.meshes.b.peers.get('a').pc.fail();
   assert.deepEqual([it.meshes.a.people()[0].failed, it.meshes.b.people()[0].failed], [true, true]);
@@ -386,4 +390,92 @@ test('a call closed while its microphone was still being opened keeps no microph
   assert.equal(mic.stopped, true);
   assert.equal(camera.stopped, true);
   assert.deepEqual([meshes.a.mic, meshes.a.camera], [null, null]);
+});
+
+/* ── a line that is lost or poor (2.31.0) ── */
+
+/** Three people, all connected. */
+async function three() {
+  const it = callOf(['a', 'b', 'c']);
+  for (const m of Object.values(it.meshes)) await m.start({ video: true });
+  it.meshes.b.call({ id: 'a' });
+  await it.settle();
+  it.meshes.c.call({ id: 'a' });
+  it.meshes.c.call({ id: 'b' });
+  await it.settle();
+  it.log.signals.length = 0;
+  return { ...it, done: () => { for (const m of Object.values(it.meshes)) m.close(); } };
+}
+const between = (it, x, y) => [it.meshes[x].peers.get(y).pc, it.meshes[y].peers.get(x).pc];
+
+test('a connection that was up and fails is joined again by itself, and the others are left alone', async () => {
+  const it = await three();
+  const others = between(it, 'a', 'c');
+  for (const pc of between(it, 'a', 'b')) pc.fail();
+  assert.deepEqual(it.meshes.a.people().map((p) => [p.id, p.line, p.failed]), [['b', 'again', false], ['c', '', false]]);
+  await it.settle();
+  assert.deepEqual(it.log.signals.filter((s) => s.data.kind === 'offer').map((s) => `${s.from}>${s.to}`), ['a>b'], 'one offer, from the side whose id sorts first');
+  for (const m of Object.values(it.meshes)) assert.ok(m.people().every((p) => p.connected && !p.failed && p.line === ''));
+  assert.deepEqual(between(it, 'a', 'c'), others);
+  it.done();
+});
+
+test('a lost connection nothing brings back is asked for again, and in the end says it failed', async () => {
+  const it = await three();
+  it.rtc.line.opens = false;
+  const [pc] = between(it, 'a', 'b');
+  pc.fail();
+  await it.settle();
+  const at = Date.now();
+  const offers = () => it.log.signals.filter((s) => s.data.kind === 'offer').length;
+  assert.equal(offers(), 1);
+  await it.meshes.a.tick(at + 5000);
+  await it.settle();
+  assert.equal(offers(), 1, 'not every second');
+  await it.meshes.a.tick(at + 13000);
+  await it.settle();
+  assert.equal(offers(), 2);
+  assert.equal(it.meshes.a.people().find((p) => p.id === 'b').line, 'again');
+  await it.meshes.a.tick(at + 61000);
+  const b = it.meshes.a.people().find((p) => p.id === 'b');
+  assert.deepEqual([b.failed, b.line], [true, ''], 'and can be tried again by hand');
+  it.done();
+});
+
+test('a gap that closes by itself makes nothing anew', async () => {
+  const it = await three();
+  const pair = between(it, 'a', 'b');
+  for (const pc of pair) pc.quiet();
+  await it.meshes.a.tick(Date.now() + 3000);
+  for (const pc of pair) pc.open();
+  await it.settle();
+  await it.meshes.a.tick(Date.now() + 9000);
+  assert.deepEqual(between(it, 'a', 'b'), pair);
+  assert.equal(it.log.signals.length, 0);
+  it.done();
+});
+
+test('a picture held back for one person\'s line is said to them alone, and whose line is poor is known', async () => {
+  const it = await three();
+  const { a, b, c } = it.meshes;
+  const sent = (x, y) => it.meshes[x].peers.get(y).pc.getTransceivers()[1].sender.parameters.encodings[0].active;
+  const figures = (pc, room, lost = 0) => { pc.figures = [{ type: 'candidate-pair', nominated: true, availableOutgoingBitrate: room * 1000 }, { type: 'remote-inbound-rtp', fractionLost: lost, timestamp: performance.timeOrigin + performance.now() }]; };
+  const [ab] = between(it, 'a', 'b');
+  const [ac] = between(it, 'a', 'c');
+  figures(ab, 60, 0.1); figures(ac, 900);
+  let at = Date.now();
+  const go = async (n) => { for (let i = 0; i < n; i++) await a.tick(at += 1000); };
+  await go(5);
+  assert.deepEqual([sent('a', 'b'), sent('a', 'c')], [false, true]);
+  const seen = (m) => m.people().find((p) => p.id === 'a').camera;
+  assert.deepEqual([seen(b), seen(c)], [false, true], 'a face in its place for the one, the picture for the other');
+  assert.deepEqual([a.poor, a.people().map((p) => [p.id, p.line]).sort()], [false, [['b', 'poor'], ['c', '']]]);
+  // The way to everyone is poor: it is this side's line.
+  figures(ac, 60, 0.1);
+  await go(5);
+  assert.deepEqual([a.poor, a.people().map((p) => p.line)], [true, ['', '']]);
+  figures(ab, 900); figures(ac, 900);
+  await go(14);
+  assert.deepEqual([sent('a', 'b'), sent('a', 'c'), seen(b), seen(c)], [true, true, true, true]);
+  it.done();
 });
