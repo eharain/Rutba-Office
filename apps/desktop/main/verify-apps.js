@@ -5575,7 +5575,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('pointing')) await verifySheetPointing({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('sheet228')) await verifySheet228({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('sheet228b')) await verifySheet228Features({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
-    if (only.includes('sheet-leave')) await verifySheetLeave({ open, check, until, wait, press, typeText, errorsIn, doc }, { dir });
+    if (only.includes('sheet-leave')) await verifySheetLeave({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('sheetrtl')) await verifySheetRtl({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('wordindex')) await verifyWordIndex({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir });
     if (only.includes('figures')) await verifyWordFigures({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir });
@@ -6049,7 +6049,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('sheets', () => verifySheetPointing({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
   await part('sheets', () => verifySheet228({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
   await part('sheets', () => verifySheet228Features({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
-  await part('sheets', () => verifySheetLeave({ open, check, until, wait, press, typeText, errorsIn, doc }, { dir }));
+  await part('sheets', () => verifySheetLeave({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('sheets', () => verifySheetRtl({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
   await part('word', () => verifyWordIndex({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir }));
   await part('word', () => verifyWordFigures({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir }));

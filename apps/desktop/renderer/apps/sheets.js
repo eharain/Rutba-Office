@@ -613,11 +613,15 @@ export default function Sheets({ app, shell, boot }) {
         const saved = await shell.doc.save({ id: doc.id, path: target, ...(conformance ? { conformance } : {}) });
         // Written as a workbook, the file is no longer the old one it was opened from.
         // Saved as a .csv, .tsv or .ods it is that file now, with its name (B91); a PDF
-        // is a copy made, and the window keeps its own file and its unsaved mark.
-        if (saved.id) setDoc((d) => ({ ...d, ...saved, dirty: false, converted: /\.(xlsx|xlsm|xltx)$/i.test(saved.path || '') ? null : saved.converted !== undefined ? saved.converted : d.converted }));
+        // is a copy made, and the window keeps its own file and its unsaved mark. The mark is
+        // the service's own, so words typed while a slow save ran stay marked unsaved (B210).
+        if (saved.id) setDoc((d) => ({ ...d, ...saved, converted: /\.(xlsx|xlsm|xltx)$/i.test(saved.path || '') ? null : saved.converted !== undefined ? saved.converted : d.converted }));
         shell.app.addRecent({ path: saved.path, app: 'sheets' }).catch(() => {});
         toast(t('common.saved-name', { name: saved.path.split(/[\\/]/).pop() }), { tone: 'good' });
-        return true;
+        // The workbook has a password and the file just written holds none (B208).
+        if (saved.noPassword) toast(t('common.format-cannot-hold-password', { format: saved.noPassword }), { ms: 6000 });
+        // The question on closing shuts the window on true: after a copy alone the work is still unsaved (B211).
+        return Boolean(saved.id);
       } catch (err) {
         toast(err.message, { tone: 'bad' });
         return false;

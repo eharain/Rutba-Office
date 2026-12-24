@@ -61,5 +61,6 @@ test('Data, Export to CSV is a copy: the window keeps its own file', () => {
 
 test('the window takes what the save says, and a copy made changes nothing in it', () => {
   const src = readFileSync(new URL('../apps/desktop/renderer/apps/sheets.js', import.meta.url), 'utf8');
-  assert.match(src, /if \(saved\.id\) setDoc\(\(d\) => \(\{ \.\.\.d, \.\.\.saved, dirty: false, converted: [^\n]*saved\.converted !== undefined \? saved\.converted : d\.converted/);
+  // The unsaved mark is the save's own too: set to saved here, words typed while a slow save ran lost it (B210).
+  assert.match(src, /if \(saved\.id\) setDoc\(\(d\) => \(\{ \.\.\.d, \.\.\.saved, converted: [^\n]*saved\.converted !== undefined \? saved\.converted : d\.converted/);
 });
