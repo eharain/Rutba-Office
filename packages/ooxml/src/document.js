@@ -3483,9 +3483,8 @@ export class Document {
 
   /* ── what a paste brings into the package (office-formats/html-paste.js) ── */
 
-  /** A picture's bytes made a part of the package, and the id of the relationship to it. */
-  addPicture(bytes, contentType) {
-    const ext = IMAGE_EXTENSIONS[contentType];
+  /** A picture's bytes made a part of the package, and the id of the relationship to it. `ext` is for a kind only a copy between documents brings. */
+  addPicture(bytes, contentType, ext = IMAGE_EXTENSIONS[contentType]) {
     if (!ext) throw new Error('unsupported image type: ' + contentType + ' (png, jpeg, gif, bmp or webp)');
     let n = 1;
     while (this.pkg.has('word/media/rutba' + n + '.' + ext)) n += 1;

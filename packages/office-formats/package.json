@@ -34,6 +34,7 @@
     "./doc-export": "./src/doc-export.js",
     "./html-read": "./src/html-read.js",
     "./html-paste": "./src/html-paste.js",
+    "./own-copy": "./src/own-copy.js",
     "./rtf-read": "./src/rtf-read.js",
     "./rtf": "./src/rtf.js",
     "./text": "./src/text.js",
