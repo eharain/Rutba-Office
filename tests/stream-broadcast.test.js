@@ -246,6 +246,31 @@ test('a refused key is said once and not tried again; a dropped line is tried ag
   b.close();
 });
 
+test('after a reconnect the pictures dropped, the sound dropped and the bytes sent count the whole broadcast (B249)', async () => {
+  const notes = [];
+  const { b, pubs, stream } = open({ onNote: (what, more) => notes.push([what, more]) });
+  const said = () => { const { bytes, dropped, droppedSound } = b.status().destinations[0]; return { bytes, dropped, droppedSound }; };
+  const written = (what) => { const { bytes, dropped, droppedSound } = notes.filter((n) => n[0] === what).at(-1)[1]; return { bytes, dropped, droppedSound }; };
+  stream('a');
+  await tick();
+  Object.assign(pubs[0], { sent: 1000, dropped: 7, droppedSound: 2 });
+  assert.deepEqual(said(), { bytes: 1000, dropped: 7, droppedSound: 2 });
+  pubs[0].drop();
+  assert.deepEqual(written('dropped'), { bytes: 1000, dropped: 7, droppedSound: 2 });
+  assert.deepEqual(said(), { bytes: 1000, dropped: 7, droppedSound: 2 }, 'while it waits to try again');
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(b.status().destinations[0].state, 'live');
+  assert.deepEqual(written('live'), { bytes: 1000, dropped: 7, droppedSound: 2 }, 'the new connection starts from what went before');
+  Object.assign(pubs[1], { sent: 500, dropped: 3, droppedSound: 1 });
+  assert.deepEqual(said(), { bytes: 1500, dropped: 10, droppedSound: 3 }, 'both connections together');
+  pubs[1].drop();
+  assert.deepEqual(said(), { bytes: 1500, dropped: 10, droppedSound: 3 }, 'and none counted twice');
+  await new Promise((r) => setTimeout(r, 40));
+  pubs[2].sent = 20;
+  b.close();
+  assert.deepEqual(said(), { bytes: 1520, dropped: 10, droppedSound: 3 }, 'the end says the whole of it');
+});
+
 test('a refused stream can be started afresh, as after a new key', async () => {
   const { b, pubs, stream } = open();
   stream('r', 'wide', 'refuse');
