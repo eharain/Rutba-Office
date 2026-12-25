@@ -889,6 +889,7 @@ export default function Slides({ app, shell, boot }) {
   const notesBox = useRef(null);
   const [typingWords, setTypingWords] = useState(false);
   const [typingNotes, setTypingNotes] = useState(false);
+  const exportRef = useRef(null);
   const save = useCallback(
     async (as = false, given = null, conformance = null) => {
       if (!doc) return false;
@@ -899,6 +900,11 @@ export default function Slides({ app, shell, boot }) {
         target = await pickSave(shell, 'slides', doc.path || doc.name, doc.conformance);
         // A cancelled Save As is not a save; the caller must know.
         if (!target) return false;
+      }
+      // A PDF chosen in Save As is made as File, Export makes one, and is a copy: the work stays unsaved (B214).
+      if (/\.pdf$/i.test(target)) {
+        await exportRef.current('pdf', null, target);
+        return false;
       }
       try {
         // `conformance` is a Save As's choice of form; left out, the file keeps its own.
@@ -1057,9 +1063,9 @@ export default function Slides({ app, shell, boot }) {
   }, [shell, doc, index, toast]);
 
   const exportAs = useCallback(
-    async (format, options = null) => {
+    async (format, options = null, given = null) => {
       if (!doc) return;
-      const target = await shell.dialog.save({
+      const target = given || await shell.dialog.save({
         title: t('common.export-as-format', { format: format.toUpperCase() }),
         defaultPath: (doc.path || doc.name).replace(/\.[^.]+$/, `.${format}`),
         filters: [{ name: format.toUpperCase(), extensions: [format] }],
@@ -1078,6 +1084,7 @@ export default function Slides({ app, shell, boot }) {
     },
     [doc, shell, toast]
   );
+  exportRef.current = exportAs;
 
   const commands = useMemo(
     () => ({
