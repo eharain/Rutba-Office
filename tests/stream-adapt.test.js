@@ -3,7 +3,7 @@
 // after a calm spell, not above the target.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BitrateGovernor } from '../packages/stream/src/adapt.js';
+import { BitrateGovernor, SoundGovernor } from '../packages/stream/src/adapt.js';
 
 test('live bitrate: steady when every destination keeps up', () => {
   const g = new BitrateGovernor({ target: 4500 });
@@ -54,4 +54,93 @@ test('live bitrate: one long stall is one step down, however long it lasts', () 
   g.tick([{ dropped: 0, queued: 0.6, stalls: 1, stalled: true, held: 0.6, carriedKbps: 2000 }], 2000);
   for (let t = 4000; t < 12000; t += 2000) g.tick([{ dropped: 60, queued: 1, stalls: 0, stalled: true, held: 1, carriedKbps: 0 }], t);
   assert.equal(g.kbps, 3375);
+});
+
+// S73: a last step for a very poor line. `line` is a look at one that is too slow, and `well` one that keeps up.
+const line = (carriedKbps) => ({ dropped: 4, queued: 0.9, stalls: 0, stalled: false, held: 0.9, carriedKbps });
+const well = { dropped: 0, queued: 0, stalls: 0, stalled: false, held: 0, carriedKbps: 0 };
+
+test('live bitrate: still behind at the floor for three looks, a lower floor and fewer pictures come together (S73)', () => {
+  const g = new BitrateGovernor({ target: 4000, last: 500, fps: 30 });
+  assert.equal(g.tick([line(800)], 0), 1000);
+  assert.deepEqual([g.tick([line(800)], 2000), g.every, g.lowest], [1000, 1, false]);
+  assert.deepEqual([g.tick([line(800)], 4000), g.every], [1000, 1]);
+  assert.deepEqual([g.tick([line(800)], 6000), g.every], [Math.round(800 * 0.85 - 128), 2]);
+  assert.deepEqual([g.tick([line(300)], 8000), g.every, g.lowest], [500, 2, true]);
+  assert.equal(g.tick([line(100)], 10000), 500, 'and no lower');
+});
+
+test('live bitrate: one good look between, or a line that only stops, does not bring the last step (S73)', () => {
+  const g = new BitrateGovernor({ target: 4000, last: 500 });
+  for (let t = 0; t < 20000; t += 6000) { g.tick([line(800)], t); g.tick([line(800)], t + 2000); g.tick([well], t + 4000); }
+  assert.deepEqual([g.kbps, g.every], [1000, 1]);
+  for (let t = 20000; t < 60000; t += 2000) g.tick([{ dropped: 9, queued: 1, stalls: 1, stalled: true, held: 1, carriedKbps: 0 }], t);
+  assert.deepEqual([g.kbps, g.every, g.trouble], [1000, 1, 'stall']);
+});
+
+test('live bitrate: out of the last step the rate comes up first, then all the pictures at that same rate, then the rest (S73)', () => {
+  const g = new BitrateGovernor({ target: 4000, last: 500, recoverMs: 10000 });
+  for (let t = 0; t < 12000; t += 2000) g.tick([line(300)], t);
+  assert.deepEqual([g.kbps, g.every], [500, 2]);
+  const steps = [];
+  for (let t = 12000; g.kbps < 4000 && t < 600000; t += 2000) {
+    const was = `${g.kbps}/${g.every}`;
+    g.tick([well], t);
+    if (`${g.kbps}/${g.every}` !== was) steps.push([g.kbps, g.every, t]);
+  }
+  const all = steps.findIndex(([, every]) => every === 1);
+  assert.equal(steps[all][0], 1000);
+  assert.equal(steps[all - 1][0], 1000, 'the same rate as the step before: nothing more is asked of the line');
+  assert.ok(steps.slice(0, all).every(([kbps, every]) => kbps <= 1000 && every === 2));
+  assert.ok(steps.every(([, , t], i) => !i || t - steps[i - 1][2] >= 10000), 'a calm while before each');
+  assert.equal(g.kbps, 4000);
+});
+
+test('live bitrate: how many pictures are left out goes by the rate asked for, and 15 a second is not halved (S73)', () => {
+  for (const [fps, every] of [[60, 4], [50, 3], [30, 2], [25, 2], [24, 2], [20, 1], [15, 1]]) {
+    const g = new BitrateGovernor({ target: 4000, last: 500, fps });
+    for (let t = 0; t < 20000; t += 2000) g.tick([line(300)], t);
+    assert.equal(g.every, every, `${fps}`);
+    if (every === 1) assert.deepEqual([g.kbps, g.lowest], [1000, true], 'no last step without fewer pictures');
+  }
+});
+
+// S82: the sound, last down and first back.
+test('live sound: goes down only when a picture is at its lowest and its line is still behind, a rate at a time (S82)', () => {
+  const g = new BitrateGovernor({ target: 4000, last: 500 });
+  const s = new SoundGovernor({ rates: [128, 96, 64] });
+  const seen = [];
+  for (let t = 0; t < 40000; t += 2000) { g.tick([line(300)], t, { soundKbps: s.kbps, hold: s.lowered }); s.tick([g], t); seen.push([g.kbps, s.kbps]); }
+  assert.ok(seen.filter(([, sound]) => sound < 128).every(([kbps]) => kbps === 500), 'never before the picture is at its lowest');
+  assert.deepEqual([...new Set(seen.map(([, sound]) => sound))], [128, 96, 64]);
+  assert.equal(seen.filter(([, sound]) => sound === 96).length, 3, 'three looks at each');
+});
+
+test('live sound: is all the way back before the picture goes up at all (S82)', () => {
+  const g = new BitrateGovernor({ target: 4000, last: 500 });
+  const s = new SoundGovernor({ rates: [128, 96, 64] });
+  const go = (look, t) => { g.tick([look], t, { soundKbps: s.kbps, hold: s.lowered }); s.tick([g], t); };
+  for (let t = 0; t < 40000; t += 2000) go(line(300), t);
+  assert.deepEqual([g.kbps, s.kbps], [500, 64]);
+  const seen = [];
+  for (let t = 40000; t < 90000; t += 2000) { go(well, t); seen.push([g.kbps, s.kbps]); }
+  assert.ok(seen.filter(([kbps]) => kbps > 500).every(([, sound]) => sound === 128));
+  assert.ok(seen.some(([, sound]) => sound === 96), 'a rate at a time');
+  assert.ok(seen.at(-1)[0] > 500, 'and then the picture');
+});
+
+test('live sound: a second picture in trouble keeps it down, one line only stopping does not lower it, and one rate never moves (S82)', () => {
+  const low = { lowest: true, trouble: 'line' };
+  const good = { lowest: false, trouble: '' };
+  const s = new SoundGovernor({ rates: [128, 96] });
+  for (let t = 0; t < 6000; t += 2000) s.tick([good, low], t);
+  assert.equal(s.kbps, 96);
+  for (let t = 6000; t < 60000; t += 2000) s.tick([good, low], t);
+  assert.equal(s.kbps, 96);
+  const stops = new SoundGovernor({ rates: [128, 96] });
+  for (let t = 0; t < 60000; t += 2000) stops.tick([{ lowest: true, trouble: 'stall' }], t);
+  assert.equal(stops.kbps, 128);
+  const one = new SoundGovernor({ rates: [128] });
+  for (let t = 0; t < 60000; t += 2000) one.tick([low], t);
+  assert.deepEqual([one.kbps, one.lowered], [128, false]);
 });

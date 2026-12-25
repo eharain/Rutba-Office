@@ -266,7 +266,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
       const next = notices.look({
         now: performance.now(), open: live, fps,
         destinations: session.current ? statusRef.current.destinations : [],
-        encoders: [...((session.current || trial.current)?.encoders || [])].map(([shape, e]) => ({ shape, frames: e.stats?.frames || 0 })),
+        encoders: [...((session.current || trial.current)?.encoders || [])].map(([shape, e]) => ({ shape, frames: e.stats?.frames || 0, every: e.every })),
         // With no stream on, nothing is about to go out: nothing is said of its sound.
         ...(live || canGoRef.current ? { heard: media.heard(), level: media.sentLevel() } : { heard: true }),
       });
@@ -417,7 +417,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     setTrialPhase('ending');
     const dropped = droppedBy(s);
     const end = await s.end().catch(() => null);
-    setTrialPhase('off', end?.tried ? trialResult({ fps, seen: end.tried.seen, until, dropped: dropped + end.tried.dropped, heard: heardIn.current }) : null);
+    setTrialPhase('off', end?.tried ? trialResult({ fps, seen: end.tried.seen, until, dropped: dropped + end.tried.dropped, droppedSound: end.tried.droppedSound, heard: heardIn.current }) : null);
   }, [fps, setTrialPhase]);
 
   // Go live counts down first, as Record does, so a click can still be taken back (S18 point 20).

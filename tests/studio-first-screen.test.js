@@ -249,6 +249,9 @@ test('a trial ends on the same card, with how it went in plain words and never a
   assert.doesNotMatch(text, /[Bb]roadcast|[Oo]n air|No copy/);
   assert.match(html, /st-again/);
   assert.match(trialLines({ ...good, held: false, fps: 14.2 })[0], /did not hold: 14 of 30/);
+  // Sound let go is told only when there was some (S82).
+  assert.doesNotMatch(text, /sound dropped/);
+  assert.match(trialLines({ ...good, droppedSound: 4 })[2], /Pieces of sound dropped: 4/);
   assert.match(trialLines({ ...good, sound: 'silent' })[2], /nothing was heard/);
   assert.match(trialLines({ ...good, sound: 'none' })[2], /No sound was sent/);
   assert.deepEqual(trialLines({ ...good, enough: false }).length, 1);

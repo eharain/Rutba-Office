@@ -89,7 +89,7 @@ export class LiveSession {
     this.on = [...ids];
     this.wanted = [...ids];
     // Asked first, so a computer that cannot encode says so before anything connects.
-    await LiveEncoder.check(this.videoFor('wide'));
+    const { audio } = await LiveEncoder.check(this.videoFor('wide'));
     if (this.ended) return { skipped: [] };
     this.t0 = performance.now();
     const shapes = trying ? ['wide'] : shapesOn(streams, ids);
@@ -97,7 +97,7 @@ export class LiveSession {
       ids,
       video: this.videoFor('wide'),
       tall: this.makeTall && !trying ? this.videoFor('tall') : null,
-      audio: { kbps: AUDIO_KBPS, sampleRate: 48000, channels: 2 },
+      audio: { kbps: AUDIO_KBPS, sampleRate: 48000, channels: 2, rates: audio.rates },
       ...(trying ? { trying } : {}),
     });
     // Ended while it started (the window closed): nothing more starts, and the streams close.
@@ -177,9 +177,10 @@ export class LiveSession {
     return run;
   }
 
-  /** What the broadcast said: the bitrates to follow, and any shape a late joiner is waiting on. */
-  onStatus({ rates = {}, keyFor = [] } = {}) {
-    for (const [shape, enc] of this.encoders) if (rates[shape]?.kbps) enc.setBitrate(rates[shape].kbps);
+  /** What the broadcast said: the bitrates to follow, the sound's too, and any shape a late joiner is waiting on. */
+  onStatus({ rates = {}, keyFor = [], sound = null } = {}) {
+    for (const [shape, enc] of this.encoders) if (rates[shape]?.kbps) enc.setBitrate(rates[shape].kbps, rates[shape].every);
+    if (sound?.kbps) this.sound?.setBitrate(sound.kbps);
     for (const shape of keyFor) this.encoders.get(shape)?.askKey();
   }
 

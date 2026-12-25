@@ -81,10 +81,11 @@ test('what a trial showed: the speed held or not, what was dropped, and the soun
   const seen = (pictures, seconds, more = {}) => ({ pictures, soundPieces: 100, bytes: 5e6, first: 1000, last: 1000 + seconds * 1000, ...more });
   const trialOf = (o) => trialResult({ until: 11000, ...o });
   const good = trialOf({ fps: 30, seen: seen(300, 10), heard: true });
-  assert.deepEqual({ ...good, mbps: Math.round(good.mbps) }, { seconds: 10, enough: true, fps: 30, asked: 30, held: true, mbps: 4, dropped: 0, sound: 'heard' });
+  assert.deepEqual({ ...good, mbps: Math.round(good.mbps) }, { seconds: 10, enough: true, fps: 30, asked: 30, held: true, mbps: 4, dropped: 0, droppedSound: 0, sound: 'heard' });
   assert.equal(trialOf({ fps: 30, seen: seen(270, 10) }).held, true, 'nine in ten still holds');
   assert.equal(trialOf({ fps: 30, seen: seen(200, 10), dropped: 100 }).held, false);
   assert.equal(trialOf({ fps: 30, seen: seen(200, 10), dropped: 100 }).dropped, 100);
+  assert.equal(trialOf({ fps: 30, seen: seen(300, 10), droppedSound: 5 }).droppedSound, 5);
   assert.equal(trialOf({ fps: 30, seen: seen(150, 5) }).held, false, 'pictures that ceased half way did not hold');
   assert.equal(trialOf({ fps: 30, seen: seen(300, 10) }).sound, 'silent', 'sound went, and nothing was heard in it');
   assert.equal(trialOf({ fps: 30, seen: seen(300, 10, { soundPieces: 0 }), heard: true }).sound, 'none');

@@ -7105,6 +7105,7 @@ export default {
   "studio.end-card.no-sound-sent": "No sound was sent.",
   "studio.end-card.nothing-left-computer": "Nothing left this computer, so your internet line was not tried.",
   "studio.end-card.pictures-dropped-n": "Pictures dropped: {n}",
+  "studio.end-card.pieces-sound-dropped": "Pieces of sound dropped: {n}",
   "studio.end-card.sound-sent-nothing": "Sound was sent, but nothing was heard in it. Check your microphone.",
   "studio.end-card.sound-was-heard": "Sound was heard.",
   "studio.end-card.speed-did-not": "The speed did not hold: {made} of {asked} pictures a second. Close other programs, or choose a smaller size in Settings.",
