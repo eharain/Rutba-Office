@@ -344,6 +344,7 @@ import { verifySheetRecoveryEntry } from './verify-sheet-recovery-entry.js';
 import { verifyBaseAway } from './verify-base-away.js';
 import { verifySheetSavePdf } from './verify-sheet-save-pdf.js';
 import { verifyDeckSavePdf } from './verify-deck-save-pdf.js';
+import { verifyWordPlainFile } from './verify-word-plain-file.js';
 import { verifySheetRtl } from './verify-sheet-rtl.js';
 import { verifyWordMailMerge } from './verify-word-mailmerge.js';
 import { verifyWordMailMergeDatabase } from './verify-word-mailmerge-database.js';
@@ -5590,6 +5591,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('base-away')) await verifyBaseAway({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('sheet-save-pdf')) await verifySheetSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('deck-save-pdf')) await verifyDeckSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('word-plain-file')) await verifyWordPlainFile({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('sheetrtl')) await verifySheetRtl({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('wordindex')) await verifyWordIndex({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir });
     if (only.includes('figures')) await verifyWordFigures({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir });
@@ -6071,6 +6073,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('base', () => verifyBaseAway({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('sheets', () => verifySheetSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('slides', () => verifyDeckSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('word', () => verifyWordPlainFile({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('sheets', () => verifySheetRtl({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
   await part('word', () => verifyWordIndex({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir }));
   await part('word', () => verifyWordFigures({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir }));

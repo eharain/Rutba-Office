@@ -664,13 +664,17 @@ export default function Sheets({ app, shell, boot }) {
         // and a workbook or a deck must be laid out before it is one.
         // With no choices handed on (File → Export) the paper is turned the way the workbook's own
         // file says, and the way the sheet's shape asks when the file names none.
+        let made = null;
         if (format === 'pdf') {
           const said = options ? null : await shell.doc.pageSetup({ id: doc.id }).catch(() => null);
           // On the paper the file names, and where it names none the paper a print here starts on.
           const paper = options ? null : said?.paperStated ? said.paper : await paperToStartOn(shell).catch(() => null);
           await shell.print.pdf({ id: doc.id, path: target, options: options || { ...defaultPrintOptions('sheet'), ...(paper ? { paper } : {}), ...(said?.orientationStated ? { orientation: said.orientation } : {}) } });
-        } else await shell.doc.export({ id: doc.id, format, path: target });
+        } else made = await shell.doc.export({ id: doc.id, format, path: target });
         toast(t('common.exported-name', { name: target.split(/[\\/]/).pop() }), { tone: 'good' });
+        // The document has a password and the copy holds none (B215).
+        const plain = format === 'pdf' ? doc.holdsPassword && 'PDF' : made?.noPassword;
+        if (plain) toast(t('common.format-cannot-hold-password', { format: plain }), { ms: 6000 });
       } catch (err) {
         toast(err.message, { tone: 'bad' });
         return false;

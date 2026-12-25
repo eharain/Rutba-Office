@@ -76,8 +76,9 @@ import { readHtmlDocument } from '@rutba/office-formats/html-read';
 import { pasteHtml } from '@rutba/office-formats/html-paste';
 import { readRtfDocument } from '@rutba/office-formats/rtf-read';
 import { writeOds, validationToOdf, namedRangeToOdf, writeOdp } from '@rutba/office-formats/odf-write';
-import { readDelimited, writeDelimited, readMarkdown, readPlain, writeMarkdown, decodeText } from '@rutba/office-formats/text';
+import { readDelimited, writeDelimited, readMarkdown, readPlain, writeMarkdown, decodeText, readText, encodeText } from '@rutba/office-formats/text';
 import { delimitedDates } from './csv-dates.js';
+import { plainFile, plainWords, plainBytes } from './plain-file.js';
 import { markdownToParagraphs, paragraphsToMarkdown } from './markdown-bridge.js';
 import { readMergeSource, writeMergeList } from './mailmerge-source.js';
 import { contactsToSource, findDuplicates, MAIN_DOCUMENT_TYPES } from '@rutba/ooxml/mailmerge';
@@ -145,6 +146,20 @@ const EXPORTS = { doc: ['pdf', 'rtf', 'odt', 'txt', 'md', 'html'], sheet: ['csv'
 // A file's second spelling writes the same format, to the name it has (B209).
 const SPELLINGS = { htm: 'html', markdown: 'md' };
 const formatName = (ext) => SPELLINGS[ext] || ext;
+
+/** The ending of a file opened by its content, where it is none of the endings its kind is written under. */
+function endingOf(filePath, format) {
+  if (!filePath || !['txt', 'csv', 'tsv'].includes(format)) return null;
+  const ext = path.extname(filePath).slice(1).toLowerCase();
+  // A name that promises another kind of file (.docx, .db) is not a text file's own ending.
+  const known = kindFromExtension(filePath);
+  const taken = Object.values(EXPORTS).some((list) => list.includes(formatName(ext))) || (known && !['txt', 'csv', 'tsv'].includes(known));
+  return taken ? null : { ext, format };
+}
+
+/** A text file's words as the document they are edited in, and a document's words as text again. */
+const plainDocx = (text) => buildDocx({ paragraphs: blocksToParagraphs(readPlain(text.replace(/\n$/, '')).blocks), styles: true });
+const wordsOf = (docx, title) => writePlainDocument({ ...readDocxDocument(Buffer.from(docx)), title }, { exact: true });
 
 /** Blocks in the neutral reader shape → paragraphs `buildDocx` understands. */
 function blocksToParagraphs(blocks) {
@@ -819,8 +834,12 @@ function labelledFor(bytes, ext, name) {
 }
 
 class Session {
-  constructor({ id, kind, filePath, engine, source, converted, delimited }) {
+  constructor({ id, kind, filePath, engine, source, converted, delimited, plain, ownEnding }) {
     this.delimited = delimited || null;
+    // A text file as it was written, for Save to write it the same way (B215).
+    this.plain = plain || null;
+    // The ending of a file opened by what is in it (.log, .yml, .tab, none), and the format that is.
+    this.ownEnding = ownEnding || null;
     this.id = id;
     this.kind = kind;
     this.path = filePath;
@@ -993,6 +1012,8 @@ class Session {
       converted: this.converted,
       readOnly: false,
       encrypted: this.passwordProtects(),
+      // The document has a password, whether or not its file can hold one.
+      holdsPassword: Boolean(this.password),
       conformance: this.conformance,
       canUndo: Boolean(this.engine?.canUndo),
       canRedo: Boolean(this.engine?.canRedo),
@@ -1531,7 +1552,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     } else {
       capturing = [];
       try {
-        exportTo(session, to, ext.replace('.', ''));
+        exportTo(session, to, formatFor(session, to));
         bytes = capturing.find((c) => c.target === to)?.bytes;
       } finally {
         capturing = null;
@@ -1547,9 +1568,9 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     session.path = to;
     if (session.version === version) session.dirty = false;
     if (native) ownFormat(session, ext);
-    else becomes(session, ext.replace('.', ''));
+    else becomes(session, formatFor(session, to));
     forgetRecovery(session);
-    return { ...session.meta(), path: to, stat: { size }, ...(native ? {} : saidPlain(session, to, ext.replace('.', ''))) };
+    return { ...session.meta(), path: to, stat: { size }, ...(native ? {} : saidPlain(session, to, formatFor(session, to))) };
   }
 
   /**
@@ -1707,10 +1728,15 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       case 'csv':
       case 'tsv': {
         const { rows, delimiter } = readDelimited(bytes);
-        const text = decodeText(bytes);
+        const { text, encoding, bom } = readText(bytes);
+        const eol = text.includes('\r\n') ? '\r\n' : '\n';
+        const finalEol = text.endsWith('\n');
+        // Whether Save would write these very bytes back: a file with an ending of its own is written only then.
+        const lossless = Buffer.from(encodeText(text, { encoding, bom })).equals(Buffer.from(bytes));
+        const same = lossless && `${writeDelimited(rows, { delimiter, eol })}${finalEol ? eol : ''}` === text;
         return {
           // How the file was written, for Save to write it the same way.
-          delimited: { rows, from: kind, delimiter, bom: bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf, eol: text.includes('\r\n') ? '\r\n' : '\n', finalEol: text.endsWith('\n') },
+          delimited: { rows, from: kind, delimiter, encoding, bom, eol, finalEol, lossless, same },
           kind: 'sheet',
           bytes: rowsToWorkbook(rows, filePath ? path.basename(filePath, path.extname(filePath)) : 'Sheet1', { dates: true }),
           source: kind,
@@ -1747,8 +1773,8 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
         };
       }
       case 'txt': {
-        const parsed = readPlain(bytes);
-        return { kind: 'doc', bytes: buildDocx({ paragraphs: blocksToParagraphs(parsed.blocks), styles: true }), source: kind, converted: { from: kind } };
+        const plain = plainFile(bytes);
+        return { kind: 'doc', bytes: plainDocx(plain.text), plain, source: kind, converted: { from: kind } };
       }
       case 'wk1':
       case 'wk3':
@@ -1937,6 +1963,8 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       source: loaded.source,
       converted: loaded.converted,
       delimited: loaded.delimited,
+      plain: loaded.plain,
+      ownEnding: endingOf(filePath, loaded.converted?.from),
     });
     // The window that opened it: when that window closes, the session goes
     // with it. Nothing closed a session before this, so every document
@@ -3773,6 +3801,27 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
 
   /** One window Save (`saveAsync`), in its turn: the bytes taken now, compressed off the main thread, then written. */
   /**
+   * The format a file of this name is written in. A text, comma or tab file
+   * opened by what is in it keeps the ending it has (.log, .yml, .conf, .tab,
+   * or none), and is written back as what it is (B215): only where the words
+   * nobody touched come back exactly as they were, since a program reads
+   * them. Otherwise the ending is the format, and `exportTo` refuses the ones
+   * it does not know, with the file untouched.
+   */
+  function formatFor(session, target) {
+    const ext = path.extname(String(target || '')).slice(1).toLowerCase();
+    const own = session.ownEnding;
+    if (!own || own.ext !== ext) return ext;
+    if (own.format === 'txt') {
+      const plain = session.plain;
+      if (plain.same === undefined) plain.same = plain.lossless && plainWords(plain, wordsOf(plainDocx(plain.text), session.name)) === plain.text;
+      return plain.same ? own.format : ext;
+    }
+    // .tab says what it is: its quotes may be written the plainer way, as a .tsv's are.
+    return (ext === 'tab' ? session.delimited?.lossless : session.delimited?.same) ? own.format : ext;
+  }
+
+  /**
    * Save, or Save As, to a format the engine does not write as its own: an
    * export. Saved as one of the other formats its kind writes (a .rtf, .odt,
    * .txt, .md, .html, .csv, .tsv, .ods or .odp), the document becomes that
@@ -3838,10 +3887,11 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     const native = { sheet: ['.xlsx', '.xlsm', '.xltx'], doc: ['.docx', '.docm', '.dotx'], deck: ['.pptx', '.pptm', '.potx', '.ppsx'] }[session.kind];
     if (inMemory(to)) return saveToMemory(session, to, ext, native.includes(ext));
     if (!native.includes(ext)) {
-      if (!keepFile) return writing(to, () => savedAsOther(session, to, ext.replace('.', '')));
+      const format = formatFor(session, to);
+      if (!keepFile) return writing(to, () => savedAsOther(session, to, format));
       const version = session.version;
-      const done = writing(to, () => exportTo(session, to, ext.replace('.', '')));
-      return savedAsOther(session, (await keepFile(to, fs.readFileSync(to), session.id)) || to, ext.replace('.', ''), version, done);
+      const done = writing(to, () => exportTo(session, to, format));
+      return savedAsOther(session, (await keepFile(to, fs.readFileSync(to), session.id)) || to, format, version, done);
     }
     const version = session.version;
     const bytes = await session.fileBytesAsync(ext);
@@ -4408,7 +4458,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     /** What saving to this path would leave out of the file: words for each are the window's. */
     saveLosses: ({ id, path: target }) => {
       const session = get(id);
-      const ext = path.extname(target || session.path || '').toLowerCase().slice(1);
+      const ext = session.kind === 'sheet' ? formatFor(session, target || session.path) : '';
       if (session.kind !== 'sheet' || !['csv', 'tsv', 'ods'].includes(ext)) return { lost: [] };
       return { lost: sheetLosses(session.engine, ext, session) };
     },
@@ -4432,7 +4482,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       const native = { sheet: ['.xlsx', '.xlsm', '.xltx'], doc: ['.docx', '.docm', '.dotx'], deck: ['.pptx', '.pptm', '.potx', '.ppsx'] }[session.kind];
       if (inMemory(to)) return saveToMemory(session, to, ext, native.includes(ext));
       if (!native.includes(ext)) {
-        return writing(to, () => savedAsOther(session, to, ext.replace('.', '')));
+        return writing(to, () => savedAsOther(session, to, formatFor(session, to)));
       }
 
       // Labelled for the name it goes under — a show, a template, a
@@ -4486,7 +4536,9 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       if (!warmed && !get(id).keyReady()) return get(id).warmKey().then(() => service.export({ id, format, path: target, warmed: true }));
       return writing(target, () => {
         const { delimited, ...done } = exportTo(get(id), target, format);
-        return done;
+        // A copy in a format that holds no password is told of, as Save As tells of it (B215).
+        const plain = EXPORTS[get(id).kind].includes(formatName(done.format));
+        return { ...done, ...(plain ? saidPlain(get(id), target, done.format, { copy: true }) : {}) };
       });
     },
 
@@ -4924,10 +4976,10 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       }
       const delimiter = was?.from === ext ? was.delimiter : ext === 'tsv' ? '\t' : ',';
       const eol = was?.eol || '\r\n';
-      writeWhole(target, `${was?.bom ? '\uFEFF' : ''}${writeDelimited(rows, { delimiter, eol })}${was?.finalEol ? eol : ''}`, 'utf8');
+      writeWhole(target, encodeText(`${writeDelimited(rows, { delimiter, eol })}${was?.finalEol ? eol : ''}`, { encoding: was?.encoding, bom: Boolean(was?.bom) }));
       if (was) session.delimited = { ...was, rows };
       // How it was written, for a Save As that makes this file the window's own (B91).
-      const written = { rows, from: ext, delimiter, bom: Boolean(was?.bom), eol, finalEol: Boolean(was?.finalEol) };
+      const written = { ...was, rows, from: ext, delimiter, bom: Boolean(was?.bom), eol, finalEol: Boolean(was?.finalEol) };
       return { path: target, format: ext, rows: rows.length, delimited: written };
     }
 
@@ -4959,6 +5011,14 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
         return { path: target, format: 'md' };
       }
 
+      if (ext === 'txt' && session.plain) {
+        // A file that came as text goes back as it came: its line endings, its encoding, its empty lines.
+        const text = plainWords(session.plain, writePlainDocument(whole(), { exact: true }));
+        writeWhole(target, plainBytes(session.plain, text));
+        session.plain = { ...session.plain, text };
+        return { path: target, format: ext };
+      }
+
       writeWhole(target, ext === 'txt' ? writePlainDocument(whole()) : writeHtmlDocument(whole()), 'utf8');
       return { path: target, format: ext };
     }
@@ -4968,7 +5028,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     const can = EXPORTS[session.kind] || [];
     const native = { doc: '.docx', sheet: '.xlsx', deck: '.pptx' }[session.kind];
     throw new Error(
-      `Rutba Office cannot write ${ext.toUpperCase()} yet. Use Save as to write ${native}` +
+      `Rutba Office cannot write ${ext ? ext.toUpperCase() : path.basename(target)} yet. Use Save as to write ${native}` +
         (can.length ? ` or ${can.map((e) => `.${e}`).join(', ')}.` : '.')
     );
   }

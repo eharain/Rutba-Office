@@ -1075,9 +1075,13 @@ export default function Slides({ app, shell, boot }) {
         // A PDF is a print job: the page setup decides where the pages fall,
         // and a workbook or a deck must be laid out before it is one.
         // With no choices handed on (File, Export), on the paper a print here starts on.
+        let made = null;
         if (format === 'pdf') await shell.print.pdf({ id: doc.id, path: target, options: options || { ...defaultPrintOptions('deck'), paper: await paperToStartOn(shell).catch(() => 'A4') } });
-        else await shell.doc.export({ id: doc.id, format, path: target });
+        else made = await shell.doc.export({ id: doc.id, format, path: target });
         toast(t('common.exported-name', { name: target.split(/[\\/]/).pop() }), { tone: 'good' });
+        // The document has a password and the copy holds none (B215).
+        const plain = format === 'pdf' ? doc.holdsPassword && 'PDF' : made?.noPassword;
+        if (plain) toast(t('common.format-cannot-hold-password', { format: plain }), { ms: 6000 });
       } catch (err) {
         toast(err.message, { tone: 'bad' });
       }
