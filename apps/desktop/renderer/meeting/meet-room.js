@@ -38,11 +38,12 @@ export class MeetingRoom {
    * @param {(room: MeetingRoom) => void} [o.onChange]
    * @param {(room: MeetingRoom) => void} [o.onMuted] this person was muted by the person who set the meeting up
    * @param {() => Promise<{ audio: object|null, video: object|null }>} [o.feed] this seat's sound and picture, given (a broadcast's programme) in place of a microphone and a camera
+   * @param {(id: string) => boolean} [o.keeps] whether someone's place is kept while their connection to the introducer is made again (a guest's seat in a broadcast)
    * @param {object} [o.rtc] a stand-in for the browser's WebRTC (the checks)
    * @param {{ load?: Function, worker?: Function }} [o.engine] a stand-in for the engine of a meeting on a server (the checks)
    */
-  constructor({ shell, me, onChange = null, onMuted = null, feed = null, rtc = null, engine = null }) {
-    Object.assign(this, { shell, me, onChange, onMuted, feed, rtc, engine });
+  constructor({ shell, me, onChange = null, onMuted = null, feed = null, keeps = null, rtc = null, engine = null }) {
+    Object.assign(this, { shell, me, onChange, onMuted, feed, keeps, rtc, engine });
     /** What this person, having set the meeting up, tells the others of its being on air: kept so it is said again after the connection was made anew. */
     this.airing = null;
     /** 'joining', 'in', or 'gone' with `why`: 'left', 'refused', 'removed', 'elsewhere', 'ended', 'lost'. */
@@ -58,6 +59,8 @@ export class MeetingRoom {
     /** What was written here: [{ id, from, name, text, at, mine }]. */
     this.says = [];
     this.unseen = 0;
+    /** Taken out while the introducer had lost them. */
+    this.unwanted = new Set();
     this.startedAt = 0;
     /** Names of the people who came and went, for what they wrote. */
     this.names = new Map();
@@ -213,9 +216,12 @@ export class MeetingRoom {
         break;
       case 'meet.person':
         if (!msg.person?.id || msg.person.id === this.me.id) break;
+        if (msg.event === 'joined' && this.unwanted.delete(msg.person.id)) { this.remove(msg.person.id); break; }
         this.names.set(msg.person.id, msg.person.name || '');
         if (msg.event === 'joined') { this.mesh.expect(msg.person); this.sitting?.joined(msg.person.id); }
         else if (this.sitting) this.sitting.left(msg.person.id);
+        // 'left' is also what is said when only their line to the introducer went.
+        else if (msg.event === 'left' && this.keeps?.(msg.person.id)) this.mesh.away(msg.person.id);
         else this.mesh.drop(msg.person.id);
         this.changed();
         break;
@@ -273,6 +279,7 @@ export class MeetingRoom {
     this.why = why;
     this.by = by;
     this.sitting?.stop();
+    if (why === 'left' && !this.sitting) this.mesh?.bye?.();
     this.mesh?.close();
     this.changed();
   }
@@ -295,6 +302,9 @@ export class MeetingRoom {
 
   async remove(who) {
     const r = await this.shell.talk.meetRemove({ id: this.id, who }).catch(() => ({ error: 'offline' }));
+    // The introducer has them no longer, and their place was kept here: it is not any more.
+    // Should they come back in, they are taken out then.
+    if (r.error === 'nobody' && this.mesh?.waits?.has(who)) { this.unwanted.add(who); await this.mesh.drop(who); return {}; }
     // In a meeting on a server they are put out of its room too, and get no new pass for it.
     if (!r.error && this.sitting) await this.sitting.removed(who);
     return r;

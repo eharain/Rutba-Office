@@ -124,6 +124,8 @@ export class GuestSession {
       me: { id: this.talk.me.id, name: this.talk.me.name || '' },
       feed: this.feed,
       rtc: this.rtc,
+      // A guest keeps their seat while they are joining again, unless they were taken out.
+      keeps: (who) => this.seated(who) && !this.takenOut?.has(who),
       onChange: (r) => {
         if (this.room !== r) return;
         if (r.state === 'gone') {

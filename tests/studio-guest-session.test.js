@@ -93,9 +93,15 @@ function studioOf({ how = 'live', answers = {}, stack = base(), talk = ONLINE } 
     const answer = of('send').filter((m) => m.to === person.id && m.data.kind === 'answer').pop();
     await theirs.setRemoteDescription({ type: 'answer', sdp: answer.data.sdp });
     await settle();
-    return { heard, air: () => heard.filter((m) => m.t === 'air').pop() || null, airs: () => heard.filter((m) => m.t === 'air').length };
+    return { heard, line, pc: theirs, bye: () => line.send(JSON.stringify({ t: 'bye' })), air: () => heard.filter((m) => m.t === 'air').pop() || null, airs: () => heard.filter((m) => m.t === 'air').length };
   };
-  const goes = async (person) => { session.handle({ type: 'meet.person', id: ID, event: 'left', person }); await settle(); };
+  /** Someone leaves on purpose: their goodbye arrives, their end is closed, the introducer says so. `lost`: only the introducer lost them. */
+  const goes = async (person, { lost = false } = {}) => {
+    const line = session.room?.mesh?.peers.get(person.id)?.channel;
+    if (!lost) line?.onmessage?.({ data: '{"t":"bye"}' });
+    session.handle({ type: 'meet.person', id: ID, event: 'left', person });
+    await settle();
+  };
   return { session, shell, calls, of, win, said, guests, fed, rtc, push, settle, comes, goes };
 }
 
@@ -251,6 +257,53 @@ test('three seats: a fourth person waits unseated, and takes the seat someone le
   assert.deepEqual(said.filter((s) => s[0] === 'came').map((s) => s[1]), ['Ben Ortiz', 'Cara Lund', 'Dan Moyo', 'Eve Park']);
   // The one who left is named (2.28.0, the screen review), once.
   assert.deepEqual(said.filter((s) => s[0] === 'went'), [['went', 'Cara Lund']]);
+});
+
+test('a guest keeps their seat while they are joining again, and it is free once they are given up', async () => {
+  const { session, win, said, push, comes, goes, settle } = studioOf();
+  await session.hold(ID);
+  const ben = await comes(BEN);
+  win.stack = scene(win.stack, 1);
+  win.onAir = true;
+  push();
+  // Only their line to the introducer: they are heard and seen as before, on air.
+  await goes(BEN, { lost: true });
+  assert.deepEqual([session.seats, session.where('u-ben')], [{ 'seat-1': BEN }, 'on-air']);
+  // Their end closed as well, as coming in again begins: the seat waits, and so does the scene.
+  ben.pc.close();
+  await settle();
+  assert.deepEqual([session.seats, session.where('u-ben')], [{ 'seat-1': BEN }, 'connecting']);
+  await comes(BEN);
+  assert.deepEqual([session.seats, session.where('u-ben')], [{ 'seat-1': BEN }, 'on-air']);
+  assert.deepEqual(seatsShown(win.stack), ['seat-1']);
+  assert.deepEqual(said, [['came', 'Ben Ortiz']], 'nobody is said to have gone or come');
+  // Not back in time.
+  await goes(BEN, { lost: true });
+  session.room.mesh.peers.get('u-ben').pc.fail();
+  await session.room.mesh.tick(Date.now() + 31000);
+  assert.deepEqual(session.seats, {});
+  assert.deepEqual(said.at(-1), ['went', 'Ben Ortiz']);
+});
+
+test('someone taken out goes at once; taken out while the introducer had lost them, they are taken out again when they come back', async () => {
+  let there = true;
+  const { session, said, comes, goes, of, settle } = studioOf({ answers: { meetRemove: () => (there ? {} : { error: 'nobody' }) } });
+  await session.hold(ID);
+  await comes(BEN);
+  await comes(CARA);
+  await session.remove('u-ben');
+  session.handle({ type: 'meet.person', id: ID, event: 'removed', person: BEN });
+  await settle();
+  assert.deepEqual(session.seats, { 'seat-2': CARA });
+  await goes(CARA, { lost: true });
+  there = false;
+  assert.deepEqual(await session.remove('u-cara'), {});
+  assert.deepEqual(session.seats, {});
+  assert.deepEqual(said.filter((s) => s[0] === 'went'), [], 'taking out needs no telling');
+  there = true;
+  session.handle({ type: 'meet.person', id: ID, event: 'joined', person: CARA });
+  assert.deepEqual(of('meetRemove').map((m) => m.who), ['u-ben', 'u-cara', 'u-cara']);
+  assert.deepEqual(session.seats, {}, 'and take no seat meanwhile');
 });
 
 test('the person who holds it mutes, takes out and ends; leaving lets the meeting go on, and its code goes with it to Talk', async () => {

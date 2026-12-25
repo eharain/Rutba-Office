@@ -6,7 +6,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Mesh, readWire, MESH_MOST, SAY_MOST } from '../apps/desktop/renderer/meeting/mesh.js';
+import { AWAY, Mesh, readWire, MESH_MOST, SAY_MOST } from '../apps/desktop/renderer/meeting/mesh.js';
 import { fakeRtc } from './talk-fake-rtc.js';
 
 /** People of one call, their set-ups passed straight to each other, as the introducer would. */
@@ -33,6 +33,7 @@ test('what travels between two computers is checked as it arrives', () => {
   assert.deepEqual(readWire('{"t":"state","muted":true,"camera":1,"hand":true}'), { t: 'state', muted: true, camera: false, sharing: false, hand: true });
   assert.deepEqual(readWire('{"t":"say","id":"s1","text":"hello"}'), { t: 'say', id: 's1', text: 'hello' });
   assert.deepEqual(readWire('{"t":"mute"}'), { t: 'mute' });
+  assert.deepEqual(readWire('{"t":"bye","who":"x"}'), { t: 'bye' });
   assert.equal(readWire(JSON.stringify({ t: 'say', id: 's1', text: 'x'.repeat(SAY_MOST + 50) })).text.length, SAY_MOST);
   for (const bad of ['not json', 'null', '7', '{"t":"say","id":"s1","text":"   "}', '{"t":"say","text":"no id"}', JSON.stringify({ t: 'say', id: 'x'.repeat(65), text: 'hi' }), '{"t":"say","id":7,"text":"hi"}', '{"t":"remove"}', '{"t":"lock"}', '{}']) {
     assert.equal(readWire(bad), null, bad);
@@ -477,5 +478,117 @@ test('a picture held back for one person\'s line is said to them alone, and whos
   figures(ab, 900); figures(ac, 900);
   await go(14);
   assert.deepEqual([sent('a', 'b'), sent('a', 'c'), seen(b), seen(c)], [true, true, true, true]);
+  it.done();
+});
+
+/* ── someone the introducer lost, their place kept (2.31.0) ── */
+
+const of = (m, id) => m.people().find((p) => p.id === id) || null;
+
+test('someone the introducer lost is still heard and seen while they are reached, and waited for once they are not', async () => {
+  const it = await three();
+  const { a } = it.meshes;
+  const [pc] = between(it, 'a', 'b');
+  const at = Date.now();
+  a.away('b', at);
+  await a.tick(at + 10 * AWAY.most);
+  assert.deepEqual([of(a, 'b').connected, of(a, 'b').line], [true, ''], 'only their line to the introducer went');
+  pc.connectionState = 'disconnected';
+  const lost = at + 10 * AWAY.most;
+  await a.tick(lost);
+  assert.deepEqual([of(a, 'b').connected, of(a, 'b').failed, of(a, 'b').line], [false, false, 'again']);
+  await a.tick(lost + AWAY.most - 1000);
+  assert.ok(of(a, 'b'));
+  assert.equal(it.log.signals.length, 0, 'nothing is asked of them: the introducer could not pass it on');
+  await a.tick(lost + AWAY.most);
+  assert.equal(of(a, 'b'), null);
+  assert.equal(pc.closed, true);
+  assert.deepEqual(a.people().map((p) => p.id), ['c']);
+  it.done();
+});
+
+test('who says goodbye, or whose end is closed, is not waited for long', async () => {
+  const it = await three();
+  const { a, b, c } = it.meshes;
+  b.bye();
+  b.close();
+  a.away('b');
+  await a.line;
+  assert.equal(of(a, 'b'), null, 'a goodbye: gone at once');
+  // An earlier version closes and says nothing.
+  c.close();
+  assert.equal(of(a, 'c').quiet, true, 'nothing new comes from them, and that is known at once');
+  const at = Date.now();
+  a.away('c', at);
+  assert.equal(of(a, 'c').line, 'again');
+  await a.tick(at + AWAY.closed - 1000);
+  assert.ok(of(a, 'c'));
+  await a.tick(at + AWAY.closed);
+  assert.equal(of(a, 'c'), null);
+  it.done();
+});
+
+test('back while waited for: among the people all along, on a new connection', async () => {
+  const gate = [];
+  let held = false;
+  const it = callOf(['a', 'b'], { setup: () => (held ? new Promise((res) => gate.push(() => res({ iceServers: [] }))) : { iceServers: [] }) });
+  const { a, b } = it.meshes;
+  await a.start();
+  await b.start();
+  b.call({ id: 'a' });
+  await it.settle();
+  let missing = 0;
+  const change = a.onChange;
+  a.onChange = (m) => { change?.(m); if (!of(m, 'b') && !m.names.has('b')) missing += 1; };
+  const [old] = between(it, 'a', 'b');
+  a.away('b');
+  a.expect({ id: 'b', name: 'b' });
+  assert.equal(old.closed, true);
+  b.unlink('a');
+  held = true;
+  b.call({ id: 'a' });
+  for (let i = 0; i < 4; i++) { await new Promise((r) => setImmediate(r)); gate.splice(0).forEach((go) => go()); }
+  held = false;
+  await it.settle();
+  assert.equal(of(a, 'b').connected, true);
+  // Left and in again said in one go, with nobody waiting for them.
+  a.drop('b');
+  a.expect({ id: 'b', name: 'b' });
+  await it.settle();
+  assert.equal(a.names.has('b'), true);
+  assert.equal(missing, 0);
+  for (const m of Object.values(it.meshes)) m.close();
+});
+
+test('a connection made anew never leaves its person out while it is being set up', async () => {
+  let open = null;
+  const it = callOf(['a', 'b'], { setup: () => (open ? open.wait : { iceServers: [] }) });
+  const { a, b } = it.meshes;
+  await a.start();
+  await b.start();
+  b.call({ id: 'a' });
+  await it.settle();
+  a.names.clear();
+  open = {};
+  open.wait = new Promise((res) => { open.go = () => res({ iceServers: [] }); });
+  const made = a.link({ id: 'b', name: 'b' });
+  await new Promise((r) => setImmediate(r));
+  assert.ok(of(a, 'b'), 'still there while the set-up is asked for');
+  open.go();
+  await made;
+  assert.ok(of(a, 'b'));
+  for (const m of Object.values(it.meshes)) m.close();
+});
+
+test('nothing coming in is said at once, and taken back when it does again', async () => {
+  const it = await three();
+  const { a } = it.meshes;
+  const [pc] = between(it, 'a', 'b');
+  const before = it.log.changes;
+  pc.quiet();
+  assert.deepEqual([of(a, 'b').connected, of(a, 'b').quiet], [true, true]);
+  assert.ok(it.log.changes > before);
+  pc.open();
+  assert.equal(of(a, 'b').quiet, false);
   it.done();
 });
