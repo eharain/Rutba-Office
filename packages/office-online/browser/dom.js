@@ -19,7 +19,7 @@ export function h(tag, props = {}, ...kids) {
 }
 
 /** A name with a letter for each kind of file, as the start page and the open dialog list them. */
-export const mark = (app) => h('span', { class: `on-mark ${app || 'other'}`, 'aria-hidden': 'true' }, { word: 'D', sheets: 'W', slides: 'P' }[app] || '');
+export const mark = (app) => h('span', { class: `on-mark ${app || 'other'}`, 'aria-hidden': 'true' }, { word: 'D', sheets: 'W', slides: 'P', image: 'I', video: 'V', pdf: 'F' }[app] || '');
 
 export const when = (at) => {
   const d = new Date(at);
@@ -86,7 +86,7 @@ export function bar(kind, message, actions = [], { closes = true } = {}) {
   unbar(kind);
   const row = h('div', { class: `on-bar ${kind}` }, h('span', {}, message),
     ...actions.map(({ label, run, href, download }) => (href
-      ? h('a', { class: 'on-link', href, target: download ? undefined : '_blank', download: download ? '' : undefined }, label)
+      ? h('a', { class: 'on-link', href, target: download ? undefined : '_blank', download: download === true ? '' : download || undefined }, label)
       : h('button', { type: 'button', class: 'on-button', onClick: () => run(() => row.remove()) }, label))),
     closes ? h('button', { type: 'button', class: 'on-x', 'aria-label': t('common.close'), onClick: () => row.remove() }, '\u00d7') : null);
   row.dataset.kind = kind;

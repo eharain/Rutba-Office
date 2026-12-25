@@ -20,8 +20,9 @@ export const PAGE_CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-/** A worker's rules come with its own script: the desktop's, for the same two workers. */
+/** A worker's rules come with its own script: the desktop's, for the same workers. */
 export const WORKER_CSP = {
+  'image-worker.js': "default-src 'none'; script-src 'self'",
   'scripts-worker.js': "default-src 'none'; script-src 'self' 'unsafe-eval'",
   'pdfjs/pdf.worker.min.mjs': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data: blob:",
 };

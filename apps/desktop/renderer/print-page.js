@@ -225,7 +225,7 @@ export function pageHtml({ title = '', options = {}, css = '', body = '', remote
   const paper = PAPER_MM[setup.paper];
   const { margins } = setup;
   const size = setup.orientation === 'landscape' ? `${mm(paper.height)} ${mm(paper.width)}` : `${mm(paper.width)} ${mm(paper.height)}`;
-  const csp = `default-src 'none'; img-src data: ${files ? 'rutba:' : 'rutba://blob'}${remote ? ' http: https:' : ''}; style-src 'unsafe-inline'; font-src data:`;
+  const csp = `default-src 'none'; img-src data: ${files ? 'rutba: blob:' : 'rutba://blob'}${remote ? ' http: https:' : ''}; style-src 'unsafe-inline'; font-src data:`;
   return `<!doctype html>
 <html lang="${esc(lang)}" dir="${dir === 'rtl' ? 'rtl' : 'ltr'}">
 <head>

@@ -8,9 +8,11 @@
 import { t } from '@rutba/office-ui/messages';
 import { nameOf } from './dialogs.js';
 import { bar, h, unbar } from './dom.js';
-import { Line, ask, askJson, sendFile } from './line.js';
-import { holdLocal, isLocal, keptLocal } from './local.js';
-import { pageCalls, showPrint } from './page.js';
+import { Line, ask, askJson, fits, sendFile } from './line.js';
+import { holdLocal, isLocal, keptLocal, localFile } from './local.js';
+import { blobOf, pageCalls, showPrint } from './page.js';
+import { pdfPage } from './pdf.js';
+import { sweepScratch } from './scratch.js';
 
 const query = new URLSearchParams(window.location.search);
 const app = query.get('app') || '';
@@ -44,7 +46,11 @@ function nowAt(path) {
 
 function open(made) {
   const listeners = new Map();
+  /** The files that wait to be saved to this computer: what of them only this page has. */
+  const waiting = new Set();
   const office = {
+    app,
+    limits: made.limits,
     version: made.version,
     apps: new Set(made.contract.packs.map((p) => p.id)),
     unsaved: { dirty: false },
@@ -52,6 +58,23 @@ function open(made) {
     back: cameFrom,
     emit: (event, data) => { for (const f of [...(listeners.get(event) || [])]) f(data); },
     keep: (at) => keptLocal(at, (f) => sendFile(f, { window: made.id, most: made.limits.file })),
+    write: (payload) => bridge.fs.write(payload),
+    /** A file for the person's own computer goes with the browser's downloads. The line stays, with the file, until it is closed. */
+    toComputer: (file_, why, drop) => {
+      const href = URL.createObjectURL(file_);
+      const row = bar(`computer-${waiting.size + 1}-${Date.now()}`, why
+        ? t('common.name-computer-refused', { name: file_.name, why })
+        : t('common.name-computer-large', { name: file_.name, most: Math.round(made.limits.file / 1048576) }), [{ label: t('common.download-again'), href, download: file_.name }]);
+      waiting.add(row);
+      new MutationObserver((_, seen) => {
+        if (row.isConnected) return;
+        seen.disconnect();
+        waiting.delete(row);
+        URL.revokeObjectURL(href);
+        drop();
+      }).observe(row.parentNode, { childList: true });
+      row.querySelector('a').click();
+    },
     closed: () => { office.over = true; return ask('api/window/close', { json: {}, window: made.id }); },
   };
 
@@ -93,7 +116,9 @@ function open(made) {
     for (const [k, v] of Object.entries(out)) {
       if (!isLocal(v)) continue;
       const keeps = group === 'app' || name === 'open';
-      out[k] = (keeps ? await office.keep(v) : await keptLocal(v, (f) => sendFile(f, { window: made.id, lent: true, most: made.limits.file }))).path;
+      const there = keeps ? await office.keep(v) : await keptLocal(v, (f) => sendFile(f, { window: made.id, lent: true, most: made.limits.file }));
+      if (keeps) pdfs?.kept(there);
+      out[k] = there.path;
     }
     return out;
   };
@@ -110,15 +135,51 @@ function open(made) {
       bar('made', t('common.name-files', { name: nameOf(answer.path) }), [{ label: t('common.download'), href: `api/download?file=${encodeURIComponent(answer.path)}`, download: true }]);
     }
     if (group === 'doc' && name === 'save' && answer?.path?.startsWith('/f/')) nowAt(answer.path);
+    // Image, Video and PDF read their files themselves. Its project is what the window holds, and an export is another file.
+    if ((['image', 'pdf'].includes(app) || (app === 'video' && /\.rvid$/i.test(answer))) && group === 'app' && name === 'addRecent' && String(answer).startsWith('/f/')) nowAt(answer);
+    if (group === 'fs' && name === 'write' && !/\.(rimg|rvid)$/i.test(answer.path)) bar(app === 'video' && !/\.(mp4|webm)$/i.test(answer.path) ? 'made-beside' : 'made', t('common.name-files', { name: nameOf(answer.path) }), [{ label: t('common.download'), href: `api/download?file=${encodeURIComponent(answer.path)}`, download: true }]);
     return answer;
   };
 
   const here = pageCalls(office);
+  const readHere = here.fs.read;
+  /** A PDF window's own half: the bytes its PDFs are drawn from, and what the server is asked about them. */
+  const pdfs = app === 'pdf' ? pdfPage({
+    call: (group, name, payload) => line.call(group, name, payload),
+    // One of the person's own that is too large is not read into the page first.
+    readFile: async (at) => {
+      if (isLocal(at.path)) fits((await here.fs.stat(at)).size, made.limits.file);
+      return readHere(at);
+    },
+    print: showPrint,
+    toComputer: (file_, why) => office.toComputer(file_, why, () => {}),
+    made: (path) => bar('made', t('common.name-files', { name: nameOf(path) }), [{ label: t('common.download'), href: `api/download?file=${encodeURIComponent(path)}`, download: true }]),
+  }) : null;
+  if (pdfs) {
+    here.pdf = pdfs.pdf;
+    here.fs = { ...here.fs, read: pdfs.read };
+    here.doc = { ...here.doc, keepCopy: pdfs.keepCopy, readCopy: pdfs.readCopy };
+  }
+  /** The path of a new file called `name`, in the folder another one is in. */
+  const newBeside = async (beside, name) => {
+    const within = /^\/new\/([^/]+)\/[^/]+$/.exec(beside)?.[1] || (/^\/f\//.test(beside) ? (await askJson(`api/files?beside=${encodeURIComponent(beside)}`)).folder.id : null);
+    return `/new/${within ? `${within}/` : ''}${name}`;
+  };
   const bridge = {
     __contract: made.contract,
     __words: () => null,
     boot: () => ({ app, file, platform: 'web', arch: '', versions: { office: made.version } }),
     pathOf: holdLocal,
+    limits: { file: made.limits.file },
+    blobOf,
+    newBeside,
+    /** A file that is only in this page, put into My files beside another one. Answers its new path. */
+    keepBeside: async (at, beside) => {
+      const f = localFile(at);
+      if (!f) throw new Error('That file is no longer here. Choose it again.');
+      const path = await newBeside(beside, nameOf(at));
+      return (await line.call('fs', 'write', { path, bytes: new Uint8Array(await f.arrayBuffer()) })).path;
+    },
     on: (event, handler) => {
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event).add(handler);
@@ -128,7 +189,8 @@ function open(made) {
   for (const [group, names] of Object.entries(made.contract.methods)) {
     bridge[group] = Object.fromEntries(names.map((name) => [name, here[group]?.[name]
       ? async (payload) => here[group][name](payload ?? {})
-      : async (payload) => after(group, name, payload, await line.call(group, name, await sent(group, name, payload)))]));
+      // A film looked at from this computer stays there: only a project goes into My files by being opened.
+      : async (payload) => (app === 'video' && name === 'addRecent' && isLocal(payload?.path) && !/\.rvid$/i.test(payload.path)) ? null : after(group, name, payload, await line.call(group, name, await sent(group, name, payload)))]));
   }
   globalThis.rutbaOffice = bridge;
 
@@ -144,7 +206,7 @@ function open(made) {
     office.emit('win:state', await here.win.state());
   });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => office.emit('theme:changed', { dark: e.matches }));
-  window.addEventListener('beforeunload', (e) => { if (office.unsaved.dirty) e.preventDefault(); });
+  window.addEventListener('beforeunload', (e) => { if (office.unsaved.dirty || waiting.size) e.preventDefault(); });
   window.addEventListener('pagehide', () => {
     if (office.over) return;
     office.over = true;
@@ -153,6 +215,7 @@ function open(made) {
   });
   window.addEventListener('pageshow', (e) => { if (e.persisted) window.location.reload(); });
   line.listen();
+  if (app === 'video') sweepScratch().catch(() => {});
 
   // The window's own way of closing, so that work not saved is asked about first.
   if (cameFrom) bar('back', new URL(cameFrom).host, [{ label: t('common.back'), run: () => here.win.close() }]);

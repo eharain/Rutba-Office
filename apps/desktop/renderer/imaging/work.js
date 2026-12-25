@@ -79,6 +79,14 @@ export async function convertOff(bytes, options) {
   return asked;
 }
 
+/** One page of a picture the browser does not draw, as a PNG: `{ png, width, height, pages, page }`. */
+export async function openOff(bytes, name, page = 0) {
+  const copy = new Uint8Array(bytes);
+  const asked = post({ kind: 'open', bytes: copy, name, page }, [copy.buffer]);
+  if (!asked) throw new Error('the image worker could not start');
+  return asked;
+}
+
 /**
  * A pixel job of the advanced editor (tool-jobs.js) off the window's thread:
  * selections, fills, gradients, healing. `job` carries ArrayBuffers, which

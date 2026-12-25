@@ -15,7 +15,7 @@ test('every call offered is one the contract names, and says who answers it', ()
   for (const [group, rows] of Object.entries(TABLE)) {
     for (const [name, row] of Object.entries(rows)) {
       assert.ok(METHODS[group]?.includes(name), `${group}.${name} is not in the contract`);
-      assert.match(row.by, /^(page|server|engine)$/);
+      assert.match(row.by, /^(page|server|engine|pdf)$/);
     }
   }
   const offered = contractFor();
@@ -23,13 +23,34 @@ test('every call offered is one the contract names, and says who answers it', ()
   for (const event of HEARD) assert.ok(offered.events.includes(event), event);
   assert.equal(rowFor('doc', '__proto__'), null);
   assert.equal(rowFor('constructor', 'name'), null);
-  assert.equal(rowFor('fs', 'write'), null);
+  assert.equal(rowFor('fs', 'writeText'), null);
+  // Offered to the windows of one app, a call is not there for the others or for none.
+  assert.ok(rowFor('fs', 'write', 'image') && contractFor('image').methods.fs.includes('write'));
+  for (const app of [null, 'word', 'sheets', 'slides', 'constructor']) {
+    assert.equal(rowFor('fs', 'write', app), null);
+    assert.ok(!contractFor(app).methods.fs.includes('write'));
+  }
+  // The PDF calls are for a PDF window alone, and what needs the text reader is offered to nobody.
+  assert.ok(rowFor('pdf', 'open', 'pdf') && !rowFor('pdf', 'open', 'word') && !rowFor('pdf', 'open', 'image'));
+  for (const name of ['text', 'inspect', 'addText', 'addCheckboxes']) assert.equal(rowFor('pdf', name, 'pdf'), null, name);
   assert.ok(counts());
 });
 
 test('the page answers exactly the calls the list says are its own', () => {
   const named = (groups, own = () => true) => Object.entries(groups).flatMap(([g, rows]) => Object.entries(rows).filter(([, row]) => own(row)).map(([n]) => `${g}.${n}`)).sort();
   assert.deepEqual(named(pageCalls({})), named(TABLE, (row) => row.by === 'page'));
+});
+
+test('a file in My files is read whole through the download address, and no other place is', async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (at) => { asked.push(at); return new Response(new Uint8Array([80, 75, 3])); });
+  const { fs: files } = pageCalls({});
+  const { bytes, stat } = await files.read({ path: '/f/abc123/a plan.docx' });
+  assert.deepEqual([...bytes], [80, 75, 3]);
+  assert.deepEqual([stat.name, stat.ext, stat.size], ['a plan.docx', '.docx', 3]);
+  assert.deepEqual(asked, ['api/download?file=%2Ff%2Fabc123%2Fa%20plan.docx']);
+  for (const path of ['C:\\Users\\a.docx', '/etc/passwd', '//other.example/f/x/a.docx', 'https://other.example/f/x/a.docx', '/t/abc/a.docx']) await assert.rejects(files.read({ path }), { code: 'desktop-only' });
+  assert.equal(asked.length, 1);
 });
 
 test('presenting in two windows is refused before a tab is opened for it', async () => {

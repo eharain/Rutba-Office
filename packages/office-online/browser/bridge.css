@@ -33,6 +33,8 @@ a.on-name:hover { text-decoration: underline; }
 .on-mark.word { background: #2b5fd9; }
 .on-mark.sheets { background: #1b7f4b; }
 .on-mark.slides { background: #b93a36; }
+.on-mark.image { background: #7a4bb8; }
+.on-mark.pdf { background: #8a1f4d; }
 .on-mark.folder { height: 15px; margin-block: 3px 2px; border-radius: 2px 4px 4px; background: #c98a1b; }
 .on-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 20px; }
 .on-trail:empty { display: none; }

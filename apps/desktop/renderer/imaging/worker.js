@@ -8,6 +8,8 @@
 //       → { buffer }                        the picture with tone and detail applied
 //   { kind: 'convert', bytes, name, options }
 //       → { bytes, width, height, format, quality, fits }   one picture of a batch
+//   { kind: 'open', bytes, name, page }
+//       → { png, width, height, pages, page }   a picture the browser does not draw, as one it does
 import { applyPixels } from '@rutba/imaging/pixels';
 import { FORMATS, sizeFor, underSize } from '@rutba/imaging/batch';
 import { readExif, keepExif } from '@rutba/imaging/exif';
@@ -113,6 +115,9 @@ self.onmessage = async (e) => {
     } else if (job.kind === 'convert') {
       const done = await convert(job.bytes, job.options);
       self.postMessage({ id: job.id, ...done }, [done.bytes.buffer]);
+    } else if (job.kind === 'open') {
+      const { png, width, height, pages, page } = decodePicture(job.bytes, job.name, { page: job.page, png: true, level: 3 });
+      self.postMessage({ id: job.id, png, width, height, pages, page }, [png.buffer]);
     } else if (job.kind === 'tool') {
       const done = runTool(job);
       self.postMessage({ id: job.id, ...done.result }, done.transfer);

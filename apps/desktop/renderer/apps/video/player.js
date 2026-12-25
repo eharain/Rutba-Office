@@ -19,6 +19,8 @@ import { Ribbon, Group, Button, Rows, Select, Icon, Empty, basename, useToast, t
 import { timecode } from '@rutba/media/timeline';
 import { parseCaptions, writeVtt } from '@rutba/studio/captions';
 import { AppFrame, useAppMenu, useFileDrop } from '../../shell.js';
+import { online } from '../../place.js';
+import { readBlob } from './online.js';
 import { fileUrl, mediaKind, MEDIA_EXTENSIONS } from './media.js';
 
 // A locked film plays but is not edited (owner, 13 Nov). Only a build with locked files has them, and only it
@@ -111,6 +113,21 @@ export default function VideoPlayer({ app, shell, file: first, onEdit }) {
   useEffect(() => { const v = video.current; if (v) v.playbackRate = speed; }, [speed, file]);
   useEffect(() => { const v = video.current; if (v) v.loop = loop; }, [loop, file]);
 
+  // Online a film is played from its bytes: there is no address of its own to play it from.
+  const [read, setRead] = useState(null);
+  const src = !online ? fileUrl(file) : read?.file === file ? read.url : undefined;
+  useEffect(() => {
+    if (!online) return undefined;
+    const stop = new AbortController();
+    let url = null;
+    readBlob(file, { signal: stop.signal }).then((blob) => {
+      if (stop.signal.aborted) return;
+      url = URL.createObjectURL(blob);
+      setRead({ file, url });
+    }).catch((err) => { if (!stop.signal.aborted) setError(err.message); });
+    return () => { stop.abort(); if (url) URL.revokeObjectURL(url); };
+  }, [file]);
+
   // A new file: its place in the recent list, its captions, and the files around it.
   useEffect(() => {
     setError(null);
@@ -119,6 +136,8 @@ export default function VideoPlayer({ app, shell, file: first, onEdit }) {
     setSize(null);
     setCaptions(null);
     shell.app.addRecent({ path: file, app: 'video' }).catch(() => {});
+    // Online there is no folder to look in for captions or for the next film.
+    if (online) return undefined;
     let live = true;
     let url = null;
     (async () => {
@@ -346,7 +365,7 @@ export default function VideoPlayer({ app, shell, file: first, onEdit }) {
           key={file}
           ref={video}
           className="vp-video"
-          src={fileUrl(file)}
+          src={src}
           autoPlay
           playsInline
           onClick={toggle}

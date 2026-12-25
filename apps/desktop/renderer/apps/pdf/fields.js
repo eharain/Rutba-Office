@@ -18,6 +18,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Dialog, Input, t } from '@rutba/office-ui';
+import { online } from '../../place.js';
 import { getPage } from '../../pdfjs.js';
 
 /** A page's pdf.js viewport at a scale and turn, once the page is read. */
@@ -135,10 +136,14 @@ function FieldControl({ field, widget, box, scale, onFill }) {
 // ── signatures ────────────────────────────────────────────────────────────
 
 const STORE_KEY = (kind) => `rutba-pdf-${kind}`;
+// Online the browser may be somebody else's: a signature is kept for as long as the page is open, and no longer.
+const inPage = new Map();
 export function savedSignature(kind) {
+  if (online) return inPage.get(kind) || null;
   try { return JSON.parse(localStorage.getItem(STORE_KEY(kind)) || 'null'); } catch { return null; }
 }
 export function forgetSignature(kind) {
+  inPage.delete(kind);
   try { localStorage.removeItem(STORE_KEY(kind)); } catch { /* nothing kept */ }
 }
 const SCRIPT_FONT = '"Segoe Script", "Lucida Handwriting", "Brush Script MT", "Ink Free", cursive';
@@ -302,7 +307,8 @@ export function SignatureDialog({ kind, shell, onDone, onClose }) {
     const made = mode === 'type' ? { kind, mode, text: text.trim() }
       : mode === 'image' ? { kind, mode, url: picture.url, width: picture.width, height: picture.height }
         : { kind, mode, strokes, width: PAD_W, height: PAD_H };
-    try { localStorage.setItem(STORE_KEY(kind), JSON.stringify(made)); } catch { /* kept for this window only */ }
+    if (online) inPage.set(kind, made);
+    else try { localStorage.setItem(STORE_KEY(kind), JSON.stringify(made)); } catch { /* kept for this window only */ }
     onDone(made);
   };
   return (

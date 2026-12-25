@@ -183,6 +183,11 @@ export class Engine extends EventEmitter {
     return this.#send({ t: 'cut', bytes, pages }, 'cut', this.limits.longCallMs);
   }
 
+  /** A call about a PDF a window has open (engine-pdf.js). */
+  pdf(name, args, win, { long = false } = {}) {
+    return this.#send({ t: 'pdf', name, args, win, most: this.limits.pdfs }, `pdf.${name}`, long ? this.limits.longCallMs : this.limits.callMs);
+  }
+
   stop(why = 'was stopped', code = 'engine-stopped') {
     if (this.ended) return this.exited;
     this.#end(why, code);

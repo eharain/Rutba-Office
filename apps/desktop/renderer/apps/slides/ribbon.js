@@ -15,6 +15,7 @@ import { TRANSITION_GALLERY, TRANSITION_OPTIONS, galleryKeyOf, optionOf, describ
 import { ANIMATION_GALLERY, EFFECT_MENU, ANIMATION_OPTIONS } from './animate.js';
 import { MODEL_VIEWS } from '@rutba/imaging/model3d';
 import { RibbonStrip } from '../../design.js';
+import { worksHere } from '../../place.js';
 import { wordArtMenu } from '../../wordart.js';
 import { SOUNDS, soundFile } from './sounds.js';
 import { PEN_COLOURS, PEN_WIDTHS } from '../../ink.js';
@@ -1141,7 +1142,7 @@ export default function SlidesRibbon({
       {tab === 'pictureFormat' && pictureSelected ? (
         <>
           <Group label={t('common.edit')}>
-            <Button tall icon="image" label={t('common.edit-in')} title={t('common.edit-image-crop')} onClick={() => act('editInImage', { shape: selectedShapeObj.id })} data-role="edit-in-image" />
+            {worksHere('win', 'handBack') ? <Button tall icon="image" label={t('common.edit-in')} title={t('common.edit-image-crop')} onClick={() => act('editInImage', { shape: selectedShapeObj.id })} data-role="edit-in-image" /> : null}
           </Group>
           <Group label={t('common.arrange')}>
             <Rows>

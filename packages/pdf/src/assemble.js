@@ -50,6 +50,13 @@ const { resolveDest, isNamed, readOutline, pageLabels } = require('./navigation'
 // article threads the new file does not carry.
 const PAGE_DROP = new Set(['Parent', 'B']);
 
+// What a PDF can ask a reader to do: every action but going to a place in the
+// same file, which does nothing on paper and leaves the links' look alone.
+const ACTIONS = new Set([
+  'JavaScript', 'Launch', 'URI', 'Named', 'SubmitForm', 'ResetForm', 'ImportData', 'GoToR', 'GoToE', 'GoToDp', 'GoTo3DView', 'Thread',
+  'Rendition', 'Movie', 'Sound', 'Hide', 'SetOCGState', 'Trans', 'RichMediaExecute',
+]);
+
 /**
  * Build a PDF from pages of one or more files.
  *
@@ -59,12 +66,14 @@ const PAGE_DROP = new Set(['Parent', 'B']);
  *   and entries of the page replaced (a value of the reader's own, whose
  *   references are to the same file and whose streams become new objects)
  *   or taken away (null), as redaction replaces a page's contents
- * @param {{ title?: string, producer?: string, date?: Date, replace?: Map, scrub?: object, security?: object | null }} [options]
+ * @param {{ title?: string, producer?: string, date?: Date, replace?: Map, scrub?: object, security?: object | null, still?: boolean }} [options]
  *   `replace`: Map of file -> Map of object number -> a value written in
  *   that object's place (a picture made smaller), the old one left behind;
  *   `security`: the protection the new file is written under (security.js),
  *   null for none; left out, a protected source's own, so pages from a file
- *   protected with a password stay protected with it
+ *   protected with a password stay protected with it;
+ *   `still`: leave out everything that acts (scripts, addresses, programs to
+ *   start), for a copy that is only printed, by a reader that is not ours
  * @returns {Buffer}
  */
 function assemble(items, options = {}) {
@@ -109,6 +118,11 @@ function assemble(items, options = {}) {
     return n;
   });
 
+  const acts = (file, value) => {
+    if (!options.still || !(value instanceof Dict)) return false;
+    const s = file.resolve(value.get('S'));
+    return s instanceof Name && ACTIONS.has(s.name);
+  };
   const queue = [];
   const refFor = (file, ref) => {
     const c = copier(file);
@@ -119,7 +133,7 @@ function assemble(items, options = {}) {
     }
     let target;
     try { target = file.getObject(ref); } catch { target = null; }
-    if (target === null || target === undefined) { c.map.set(ref.key, null); return null; }
+    if (target === null || target === undefined || acts(file, target)) { c.map.set(ref.key, null); return null; }
     if (target instanceof Dict && (target.type === 'Pages' || target.type === 'Catalog' || target.type === 'Page')) {
       c.map.set(ref.key, null);
       return null;
@@ -142,7 +156,7 @@ function assemble(items, options = {}) {
       objects[n] = stream;
       return new Ref(n, 0);
     }
-    if (value instanceof Dict) return copyDict(file, value, depth);
+    if (value instanceof Dict) return acts(file, value) ? null : copyDict(file, value, depth);
     return value;
   };
   const scrub = options.scrub || null;

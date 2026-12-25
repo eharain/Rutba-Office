@@ -7,16 +7,45 @@ import { t } from '@rutba/office-ui/messages';
 import { DESKTOP_ONLY } from '../src/errors.js';
 import { aboutDialog, messageDialog, nameOf, openDialog, openTab, saveDialog } from './dialogs.js';
 import { bar } from './dom.js';
-import { isLocal, localFile } from './local.js';
+import { ask, askJson } from './line.js';
+import { holdLocal, isLocal, localFile } from './local.js';
+import { isScratch, scratchCalls, scratchFile, scratchThere } from './scratch.js';
 
 const fail = (message, code = 'failed') => Object.assign(new Error(message), { name: 'OfficeError', code });
 
-const statOf = (at) => {
-  const f = localFile(at);
+const statOf = (at, f = localFile(at)) => {
   const time = f?.lastModified || Date.now();
   return f ? { path: at, name: nameOf(at), dir: false, size: f.size, mtime: time, ctime: time, ext: (/\.[^.]+$/.exec(f.name)?.[0] || '').toLowerCase(), readonly: true } : null;
 };
 const local = (at) => localFile(at) || (() => { throw fail(isLocal(at) ? 'That file is no longer here. Choose it again.' : DESKTOP_ONLY, isLocal(at) ? 'not-found' : 'desktop-only'); })();
+
+/** A file to be read whole: one from this computer is here, and one in My files is fetched as a download is, which asks again whether the person may have it. */
+const fileAt = async (at) => {
+  if (typeof at !== 'string' || !/^\/[fv]\//.test(at)) return { file: local(at) };
+  const got = await ask(`api/download?file=${encodeURIComponent(at)}`);
+  return { file: new File([await got.blob()], nameOf(at)), version: decodeURIComponent(got.headers.get('x-office-version') || '') || null };
+};
+
+/** The bytes behind a path, whole and unread: a film may be larger than a page should hold twice. */
+export const blobOf = async (at, { signal = null } = {}) => {
+  if (isScratch(at)) return scratchFile(at);
+  if (typeof at !== 'string' || !/^\/[fv]\//.test(at)) return local(at);
+  return (await ask(`api/download?file=${encodeURIComponent(at)}`, { signal })).blob();
+};
+
+/** A file of My files as the desktop would describe it, or null when it is not there or is not this person's to see. */
+const statIn = async (at) => {
+  try {
+    const f = await (await ask(`api/stat?file=${encodeURIComponent(at)}`)).json();
+    const time = Date.parse(f.modified) || Date.now();
+    return { path: f.path, name: f.name, dir: false, size: f.size, mtime: time, ctime: time, ext: (/\.[^.]+$/.exec(f.name)?.[0] || '').toLowerCase(), readonly: f.may === 'view' };
+  } catch (err) {
+    if (err?.code === 'not-found' || err?.code === 'forbidden') return null;
+    throw err;
+  }
+};
+const TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', wav: 'audio/wav', png: 'image/png', jpg: 'image/jpeg' };
+const named = (blob, name) => new File([blob], name, { type: TYPES[/\.([^.]+)$/.exec(name)?.[1]?.toLowerCase()] || blob.type });
 
 const BLOCKED = 'The browser did not let Rutba Office use the clipboard. Allow it in the address bar, or use the copy and paste keys.';
 const clip = async (run) => {
@@ -61,6 +90,43 @@ export function showPrint(id, as) {
     frame.src = `print/${encodeURIComponent(id)}`;
     document.body.append(frame);
   });
+}
+
+/**
+ * A page an app laid out itself, given to the browser's print window. It is
+ * the app's own HTML and runs no script here: the frame allows none.
+ */
+async function printLaid({ html, pages = null }) {
+  const laid = new DOMParser().parseFromString(String(html ?? ''), 'text/html');
+  // Only the sheets asked for. An app lays each on a page of its own.
+  if (Array.isArray(pages)) [...laid.querySelectorAll('section.sheet')].forEach((sheet, i) => { if (!pages.includes(i + 1)) sheet.remove(); });
+  document.querySelector('iframe.on-print')?.remove();
+  const frame = document.createElement('iframe');
+  frame.className = 'on-print';
+  frame.title = t('common.print');
+  frame.tabIndex = -1;
+  frame.setAttribute('sandbox', 'allow-same-origin allow-modals');
+  frame.srcdoc = `<!doctype html>${laid.documentElement.outerHTML}`;
+  await new Promise((resolve) => {
+    frame.addEventListener('load', resolve, { once: true });
+    document.body.append(frame);
+  });
+  try {
+    await Promise.all([...frame.contentDocument.images].map((img) => img.decode()));
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  } catch {
+    throw fail('The browser could not print these pages. Export the picture and print that.');
+  }
+}
+
+/** The picture held for the print window: one at a time, let go when the next is made. */
+let toPrint = null;
+
+/** Whether a folder of My files has a file of the name this path would give one. */
+async function isThere(path) {
+  const [, , folder, name] = path.split('/');
+  return Boolean((await askJson(`api/named?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`)).node);
 }
 
 /** `office`: what the bridge keeps about this window. */
@@ -152,11 +218,45 @@ export function pageCalls(office) {
       state: async () => state(),
     },
     fs: {
-      read: async ({ path }) => ({ bytes: new Uint8Array(await local(path).arrayBuffer()), stat: statOf(path) }),
+      read: async ({ path }) => {
+        const { file, version = null } = await fileAt(path);
+        // Which version these bytes are is given back with a save, so nobody's later one is written over.
+        return { bytes: new Uint8Array(await file.arrayBuffer()), stat: { ...statOf(path, file), version } };
+      },
       readHead: async ({ path, bytes = 262144, offset = 0 }) => ({ bytes: new Uint8Array(await local(path).slice(offset, offset + bytes).arrayBuffer()), stat: statOf(path) }),
       readText: async ({ path }) => ({ text: await local(path).text(), stat: statOf(path) }),
-      stat: async ({ path }) => statOf(path),
-      exists: async ({ path }) => Boolean(localFile(path)),
+      stat: async ({ path }) => {
+        if (scratchThere(path)) return statOf(path, await scratchFile(path));
+        return office.app === 'video' && /^\/f\//.test(path) ? statIn(path) : statOf(path);
+      },
+      exists: async ({ path }) => (office.app === 'pdf' && /^\/new\/[^/]+\/./.test(path) ? isThere(path) : office.app === 'video' && /^\/f\//.test(path) ? Boolean(await statIn(path)) : Boolean(localFile(path)) || scratchThere(path)),
+      ...scratchCalls,
+      /**
+       * A finished file goes to its place: into My files, or back to the window
+       * as one of its own (`/hold/<name>`). One larger than My files takes, or
+       * that they do not take now, is saved to the person's own computer. It is
+       * never thrown away: the page has it until the person has put the line away.
+       */
+      keepTemp: async ({ path, to }) => {
+        const name = nameOf(to);
+        const file = named(await scratchFile(path), name);
+        if (to.startsWith('/hold/')) {
+          const at = holdLocal(file);
+          return { path: at, stat: statOf(at) };
+        }
+        let why = null;
+        if (file.size <= office.limits.file) {
+          try {
+            const kept = await office.write({ path: to, bytes: new Uint8Array(await file.arrayBuffer()) });
+            await scratchCalls.dropTemp({ path });
+            return { path: kept.path, where: 'files', stat: { path: kept.path, name: kept.name, dir: false, size: file.size } };
+          } catch (err) {
+            why = err.message;
+          }
+        }
+        office.toComputer(file, why, () => scratchCalls.dropTemp({ path }));
+        return { path: null, where: 'computer', stat: { path: null, name, dir: false, size: file.size } };
+      },
     },
     dialog: {
       open: openDialog,
@@ -198,6 +298,19 @@ export function pageCalls(office) {
     print: {
       // Which printer, how many copies: the browser's print window asks that.
       printers: async () => [{ name: 'browser', description: t('common.browsers-print-window'), default: true, state: '' }],
+      // A picture is laid out and printed in the page. None of it goes to the server.
+      picture: async ({ bytes, type }) => {
+        if (toPrint) URL.revokeObjectURL(toPrint);
+        toPrint = URL.createObjectURL(new Blob([bytes], { type }));
+        return { url: toPrint, size: bytes.length };
+      },
+      pageSummary: async ({ html }) => ({ kind: 'page', pages: new DOMParser().parseFromString(String(html ?? ''), 'text/html').querySelectorAll('section.sheet').length || 1, first: null }),
+      page: async (job) => { await printLaid(job); return { ok: true }; },
+      pagePdf: async (job) => {
+        await printLaid(job);
+        // No file was made here, so the window is not told that one was.
+        throw fail(t('common.choose-save-pdf'), 'print-window');
+      },
     },
   };
 }

@@ -9,8 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import { DESKTOP_ONLY, NOT_THERE, refuse } from './errors.js';
-import { cleanName, extOf, fileToken, randomId, readToken } from './names.js';
-import { APPS, appForKind, appForName } from './policy.js';
+import { cleanName, extOf, fileToken, newToken, randomId, readToken } from './names.js';
+import { APPS, appForKind, appForName, writesName } from './policy.js';
 
 const LONG = { long: true };
 const tooLarge = (limits) => refuse('too-large', `This file is larger than the ${Math.round(limits.file / 1048576)} MB the online version opens.`);
@@ -23,7 +23,7 @@ async function still(desk, win, id) {
 }
 
 /** What the storage says of a file. A folder of that id is no file, whatever its name ends in. */
-async function fileOf(desk, id) {
+export async function fileOf(desk, id) {
   const file = await desk.office.part('storage').stat({ person: desk.person, id });
   return file.kind === 'folder' ? refuse('not-found', NOT_THERE) : file;
 }
@@ -73,7 +73,7 @@ function tempEntry(desk, id) {
 /** Any window may be asked for any kind, so the person's leave is asked for the app that owns it, not the window's. */
 async function mayMake(desk, kind) {
   const app = appForKind(kind);
-  if (!app) refuse('desktop-only', DESKTOP_ONLY);
+  if (!app || !APPS[app].make) refuse('desktop-only', DESKTOP_ONLY);
   await desk.mayUse(app);
 }
 
@@ -212,7 +212,8 @@ export const calls = {
       // A recovered copy is of a file that may be the person's no longer. There is nothing to note then, and nothing is wrong.
       const file = await fileOf(desk, said.id).catch((err) => { if (err?.code === 'not-found') return null; throw err; });
       if (file) await desk.addRecent(file, Object.hasOwn(APPS, app || '') ? app : appForName(file.name));
-      return true;
+      // Where it is now: a picture from the person's computer was put into My files on its way here.
+      return file ? token : true;
     },
     removeRecent: async (at, { path: token }) => {
       const said = readToken(token, ['f']);
@@ -242,6 +243,10 @@ export const calls = {
       return true;
     },
     all: async ({ desk }) => ({ ...(await desk.mine()).store }),
+  },
+
+  fs: {
+    write: ({ desk, win }, { path: token, bytes, base }) => keepMade(desk, win.app, token, bytes, base),
   },
 
   doc: {
@@ -277,7 +282,7 @@ export const calls = {
       try {
         // The name in a token is only what the page was shown; the stored name decides.
         const own = appForName(entry.name);
-        if (!own) refuse('desktop-only', DESKTOP_ONLY);
+        if (!own || !APPS[own].make) refuse('desktop-only', DESKTOP_ONLY);
         if (own !== app) await desk.mayUse(own);
         const answer = await desk.ask('openAsync', { path: desk.scratch.pathOf(entry), kind: kind || APPS[own].kind, ...(password == null ? {} : { password }) }, win, LONG);
         return await opened(at, answer, { entry: answer?.id ? entry : null });
@@ -292,7 +297,7 @@ export const calls = {
     },
 
     recoverable: async ({ desk }) => desk.recoverable().map((e) => {
-      const entry = desk.scratch.entryAt(e.path);
+      const entry = desk.scratch.sourceOf(e);
       return { file: desk.scratch.keptTokenOf(e), kind: e.kind, name: e.name, at: e.at, encrypted: Boolean(e.encrypted), from: entry ? desk.scratch.tokenOf(entry) : null };
     }),
 
@@ -325,9 +330,43 @@ export const calls = {
 
     discardRecovery: async ({ desk }, { file }) => {
       const kept = desk.keptFrom(file, readToken(file, ['r']));
-      await desk.ask('discardRecovery', { file: kept.file });
+      if (kept.own) desk.scratch.dropCopy(kept.file);
+      else await desk.ask('discardRecovery', { file: kept.file });
       desk.sweep();
       return true;
+    },
+
+    keepCopy: async ({ desk, win }, { name, path: token = null, bytes: sent, base = null, pages, title }) => {
+      await desk.mayUse(win.app);
+      const bytes = win.app === 'pdf' && pages ? (await desk.pdf('assemble', { pages, title }, win, LONG)).bytes : sent;
+      if (!bytes?.byteLength) refuse('bad-request', 'There is nothing to keep.');
+      const said = token ? readToken(token, ['f', 'new']) : null;
+      if (bytes.byteLength > desk.limits.file) tooLarge(desk.limits);
+      const others = [...desk.scratch.copies.values()].filter((e) => e.file !== win.copy).reduce((sum, e) => sum + e.size, 0);
+      if (others + bytes.byteLength > desk.limits.copies) refuse('too-large', 'There is no room for one more recovery copy. Open or discard the ones on the start page.');
+      // The window may have gone while the person's leave was asked for: then nobody would answer for the copy.
+      if (win.ending) refuse('window-gone', 'This window was closed.');
+      const from = said?.kind === 'f' ? { id: said.id, name: cleanName(said.name), version: base } : null;
+      const kept = desk.scratch.keepCopy({ file: win.copy, kind: APPS[win.app].kind, name: cleanName(name, win.app === 'image' ? 'Picture' : APPS[win.app].name), from, bytes });
+      win.copy = kept.file;
+      return { file: desk.scratch.keptTokenOf(kept), at: kept.at };
+    },
+
+    dropCopy: async ({ desk, win }) => {
+      const dropped = Boolean(win.copy) && desk.scratch.dropCopy(win.copy);
+      win.copy = null;
+      return { dropped };
+    },
+
+    /** The window goes on with the copy as its own, so it is kept until the work is saved or let go. */
+    readCopy: async ({ desk, win }, { file }) => {
+      await desk.mayUse(win.app);
+      const kept = desk.keptFrom(file, readToken(file, ['r']));
+      if (!kept.own || appForKind(kept.kind) !== win.app || win.ending) refuse('not-found', 'That recovery copy is no longer there.');
+      const bytes = new Uint8Array(desk.scratch.readCopy(kept));
+      if (win.copy) desk.scratch.dropCopy(win.copy);
+      win.copy = kept.file;
+      return { bytes, name: kept.name, path: kept.from ? fileToken(kept.from.id, kept.from.name) : null, at: kept.at, kind: kept.kind, version: kept.from?.version ?? null };
     },
 
     adopt: async (at, { id }) => {
@@ -413,6 +452,43 @@ export const calls = {
     },
   },
 
+  pdf: {
+    /** From the person's files by its token, or from the page's own bytes: a file of their computer, a recovery copy, a source let go. */
+    open: async ({ desk, win, after }, { path: token = null, version = null, bytes = null, name = '' }) => {
+      await desk.mayUse('pdf');
+      if (bytes) {
+        if (bytes.byteLength > desk.limits.file) tooLarge(desk.limits);
+        return desk.pdf('open', { bytes, name: cleanName(name, 'PDF') }, win, LONG);
+      }
+      if (!token) refuse('bad-request', 'There is nothing to open.');
+      const entry = await lend(desk, token);
+      after.push(() => desk.sweep());
+      try {
+        // The name in a token is only what the page was shown; the stored name decides.
+        if (appForName(entry.name) !== 'pdf') refuse('bad-request', 'That file is not a PDF.');
+        if (version && entry.version !== version) refuse('conflict', 'This file was saved again after it was read.');
+        return await desk.pdf('open', { path: desk.scratch.pathOf(entry), name: entry.name }, win, LONG);
+      } finally {
+        entry.busy = false;
+      }
+    },
+
+    assemble: (at, args) => written(at, 'assemble', args),
+    redact: (at, args) => written(at, 'redact', args),
+    compress: (at, args) => written(at, 'compress', args),
+
+    /** Signed by the person who is signed in, whatever the page says. */
+    annotate: ({ desk, win }, args) => desk.pdf('annotate', { ...args, author: desk.person.name || 'Rutba Office' }, win, LONG),
+
+    /** The pages for the browser's own print window. One at a time a window: the last one is not asked for again. */
+    printPages: async ({ desk, win }, { pages, title }) => {
+      const { bytes } = await desk.pdf('printPages', { pages, title }, win, LONG);
+      if (win.printed) desk.prints.delete(win.printed);
+      win.printed = desk.holdPrint({ type: 'application/pdf', body: Buffer.from(bytes), name: cleanName(title, 'PDF').replace(/\.pdf$/i, '') });
+      return { print: win.printed, as: 'pdf' };
+    },
+  },
+
   print: {
     summary: async ({ desk, win }, { id, options = {} }) => {
       await desk.ask('prepareMath', { id }, win, LONG);
@@ -456,6 +532,57 @@ export const calls = {
   },
 };
 
+/**
+ * What the page of `app` made, kept as a new file or in the place of one the person chose. `base` is the version the
+ * page had read: the storage part refuses when somebody has saved the file since. Without one the newest is replaced.
+ */
+async function keepMade(desk, app, token, bytes, base = null) {
+  const said = readToken(token, ['new', 'f']);
+  const mine = (name) => writesName(app, name) || refuse('desktop-only', DESKTOP_ONLY);
+  mine(said.name);
+  await desk.mayUse(app);
+  if (!bytes?.byteLength) refuse('bad-request', 'There is nothing to save.');
+  if (said.kind === 'new') {
+    const made = await desk.keepNew(said.name, bytes, said.folder);
+    return { path: fileToken(made.id, made.name), name: made.name, size: made.size, version: made.version };
+  }
+  if (bytes.byteLength > desk.limits.file) tooLarge(desk.limits);
+  const file = await fileOf(desk, said.id);
+  // The name in a token is only what the page was shown; the stored name decides.
+  mine(file.name);
+  // An app that writes several kinds of file never puts one in the place of another: a film stays a film.
+  // What it writes beside a film it names after the film, and that has a file of its own, new or made before.
+  if (APPS[app].beside && extOf(said.name) !== extOf(file.name)) {
+    if (appForName(file.name) !== app || !APPS[app].beside.includes(extOf(said.name))) refuse('bad-request', 'That file is of another kind. Choose another name.');
+    const name = cleanName(said.name);
+    const there = await desk.office.part('storage').named({ person: desk.person, folder: file.folder, name });
+    const at = there && there.kind !== 'folder' ? fileToken(there.id, there.name) : newToken(name, file.folder);
+    return keepMade(desk, app, at, bytes);
+  }
+  if (file.may === 'view') refuse('read-only', 'That file can only be read. Choose another name.');
+  const entry = { id: file.id };
+  await desk.takeLease(entry);
+  try {
+    const saved = await desk.office.part('storage').save({ person: desk.person, id: file.id, bytes, base: base ?? file.version, lease: entry.lease.lease });
+    return { path: fileToken(file.id, file.name), name: file.name, size: bytes.byteLength, version: saved.version };
+  } finally {
+    desk.releaseLease(entry);
+  }
+}
+
+/**
+ * A PDF the engine made from a window's pages: kept where the person chose, or handed to the page when no place was
+ * named. One larger than the online version keeps goes to the page as well, marked `large`, for the person's computer.
+ */
+async function written({ desk, win }, name, { path: token = null, base = null, ...args }) {
+  if (token && appForName(readToken(token, ['new', 'f']).name) !== 'pdf') refuse('bad-request', 'A PDF is saved under a name that ends in .pdf.');
+  await desk.mayUse('pdf');
+  const { bytes, ...said } = await desk.pdf(name, args, win, LONG);
+  if (!token) return { ...said, bytes };
+  if (bytes.byteLength > desk.limits.file) return { ...said, bytes, large: true };
+  return { ...said, ...(await keepMade(desk, 'pdf', token, bytes, base)) };
+}
+
 /** The app that opens a file of this name, or a refusal. */
 export const openerOf = (name) => appForName(name) || refuse('bad-request', `Rutba Office online cannot open ${extOf(name) ? `a .${extOf(name)} file` : 'a file of this kind'}.`);
 
@@ -483,6 +610,7 @@ export const makeBlank = (desk, app, name, folder = null) => desk.aside('blank',
 export const makePdf = (desk, id, folder) => desk.aside('pdf', async () => {
   const app = openerOf((await fileOf(desk, id)).name);
   await desk.mayUse(app);
+  if (app === 'pdf') refuse('bad-request', 'This file is a PDF already.');
   // A sheet's pages are broken by the browser that prints them: there is none here.
   if (APPS[app].kind !== 'doc') refuse('bad-request', `A PDF can be made here from a document only. Open this file in ${APPS[app].name} and print it to a PDF.`);
   desk.room();
@@ -514,5 +642,5 @@ export async function upload(desk, name, bytes, { lent = false, folder = null } 
     return { path: desk.scratch.tokenOf(entry), name: entry.name };
   }
   const file = await desk.keepNew(name, bytes, folder);
-  return { path: fileToken(file.id, file.name), name: file.name, size: file.size, modified: file.modified };
+  return { path: fileToken(file.id, file.name), name: file.name, size: file.size, modified: file.modified, version: file.version };
 }

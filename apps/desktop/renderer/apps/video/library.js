@@ -23,6 +23,7 @@ import { insertCatalogFor } from '@rutba/studio/insert-catalog';
 import { SOUND_EFFECTS, effectSamples } from '@rutba/studio/effects';
 import { VIDEO_ENDINGS, endingOf } from '@rutba/studio/audio-library';
 import { SHAPE_GROUP_NAMES, SHAPE_NAMES, ICON_GROUP_NAMES, ICON_NAMES, WORDART_NAMES } from './library-words.js';
+import { worksHere } from '../../place.js';
 import { TitleTile, TITLE_NAMES } from './ribbon.js';
 import { CHART_NAMES, ADJUST_NAMES, LIST_NAMES, OVERLAY_NAMES, KIND_ICONS, HIGHLIGHT_NAMES } from './layer-names.js';
 
@@ -217,10 +218,10 @@ function AudioLibrary({ audio, has }) {
       <div className="vd-lib-row-actions">
         <Button icon="folder" label={t('video.library.add-files-computer')} className="vd-audio-add-files" onClick={audio.onAddFiles} />
       </div>
-      <form className="vd-audio-address" onSubmit={(e) => { e.preventDefault(); addAddress(); }}>
+      {worksHere('capture', 'webMedia') ? <form className="vd-audio-address" onSubmit={(e) => { e.preventDefault(); addAddress(); }}>
         <input type="text" inputMode="url" className="vd-audio-address-box" placeholder="https://" aria-label={t('video.library.web-address-sound')} value={address} onChange={(e) => { setAddress(e.target.value); setProblem(''); }} />
         <Button icon="link" label={t('common.add')} title={t('video.library.add-address-list')} className="vd-audio-add-address" disabled={!address.trim()} onClick={addAddress} />
-      </form>
+      </form> : null}
       {problem ? <p className="vd-lib-problem" role="alert">{problem}</p> : null}
       <p className="vd-audio-rights">{t('video.library.use-only-music')}</p>
       {entries.length ? (

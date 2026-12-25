@@ -34,7 +34,8 @@ import { cloneOffset } from '@rutba/imaging/paint';
 import { AppFrame, useAppMenu, pickOpen, useFileDrop, useDirtyGuard } from '../shell.js';
 import { drawBase, drawMarks, MARK_FONTS } from './image/draw.js';
 import { DASHES, HEADS, markHit, FREE_BOX_TYPES, boxFractions, zoomStep, viewScale, scrollToKeep, skewCorners } from './image/geometry.js';
-import { pixelsOff, toolOff } from '../imaging/work.js';
+import { openOff, pixelsOff, toolOff } from '../imaging/work.js';
+import { online, shownPath, worksHere } from '../place.js';
 import { ToolBar, OptionsBar, TOOLS, DEFAULT_OPTIONS, TOOLS_CSS } from './image/tools.js';
 import { ToolStage, TOOL_STAGE_CSS } from './image/tool-stage.js';
 import { PolygonStage, POLYGON_CSS } from './image/polygon.js';
@@ -220,6 +221,8 @@ export default function ImageTool({ app, shell, boot }) {
   const [layerPlan, setLayerPlan] = useState(null);
   const [projectPath, setProjectPath] = useState(null);
   const [projectDirty, setProjectDirty] = useState(false);
+  /** Online: the version of the project this window has, which a save says it follows. */
+  const projectVersion = useRef(null);
   const [sizing, setSizing] = useState(null);
   const media = useRef(new Map());
   const bgRef = useRef(null);
@@ -358,8 +361,12 @@ export default function ImageTool({ app, shell, boot }) {
       }
       setBusy(true);
       setFailed(null);
+      let url = null;
       try {
-        const info = await shell.fs.stat({ path: target });
+        // Online there is no file host: the window reads the file, and decodes it, itself.
+        const read = online ? await shell.fs.read({ path: target }) : null;
+        const info = read ? read.stat : await shell.fs.stat({ path: target });
+        url = read ? URL.createObjectURL(new Blob([read.bytes], { type: mimeOf(target) })) : fileUrl(target);
         // A TIFF and the other formats Chromium cannot draw come decoded, a page at a time;
         // the PNG of the page is what the project keeps of it.
         let img;
@@ -367,7 +374,7 @@ export default function ImageTool({ app, shell, boot }) {
         let pages = 1;
         if (/\.svg$/i.test(target)) {
           // An SVG has no pixels of its own: it is drawn at the size the person chooses.
-          const text = await (await fetch(fileUrl(target))).text();
+          const text = await (await fetch(url)).text();
           const own = svgSize(text);
           // One made only of shapes can keep them, each a layer of its own.
           const shapes = editFor ? null : svgShapes(text);
@@ -379,7 +386,10 @@ export default function ImageTool({ app, shell, boot }) {
             shell.app.addRecent({ path: target, app: 'image' }).catch(() => {});
             return;
           }
-          bytes = await rasterSvg(await decode(fileUrl(target)), chosen.width, chosen.height);
+          bytes = await rasterSvg(await decode(url), chosen.width, chosen.height);
+          img = await decode(URL.createObjectURL(new Blob([bytes], { type: 'image/png' })));
+        } else if (servedDecoded(target) && read) {
+          ({ png: bytes, pages, page } = await openOff(read.bytes, basename(target), page));
           img = await decode(URL.createObjectURL(new Blob([bytes], { type: 'image/png' })));
         } else if (servedDecoded(target)) {
           const said = PAGED.test(target) ? await servedInfo(fileUrl(target)) : { pages: 1 };
@@ -390,7 +400,7 @@ export default function ImageTool({ app, shell, boot }) {
           img = await decode(URL.createObjectURL(new Blob([bytes], { type: 'image/png' })));
         } else {
           page = 0;
-          img = await decode(fileUrl(target));
+          img = await decode(url);
         }
         setImage(img);
         setStat(info);
@@ -402,12 +412,18 @@ export default function ImageTool({ app, shell, boot }) {
         const stem = basename(target).replace(/\.[^.]+$/, '');
         sourceRef.current = bytes
           ? { name: pages > 1 ? `${stem} page ${page + 1}.png` : `${stem}.png`, path: target, bytes }
-          : { name: basename(target), path: target };
-        if (!editFor) shell.app.addRecent({ path: target, app: 'image' }).catch(() => {});
+          : { name: basename(target), path: target, ...(read ? { bytes: read.bytes } : {}) };
+        const noted = editFor ? null : shell.app.addRecent({ path: target, app: 'image' }).catch(() => null);
+        if (online) {
+          // One from the person's computer is in My files now, and the window goes on with that one.
+          const at = await noted;
+          if (typeof at === 'string') setPath((now) => (now === target ? at : now));
+        }
       } catch (err) {
         setFailed(`${basename(target)}: ${err.message}`);
         toast(err.message, { tone: 'bad' });
       } finally {
+        if (online && url) URL.revokeObjectURL(url);
         setBusy(false);
       }
     },
@@ -868,8 +884,9 @@ export default function ImageTool({ app, shell, boot }) {
           if (!original && sourceRef.current.path) original = (await shell.fs.read({ path: sourceRef.current.path }).catch(() => null))?.bytes;
           if (original) bytes = keepExif(bytes, fmt, original, { width: canvas.width, height: canvas.height, location: exportOpts.strip !== 'location' });
         }
-        await shell.fs.write({ path: target, bytes });
-        const said = t('image.saved-name-width', { name: basename(target), width: canvas.width, height: canvas.height, size: formatBytes(bytes.length) });
+        // Online the file may have been given another name, where this one was taken.
+        const at = (await shell.fs.write({ path: target, bytes }))?.path || target;
+        const said = t('image.saved-name-width', { name: basename(at), width: canvas.width, height: canvas.height, size: formatBytes(bytes.length) });
         if (result.fits === false) toast(t('image.saved-could-not', { saved: said, limit: formatBytes(maxBytes) }));
         else toast(said, { tone: 'good' });
         setKept(exported);
@@ -2019,11 +2036,16 @@ export default function ImageTool({ app, shell, boot }) {
   const saveProjectTo = useCallback(async (target) => {
     commitDraft();
     try {
+      const base = target === projectPath ? projectVersion.current : null;
+      const saved = { doc: layeredRef.current, work: workRef.current };
       const bytes = await projectBytes();
       if (!bytes) return false;
-      await shell.fs.write({ path: target, bytes });
+      const wrote = await shell.fs.write({ path: target, bytes, ...(base ? { base } : {}) });
+      target = (online && wrote.path) || target;
+      projectVersion.current = (online && wrote.version) || null;
       setProjectPath(target);
-      setProjectDirty(false);
+      // Online a large one takes its time to go up, and what was changed meanwhile is not in it.
+      if (!online || (layeredRef.current === saved.doc && workRef.current === saved.work)) setProjectDirty(false);
       shell.doc.dropCopy({ key: copyKey.current }).catch(() => {});
       shell.app.addRecent({ path: target, app: 'image' }).catch(() => {});
       toast(t('common.saved-name', { name: basename(target) }), { tone: 'good' });
@@ -2032,7 +2054,7 @@ export default function ImageTool({ app, shell, boot }) {
       toast(t('common.project-could-not', { reason: err.message }), { tone: 'bad', ms: 8000 });
       return false;
     }
-  }, [projectBytes, shell, toast, commitDraft]);
+  }, [projectBytes, shell, toast, commitDraft, projectPath]);
 
   const saveProjectAs = useCallback(async () => {
     if (!layeredRef.current) enterLayers();
@@ -2056,7 +2078,8 @@ export default function ImageTool({ app, shell, boot }) {
     setBusy(true);
     setFailed(null);
     try {
-      const raw = bytes || (await shell.fs.read({ path: file })).bytes;
+      const got = bytes ? null : await shell.fs.read({ path: file });
+      const raw = bytes || got.bytes;
       const read = await readRimg(raw);
       const quick = read.doc.quick || null;
       const { selection: keptSelection = null, scoped: keptScoped = null, scopes: keptScopes = null } = read.doc;
@@ -2115,12 +2138,21 @@ export default function ImageTool({ app, shell, boot }) {
       }
       setSide('layers');
       setStat({ size: raw.length });
-      const where = recovered ? recovered.path : file;
+      let where = recovered ? recovered.path : file;
       setPath(where || null);
       setPastedName(where ? null : (recovered?.name || t('image.recovered-picture')));
+      const noted = !recovered && file ? shell.app.addRecent({ path: file, app: 'image' }).catch(() => null) : null;
+      projectVersion.current = null;
+      if (online) {
+        // Saved over only where it is a file of My files as it is now. An earlier version, or one
+        // from the person's computer that could not be kept there, is saved as a new project.
+        const at = await noted;
+        if (typeof at === 'string' && at !== where) setPath(where = at);
+        else projectVersion.current = (recovered ? recovered.version : got?.stat?.version) || null;
+        if (!String(where || '').startsWith('/f/')) where = null;
+      }
       setProjectPath(where || null);
       setProjectDirty(Boolean(recovered));
-      if (!recovered && file) shell.app.addRecent({ path: file, app: 'image' }).catch(() => {});
       if (read.missing.length) toast(tn(read.missing.length, 'image.count-picture-project'), { tone: 'bad', ms: 8000 });
     } catch (err) {
       setFailed(`${basename(file || '')}: ${err.message}`);
@@ -2158,7 +2190,7 @@ export default function ImageTool({ app, shell, boot }) {
       try {
         const bytes = await projectBytes();
         if (!bytes) return;
-        await shell.doc.keepCopy({ key: copyKey.current, kind: 'image', name: projectPath ? basename(projectPath) : t('image.untitled-picture'), path: projectPath, bytes });
+        await shell.doc.keepCopy({ key: copyKey.current, kind: 'image', name: projectPath ? basename(projectPath) : t('image.untitled-picture'), path: projectPath, bytes, ...(projectVersion.current ? { base: projectVersion.current } : {}) });
       } catch {
         /* a copy that could not be made is made at the next change */
       }
@@ -2166,6 +2198,8 @@ export default function ImageTool({ app, shell, boot }) {
     return () => clearTimeout(timer);
   }, [layered, ops, adjust, pixels, projectDirty, projectPath, shell, projectBytes, editFor]);
   useEffect(() => {
+    // Online the server keeps the copy of a page that has gone, and lets it go with a window that was closed.
+    if (online) return undefined;
     const away = () => { shell.doc.dropCopy({ key: copyKey.current }).catch(() => {}); };
     window.addEventListener('pagehide', away);
     return () => window.removeEventListener('pagehide', away);
@@ -2321,8 +2355,8 @@ export default function ImageTool({ app, shell, boot }) {
       'image.rotateLeft': { label: t('common.rotate-left-2'), icon: 'rotateLeft', run: () => addOp({ op: OPS.rotate, degrees: 270 }) },
       'image.flipX': { label: t('image.flip-horizontally'), icon: 'flip', run: () => addOp({ op: OPS.flip, axis: 'x' }) },
       'image.flipY': { label: t('image.flip-vertically'), icon: 'flipVertical', run: () => addOp({ op: OPS.flip, axis: 'y' }) },
-      'image.text': { label: t('common.copy-text-picture'), icon: 'scanText', when: () => hasResult, run: () => pictureText.read(textKey, async () => { commitDraft(); return pixelsOf(await renderResult(1)); }) },
-      'image.textLanguages': { label: t('common.text-languages'), icon: 'globe', run: () => pictureText.setAsking(true) },
+      'image.text': { label: t('common.copy-text-picture'), icon: 'scanText', when: () => hasResult && worksHere('ocr', 'recognize'), run: () => pictureText.read(textKey, async () => { commitDraft(); return pixelsOf(await renderResult(1)); }) },
+      'image.textLanguages': { label: t('common.text-languages'), icon: 'globe', when: () => worksHere('ocr', 'recognize'), run: () => pictureText.setAsking(true) },
     }),
     [openFile, exportPicture, startPrint, undo, redo, reset, copy, paste, commitDraft, draft, crop, tool, addOp, editFor, layered, putBack, saveProject, saveProjectAs, newPicture, hasResult, selected, removeChosen, editLayers,
       selection, selectAllNow, deselect, invertSel, copyToLayer, clearSelection, copySelection, pickTool, ptool, pictureText, textKey, renderResult,
@@ -2484,10 +2518,10 @@ export default function ImageTool({ app, shell, boot }) {
             <Button tall icon="paste" label={t('common.paste')} title={t('image.paste-picture-clipboard')} onClick={paste} />
             <Button tall icon="copy" label={t('common.copy')} title={t('image.copy-edited-picture')} disabled={!hasResult} onClick={copy} />
           </Group>
-          <Group label={t('common.text')}>
+          {worksHere('ocr', 'recognize') ? <Group label={t('common.text')}>
             <Button tall icon="scanText" label={t('common.copy-text')} title={t('common.copy-text-words')} disabled={!hasResult || pictureText.busy} onClick={() => commands['image.text'].run()} data-role="copy-text" />
             <Button icon="globe" label={t('common.languages')} title={t('common.languages-languages-copy')} onClick={() => pictureText.setAsking(true)} data-role="text-languages" />
-          </Group>
+          </Group> : null}
           <Group label={t('common.rotate-and')}>
             <Button tall icon="rotate" label={t('common.right')} disabled={!image} onClick={() => commands['image.rotateRight'].run()} />
             <Button tall icon="rotateLeft" label={t('common.left')} disabled={!image} onClick={() => commands['image.rotateLeft'].run()} />
@@ -2879,7 +2913,7 @@ export default function ImageTool({ app, shell, boot }) {
       ribbon={ribbon}
       status={
         <>
-          <span>{editFor ? t('image.picture-in-name', { name: editFor.name || t('image.a-document') }) : projectPath || path || pastedName || t('image.no-picture-open')}</span>
+          <span>{editFor ? t('image.picture-in-name', { name: editFor.name || t('image.a-document') }) : shownPath(projectPath || path) || pastedName || t('image.no-picture-open')}</span>
           <Spacer />
           {tool ? <Chip>{tool === 'redeye' ? t('image.click-each-red') : TOOL_INFO[tool]?.tip}</Chip> : null}
           <span className="im-pointer-at" ref={pointerRef} data-role="pointer-at" />

@@ -37,6 +37,30 @@ async function fill(at, files) {
   }
 }
 
+/** A file made here, sent up the same way. */
+async function send(server, name, bytes) {
+  const res = await fetch(`${server.at}/api/upload`, { method: 'POST', body: bytes, headers: { 'x-office-request': '1', 'x-office-name': name, 'content-type': 'application/octet-stream' } });
+  assert.equal(res.status, 200, await res.clone().text());
+}
+/** An uncompressed TIFF of one grey, which no browser here draws by itself. */
+function tiff(width, height) {
+  const tags = [[256, 3, width], [257, 3, height], [258, 3, 8], [259, 3, 1], [262, 3, 1], [273, 4, 122], [277, 3, 1], [278, 3, height], [279, 4, width * height]];
+  const head = Buffer.alloc(122);
+  head.write('II*\0', 0, 'latin1');
+  head.writeUInt32LE(8, 4);
+  head.writeUInt16LE(tags.length, 8);
+  tags.forEach(([tag, type, value], i) => {
+    const at = 10 + i * 12;
+    head.writeUInt16LE(tag, at);
+    head.writeUInt16LE(type, at + 2);
+    head.writeUInt32LE(1, at + 4);
+    if (type === 3) head.writeUInt16LE(value, at + 8); else head.writeUInt32LE(value, at + 8);
+  });
+  return Buffer.concat([head, Buffer.alloc(width * height, 0x60)]);
+}
+/** Image has a picture on its stage. */
+const STAGE = "Boolean(document.querySelector('[data-role=\"zoom\"]'))";
+
 const listed = async (server, name) => {
   const said = await (await fetch(`${server.at}/api/files?q=${encodeURIComponent(name)}`, { headers: { 'x-office-request': '1' } })).json();
   return said.nodes.find((f) => f.name === name);
@@ -78,9 +102,9 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
   before(async () => {
     fs.writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC', 'base64'));
     [browser, main] = await Promise.all([hiddenBrowser(exe), serve('main', {
-      'letter.docx': 'docx/letter.docx', 'typing.docx': 'docx/letter.docx', 'late.docx': 'docx/letter.docx', 'line.docx': 'docx/letter.docx', 'pictures.docx': 'docx/letter.docx',
+      'letter.docx': 'docx/letter.docx', 'typing.docx': 'docx/letter.docx', 'late.docx': 'docx/letter.docx', 'line.docx': 'docx/letter.docx', 'pictures.docx': 'docx/letter.docx', 'holder.docx': 'docx/letter.docx',
       'found.docx': 'docx/letter.docx', 'budget.xlsx': 'xlsx/budget.xlsx', 'cells.xlsx': 'xlsx/budget.xlsx', 'found.xlsx': 'xlsx/budget.xlsx',
-      'deck.pptx': 'pptx/office-showcase.pptx', 'show.pptx': 'pptx/office-showcase.pptx',
+      'deck.pptx': 'pptx/office-showcase.pptx', 'show.pptx': 'pptx/office-showcase.pptx', 'holder.pptx': 'pptx/office-showcase.pptx', 'figures.xlsx': 'xlsx/budget.xlsx',
     })]);
   });
   after(async () => {
@@ -195,9 +219,12 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     assert.ok(await start.eval("Boolean(document.querySelector('a[href=\"source\"]'))"));
     // Files are added from this computer, and what no app here opens is refused by name.
     fs.copyFileSync(path.join(corpus, 'docx/multilingual.docx'), path.join(base, 'From here.docx'));
-    await start.choose([path.join(base, 'From here.docx'), picture], () => start.press('Add from this computer'));
+    fs.writeFileSync(path.join(base, 'not ours.exe'), 'MZ');
+    await start.choose([path.join(base, 'From here.docx'), picture, path.join(base, 'not ours.exe')], () => start.press('Add from this computer'));
     await start.until("document.body.innerText.includes('From here.docx')");
-    await start.until(`${BARS}.includes('red dot.png')`);
+    await start.until("[...document.querySelectorAll('.on-files .on-name')].some((e) => e.textContent.startsWith('red dot.png'))");
+    await start.until(`${BARS}.includes('not ours.exe')`);
+    assert.equal(await start.eval(`${BARS}.includes('red dot.png')`), false, 'Image opens a picture, so it is not refused');
     // The name saved over has its earlier version.
     await page.type('!');
     await page.until("document.body.innerText.includes('!')");
@@ -298,7 +325,8 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     await page.key('End');
     const there = await page.eval("document.querySelectorAll('[contenteditable] img').length");
     await page.press('Insert');
-    await page.choose([picture], () => page.press('Pictures'));
+    await page.press('Pictures');
+    await page.choose([picture], () => page.press('From this computer', "document.querySelector('dialog')"));
     await page.until(`[...document.querySelectorAll('[contenteditable] img')].filter((i) => i.naturalWidth === 10).length === ${there + 1}`);
     await page.click(paragraph('Bo Lindqvist'));
     await page.key('z', { ctrl: true });
@@ -312,6 +340,94 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     quiet(page);
     await page.close();
   });
+
+  test('a picture is opened, turned, exported, kept with its layers and printed, in the page', async () => {
+    await send(main, 'dot.png', fs.readFileSync(picture));
+    // What the print window would be given, in place of the window itself. It is set in the page alone: the frame it prints runs no script.
+    const standIn = "document.addEventListener('load', (e) => { const w = e.target.className === 'on-print' && e.target.contentWindow; if (w) w.print = () => { window.printed = [...w.document.querySelectorAll('section.sheet img')].map((i) => i.naturalWidth); }; }, true);";
+    const page = await openFile(main, 'dot.png', 'dot.png');
+    await page.eval(standIn);
+    await page.until(STAGE);
+    await page.press('Right');
+    await page.until('/1 edit/.test(document.body.innerText)');
+    await page.press('Export');
+    await page.press('Export…');
+    await page.until("Boolean(document.querySelector('dialog input'))");
+    await page.key('Enter');
+    await page.until(`Boolean(document.querySelector('.on-bars a[download]'))`);
+    const out = (await (await fetch(`${main.at}/api/files?q=dot`, { headers: { 'x-office-request': '1' } })).json()).nodes.map((f) => f.name).filter((n) => n !== 'dot.png' && n !== 'red dot.png');
+    assert.equal(out.length, 1, 'the export is a file of its own');
+    assert.equal((await bytesOf(main, out[0])).subarray(1, 4).toString(), 'PNG');
+    assert.deepEqual(await bytesOf(main, 'dot.png'), fs.readFileSync(picture), 'the picture itself is as it was');
+
+    await page.press('Home');
+    await page.click('[data-role="save-project"]');
+    await page.until("Boolean(document.querySelector('dialog input'))");
+    await page.key('Enter');
+    await page.until("/\\.rimg/.test(decodeURIComponent(location.href)) && !document.querySelector('dialog')");
+    const [project] = readZip(await bytesOf(main, 'dot.rimg')).entries;
+    assert.ok(project, 'the project is a file with something in it');
+
+    await page.click('[data-role="print"]');
+    await page.until("/1 page/.test(document.querySelector('[role=\"dialog\"], dialog')?.innerText)");
+    await page.click("([...document.querySelectorAll('[role=\"dialog\"] button, dialog button')].filter((b) => b.textContent.trim() === 'Print' && !b.disabled).pop())");
+    await page.until('window.printed?.length === 1 && window.printed[0] > 0');
+    quiet(page);
+    await page.close();
+
+    const again = await openFile(main, 'dot.rimg', 'dot.rimg');
+    await again.until('/1 layer/.test(document.body.innerText)');
+    quiet(again);
+    await again.close();
+  });
+
+  test('a picture the browser does not draw, and one from the computer, open in Image', async () => {
+    await send(main, 'scan.tif', tiff(12, 9));
+    const scan = await openFile(main, 'scan.tif', 'scan.tif');
+    await scan.until(`${STAGE} && /12 × 9/.test(document.body.innerText)`);
+    quiet(scan);
+    await scan.close();
+
+    const own = path.join(base, 'from here.png');
+    fs.copyFileSync(picture, own);
+    const page = await browser.page(`${main.at}/edit?app=image`);
+    await page.until(READY);
+    await page.press('Open');
+    await page.choose([own], () => page.press('From this computer', "document.querySelector('dialog')"));
+    await page.until(STAGE);
+    // It is in My files now, and the window's address is that file's.
+    await page.until("/^\\/f\\/.*from here\\.png$/.test(decodeURIComponent(new URL(location.href).searchParams.get('file')))");
+    assert.deepEqual(await bytesOf(main, 'from here.png'), fs.readFileSync(own));
+    quiet(page);
+    await page.close();
+  });
+
+  for (const [name, words, part] of [['holder.docx', 'Bo Lindqvist', /^word\/embeddings\/.*\.xlsx$/], ['holder.pptx', 'The Rutba Office showcase', /^ppt\/embeddings\/.*\.xlsx$/]]) {
+    test(`a workbook in My files goes into ${name} as an object, whole`, async () => {
+      const had = new Set((await partsOf(main, name)).keys());
+      const was = await savedAt(main, name);
+      const page = await openFile(main, name, words);
+      if (name.endsWith('docx')) await page.click(paragraph(words));
+      await page.press('Insert');
+      await page.press('Object');
+      await page.click('.obj-mode-file');
+      await page.click('.obj-browse');
+      const row = "([...document.querySelectorAll('dialog [role=\"option\"]')].find((e) => /figures\\.xlsx/.test(e.textContent)))";
+      await page.click(row, { count: 2 });
+      await page.until("document.querySelector('.obj-path')?.textContent === 'figures.xlsx'");
+      const drawn = "document.querySelectorAll('img, image').length";
+      const before = await page.eval(drawn);
+      await page.click('.obj-ok');
+      await page.until(`!document.querySelector('.obj') && ${drawn} > ${before}`);
+      await page.key('s', { ctrl: true });
+      await saved(main, name, was, page);
+      const made = readZip(await bytesOf(main, name)).entries.filter((e) => part.test(e.name) && !had.has(e.name));
+      assert.equal(made.length, 1);
+      assert.ok(made[0].data.equals(await bytesOf(main, 'figures.xlsx')), 'the workbook is in the file as it is in My files');
+      quiet(page);
+      await page.close();
+    });
+  }
 
   test('find goes to the words, in a letter and in a workbook', async () => {
     await Promise.all([

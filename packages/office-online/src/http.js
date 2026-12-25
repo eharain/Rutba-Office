@@ -11,11 +11,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { wayBack } from './callers.js';
-import { calls, makeBlank, makeNewest, makePdf, openerOf, recentFiles, throwAway, upload } from './calls.js';
+import { calls, fileOf, makeBlank, makeNewest, makePdf, openerOf, recentFiles, throwAway, upload } from './calls.js';
 import { DESKTOP_ONLY, NOT_THERE, OnlineError, STATUS, isKnown, refuse } from './errors.js';
 import { cleanName, extOf, fileToken, isId, readToken, versionToken } from './names.js';
 import { HELD_CSP, PAGE_CSP, WORKER_CSP, editPage, messagePage, printCsp, printPage, sourcePage, startPage } from './pages.js';
-import { APPS, appForName, contractFor, rowFor } from './policy.js';
+import { APPS, appForName, bigCalls, contractFor, rowFor } from './policy.js';
 import { limiter } from './rate.js';
 import { turnOf } from './turns.js';
 import { PARCEL, unpack } from './wire.js';
@@ -46,7 +46,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 export const isLoopbackName = (host) => ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(String(host).toLowerCase());
 
-const own = { 'cross-origin-opener-policy': 'same-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' };
+const own = { 'cross-origin-opener-policy': 'same-origin', 'permissions-policy': 'camera=(), microphone=(), display-capture=(), geolocation=(), payment=(), usb=()' };
 
 /** A person's id: who vouches for them and what that issuer calls them, and nothing they could change. */
 export const idOf = ({ issuer, subject }) => createHash('sha256').update(JSON.stringify([issuer, subject])).digest('hex');
@@ -310,6 +310,14 @@ export function httpFor(office) {
       const there = await drive().named({ person, folder, name: nameIn(query.get('name')) });
       json(res, { node: there ? row(there) : null });
     },
+    // Whether a file is still there, and how large it is: what a page that reads files itself asks before it fetches one.
+    '/api/stat': async (req, res, desk, query) => {
+      const said = readToken(query.get('file'), ['f']);
+      const file = await fileOf(desk, said.id);
+      // The page made this name from another one, a film's captions from the film: that file is not there.
+      if (extOf(said.name) !== extOf(file.name)) refuse('not-found', NOT_THERE);
+      return json(res, row(file));
+    },
     '/api/space': async (req, res, desk) => {
       const { used, total } = await has('quota')({ person: desk.person });
       json(res, { used, total: total ?? null });
@@ -326,7 +334,7 @@ export function httpFor(office) {
       const fetched = desk.fetching();
       try {
         const { file, bytes } = await office.part('storage').open({ person: desk.person, id, version });
-        send(res, 200, { 'content-type': 'application/octet-stream', 'content-disposition': attachment(file.name), 'content-security-policy': HELD_CSP }, bytes);
+        send(res, 200, { 'content-type': 'application/octet-stream', 'content-disposition': attachment(file.name), 'content-security-policy': HELD_CSP, 'x-office-version': encodeURIComponent(version || file.version) }, bytes);
       } catch (err) {
         fetched();
         throw err;
@@ -344,10 +352,10 @@ export function httpFor(office) {
       let kept = null;
       if (typeof file === 'string' && file.startsWith('/f/')) {
         const { id } = readToken(file, ['f']);
-        const entry = desk.recoverable().find((e) => desk.scratch.entryAt(e.path)?.id === id);
+        const entry = desk.recoverable().find((e) => desk.scratch.sourceOf(e)?.id === id);
         if (entry) kept = { file: desk.scratch.keptTokenOf(entry), at: entry.at, name: entry.name };
       }
-      json(res, { id: win.id, contract: contractFor(), kept, version: office.version, person: { name: desk.person.name }, limits: { file: limits.file, call: limits.call } });
+      json(res, { id: win.id, contract: contractFor(win.app), kept, version: office.version, person: { name: desk.person.name }, limits: { file: limits.file, call: limits.call, big: bigCalls(win.app) } });
     },
     '/api/window/leave': async (req, res, desk) => {
       await desk.leave(windowIn(desk, req));
@@ -364,7 +372,7 @@ export function httpFor(office) {
     },
     '/api/blank': async (req, res, desk) => {
       const { app, name, folder = null } = await jsonOf(req);
-      if (typeof app !== 'string' || !Object.hasOwn(APPS, app)) refuse('bad-request', `Say which app the file is for: ${Object.keys(APPS).join(' or ')}.`);
+      if (typeof app !== 'string' || !Object.hasOwn(APPS, app) || !APPS[app].make) refuse('bad-request', `Say which app the file is for: ${Object.keys(APPS).filter((a) => APPS[a].make).join(' or ')}.`);
       const made = await makeBlank(desk, app, nameIn(name), folder === null ? null : idIn(folder));
       json(res, { ...made, app, path: fileToken(made.id, made.name), open: `${ours(req)}${mount}/open/${made.id}` });
     },
@@ -478,11 +486,11 @@ export function httpFor(office) {
     let run;
     try {
       // Asked before the body is read: a call that is not offered costs nothing.
-      const offered = rowFor(group, name);
+      const offered = rowFor(group, name, win.app);
       if (!offered || offered.by === 'page') refuse('desktop-only', DESKTOP_ONLY);
       if (win.barred && ['new', 'open', 'recover', 'adopt'].includes(name)) refuse('forbidden', win.barred);
       if (String(req.headers['content-type']) !== PARCEL) refuse('bad-request', 'The request could not be read.');
-      const payload = unpack(await reading(desk, req, limits.call));
+      const payload = unpack(await reading(desk, req, offered.big ? limits.file + limits.call : limits.call));
       run = () => desk.call(win, group, name, payload);
     } catch (err) {
       // Half a request takes no turn: the page sends the whole of it again.

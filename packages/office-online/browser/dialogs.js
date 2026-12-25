@@ -38,7 +38,11 @@ const button = (label, run, { primary = false, ...more } = {}) => h('button', { 
 
 /** Paths, as the desktop's open dialog answers: none when it was closed. */
 export async function openDialog({ title, filters, multiple = false, directory = false } = {}) {
-  if (directory) return [];
+  // A browser has no folder of the computer to write in, so it is a folder of My files.
+  if (directory) {
+    const to = await folderDialog({ title: title || t('mail.archive.choose-a-folder'), label: t('studio.bottom-bar.choose'), run: (folder) => folder });
+    return to ? [`/new/${to.id}`] : [];
+  }
   const extensions = wanted(filters);
   const documents = extensions ? extensions.filter((e) => OURS.has(e)) : [...OURS];
   // Only a click opens the browser's file window. When it came straight from one, a picture is picked at once.
@@ -161,14 +165,14 @@ function folderPane({ on, not = null, files = null }) {
 }
 
 /** A folder to move something to. `run(folder)` does it; `not` is the folder being moved, which cannot go into itself. */
-export function folderDialog({ title, not, run }) {
+export function folderDialog({ title, label = t('common.move-here'), not, run }) {
   return dialog({
     title,
     className: 'open',
     body: (done) => {
       const said = h('p', { class: 'on-said', role: 'alert' });
       let to = null;
-      const go = button(t('common.move-here'), async () => {
+      const go = button(label, async () => {
         await view.settled();
         if (go.disabled) return;
         go.disabled = true;

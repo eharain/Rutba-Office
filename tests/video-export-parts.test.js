@@ -162,7 +162,8 @@ test('Export uses the parts, says where it goes on from, and tries a new graphic
   const software = src.indexOf('options.onSoftware?.(');
   assert.ok(fromPart > 0 && software > fromPart);
   assert.match(src, /err\?\.stalled && err\?\.what === 'graphics encoder' && at/);
-  assert.match(src, /exportMp4\(doc, media, shell, target, \{ \.\.\.options, fresh: false \}\)/);
+  assert.match(src, /const fast = \(opts\) => whileInFront\(front, options\.signal, \(go\) => exportMp4\(doc, media, shell, target, \{ \.\.\.opts, front, /);
+  assert.match(src, /await fast\(\{ \.\.\.options, fresh: false \}\)/);
   assert.match(src, /if \(fresh\) await forgetUnfinished\(shell\);/);
   // The Export box: where the last export stopped, and a way to start again.
   assert.match(src, /unfinishedExport\(doc\)/);

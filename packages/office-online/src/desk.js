@@ -29,6 +29,7 @@ const FITS = {
   flag: (v) => typeof v === 'boolean',
   list: Array.isArray,
   object: isObject,
+  bytes: (v) => v instanceof Uint8Array,
   any: () => true,
 };
 
@@ -97,6 +98,16 @@ export class Desk {
       for (const win of new Set(lost.map((d) => d.win).filter(Boolean))) this.tell(win, 'online:engine-stopped', { code });
     });
     return engine;
+  }
+
+  /** A call about a PDF of this window. The engine knows which window has each open, and says of any other that it is not there. */
+  async pdf(name, args, win, how = {}) {
+    if (win.barred && name === 'open') refuse('forbidden', win.barred);
+    const engine = await this.working();
+    // The window may have gone while the engine started: nobody would let go of what it opens now.
+    if (win.ending) refuse('window-gone', 'This window was closed.');
+    win.pdfs = true;
+    return engine.pdf(name, args, win.n, how);
   }
 
   async ask(name, args, win = null, how = {}) {
@@ -199,10 +210,10 @@ export class Desk {
       else refuse('too-many', 'You have too many windows open. Close one and try again.');
     }
     const now = Date.now();
-    const win = { id: randomId(), n: ++this.numbers, app, stream: null, queue: [], goneAt: now, asksUntil: 0, askedAt: now, barred: null, ending: null, turns: new Turns() };
+    const win = { id: randomId(), n: ++this.numbers, app, stream: null, queue: [], goneAt: now, asksUntil: 0, askedAt: now, barred: null, ending: null, copy: null, turns: new Turns() };
     this.windows.set(win.id, win);
     // The engine loads while the page does. One that cannot start says so to the first call that needs it.
-    this.working().catch(() => {});
+    if (APPS[app].make) this.working().catch(() => {});
     return win;
   }
 
@@ -265,6 +276,8 @@ export class Desk {
 
   /** The person closed the window, and answered for what was not saved. */
   shut(win) {
+    if (win.copy) this.scratch.dropCopy(win.copy);
+    win.copy = null;
     return this.#endWindow(win, 'closeWindow');
   }
 
@@ -285,6 +298,8 @@ export class Desk {
         if (!isKnown(err)) this.office.log(`closing a window: ${err.message}`);
       }
     }
+    // The PDFs it had open are only copies: their going needs no waiting for, and an engine that has ended has none.
+    if (win.pdfs && this.engine && !this.engine.ended) this.engine.pdf('leave', {}, win.n).catch(() => {});
     for (const doc of mine) this.forget(doc);
     for (const [id, b] of this.blobs) if (b.owner === win.n) this.letGo(id);
     this.sweep();
@@ -381,7 +396,7 @@ export class Desk {
 
   /** Whether a file has changes here that are not saved: in a window, or, `kept`, in a copy kept of one that is gone. */
   async unsaved(id, { kept = false } = {}) {
-    if (kept && this.recoverable().some((e) => this.scratch.entryAt(e.path)?.id === id)) return true;
+    if (kept && this.recoverable().some((e) => this.scratch.sourceOf(e)?.id === id)) return true;
     const doc = this.openIn(id);
     if (!doc || !this.engine || this.engine.ended) return false;
     // A window that closes meanwhile has nothing more to say.
@@ -471,11 +486,11 @@ export class Desk {
 
   /** The recovery copies of documents that are not open now, newest first. */
   recoverable() {
-    const live = (e) => [...this.docs.values()].some((d) => {
+    const live = (e) => (e.own ? [...this.windows.values()].some((w) => w.copy === e.file) : [...this.docs.values()].some((d) => {
       if (d.kept === e.file) return true;
       const [id, made] = String(e.file).replace(/\..*$/, '').split('-');
       return id === d.id && parseInt(made, 36) >= this.engineSince;
-    });
+    }));
     return this.scratch.kept().filter((e) => !live(e)).sort((a, b) => b.at - a.at);
   }
 
@@ -513,7 +528,7 @@ export class Desk {
 
   /** One call of a window's, answered as a parcel. */
   async call(win, group, name, payload) {
-    const row = rowFor(group, name);
+    const row = rowFor(group, name, win.app);
     if (!row || row.by === 'page') refuse('desktop-only', DESKTOP_ONLY);
     if (this.waiting >= this.limits.waiting) refuse('too-many', 'Too many things are being done at once. Try again in a moment.');
     this.waiting += 1;
@@ -521,9 +536,9 @@ export class Desk {
     try {
       const args = this.#fields(row, payload, win);
       if (name === 'apply' && args.ops?.some(readsAPath)) refuse('desktop-only', DESKTOP_ONLY);
-      const value = row.by === 'engine'
-        ? await this.ask(row.call || name, args, win, row)
-        : await calls[group][name]({ desk: this, win, row, after }, args);
+      const value = row.by === 'engine' ? await this.ask(row.call || name, args, win, row)
+        : row.by === 'pdf' ? await this.pdf(name, args, win, row)
+          : await calls[group][name]({ desk: this, win, row, after }, args);
       return this.parcel(value);
     } catch (err) {
       throw this.said(err, `${group}.${name}`);
