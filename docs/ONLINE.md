@@ -5,7 +5,7 @@ ones the desktop program draws, and the documents are read, edited and written b
 the same engine. What changes is what stands between them: on the desktop it is
 Electron, and here it is HTTP.
 
-Documents, Worksheets, Presentations and Image work this way. The other apps are not
+Documents, Worksheets, Presentations, Image and Video work this way. The other apps are not
 offered yet, and the start page does not show them.
 
 This page has two readers. The first half is the design, for people who work on
@@ -213,6 +213,7 @@ All addresses are below the place the host mounts the program.
 | `GET /api/files?beside=<token>` | What is in the folder a file is in, where Save As starts |
 | `GET /api/files?in=recent` | Files opened lately. Also `in=shared` and `in=trash` |
 | `GET /api/files?q=&after=` | Files and folders found by name |
+| `GET /api/stat?file=<token>` | Whether a file is still there, its name and how large it is |
 | `GET /api/named?folder=&name=` | What has this name in this folder, before a save there |
 | `GET /api/space` | How much of the person's storage is used |
 | `GET /api/versions?file=<token>` | A file's versions |
@@ -792,6 +793,24 @@ data folder; put that folder where the next server for that person can read it.
   project or an export. A save says which version it follows, and one that somebody else
   changed meanwhile is refused as a conflict. It prints through the browser's print
   window. A picture opened from the computer is put in My files first.
+- Video does its work in the page too, and so its export needs the tab in front: a browser
+  gives a hidden tab almost no time. The export dialog and the progress window say so. When
+  the tab is hidden the export waits, and it goes on from where it was when the tab is back.
+  If the browser took the encoder away meanwhile, that part is made again. A browser that
+  cannot encode can only record the film as it plays, and such a recording cannot wait: it
+  stops, says why, keeps nothing, and leaves the project as it was.
+- A film, or another file Video makes, that is larger than one file may be (100 MB, see
+  `limits.file`) goes to the person's own computer, as a download, and a bar says so. The
+  export dialog says beforehand about how many minutes fit. Nothing is cut short to fit.
+  Sending a large file up in pieces is a later step.
+- A film or a sound chosen from the computer is read from there while the tab is open. When
+  the project is saved, what fits is put in My files beside it, and the person is told what
+  was too large. Such a file is not found again after the tab is closed, nor in a recovered
+  copy: Video asks for it as for any file that is missing.
+- Video online does not record the screen, the camera or the microphone, and every page
+  tells the browser to refuse all three. It has no preview on a second screen, no spoken
+  words and no sounds or pictures from web addresses, and it does not look for a captions
+  file beside a film.
 - A picture in a document cannot be sent to Image and back. Reading the text in a
   picture needs the desktop program too.
 - Several files can be put in the drive at once. A folder cannot be downloaded as one
@@ -808,7 +827,8 @@ data folder; put that folder where the next server for that person can read it.
    is given.
 3. Run its window. A call that is not in the table shows the desktop-only message,
    which is the list of what is left.
-   A row with `only` is offered to that app and to no other: `fs.write` is Image's alone.
+   A row with `only` is offered to that app and to no other: `fs.write` is for
+   Image and Video alone.
    A row with `big` may carry a whole file, up to the size a file may have.
 4. `tests/online-contract.test.js` holds the table to the contract.
 
