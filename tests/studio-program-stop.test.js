@@ -82,6 +82,12 @@ test('a recorder that stopped as it should and gave nothing is an error, never a
   await assert.rejects(stopped(Program, { side: [partOf({ written: 0, failed: null }, takeOf('camera')), partOf({ written: 0, failed: null }, takeOf('screen'))] }), /could not be kept/);
 });
 
+test('a file of a byte or two, too short for any player, is not a recording either', async () => {
+  const { Program } = await loadProgram();
+  for (const written of [1, 15]) await assert.rejects(stopped(Program, { main: partOf({ written, failed: null }) }), /could not be kept: the video encoder gave no data/);
+  assert.equal((await stopped(Program, { main: partOf({ written: 16, failed: null }) })).failed, null);
+});
+
 test('the whole came out empty and a take beside it did not: the take is kept and the empty one is said', async () => {
   const { Program } = await loadProgram();
   const r = await stopped(Program, { main: partOf({ written: 0, failed: null }), side: [partOf({ written: 4200, failed: null }, takeOf('camera'))] });

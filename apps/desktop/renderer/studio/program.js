@@ -40,6 +40,9 @@ const RTL_TEXT = /[\u0590-\u08FF\uFB50-\uFDFF\uFE70-\uFEFC]/;
 /** How long Stop waits for the recorders to say they have stopped. A busy computer takes a second or two. */
 const STOP_WITHIN_MS = 15000;
 
+/** A file shorter than this holds no recording: not even the head of a WebM or an MP4 fits in it. */
+const LEAST_BYTES = 16;
+
 /** The container the program is recorded in. */
 export function programType() {
   const R = typeof MediaRecorder !== 'undefined' ? MediaRecorder : null;
@@ -516,11 +519,12 @@ export class Program {
     for (const p of r.parts) {
       const done = await p.writer.done();
       if (done.failed) failed = done.failed;
-      anything += done.written;
-      if (p === r.main) written = done.written;
+      const got = done.written < LEAST_BYTES ? 0 : done.written;
+      anything += got;
+      if (p === r.main) written = got;
       else takes.push({ ...takeOut(p.take), duration: seconds, written: done.written });
     }
-    // A recorder that stopped as it should and gave nothing: the file is empty, and is never said to be saved.
+    // A recorder that stopped as it should and gave nothing, or a byte or two: no player opens the file, and it is never said to be saved.
     if (!failed && !(r.main ? written : anything)) failed = new Error(r.soundOnly || anything ? t('studio.program.recorder-did-not') : t('slides.export-video.video-encoder-gave'));
     const heard = this.heardIn(r);
     this.recording = null;
