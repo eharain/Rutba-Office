@@ -87,15 +87,18 @@ export class Broadcast {
     try { this.onNote(what, more); } catch { /* a note is best effort */ }
   }
 
-  /** The pieces of sound a stream has let go, over every connection it has had. */
-  soundLost(s) {
-    return s.droppedSound + (s.pub?.droppedSound || 0);
+  /** What a stream has sent and let go, over every connection it has had: the closed ones' count and the present one's (B249). */
+  totals(s) {
+    return {
+      bytes: s.bytes + (s.pub?.sent || 0),
+      dropped: s.dropped + (s.pub?.dropped || 0),
+      droppedSound: s.droppedSound + (s.pub?.droppedSound || 0),
+    };
   }
 
-  /** What is written of a stream: which, how it was, and what its line has carried. */
+  /** What is written of a stream: which, how it was, and what its lines have carried since it joined. */
   about(s) {
-    const { bytes, dropped } = s.pub ? { bytes: s.pub.sent, dropped: s.pub.dropped } : s;
-    return { id: s.id, shape: s.shape, state: s.state, bytes, dropped, droppedSound: this.soundLost(s), queued: s.pub?.queuedBytes || 0, tries: s.reconnects };
+    return { id: s.id, shape: s.shape, state: s.state, ...this.totals(s), queued: s.pub?.queuedBytes || 0, tries: s.reconnects };
   }
 
   /** Each shape's rate: { wide: { kbps, target, every? }, tall: ... }; with `every`, one picture in that many is made. */
@@ -117,9 +120,7 @@ export class Broadcast {
         state: s.state,
         detail: s.detail,
         refused: Boolean(s.refused),
-        bytes: s.pub ? s.pub.sent : s.bytes,
-        dropped: s.pub ? s.pub.dropped : s.dropped,
-        droppedSound: this.soundLost(s),
+        ...this.totals(s),
         since: s.since,
         reconnects: s.reconnects,
         line: s.line,
