@@ -1,9 +1,11 @@
 // Two people signed in at once, each at a browser of their own, on a server
 // started from a configuration file: a letter shared by a link, changed by the
 // other, taken back, and work that was not saved found again after signing out.
+// And a page of another program, which makes a document here and has the person back.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test, { after, before, describe } from 'node:test';
@@ -29,21 +31,24 @@ describe('people', { skip: exe ? false : 'there is no Chrome or Edge on this com
   let provider;
   let server;
   let file;
+  // Another program's page, at an origin of its own.
+  const desk = http.createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Job 7</title><link rel="icon" href="data:,"><h1>Job 7</h1>'));
   before(async () => {
     const port = await freePort();
+    await new Promise((resolve) => { desk.listen(0, '127.0.0.1', resolve); });
     const address = `http://localhost:${port}`;
-    provider = await startProvider({ people: { anna: { name: 'Anna Bell' }, ben: { name: 'Ben Carr' }, cara: { name: 'Cara Dunn' } }, redirects: [`${address}/auth/callback`] });
+    provider = await startProvider({ people: { anna: { name: 'Anna Bell' }, ben: { name: 'Ben Carr' }, cara: { name: 'Cara Dunn' }, dora: { name: 'Dora Evans' } }, redirects: [`${address}/auth/callback`] });
     file = path.join(base, 'office.json');
     fs.writeFileSync(file, JSON.stringify({
-      address, listen: { port }, files: 'files', data: 'data', people: { who: 'invited', byLink: true },
+      address, listen: { port }, files: 'files', data: 'data', people: { who: 'invited', byLink: true }, callers: [`http://localhost:${desk.address().port}`],
       signIn: [{ name: 'Test account', issuer: provider.issuer, client: provider.client }],
     }));
     [browser, server] = await Promise.all([hiddenBrowser(exe), startProgram('--config', file)]);
   });
   after(async () => {
-    await browser?.close();
-    await provider?.close();
-    await clearUp(base);
+    desk.closeAllConnections();
+    desk.close();
+    await clearUp(base, browser, provider);
   });
 
   /** Opens an address as somebody who is not signed in, and signs them in at the provider. */
@@ -154,5 +159,57 @@ describe('people', { skip: exe ? false : 'there is no Chrome or Edge on this com
     quiet(read);
     quiet(annas);
     quiet(copy);
+  });
+
+  test('a page of another program makes a document, sends the person to it, has a PDF of it, and gets them back', async () => {
+    const dora = await browser.person();
+    const [link] = (await ask('--config', file, '--invite', 'Dora')).match(/http:\/\/\S+/);
+    const start = await signIn(dora, 'dora', link);
+    await start.until("document.querySelector('.on-person')?.textContent === 'Dora Evans'");
+
+    const job = `http://localhost:${desk.address().port}/jobs/7?tab=files`;
+    const page = await dora.page(job);
+    const call = (at, body, how = "'x-office-request': '1', ") => page.eval(`fetch(${JSON.stringify(`${server.at}/api/${at}`)}, { method: 'POST', credentials: 'include', headers: { ${how}'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then(async (r) => [r.status, await r.json()], () => ['the browser stopped it'])`);
+    const [status, made] = await call('blank', { app: 'word', name: 'Quote 7' });
+    assert.deepEqual([status, made.name, made.app], [200, 'Quote 7.docx', 'word']);
+    // The rest of the server is not for that page.
+    assert.deepEqual(await call('folder', { name: 'Mine' }), ['the browser stopped it']);
+
+    await page.open(`${made.open}?back=${encodeURIComponent(job)}`);
+    await page.until(READY);
+    await page.until("document.title.startsWith('Quote 7.docx')");
+    await page.until(`${BARS}.includes(${JSON.stringify(new URL(job).host)})`);
+    await look(page, 'way-back');
+    await page.click('[data-block]');
+    await page.type('Two doors, painted');
+    await page.until(says('Two doors, painted'));
+    // Not saved yet, and the PDF says so.
+    await start.until(`fetch('api/pdf', { method: 'POST', headers: { 'x-office-request': '1', 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify({ id: made.id }))} }).then((r) => r.json()).then((d) => d.name.startsWith('Quote 7') && d.pages === 1 && d.unsaved)`);
+    // Back asks about it first.
+    const bars = "document.querySelector('.on-bars')";
+    await page.press('Back', bars);
+    await page.press('Cancel', "document.querySelector('dialog')");
+    await page.until("!document.querySelector('dialog')");
+    assert.ok(await page.eval(says('Two doors, painted')));
+    await page.press('Back', bars);
+    await page.press('Save', "document.querySelector('dialog')");
+    await page.until(`location.href === ${JSON.stringify(job)}`);
+    assert.deepEqual(page.dialogs, []);
+
+    // The session ends while the window is on its way: from the sign-in to the same file, and still with a way back.
+    await page.late('*/api/window', 1500);
+    await page.send('Page.navigate', { url: `${made.open}?back=${encodeURIComponent(job)}` });
+    await page.until("location.pathname === '/edit'");
+    await page.send('Network.clearBrowserCookies');
+    await page.click('#dora');
+    await page.until(READY);
+    await page.until(says('Two doors, painted'));
+    await page.until(`${BARS}.includes(${JSON.stringify(new URL(job).host)})`);
+
+    // A way back to a site the settings do not name is not there at all.
+    const strange = await dora.page(`${made.open}?back=${encodeURIComponent('https://strange.example/')}`);
+    await strange.until("location.pathname === '/edit'");
+    assert.equal(await strange.eval("location.href.includes('strange') || document.querySelector('meta[name=\"office-back\"]') !== null"), false);
+    quiet(page, /401|CORS|ERR_FAILED|403/);
   });
 });

@@ -331,11 +331,12 @@ export class Desk {
     entry.lease = { lease: got.lease, until: got.until, renewAt: now + (got.until - now) / 3, lost: false };
   }
 
+  /** Nobody need wait for it. Who hands the file straight to a window does. */
   releaseLease(entry) {
     const lease = entry?.lease;
-    if (!lease) return;
+    if (!lease) return undefined;
     entry.lease = null;
-    if (!lease.lost) this.office.part('leases').release({ person: this.person, id: entry.id, lease: lease.lease }).catch(() => {});
+    return lease.lost ? undefined : this.office.part('leases').release({ person: this.person, id: entry.id, lease: lease.lease }).catch(() => {});
   }
 
   /** `may` is false when it is known that the person may no longer change the file, and not only that somebody else could. */
@@ -370,6 +371,15 @@ export class Desk {
   /** The window of this person's that has a stored file open, if any. */
   openIn(id) {
     return [...this.docs.values()].find((d) => d.entry?.kind === 'f' && d.entry.id === id) || null;
+  }
+
+  /** Whether a file has changes here that are not saved: in a window, or, `kept`, in a copy kept of one that is gone. */
+  async unsaved(id, { kept = false } = {}) {
+    if (kept && this.recoverable().some((e) => this.scratch.entryAt(e.path)?.id === id)) return true;
+    const doc = this.openIn(id);
+    if (!doc || !this.engine || this.engine.ended) return false;
+    // A window that closes meanwhile has nothing more to say.
+    return (await this.engine.call('meta', { id: doc.id }, doc.win?.n ?? null).catch(() => null))?.dirty === true;
   }
 
   /** A file on its way into a window. It has its lease already and no document yet; `done` says that it is in, or was let go. */
@@ -515,6 +525,21 @@ export class Desk {
     } finally {
       this.waiting -= 1;
       for (const run of after) run();
+    }
+  }
+
+  /** Work asked for without a window. It counts as a call, and its errors are said like one's. */
+  async aside(what, run) {
+    if (this.waiting >= this.limits.waiting) refuse('too-many', 'Too many things are being done at once. Try again in a moment.');
+    this.waiting += 1;
+    try {
+      return await run();
+    } catch (err) {
+      throw this.said(err, what);
+    } finally {
+      this.waiting -= 1;
+      if (!this.windows.size) this.idleSince = Date.now();
+      this.sweep();
     }
   }
 

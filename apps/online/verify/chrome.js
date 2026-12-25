@@ -26,7 +26,8 @@ const KEYS = { ArrowDown: ['ArrowDown', 40], ArrowRight: ['ArrowRight', 39], Ent
 
 export async function hiddenBrowser(exe) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'rutba-online-browser-'));
-  const child = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-default-apps', '--disable-component-extensions-with-background-pages', '--disable-sync', '--disable-renderer-backgrounding', '--window-size=1400,900', 'about:blank'], { stdio: 'ignore', windowsHide: true });
+  // A model it fetches for itself would be held open after it has ended, and its profile could not go.
+  const child = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-features=OptimizationGuideModelDownloading,OptimizationHints', '--disable-default-apps', '--disable-component-extensions-with-background-pages', '--disable-sync', '--disable-renderer-backgrounding', '--window-size=1400,900', 'about:blank'], { stdio: 'ignore', windowsHide: true });
   const gone = new Promise((r) => { child.once('exit', r); });
   const portFile = path.join(profile, 'DevToolsActivePort');
   let where = [];

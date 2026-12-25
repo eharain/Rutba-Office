@@ -15,14 +15,21 @@ import { pageCalls, showPrint } from './page.js';
 const query = new URLSearchParams(window.location.search);
 const app = query.get('app') || '';
 const file = query.get('file') || null;
+/** The page of another program this window was opened from, when the server's settings name its site. The address bar is not asked: only the server knows. */
+const cameFrom = document.querySelector('meta[name="office-back"]')?.content || null;
+const ONCE = 'rutba-office-sign-in';
 
 /** Nothing to edit here: said in the page, with the way back to the files. */
 function stopped(err) {
-  if (err.code === 'sign-in') {
-    window.location.replace('./');
+  // The server sends a page that is loaded to the sign-in, and from there back to the same file. Once: it may go on saying no.
+  if (err.code === 'sign-in' && !sessionStorage.getItem(ONCE)) {
+    sessionStorage.setItem(ONCE, '1');
+    window.location.reload();
     return;
   }
-  document.getElementById('root').replaceChildren(h('main', { class: 'on-stop' }, h('h1', {}, 'Rutba Office'), h('p', {}, err.message), h('a', { class: 'on-link', href: './' }, t('common.my-files'))));
+  sessionStorage.removeItem(ONCE);
+  document.getElementById('root').replaceChildren(h('main', { class: 'on-stop' }, h('h1', {}, 'Rutba Office'), h('p', {}, err.message),
+    h('p', {}, h('a', { class: 'on-link', href: './' }, t('common.my-files'))), cameFrom ? h('p', {}, h('a', { class: 'on-link', href: cameFrom }, t('common.back'))) : null));
 }
 
 /** The address as it should be loaded again: this file, and nothing of how the window first came to be. */
@@ -31,7 +38,7 @@ function nowAt(path) {
   at.search = '';
   at.searchParams.set('app', app);
   at.searchParams.set('file', path);
-  for (const k of ['lang', 'digits']) if (query.has(k)) at.searchParams.set(k, query.get(k));
+  for (const k of ['lang', 'digits', 'back']) if (query.has(k)) at.searchParams.set(k, query.get(k));
   window.history.replaceState(null, '', at);
 }
 
@@ -42,6 +49,7 @@ function open(made) {
     apps: new Set(made.contract.packs.map((p) => p.id)),
     unsaved: { dirty: false },
     over: false,
+    back: cameFrom,
     emit: (event, data) => { for (const f of [...(listeners.get(event) || [])]) f(data); },
     keep: (at) => keptLocal(at, (f) => sendFile(f, { window: made.id, most: made.limits.file })),
     closed: () => { office.over = true; return ask('api/window/close', { json: {}, window: made.id }); },
@@ -142,9 +150,12 @@ function open(made) {
   window.addEventListener('pageshow', (e) => { if (e.persisted) window.location.reload(); });
   line.listen();
 
+  // The window's own way of closing, so that work not saved is asked about first.
+  if (cameFrom) bar('back', new URL(cameFrom).host, [{ label: t('common.back'), run: () => here.win.close() }]);
+
   if (made.kept) {
     bar('kept', t('common.later-copy-name', { name: made.kept.name }), [
-      { label: t('common.open-the-copy'), run: () => { office.unsaved = { dirty: false }; window.location.replace(`edit?app=${encodeURIComponent(app)}&recover=${encodeURIComponent(made.kept.file)}`); } },
+      { label: t('common.open-the-copy'), run: () => { office.unsaved = { dirty: false }; window.location.replace(`edit?app=${encodeURIComponent(app)}&recover=${encodeURIComponent(made.kept.file)}${cameFrom ? `&back=${encodeURIComponent(cameFrom)}` : ''}`); } },
       { label: t('common.discard-it'), run: (gone) => bridge.doc.discardRecovery({ file: made.kept.file }).then(gone, (err) => bar('kept', err.message)) },
     ]);
   }
@@ -152,6 +163,7 @@ function open(made) {
 
 try {
   open(await askJson('api/window', { json: { app, file } }));
+  sessionStorage.removeItem(ONCE);
   // Beside the page, where the program's own parts look for each other.
   await import(new URL('app.js', document.baseURI).href);
 } catch (err) {

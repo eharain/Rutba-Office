@@ -1,6 +1,7 @@
 // The pages themselves, and what the browser is told it may do with each thing
 // it is sent. Nothing a person wrote is ever put into a page here: a page is
-// the program, and everything of theirs is fetched by it.
+// the program, and everything of theirs is fetched by it. The one thing that
+// came with a request is the way back, which src/callers.js has checked.
 
 /** The program's own pages: its own scripts only, never in somebody else's frame. */
 export const PAGE_CSP = [
@@ -58,10 +59,10 @@ export const startPage = (from = '') => page({
   body: `<div id="root"></div>\n<script type="module" src="${from}online/start.js"></script>`,
 });
 
-/** One script: the bridge makes the window's shell, and then brings in the program. */
-export const editPage = () => page({
+/** One script: the bridge makes the window's shell, and then brings in the program. `back` is an address src/callers.js let through. */
+export const editPage = (back = null) => page({
   title: 'Rutba Office',
-  head: '<link rel="stylesheet" href="app.css">\n<link rel="stylesheet" href="online/bridge.css">',
+  head: '<link rel="stylesheet" href="app.css">\n<link rel="stylesheet" href="online/bridge.css">' + (back ? `\n<meta name="office-back" content="${escape(back)}">` : ''),
   body: '<div id="root"></div>\n<script type="module" src="online/bridge.js"></script>',
 });
 
