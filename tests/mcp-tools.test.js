@@ -14,6 +14,7 @@ import { createTools, documentText, presentationText, workbookText, pdfText } fr
 import { openNow, resolveIn, MODE_KEY, SESSION_KEY, FOLDERS_KEY, readLog } from '../apps/desktop/main/mcp/access.js';
 import { readWorkbook } from '@rutba/ooxml/build';
 import { buildPptx } from '@rutba/presentation/build';
+import { TEMPLATES } from '@rutba/templates/catalogue';
 
 const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rutba-mcp-'));
 function setup(mode = 'always', extra = {}) {
@@ -120,6 +121,67 @@ test('never overwrites: a name already there is refused, and the file is as it w
   assert.match(textOf(r), /already exists, and the AI tools never overwrite/);
   assert.equal(fs.readFileSync(path.join(work, 'keep.docx'), 'utf8'), 'mine');
   assert.equal((await tools.call('create_document', { path: 'wrong.xlsx', blocks: [] })).isError, true, 'the kind follows the name');
+});
+
+// Every tool here that makes a file, each asked for one in a folder that is not there yet.
+const MAKERS = [
+  ['create_document', { path: 'new/a.docx', blocks: [{ type: 'paragraph', text: 'x' }] }, 'a.docx'],
+  ['create_workbook', { path: 'new/a.xlsx', sheets: [{ name: 'One', rows: [[1]] }] }, 'a.xlsx'],
+  ['create_presentation', { path: 'new/a.pptx', title: 'One', slides: [] }, 'a.pptx'],
+  ['create_from_template', { path: 'new/t.docx', template: TEMPLATES.find((t) => t.ext === 'docx').id }, 't.docx'],
+  ['export_pdf', { path: 'from.docx', to: 'new/e.pdf' }, 'e.pdf'],
+  ['combine_pdf_pages', { files: [{ path: 'from.pdf' }], to: 'new/c.pdf' }, 'c.pdf'],
+];
+async function makers() {
+  const dir = scratch();
+  const work = path.join(dir, 'work');
+  fs.mkdirSync(work);
+  const { renderPdf } = await import('@rutba/doc-view/export/pdf');
+  const { openDocx } = await import('@rutba/doc-view/backends/ooxml');
+  const tools = createTools({ settings: () => ({ [MODE_KEY]: 'always', [FOLDERS_KEY]: [work] }), dataDir: dir, renderPdf, openDocx });
+  await tools.call('create_document', { path: 'from.docx', blocks: [{ type: 'paragraph', text: 'x' }] });
+  assert.equal((await tools.call('export_pdf', { path: 'from.docx', to: 'from.pdf' })).isError, undefined);
+  return { work, tools };
+}
+
+test('a file that cannot be written whole is not left half made, nor a folder made for it (B242)', async (t) => {
+  const { work, tools } = await makers();
+  const before = fs.readdirSync(work).sort();
+  const real = fs.writeFileSync;
+  let part = 0;
+  // The disk fills after the first bytes.
+  t.mock.method(fs, 'writeFileSync', (to, bytes, ...more) => {
+    if (typeof to !== 'number' && path.basename(path.dirname(String(to))) !== 'new') return real(to, bytes, ...more);
+    real(to, Buffer.from(bytes).subarray(0, 10), ...more);
+    part += 1;
+    throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+  });
+  for (const [tool, args] of MAKERS) {
+    const was = part;
+    const said = await tools.call(tool, args);
+    assert.equal(part, was + 1, `${tool}: some of it was written (${textOf(said)})`);
+    assert.equal(said.isError, true, tool);
+    assert.deepEqual(fs.readdirSync(work).sort(), before, `${tool} leaves the folder as it was`);
+  }
+});
+
+test('a file that appears while one is being made is left as it is, and the answer says so in words (B242)', async (t) => {
+  const { work, tools } = await makers();
+  const real = fs.mkdirSync;
+  let name = '';
+  // Looked for, and not there; as its folder is made, somebody else's file takes the name.
+  t.mock.method(fs, 'mkdirSync', (dir, ...more) => {
+    const made = real(dir, ...more);
+    if (path.basename(String(dir)) === 'new') fs.writeFileSync(path.join(dir, name), 'mine');
+    return made;
+  });
+  for (const [tool, args, file] of MAKERS) {
+    name = file;
+    const said = await tools.call(tool, args);
+    assert.equal(said.isError, true, tool);
+    assert.equal(textOf(said), `${name} appeared meanwhile, and the AI tools never overwrite a file. Nothing was written. Choose another name.`);
+    assert.equal(fs.readFileSync(path.join(work, 'new', name), 'utf8'), 'mine', tool);
+  }
 });
 
 test('a workbook with a formula, and a presentation, read back', async () => {

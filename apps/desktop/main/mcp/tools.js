@@ -25,7 +25,7 @@ import { themeById } from '@rutba/office-formats/themes';
 import { makeTemplate } from '@rutba/templates/make';
 import { openPdf } from '@rutba/pdf/reader';
 import { assemble, parsePageRange } from '@rutba/pdf/assemble';
-import { openNow, foldersOf, resolveIn, newFileIn, logCall, FOLDERS_KEY } from './access.js';
+import { openNow, foldersOf, resolveIn, newFileIn, logCall, writeOnce, FOLDERS_KEY } from './access.js';
 import { LOCKER_MARKS, isLockerName } from './locker-marks.js';
 import { folderEntries } from './reach.js';
 import { REACH_TOOL_LIST, REACH_TOOLS } from './reach-tools.js';
@@ -44,10 +44,6 @@ const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
 const refusal = (t) => ({ content: [{ type: 'text', text: String(t) }], isError: true });
 const decodeXml = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
 const trimTo = (s, max) => (s.length > max ? `${s.slice(0, max)}\n\n[… cut at ${max} characters of ${s.length}]` : s);
-const writeNew = (file, bytes) => {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, bytes, { flag: 'wx' });
-};
 
 /* ── reading ─────────────────────────────────────────────────────────── */
 
@@ -536,7 +532,7 @@ export function createTools({ settings, dataDir, ocr = null, pictures = async ()
 
     create_document: async ({ path: given, title, theme, blocks }, folders, made) => {
       const file = made(given, ['.docx']);
-      writeNew(file, documentFrom({ title, blocks, theme: theme || 'rutba' }));
+      writeOnce(file, documentFrom({ title, blocks, theme: theme || 'rutba' }));
       return text(`Made ${file}.`);
     },
 
@@ -544,13 +540,13 @@ export function createTools({ settings, dataDir, ocr = null, pictures = async ()
       const file = made(given, ['.xlsx']);
       const clean = (sheets || []).map((s, i) => ({ name: String(s?.name || `Sheet${i + 1}`).slice(0, 31), rows: (s?.rows || []).map((r) => (Array.isArray(r) ? r : [r])) }));
       if (!clean.length) return refusal('A workbook needs at least one sheet.');
-      writeNew(file, buildXlsx({ sheets: clean }));
+      writeOnce(file, buildXlsx({ sheets: clean }));
       return text(`Made ${file}.`);
     },
 
     create_presentation: async ({ path: given, title, subtitle, slides }, folders, made) => {
       const file = made(given, ['.pptx']);
-      writeNew(file, presentationFrom({ title, subtitle, slides }));
+      writeOnce(file, presentationFrom({ title, subtitle, slides }));
       return text(`Made ${file}.`);
     },
 
@@ -560,7 +556,7 @@ export function createTools({ settings, dataDir, ocr = null, pictures = async ()
       const entry = templateById(String(template || ''));
       if (!entry) return refusal(`There is no template ${template}. list_templates names them.`);
       const file = made(given, [`.${entry.ext}`]);
-      writeNew(file, makeTemplate(entry.id));
+      writeOnce(file, makeTemplate(entry.id));
       return text(`Made ${file} from the ${entry.name} template.`);
     },
 
@@ -571,7 +567,7 @@ export function createTools({ settings, dataDir, ocr = null, pictures = async ()
       const file = made(to, ['.pdf']);
       const { buffer, pages } = renderPdf(openDocx(fs.readFileSync(from)), { title: path.basename(from, '.docx'), unicodeFont: unicodeFont() }) || {};
       if (!buffer) return refusal(`${path.basename(from)} could not be laid out as a PDF.`);
-      writeNew(file, Buffer.from(buffer));
+      writeOnce(file, Buffer.from(buffer));
       return text(`Made ${file}${pages ? `, ${pages} ${pages === 1 ? 'page' : 'pages'}` : ''}.`);
     },
 
@@ -590,7 +586,7 @@ export function createTools({ settings, dataDir, ocr = null, pictures = async ()
       }
       if (!items.length) return refusal('Those page numbers take no pages.');
       const file = made(to, ['.pdf']);
-      writeNew(file, Buffer.from(assemble(items, { title: title || path.basename(file, '.pdf') })));
+      writeOnce(file, Buffer.from(assemble(items, { title: title || path.basename(file, '.pdf') })));
       return text(`Made ${file}, ${items.length} ${items.length === 1 ? 'page' : 'pages'}.`);
     },
 
