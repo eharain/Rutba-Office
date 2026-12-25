@@ -177,7 +177,7 @@ export async function verifyDeckTransitions(h, { file }) {
     // written as itself and plays its own preview without a complaint.
     await js(`((list) => list.find((t) => ${labelKeyed("Transitions")}(t)) || list.find((t) => t.textContent.trim() === 'Transitions'))([...document.querySelectorAll('.rw-tab')])?.click(), 'tab'`);
     await selectSlide(1);
-    const expected = { Cut: 'cut', Fade: 'fade', Wipe: 'wipe', Split: 'split', Uncover: 'pull', Cover: 'cover', 'Random Bars': 'randomBar', Shape: 'circle', Dissolve: 'dissolve' };
+    const expected = { 'Straight cut': 'cut', 'Fade between': 'fade', Wipe: 'wipe', Split: 'split', Uncover: 'pull', Cover: 'cover', 'Random Bars': 'randomBar', Shape: 'circle', Dissolve: 'dissolve' };
     const played = [];
     for (const [label, type] of Object.entries(expected)) {
       await wait(250);
