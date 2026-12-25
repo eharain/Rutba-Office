@@ -10,16 +10,24 @@
 // begins with every byte of the original, the values after it with the
 // appearance streams other readers draw, and the stamps; a signature taken
 // from a picture of one signed on paper, its paper made see-through, today's
-// date and a checkmark are placed on the page too.
+// date and a checkmark are placed on the page too. A field and a comment
+// changed and saved in the same moment are in the saved file, Ctrl+S answers
+// with the caret in a field, a change made while the file is being written
+// leaves the document unsaved, and pages extracted or a smaller copy made
+// right after a change have it. The background writes are slowed for these,
+// one is made to fail (what is asked for then is not said to be saved), and
+// a window closed right after a change asks first.
 // Run alone with RUTBA_VERIFY_ONLY=pdf-forms.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import zlib from 'node:zlib';
+import { dialog, ipcMain } from 'electron';
 import pdfReader from '@rutba/pdf/reader';
 import pdfForms from '@rutba/pdf/forms';
 import pdfAnnotations from '@rutba/pdf/annotations';
+import { CHANNEL_PREFIX } from '@rutba/office-shell/contract';
 import { labelKeyed } from './verify-keys.js';
 
 const require = createRequire(import.meta.url);
@@ -124,6 +132,183 @@ function driver(win, { until, wait }) {
   })()`);
   const stamps = () => js(`document.querySelectorAll('.pdf-page[data-index="0"] .pdf-annot[data-type="Stamp"]').length`);
   return { wc, js, capture, tab, role, tip, type, leave, settled, choose, fields, dragOn, stamps };
+}
+
+/** The window's own calls to the PDF service, held back by `ms`, or refused, while `run` goes on. */
+async function withWrites(names, { ms = 0, refuse = false }, run) {
+  const kept = names.map((name) => [`${CHANNEL_PREFIX}/pdf:${name}`, ipcMain._invokeHandlers.get(`${CHANNEL_PREFIX}/pdf:${name}`)]);
+  for (const [channel, real] of kept) {
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, async (event, ...args) => {
+      await new Promise((r) => setTimeout(r, ms));
+      if (refuse) throw new Error('The check: this change could not be written.');
+      return real(event, ...args);
+    });
+  }
+  try {
+    return await run();
+  } finally {
+    for (const [channel, real] of kept) {
+      ipcMain.removeHandler(channel);
+      ipcMain._invokeHandlers.set(channel, real);
+    }
+  }
+}
+
+// Steps for the page: words put in the Name field, and Ctrl+S pressed where the caret is.
+const STEPS = `
+  const name = () => document.querySelector('.pdf-field[data-field="name"]');
+  const put = (words) => {
+    const el = name();
+    el.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, words);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const save = (el) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, bubbles: true, cancelable: true }));
+  const drawn = () => new Promise((r) => setTimeout(r, 150));
+  const unsaved = () => Boolean(document.querySelector('.rw-doctitle .dirty'));
+`;
+
+/** The Name field and the notes of a saved file; nothing of one not there or not whole yet. */
+function savedIn(file) {
+  try {
+    const pdf = openPdf(fs.readFileSync(file));
+    return { name: readFields(pdf).find((f) => f.name === 'name')?.value, notes: readAnnotations(pdf).filter((a) => a.type === 'Text').map((a) => a.contents) };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * A change and a command given in one go, with the change slow to be written:
+ * what is saved, extracted or made smaller has the change.
+ */
+async function savedAtOnce({ d, check, until, wait, root, saved }) {
+  const { js } = d;
+  const SLOW = { ms: 700 };
+  const unsaved = () => js(`Boolean(document.querySelector('.rw-doctitle .dirty'))`);
+  const over = () => until(() => js(`!document.querySelector('.pdf-busy')`), 'the window ready', 10000).catch(() => {});
+  const clean = (what) => until(async () => !(await unsaved()), what, 10000).then(() => true).catch(() => false);
+  const showsName = (words) => until(() => d.settled('name', words), 'the words on the page', 8000).then(() => true).catch(() => false);
+  await clean('the document saved');
+
+  // The field left and Ctrl+S in the same moment. The document is unsaved from that moment.
+  const one = await withWrites(['fill'], SLOW, async () => {
+    const marked = await js(`(async () => { ${STEPS} put('Left and saved'); name().blur(); save(document.body); await drawn(); return unsaved(); })()`);
+    const done = await clean('the field saved');
+    const { name } = savedIn(saved);
+    await showsName('Left and saved');
+    return { marked, done, name };
+  });
+  check('pdf-forms: a field changed and saved at once is in the saved file, and the document says it is unsaved until then', one.marked && one.done && one.name === 'Left and saved', JSON.stringify(one));
+
+  // Ctrl+S with the caret still in the field.
+  const keyed = await withWrites(['fill'], SLOW, async () => {
+    await js(`(() => { ${STEPS} put('Saved while typing'); save(name()); return 1; })()`);
+    const found = await until(() => savedIn(saved).name === 'Saved while typing', 'the words being typed, saved', 8000).then(() => true).catch(() => false);
+    await js(`(document.activeElement?.blur(), 1)`);
+    await showsName('Saved while typing');
+    return found;
+  });
+  await clean('the words being typed saved');
+  check('pdf-forms: Ctrl+S with the caret in a field saves the words typed into it', keyed, JSON.stringify(savedIn(saved)));
+
+  // A comment posted and saved in the same moment; Ctrl+S in the box it is typed in stays typing.
+  await d.tab('Comment');
+  await d.role('tool-note');
+  await d.dragOn([[0.9, 0.3], [0.9, 0.3]]);
+  await until(() => js(`Boolean(document.querySelector('[data-role="note-text"]'))`), 'the note editor', 5000).catch(() => {});
+  await js(`(() => { const el = document.querySelector('[data-role="note-text"]'); el.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, 'Saved with the comment'); el.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+  await until(() => js(`document.querySelector('[data-role="note-post"]')?.disabled === false`), 'the Post button', 5000).catch(() => {});
+  const before = fs.statSync(saved).mtimeMs;
+  await js(`(() => { ${STEPS} save(document.querySelector('[data-role="note-text"]')); return 1; })()`);
+  await wait(600);
+  const typing = fs.statSync(saved).mtimeMs === before && await js(`document.querySelector('[data-role="note-text"]')?.value === 'Saved with the comment'`);
+  check('pdf-forms: Ctrl+S in the box a comment is typed in is left to the typing, as before', typing, JSON.stringify({ typing }));
+  const two = await withWrites(['annotate'], SLOW, async () => {
+    const marked = await js(`(async () => { ${STEPS} document.querySelector('[data-role="note-post"]').click(); save(document.body); await drawn(); return unsaved(); })()`);
+    const done = await clean('the comment saved');
+    const { notes } = savedIn(saved);
+    await until(() => js(`document.querySelectorAll('.pdf-page[data-index="0"] .pdf-annot[data-type="Text"]').length === 1`), 'the comment on the page', 8000).catch(() => {});
+    return { marked, done, notes };
+  });
+  check('pdf-forms: a comment posted and saved at once is in the saved file', two.marked && two.done && two.notes?.join() === 'Saved with the comment', JSON.stringify(two));
+
+  // A field changed while the file is being written: not in that file, so the document stays unsaved, and the next save has it.
+  const still = await withWrites(['assemble'], { ms: 1500 }, async () => {
+    await js(`(async () => { ${STEPS} save(document.body); await drawn(); put('While it was written'); name().blur(); return 1; })()`);
+    await showsName('While it was written');
+    await over();
+    return { unsaved: await unsaved(), name: savedIn(saved).name };
+  });
+  await js(`(() => { ${STEPS} save(document.body); return 1; })()`);
+  const savedLater = await clean('the later change saved');
+  const later = savedIn(saved).name;
+  check('pdf-forms: a field changed while the file is being written leaves the document unsaved, and the next save has it', still.unsaved && still.name === 'Saved while typing' && savedLater && later === 'While it was written', JSON.stringify({ still, savedLater, later }));
+
+  // Pages extracted, and a smaller copy made, right after a change.
+  await d.tab('Pages');
+  await until(() => js(`Boolean(document.querySelector('[data-role="extract-pages"]'))`), 'the Extract button', 5000).catch(() => {});
+  const copy = async (button, file, words) => {
+    answer('save', file);
+    const pressed = await js(`(() => { ${STEPS} const b = document.querySelector('[data-role="${button}"]'); if (!b || b.disabled) return false; put(${JSON.stringify(words)}); name().blur(); b.click(); return true; })()`);
+    await until(() => savedIn(file).name, 'the copy', 10000).catch(() => {});
+    // A dialog that closes gives the caret back to the page, which may be to this field: it is left again.
+    const caret = await js(`(() => { const el = document.activeElement; const at = el?.dataset?.field || ''; if (at) el.blur(); return at; })()`);
+    await showsName(words);
+    await over();
+    return { pressed, name: savedIn(file).name, caret };
+  };
+  const extracted = await withWrites(['fill'], SLOW, () => copy('extract-pages', path.join(root, 'application-extracted.pdf'), 'Extracted at once'));
+  check('pdf-forms: pages extracted right after a field is changed have the change', extracted.pressed && extracted.name === 'Extracted at once', JSON.stringify(extracted));
+  await d.role('compress');
+  await until(() => js(`Boolean(document.querySelector('[data-role="compress-go"]'))`), 'the Reduce File Size dialog', 5000).catch(() => {});
+  const smaller = await withWrites(['fill'], SLOW, () => copy('compress-go', path.join(root, 'application-smaller.pdf'), 'Made smaller at once'));
+  check('pdf-forms: a smaller copy made right after a field is changed has the change', smaller.pressed && smaller.name === 'Made smaller at once', JSON.stringify(smaller));
+}
+
+/**
+ * A change that could not be written: that is said, and the save asked for with it writes nothing and does not say Saved.
+ * After the check that no error was shown, since this one is meant to be.
+ */
+async function savedUnwritten({ d, check, until, wait, saved }) {
+  const { js } = d;
+  const unsaved = () => js(`Boolean(document.querySelector('.rw-doctitle .dirty'))`);
+  const over = () => until(() => js(`!document.querySelector('.pdf-busy')`), 'the window ready', 10000).catch(() => {});
+  await js(`(() => { ${STEPS} save(document.body); return 1; })()`);
+  await until(async () => !(await unsaved()), 'the document saved', 10000).catch(() => {});
+  await over();
+  const before = savedIn(saved).name;
+  const refused = await withWrites(['fill'], { ms: 300, refuse: true }, async () => {
+    await js(`(() => { ${STEPS} const shown = () => [...document.querySelectorAll('.rw-toast')].map((n) => n.textContent); const old = shown(); window.__said = []; window.__watch = new MutationObserver(() => { for (const s of shown()) if (!old.includes(s) && !window.__said.includes(s)) window.__said.push(s); }); window.__watch.observe(document.body, { childList: true, subtree: true, characterData: true }); put('Never written'); name().blur(); save(document.body); return 1; })()`);
+    await until(() => js(`window.__said.some((s) => s.includes('could not be written'))`), 'the message', 8000).catch(() => {});
+    await over();
+    await wait(400);
+    return { said: await js(`(window.__watch.disconnect(), window.__said)`), unsaved: await unsaved(), name: savedIn(saved).name };
+  });
+  check('pdf-forms: when a change cannot be written, the save asked for with it is not said to be done, and the document is as it was', refused.said.some((s) => s.includes('could not be written'))
+    && !refused.said.some((s) => s.includes(path.basename(saved))) && refused.unsaved === false && refused.name === before, JSON.stringify(refused));
+}
+
+/** The window closed right after a change, the change still being written: it asks, and Save closes it with the change in the file. */
+async function closedAtOnce({ win, d, check, until, saved }) {
+  const { js } = d;
+  await js(`(() => { ${STEPS} save(document.body); return 1; })()`);
+  await until(() => js(`!document.querySelector('.rw-doctitle .dirty') && !document.querySelector('.pdf-busy')`), 'the document saved', 10000).catch(() => {});
+  const real = dialog.showMessageBox;
+  let asked = 0;
+  dialog.showMessageBox = async () => { asked += 1; return { response: 0, checkboxChecked: false }; };
+  try {
+    const gone = await withWrites(['fill'], { ms: 900 }, async () => {
+      await js(`(async () => { ${STEPS} put('Changed and closed'); name().blur(); await drawn(); return 1; })()`);
+      win.close();
+      return until(() => win.isDestroyed(), 'the window closed', 10000).then(() => true).catch(() => false);
+    });
+    const { name } = savedIn(saved);
+    check('pdf-forms: a window closed right after a change asks first, and Save closes it with the change in the file', asked === 1 && gone && name === 'Changed and closed', JSON.stringify({ asked, gone, name }));
+  } finally {
+    dialog.showMessageBox = real;
+  }
 }
 
 const answer = (kind, value) => {
@@ -294,6 +479,9 @@ export async function verifyPdfForms(h, { dir }) {
     && readBack.values.name === 'Ejaz Arain' && /Long Street/.test(readBack.values.address) && readBack.values.amount === '1,250.00' && readBack.values.agree === 'Yes'
     && readBack.values.size === 'M' && readBack.values.country === 'IN' && JSON.stringify(readBack.values.colours) === '["Green","Blue"]' && readBack.values.locked === 'fixed'
     && readBack.appearance && readBack.stamps.join() === 'Signature:true,Initials:true,Signature:true,Check:true' && readBack.date, JSON.stringify({ wrote, ...readBack }));
+  await savedAtOnce({ d, check, until, wait, root, saved });
   const errors = await errorsIn(win);
   check('pdf-forms: no error was shown', !errors.length, errors.join(' | '));
+  await savedUnwritten({ d, check, until, wait, saved });
+  await closedAtOnce({ win, d, check, until, saved });
 }

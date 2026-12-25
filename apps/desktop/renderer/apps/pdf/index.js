@@ -106,6 +106,9 @@ const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 6.4;
 const PDF_FILTER = () => [{ name: t('common.pdf-document-pdf'), extensions: ['pdf'] }];
 
+/** Whether the caret is in one of the form's own fields: Save and Print answer there, and in the window's other boxes typing stays typing. */
+const inFormField = () => Boolean(document.activeElement?.closest?.('.pdf-field'));
+
 const newCopyKey = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const stemOf = (p) => basename(p || '').replace(/\.pdf$/i, '');
 const joinPath = (dir, name) => (dir ? `${dir}${dir.includes('\\') ? '\\' : '/'}${name}` : name);
@@ -167,6 +170,8 @@ export default function PdfApp({ app, shell, boot }) {
   const [path, setPath] = useState(null);
   const [name, setName] = useState(null);
   const [dirty, setDirty] = useState(false);
+  // The pages as the file has them; none when no file has them.
+  const inFile = useRef(null);
   // Save over the file the pages came from: asked once a window.
   const confirmed = useRef(null);
   const [tab, setTab] = useState('home');
@@ -316,6 +321,7 @@ export default function PdfApp({ app, shell, boot }) {
       const list = pagesOf(source.id, source.info);
       setPages(list);
       pagesRef.current = list;
+      inFile.current = recovered ? null : list;
       setSelected([]);
       setCurrent(list[0]?.key || null);
       anchor.current = null;
@@ -518,6 +524,7 @@ export default function PdfApp({ app, shell, boot }) {
       if (files.length > 1) {
         setPath(null);
         setName(t('pdf.combined-pdf'));
+        inFile.current = null;
         setDirty(true);
       }
       toast(tn(files.length, 'pdf.count-file-combined'), { ms: 3000 });
@@ -628,10 +635,28 @@ export default function PdfApp({ app, shell, boot }) {
     writing.current = next.catch(() => null);
     return next;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /**
+   * Everything asked for is in the pages: the field being typed in is left, and the changes still being written are
+   * waited for. False when one of them could not be written, which has been said: what was asked for is then not done
+   * as if the pages had it.
+   */
+  const unwritten = useRef(0);
+  const settled = useCallback(async () => {
+    const before = unwritten.current;
+    document.activeElement?.closest?.('.pdf-field')?.blur();
+    let last = null;
+    while (last !== writing.current) {
+      last = writing.current;
+      await last;
+    }
+    return unwritten.current === before;
+  }, []);
   const writeChanges = async (list, { pick = false } = {}) => {
     // Check boxes made and redaction marks change the file; a value fills its form; the rest are comments.
     const redacting = list.some((x) => (x.changes?.add || []).some((a) => a.type === 'Redact'));
     if (guardLocked(list.some((x) => x.checkboxes) || redacting ? 'change' : list.some((x) => x.values) ? 'fill' : 'comment')) return null;
+    // Unsaved from the moment it is asked for: a window closed while it is being written asks first.
+    setDirty(true);
     const swap = {};
     let first = null;
     try {
@@ -654,6 +679,8 @@ export default function PdfApp({ app, shell, boot }) {
         if (!first && added?.length) first = added[0];
       }
     } catch (err) {
+      unwritten.current += 1;
+      setDirty(pagesRef.current !== inFile.current);
       toast(list.some((x) => x.checkboxes) ? t('pdf.check-boxes-could', { reason: err.message }) : list.some((x) => x.values) ? t('pdf.form-could-not', { reason: err.message }) : t('pdf.comment-could-not', { reason: err.message }), { tone: 'bad', ms: 8000 });
       return null;
     }
@@ -842,6 +869,7 @@ export default function PdfApp({ app, shell, boot }) {
    */
   const askApply = useCallback(async () => {
     if (guardLocked()) return;
+    if (!(await settled())) return;
     if (!redactionMarks().marks) {
       toast(t('pdf.nothing-marked-redaction'), { ms: 5000 });
       return;
@@ -853,13 +881,13 @@ export default function PdfApp({ app, shell, boot }) {
       const plan = await shell.pdf.redactPlan({ sources });
       const images = await decodePlan(plan);
       const preview = await shell.pdf.redactPreview({ pages: entriesOf(list), images });
-      setApplying({ images, preview });
+      setApplying({ images, preview, list });
     } catch (err) {
       toast(t('pdf.redactions-could-not', { reason: err.message }), { tone: 'bad', ms: 8000 });
     } finally {
       setBusy(null);
     }
-  }, [guardLocked, redactionMarks, toast, shell]);
+  }, [guardLocked, redactionMarks, settled, toast, shell]);
 
   // Save, for Apply Redactions to call: it is made further down.
   const saveRef = useRef(null);
@@ -873,7 +901,6 @@ export default function PdfApp({ app, shell, boot }) {
   const applyRedactions = useCallback(async () => {
     const images = applying?.images || {};
     setApplying(false);
-    const list = pagesRef.current;
     const folder = path ? dirname(path) : (await shell.app.paths().catch(() => ({}))).documents || '';
     const stem = stemOf(path || name || '') || t('common.untitled');
     const target = await shell.dialog.save({ title: t('pdf.save-redacted-pdf'), defaultPath: joinPath(folder, `${stem}_Redacted.pdf`), filters: PDF_FILTER() });
@@ -881,6 +908,13 @@ export default function PdfApp({ app, shell, boot }) {
     const out = /\.pdf$/i.test(target) ? target : `${target}.pdf`;
     if (path && out.toLowerCase() === path.toLowerCase()) {
       toast(t('pdf.save-redacted-pdf-under'), { tone: 'bad', ms: 6000 });
+      return;
+    }
+    if (!(await settled())) return;
+    const list = pagesRef.current;
+    // Changed since the marks were checked: what they cover is worked out and shown again.
+    if (list !== applying?.list) {
+      askApply();
       return;
     }
     setBusy(t('pdf.redacting'));
@@ -898,7 +932,7 @@ export default function PdfApp({ app, shell, boot }) {
           cancelId: 2,
         });
         if (response === 2) here = false;
-        else if (response === 0 && !(await saveRef.current?.())) here = false;
+        else if (response === 0 && (await saveRef.current?.()) !== true) here = false;
       }
       if (here) await openPdf(out, { password: Object.values(sourcesRef.current).find((s) => s.password)?.password || null });
       else await shell.win.create({ app: 'pdf', file: out });
@@ -911,7 +945,7 @@ export default function PdfApp({ app, shell, boot }) {
     } finally {
       setBusy(null);
     }
-  }, [path, name, shell, toast, openPdf, applying, dirty]);
+  }, [path, name, shell, toast, openPdf, applying, askApply, settled, dirty]);
 
   /** Fill & Sign: the signature or initials kept from last time, or the dialog to make them. */
   const sign = useCallback((kind, { fresh = false } = {}) => {
@@ -1014,22 +1048,30 @@ export default function PdfApp({ app, shell, boot }) {
     if (guardLocked('save')) return false;
     setBusy(t('common.saving'));
     try {
-      await writeTo(target, pagesRef.current);
+      if (!(await settled())) return false;
+      const list = pagesRef.current;
+      const last = writing.current;
+      await writeTo(target, list);
       setPath(target);
       setName(basename(target));
       confirmed.current = target;
-      setDirty(false);
-      shell.doc.dropCopy({ key: copyKey.current }).catch(() => {});
+      inFile.current = list;
+      // What was changed while it was being written is not in the file: the window stays unsaved.
+      const all = pagesRef.current === list && writing.current === last;
+      if (all) {
+        setDirty(false);
+        shell.doc.dropCopy({ key: copyKey.current }).catch(() => {});
+      }
       shell.app.addRecent({ path: target, app: 'pdf' }).catch(() => {});
       toast(t('common.saved-name', { name: basename(target) }), { tone: 'good' });
-      return true;
+      return all ? true : 'changed';
     } catch (err) {
       toast(t('pdf.pdf-could-not', { reason: err.message }), { tone: 'bad', ms: 8000 });
       return false;
     } finally {
       setBusy(null);
     }
-  }, [guardLocked, writeTo, shell, toast]);
+  }, [guardLocked, writeTo, settled, shell, toast]);
 
   const saveAs = useCallback(async () => {
     if (!pagesRef.current.length || guardLocked('save')) return false;
@@ -1063,6 +1105,7 @@ export default function PdfApp({ app, shell, boot }) {
 
   const extract = useCallback(async () => {
     if (guardLocked('assemble')) return;
+    if (!(await settled())) return;
     const keys = chosen();
     if (!keys.length) return;
     const list = pagesRef.current.filter((p) => keys.includes(p.key));
@@ -1084,11 +1127,12 @@ export default function PdfApp({ app, shell, boot }) {
     } finally {
       setBusy(null);
     }
-  }, [chosen, path, name, shell, writeTo, toast, guardLocked]);
+  }, [chosen, path, name, settled, shell, writeTo, toast, guardLocked]);
 
   const split = useCallback(async ({ every = null, picked = false }) => {
     setSplitOpen(false);
     if (guardLocked('assemble')) return;
+    if (!(await settled())) return;
     const list = pagesRef.current;
     const starts = picked ? list.map((p, i) => (selectedRef.current.includes(p.key) ? i : -1)).filter((i) => i > 0) : null;
     const groups = splitGroups(list.length, { every, starts });
@@ -1113,11 +1157,12 @@ export default function PdfApp({ app, shell, boot }) {
     } finally {
       setBusy(null);
     }
-  }, [path, name, shell, writeTo, toast, guardLocked]);
+  }, [path, name, settled, shell, writeTo, toast, guardLocked]);
 
   /** Export as Pictures: each page chosen written as a PNG or a JPEG into a folder. */
   const exportPictures = useCallback(async ({ scope, format, dpi }) => {
     setExporting(false);
+    if (!(await settled())) return;
     const list = pagesRef.current;
     const keys = new Set(scope === 'picked' ? selectedRef.current : scope === 'current' ? [currentRef.current] : list.map((p) => p.key));
     const chosen = list.map((p, i) => ({ p, n: i + 1 })).filter(({ p }) => keys.has(p.key));
@@ -1142,12 +1187,13 @@ export default function PdfApp({ app, shell, boot }) {
     } finally {
       setBusy(null);
     }
-  }, [path, name, shell, toast]);
+  }, [path, name, settled, shell, toast]);
 
   /** Reduce File Size: the pictures drawn smaller, written whole as a new file. */
   const compressFile = useCallback(async (quality) => {
     setCompressing(false);
     if (guardLocked()) return;
+    if (!(await settled())) return;
     const folder = path ? dirname(path) : (await shell.app.paths().catch(() => ({}))).documents || '';
     const stem = stemOf(path || name || '') || t('common.untitled');
     const target = await shell.dialog.save({ title: t('pdf.save-smaller-pdf'), defaultPath: joinPath(folder, `${stem}_Reduced.pdf`), filters: PDF_FILTER() });
@@ -1165,7 +1211,7 @@ export default function PdfApp({ app, shell, boot }) {
     } finally {
       setBusy(null);
     }
-  }, [guardLocked, path, name, shell, toast]);
+  }, [guardLocked, path, name, settled, shell, toast]);
 
   /**
    * Print: Office's own print dialog, as in the other apps (B9). It is handed the pages as they stand,
@@ -1175,11 +1221,11 @@ export default function PdfApp({ app, shell, boot }) {
    */
   const print = useCallback(() => {
     if (!pagesRef.current.length) return;
-    setPrinting({
+    settled().then((all) => all && setPrinting({
       name,
       pdf: () => shell.pdf.printPages({ pages: pagesRef.current.map((p) => ({ source: p.source, page: p.page, rotate: p.rotate })) }),
-    });
-  }, [name, shell]);
+    }));
+  }, [name, settled, shell]);
 
   /* ── selection and the page in view ──────────────────────────────────── */
 
@@ -1504,9 +1550,9 @@ export default function PdfApp({ app, shell, boot }) {
   const commands = useMemo(() => ({
     'file.new': { label: t('pdf.new-window'), icon: 'new', key: 'Mod+N', run: () => shell.win.create({ app: 'pdf' }) },
     'file.open': { label: t('common.open-2'), icon: 'open', key: 'Mod+O', run: openFile },
-    'file.save': { label: t('common.save'), icon: 'save', key: 'Mod+S', when: () => canEdit, run: save },
-    'file.saveAs': { label: t('common.save-as-3'), icon: 'save', key: 'Mod+Shift+S', when: () => canEdit, run: saveAs },
-    'file.print': { label: t('common.print-2'), icon: 'print', key: 'Mod+P', when: () => hasDoc, run: print },
+    'file.save': { label: t('common.save'), icon: 'save', key: 'Mod+S', get global() { return inFormField(); }, when: () => canEdit, run: save },
+    'file.saveAs': { label: t('common.save-as-3'), icon: 'save', key: 'Mod+Shift+S', get global() { return inFormField(); }, when: () => canEdit, run: saveAs },
+    'file.print': { label: t('common.print-2'), icon: 'print', key: 'Mod+P', get global() { return inFormField(); }, when: () => hasDoc, run: print },
     'edit.undo': { label: t('common.undo'), icon: 'undo', key: 'Mod+Z', when: () => history.current.undo.length > 0, run: undo },
     'edit.redo': { label: t('common.redo'), icon: 'redo', key: 'Mod+Y', when: () => history.current.redo.length > 0, run: redo },
     'edit.find': { label: t('common.find'), icon: 'find', key: 'Mod+F', global: true, when: () => hasDoc, run: openFind },
