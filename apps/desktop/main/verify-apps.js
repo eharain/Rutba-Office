@@ -3913,6 +3913,68 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
       const notesShown = await until(() => js(`(() => { const d = document.querySelector('.rw-whatsnew'); return Boolean(d) && d.textContent.includes(${JSON.stringify(bundled.version)}) && ${JSON.stringify(firstHeading)} !== '' && d.textContent.includes(${JSON.stringify(firstHeading)}); })()`), 'the notes', 6000).catch(() => false);
       await wait(500);
       if (process.env.RUTBA_VERIFY_CAPTURE) fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, 'frame-whatsnew.png'), (await win.webContents.capturePage()).toPNG());
+      // Previous and Next step through the releases, by the buttons and by the arrow keys (S89). Its own try:
+      // the card below is still put away when a step does not come.
+      try {
+        const onShow = () => js(`(() => {
+          const d = document.querySelector('.rw-whatsnew'), body = d?.querySelector('.rw-whatsnew-body');
+          return d ? { title: d.querySelector('.rw-dialog-head')?.textContent || '', text: body?.textContent || '', top: body?.scrollTop, said: d.querySelector('.rw-whatsnew-said')?.textContent || '',
+            previous: !d.querySelector('.rw-whatsnew-previous')?.disabled, next: !d.querySelector('.rw-whatsnew-next')?.disabled, inside: d.contains(document.activeElement) } : null;
+        })()`);
+        const press = (which) => js(`(() => { const b = document.querySelector('.rw-whatsnew-${which}'); b?.focus(); b?.click(); return 1; })()`);
+        const arrow = (key) => js(`(() => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true, cancelable: true })); return 1; })()`);
+        const reached = async (version) => ((await until(async () => Boolean((await onShow())?.title.includes(version)), 'the notes of ' + version, 6000).catch(() => false)) ? onShow() : null);
+        const all = bundled.versions || [];
+        const [before, two] = [all.at(-2), all.at(-3)];
+        const first = await onShow();
+        await js("(() => { const b = document.querySelector('.rw-whatsnew-body'); b.scrollTop = b.scrollHeight; return 1; })()");
+        const down = (await onShow()).top;
+        await press('previous');
+        const back = await reached(before);
+        await press('next');
+        const forth = await reached(bundled.version);
+        check('frame: What\'s new steps back a release and forward again, from the top of each, and says which one is on show',
+          Boolean(first?.previous) && first.next === false && down > 0 && Boolean(back?.next) && back.top === 0 && back.said === back.title && back.text !== first.text && forth?.text === first.text && forth.next === false && forth.inside === true,
+          `scrolled ${down}; ${JSON.stringify([first, back, forth].map((s) => s && { ...s, text: s.text.length }))}`);
+        await arrow('ArrowLeft');
+        const left = await reached(before);
+        await arrow('ArrowLeft');
+        const again = await reached(two);
+        await arrow('ArrowRight');
+        const right = await reached(before);
+        check('frame: the left and right arrow keys step through the releases in What\'s new', Boolean(left && again && right), `${before} ${Boolean(left)}, ${two} ${Boolean(again)}, back to ${before} ${Boolean(right)}`);
+        // A release whose notes are missing: the page is told there is no such file, for that one alone.
+        await js(`(() => { const real = window.fetch; window.__realFetch = real; window.fetch = (u, ...a) => (String(u).endsWith('/whatsnew/${two}.json') ? Promise.resolve(new Response('', { status: 404 })) : real(u, ...a)); return 1; })()`);
+        await press('previous');
+        const without = await reached(two);
+        await js('(() => { window.fetch = window.__realFetch; delete window.__realFetch; return 1; })()');
+        await press('previous');
+        const past = await reached(all.at(-4));
+        await press('next');
+        await reached(two);
+        await press('next');
+        await reached(before);
+        check('frame: a release whose notes are missing says so in What\'s new, and Previous still works from it',
+          /releases page/i.test(without?.text || '') && without.text.length < 300 && without.previous === true && without.next === true && past?.text.length > 300, `${two}: "${without?.text}", then ${past?.title}`);
+        // The oldest: a press for each release, each waited for, so every bundled file is read once.
+        let missed = '';
+        for (const v of all.slice(0, -2).reverse()) {
+          await press('previous');
+          const s = await reached(v);
+          if (!s || s.text.length < 40) { missed = v; break; }
+          if (process.env.RUTBA_VERIFY_CAPTURE && ['1.1.0', '1.2.0', '1.7.0', '2.0.0', '2.4.0'].includes(v)) {
+            for (const end of ['top', 'end']) {
+              if (end === 'end') await js("(() => { const b = document.querySelector('.rw-whatsnew-body'); b.scrollTop = b.scrollHeight; return 1; })()");
+              await wait(300);
+              fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, `frame-whatsnew-${v}-${end}.png`), (await win.webContents.capturePage()).toPNG());
+            }
+          }
+        }
+        const oldest = await onShow();
+        check('frame: What\'s new reaches the oldest release, where Previous is off and the keyboard stays in the dialog', missed === '' && oldest?.title.includes(all[0]) && oldest.previous === false && oldest.next === true && oldest.inside === true, `${all.length} releases, stopped at "${missed}"; ${oldest?.title}`);
+      } catch (err) {
+        check('frame: the steps in What\'s new were read', false, err.message);
+      }
       await js(`(() => { document.querySelector('.rw-whatsnew-close')?.click(); return 1; })()`);
       const seenNow = update ? await until(() => { const a = update.state().arrived; return a == null || a.seen === true; }, 'the arrival marked seen', 4000).catch(() => false) : 'no service';
       const cardGone = await until(() => js(`!document.querySelector('.rw-update') && !document.querySelector('.rw-whatsnew')`), 'the card to go', 4000).catch(() => false);

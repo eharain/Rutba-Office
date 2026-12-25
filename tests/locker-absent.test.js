@@ -47,8 +47,10 @@ test('an ordinary build has the Locker, and a build made with the switch off has
   const off = bundle({ RUTBA_LOCKER: '0' });
   const offFiles = listAll(off).filter(textual);
   assert.ok(offFiles.length > 10, 'a real build came out');
-  // The release notes are shown in What's new whatever the build carries.
-  const found = offFiles.filter((f) => path.basename(f) !== 'whatsnew.json' && mentions(f));
+  // The release notes are shown in What's new whatever the build carries: this version's, and each earlier
+  // release's in the whatsnew folder, as they were written. Those files alone, by their exact place.
+  const NOTES = /^whatsnew(?:\.json|[\\/]\d+\.\d+\.\d+\.json)$/;
+  const found = offFiles.filter((f) => !NOTES.test(path.relative(off, f)) && mentions(f));
   assert.deepEqual(found.map((f) => path.relative(off, f)), [], 'nothing in the build mentions the Locker');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(off, 'extras.json'), 'utf8')).extras, []);
   fs.rmSync(path.dirname(off), { recursive: true, force: true });

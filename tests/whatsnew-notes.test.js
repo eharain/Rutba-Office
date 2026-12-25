@@ -42,3 +42,16 @@ test('a line with no marks is one run, and CRLF notes read the same', () => {
   assert.deepEqual(parseNotes(''), []);
   assert.deepEqual(parseNotes(null), []);
 });
+
+test('the older notes read too: a table of files, a link by its words, and emphasis', () => {
+  const blocks = parseNotes('## Downloads\n\n| File | For |\n|---|---|\n| `a.exe` | Windows installer |\n| `b.exe` | no installation |\n\nAfter.');
+  assert.deepEqual(blocks.map((b) => b.kind), ['h', 'table', 'p']);
+  assert.deepEqual(blocks[1].rows, [
+    [[{ text: 'File' }], [{ text: 'For' }]],
+    [[{ text: 'a.exe', code: true }], [{ text: 'Windows installer' }]],
+    [[{ text: 'b.exe', code: true }], [{ text: 'no installation' }]],
+  ]);
+  assert.deepEqual(runsOf('See the [1.1.0 notes](https://example.com/v1.1.0).'), [{ text: 'See the ' }, { text: '1.1.0 notes' }, { text: '.' }]);
+  assert.deepEqual(runsOf('happens in *your* browser'), [{ text: 'happens in ' }, { text: 'your', em: true }, { text: ' browser' }]);
+  for (const plain of ['*.docx and *.xlsx files', '2 * 3 * 4', 'a*b*c', 'an [aside] (kept)']) assert.deepEqual(runsOf(plain), [{ text: plain }], plain);
+});
