@@ -824,7 +824,7 @@ function MailWindow({ app, shell, opened = null }) {
   // Another folder, account, folder of All accounts, view or search scope: what was being read is not the list any more.
   const listPlace = placeOfList({ accountId, folder, role, view, scope, unified });
   useEffect(() => stopReading(), [listPlace, stopReading]);
-  const buttons = readButtons({ reading, rows, alone: Boolean(alone), hasMessage: Boolean(message) && Boolean(readable), openKey: readable ? keyOf(readable) : null });
+  const buttons = readButtons({ reading, rows, alone: Boolean(alone || composeAlone), hasMessage: Boolean(message) && Boolean(readable), openKey: readable ? keyOf(readable) : null });
   useEffect(() => () => { playerRef.current?.stop(); speakerRef.current?.stop(); }, []);
 
   const checkedRows = useMemo(() => {
@@ -2096,8 +2096,8 @@ function MailWindow({ app, shell, opened = null }) {
       const el = document.activeElement;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-      // A message's own window has no list to move through: the arrows scroll the message.
-      if (alone && ['j', 'k', 'u', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      // A message's own window has no list to move through: the arrows scroll the message. Nor has a draft's.
+      if ((alone || composeAlone) && ['j', 'k', 'u', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
       const inPlace = prefs.layout === 'off' && openedHere;
       const at = threads.findIndex((t) => selected && allRowsIn(t).some((r) => keyOf(r) === keyOf(selected)));
       const go = (delta) => {
@@ -2118,7 +2118,7 @@ function MailWindow({ app, shell, opened = null }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [alone, threads, selected, allRowsIn, act, reply, forward, prefs.layout, openedHere]);
+  }, [alone, composeAlone, threads, selected, allRowsIn, act, reply, forward, prefs.layout, openedHere]);
 
   /* ── chrome ───────────────────────────────────────────────────────────── */
 
@@ -2454,7 +2454,9 @@ function MailWindow({ app, shell, opened = null }) {
         // A draft's own place goes with it. A reply or new message let go goes back to what was being read.
         if (compose.replaces && !alone) setSelected(null);
       }}
-      onShut={async () => {
+      ownWindow={Boolean(composeAlone)}
+      // A draft in a window of its own is closed by that window, as a message read in one is.
+      onShut={composeAlone && asMessage ? null : async () => {
         if ((await leaveForm()) && !alone) setSelected(null);
       }}
       onSend={doSend}
@@ -2938,7 +2940,7 @@ function MailWindow({ app, shell, opened = null }) {
       ) : null}
 
       {composeAlone ? (
-        <Content />
+        <Content>{docked || null}</Content>
       ) : alone ? (
         <Content>
           {opened ? <OpenedBar name={opened.name} onAdd={addOpenedMenu} /> : null}

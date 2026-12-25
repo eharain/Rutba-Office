@@ -1,7 +1,10 @@
 // Mail: a double-click on a message in the list opens it in a window of its
 // own (owner, 2026-10-19: "the double click on mail in mail list should open
 // a new window instead in the right pane"). A draft's window is the same one,
-// editable (owner, 2026-12-22).
+// editable (owner, 2026-12-22): the same ribbon, frame and place for it, no
+// second Close inside, and the first window is there when it is closed (B258,
+// owner, 2026-12-25). Closing the first window leaves a draft's window and the
+// words typed in it alone.
 //
 // A message arrives and is double-clicked in the list, with a real mouse. A
 // second Mail window opens on that message alone: its subject in the title,
@@ -24,6 +27,42 @@ import path from 'node:path';
 import { BrowserWindow } from 'electron';
 import { labelKeyed } from './verify-keys.js';
 import { raise } from './verify-steady.js';
+import { CHANNEL_PREFIX } from '@rutba/office-shell/contract';
+
+/**
+ * A Mail window of its own as a person sees it: the window's title, the parts
+ * of the frame in sight (each looked for at its own middle, so one laid under
+ * something else is not), where the message or the draft lies, and how many
+ * Close buttons stand inside the frame.
+ */
+const FRAME = `(() => {
+  const inSight = (n) => {
+    const b = n?.getBoundingClientRect();
+    if (!b || !b.width || !b.height) return false;
+    const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    return Boolean(at && n.contains(at));
+  };
+  const shown = document.querySelector('.ml-compose') || document.querySelector('.ml-reader');
+  const b = shown?.getBoundingClientRect();
+  return {
+    title: document.title,
+    tabs: [...document.querySelectorAll('.rw-tabs .rw-tab')].filter(inSight).map((n) => n.textContent.trim()),
+    ribbon: [...document.querySelectorAll('.rw-ribbon .rw-btn')].filter(inSight).map((n) => n.textContent.trim()).filter(Boolean),
+    status: inSight(document.querySelector('.rw-status')),
+    area: b ? [b.left, b.top, b.width, b.height].map(Math.round) : null,
+    laidOver: shown ? getComputedStyle(shown).position === 'fixed' : null,
+    inBody: Boolean(shown?.closest('.rw-body')),
+    closes: document.querySelectorAll('.ml-compose-close, .ml-reader-close').length,
+  };
+})()`;
+
+/** A picture of a window for whoever is working on it, when RUTBA_VERIFY_SHOTS names a folder. */
+async function shot(win, name) {
+  const dir = process.env.RUTBA_VERIFY_SHOTS;
+  if (!dir) return;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${name}.png`), (await win.webContents.capturePage()).toPNG());
+}
 
 /**
  * @param {object} h the harness: open, check, until, wait, errorsIn
@@ -133,7 +172,106 @@ export async function verifyMailWindow(h) {
     check('mail: a double-click on a draft opens it in one window of its own, editable, with no form left over the first window (owner, 2026-12-22)',
       Boolean(draftAt) && inDraftWin?.subject === draftSubject && /Half written/.test(inDraftWin?.body || '') && !inDraftWin.reader && !inDraftWin.list && windows === 1 && !firstAfter.form && firstAfter.list > 0,
       `${draftAt ? 'clicked' : 'no row'}; ${JSON.stringify(inDraftWin)}; new windows ${windows}; first window ${JSON.stringify(firstAfter)}`);
+
+    // The two windows side by side (B258: "open in new independent window as read mail opens"): the draft's has
+    // the frame a read message's has, with the draft in the same place in it and nothing over the ribbon.
+    let frames = null;
+    if (alone && draftWin) {
+      frames = { message: await ajs(FRAME), draft: await draftWin.webContents.executeJavaScript(FRAME) };
+      await shot(alone, 'window-message');
+      await shot(draftWin, 'window-draft');
+      await shot(win, 'window-first');
+    }
+    const sameArea = Boolean(frames?.message.area && frames.draft.area) && frames.message.area.every((n, i) => Math.abs(n - frames.draft.area[i]) <= 2);
+    check('mail: a draft\'s own window has the frame a read message\'s has: the same ribbon and status bar in sight, the draft where the message is and not over them, its subject in the title and no second Close inside (B258)',
+      sameArea && frames.message.tabs.length > 3 && frames.message.ribbon.length > 5 && JSON.stringify(frames.draft.tabs) === JSON.stringify(frames.message.tabs) && JSON.stringify(frames.draft.ribbon) === JSON.stringify(frames.message.ribbon)
+        && frames.message.status && frames.draft.status && frames.draft.inBody && !frames.draft.laidOver && frames.draft.closes === 0 && frames.message.closes === 0 && (frames.draft.title.includes(draftSubject) || draftWin.getTitle().includes(draftSubject)),
+      JSON.stringify(frames));
+
+    // The arrows there move through no list either: nothing else is opened in the draft's place, or marked read.
+    if (draftWin) {
+      await draftWin.webContents.executeJavaScript(`document.activeElement?.blur(), 1`);
+      draftWin.webContents.focus();
+      for (const keyCode of ['Down', 'Down', 'Up', 'J']) for (const type of ['keyDown', 'keyUp']) draftWin.webContents.sendInputEvent({ type, keyCode });
+      await wait(800);
+    }
+    const stillDraft = draftWin ? await draftWin.webContents.executeJavaScript(`({ subject: document.querySelector('.ml-compose .ml-head h2 input')?.value || '', forms: document.querySelectorAll('.ml-compose').length })`) : null;
+    check('mail: in a draft\'s own window the arrow keys stay on that draft', stillDraft?.subject === draftSubject && stillDraft.forms === 1, JSON.stringify(stillDraft));
+
+    // Closed by the window's own X: that window only, and the first one is as it was.
+    if (draftWin && !draftWin.isDestroyed()) draftWin.close();
+    const draftShut = draftWin ? await until(() => draftWin.isDestroyed(), 'the draft\'s window to close', 6000).then(() => true, () => false) : false;
+    await wait(500);
+    const firstLeft = win.isDestroyed() ? null : await js(`({ list: document.querySelectorAll('.ml-list .ml-row').length, form: Boolean(document.querySelector('.ml-compose')) })`);
+    check('mail: a draft\'s own window closed leaves the first Mail window open with its list', draftShut && Boolean(firstLeft) && firstLeft.list > 0 && !firstLeft.form, JSON.stringify({ draftShut, firstLeft }));
     if (draftWin && !draftWin.isDestroyed()) draftWin.destroy();
+
+    // And the other way about: the Mail window the draft was opened from is closed, and the draft's window
+    // stays with the words typed in it, which its Save then keeps in the same draft.
+    const second = await open('mail');
+    const sjs = (code) => second.webContents.executeJavaScript(code);
+    const typed = 'Typed, and then Mail was closed. ';
+    const inSecond = `[...document.querySelectorAll('.ml-row')].find((row) => row.querySelector('.ml-subject')?.textContent.includes(${JSON.stringify(draftSubject)}))`;
+    await until(() => sjs(`document.querySelectorAll('.ml-accounts button').length > 0`), 'the account in the second window', 8000).catch(() => {});
+    await until(async () => (await sjs(`Boolean(${inSecond})`)) || (await sjs(`(() => { const f = ((list) => list.find((n) => ${labelKeyed('Drafts', { start: true })}(n)) || list.find((n) => n.textContent.trim().startsWith('Drafts')))([...document.querySelectorAll('[title="Drafts"]')]); f?.click(); return 1; })()`), await wait(400), null), 'the draft in the second window', 12000).catch(() => null);
+    const beforeKept = BrowserWindow.getAllWindows();
+    await sjs(`(() => { const r = ${inSecond}; for (const type of ['click', 'click', 'dblclick']) r?.dispatchEvent(new MouseEvent(type, { bubbles: true, detail: type === 'dblclick' ? 2 : 1 })); return 1; })()`);
+    const keptOpened = () => BrowserWindow.getAllWindows().find((w) => !beforeKept.includes(w) && !w.isDestroyed()) || null;
+    await until(keptOpened, 'the draft\'s window again', 10000).catch(() => null);
+    const keptWin = keptOpened();
+    const kjs = (code) => keptWin.webContents.executeJavaScript(code);
+    let afterMain = null;
+    let keptText = '';
+    if (keptWin) {
+      await until(() => kjs(`(document.querySelector('.ml-compose .ml-rich')?.textContent || '').includes('Half written')`), 'the draft in its window again', 10000).catch(() => {});
+      await kjs(`(() => { const el = document.querySelector('.ml-compose .ml-rich'); el.focus(); document.execCommand('insertText', false, ${JSON.stringify(typed)}); return 1; })()`);
+      await wait(400);
+      second.close();
+      const secondShut = await until(() => second.isDestroyed(), 'the second window to close', 6000).then(() => true, () => false);
+      await wait(1000);
+      afterMain = { secondShut, open: !keptWin.isDestroyed(), words: keptWin.isDestroyed() ? '' : await kjs(`document.querySelector('.ml-compose .ml-rich')?.textContent || ''`) };
+      // What Save in the question its close asks sends (the question is the computer's own box, which no check may open).
+      if (!keptWin.isDestroyed()) keptWin.webContents.send(`${CHANNEL_PREFIX}/event/app:command`, { command: 'file.saveAndClose', args: null });
+      afterMain.saved = await until(() => keptWin.isDestroyed(), 'the draft kept and its window closed', 8000).then(() => true, () => false);
+      const rows = await mail('messages', { accountId, folder: 'Drafts', query: '', limit: 500 });
+      const same = (rows.rows || rows || []).filter((r) => (r.subject || '').includes(draftSubject));
+      afterMain.drafts = same.length;
+      keptText = same.length === 1 ? (await mail('message', { accountId, folder: 'Drafts', id: same[0].id }))?.text || '' : '';
+      if (!keptWin.isDestroyed()) keptWin.destroy();
+    }
+    if (!second.isDestroyed()) second.destroy();
+    check('mail: the Mail window a draft was opened from closed, the draft\'s own window stays with what was typed, and Save there keeps it in the same draft (B258)',
+      Boolean(afterMain?.secondShut && afterMain.open && afterMain.words.includes(typed.trim()) && afterMain.saved) && afterMain.drafts === 1 && keptText.includes(typed.trim()) && /Half written/.test(keptText),
+      JSON.stringify({ ...afterMain, kept: keptText.slice(0, 80) }));
+    await openInbox();
+
+    // The ribbon is in reach in that window now: Message there writes a new one, with the draft kept first.
+    const more = 'Typed before Message was pressed. ';
+    const inFirst = `[...document.querySelectorAll('.ml-row')].find((row) => row.querySelector('.ml-subject')?.textContent.includes(${JSON.stringify(draftSubject)}))`;
+    await until(async () => (await js(`Boolean(${inFirst})`)) || (await openDrafts(), await wait(400), null), 'the draft in the first window', 12000).catch(() => null);
+    const beforeNew = BrowserWindow.getAllWindows();
+    await js(`(() => { const r = ${inFirst}; for (const type of ['click', 'click', 'dblclick']) r?.dispatchEvent(new MouseEvent(type, { bubbles: true, detail: type === 'dblclick' ? 2 : 1 })); return 1; })()`);
+    const newOpened = () => BrowserWindow.getAllWindows().find((w) => !beforeNew.includes(w) && !w.isDestroyed()) || null;
+    await until(newOpened, 'the draft\'s window for Message', 10000).catch(() => null);
+    const newWin = newOpened();
+    let pressed = null;
+    if (newWin) {
+      const njs = (code) => newWin.webContents.executeJavaScript(code);
+      await until(() => njs(`(document.querySelector('.ml-compose .ml-rich')?.textContent || '').includes('Half written')`), 'the draft in its window for Message', 10000).catch(() => {});
+      await njs(`(() => { const el = document.querySelector('.ml-compose .ml-rich'); el.focus(); document.execCommand('insertText', false, ${JSON.stringify(more)}); return 1; })()`);
+      await wait(400);
+      const at = await njs(`(() => { const n = ((list) => list.find((b) => ${labelKeyed('Message')}(b)) || list.find((b) => b.textContent.trim() === 'Message'))([...document.querySelectorAll('.rw-ribbon .rw-btn')]); const b = n.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), label: n.textContent.trim() }; })()`);
+      for (const type of ['mouseDown', 'mouseUp']) newWin.webContents.sendInputEvent({ type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      const fresh = await until(() => njs(`Boolean(document.querySelector('.ml-compose')) && !document.querySelector('.ml-compose-draft')`), 'a new message in that window', 8000).then(() => true, () => false);
+      await wait(500);
+      const rows = await mail('messages', { accountId, folder: 'Drafts', query: '', limit: 500 });
+      const same = (rows.rows || rows || []).filter((r) => (r.subject || '').includes(draftSubject));
+      const words = same.length === 1 ? (await mail('message', { accountId, folder: 'Drafts', id: same[0].id }))?.text || '' : '';
+      pressed = { label: at.label, fresh, open: !newWin.isDestroyed(), drafts: same.length, words: words.slice(0, 120) };
+      if (!newWin.isDestroyed()) newWin.destroy();
+    }
+    check('mail: Message on the ribbon of a draft\'s own window opens a new message there, with what was typed in the draft kept in it first (B258)',
+      Boolean(pressed?.fresh && pressed.open) && pressed.drafts === 1 && pressed.words.includes(more.trim()) && /Half written/.test(pressed.words), JSON.stringify(pressed));
     await openInbox();
 
     // Deleted from its own window: the message goes to Deleted, and the window closes.

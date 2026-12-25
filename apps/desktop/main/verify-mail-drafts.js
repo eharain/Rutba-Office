@@ -163,7 +163,7 @@ export async function verifyMailDrafts(h) {
     if (draftWin) {
       await until(() => djs(`(document.querySelector('.ml-compose.alone .ml-rich')?.textContent || '').includes('board pack')`), 'the draft in its window', 8000).catch(() => {});
       await wait(400);
-      inWindow = await djs(`({ header: Boolean(document.querySelector('.ml-compose .ml-head h2 input')), subject: ${field('Subject')}, cc: ${field('Cc')}, body: document.querySelector('.ml-compose .ml-rich')?.textContent || '', files: document.querySelectorAll('.ml-compose .ml-attachment').length, list: Boolean(document.querySelector('.ml-list')), fullButton: Boolean(document.querySelector('.ml-compose-full')), popOut: Boolean(document.querySelector('.ml-compose-popout')), title: document.title })`);
+      inWindow = await djs(`({ header: Boolean(document.querySelector('.ml-compose .ml-head h2 input')), subject: ${field('Subject')}, cc: ${field('Cc')}, body: document.querySelector('.ml-compose .ml-rich')?.textContent || '', files: document.querySelectorAll('.ml-compose .ml-attachment').length, list: Boolean(document.querySelector('.ml-list')), fullButton: Boolean(document.querySelector('.ml-compose-full')), popOut: Boolean(document.querySelector('.ml-compose-popout')), title: document.title, close: Boolean(document.querySelector('.ml-compose-close')), under: Math.round(document.querySelector('.ml-compose').getBoundingClientRect().top - document.querySelector('.rw-ribbon').getBoundingClientRect().bottom) })`);
       inWindow.windowTitle = draftWin.getTitle();
       laidAlone = await djs(LAYOUT);
       await shot(draftWin, 'draft-window');
@@ -173,6 +173,9 @@ export async function verifyMailDrafts(h) {
     check('mail drafts: Full view opens the draft in a window of its own with everything written, never over the main window, and remembers nothing (owner, 2026-12-22)',
       Boolean(inWindow) && inWindow.header && inWindow.subject === subject && /tomas@/.test(inWindow.cc || '') && inWindow.body.includes('Typed before Full view') && /board pack/.test(inWindow.body) && inWindow.files === 1 && !inWindow.list && !inWindow.fullButton && !inWindow.popOut && (inWindow.title.includes(String(stamp)) || inWindow.windowTitle.includes(String(stamp))) && mainLeft && placeAfter === placeBefore,
       JSON.stringify({ window: Boolean(draftWin), inWindow, mainLeft, placeBefore, placeAfter }));
+
+    check('mail drafts: in that window the draft is under the ribbon, as a message read in its own window is, with no Close of its own beside the window\'s (B258)',
+      Boolean(inWindow) && inWindow.under >= 0 && !inWindow.close, JSON.stringify({ under: inWindow?.under, close: inWindow?.close }));
 
     // A new subject, saved in that window: one draft, the new subject, the words typed and the attachment kept,
     // and the list of the main window says so without being asked.
