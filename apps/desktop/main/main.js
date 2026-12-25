@@ -728,7 +728,7 @@ if (!RENDER_REFUSED) createShell({
     if (!process.env.RUTBA_OFFICE_VERIFY_CORPUS) {
       const timer = setInterval(() => {
         Promise.resolve()
-          .then(() => services.doc?.autosave?.())
+          .then(() => services.doc?.autosaveAsync?.())
           .catch((err) => console.error('autosave:', err?.message || err));
       }, Number(process.env.RUTBA_AUTOSAVE_MS || 30000));
       timer.unref?.();

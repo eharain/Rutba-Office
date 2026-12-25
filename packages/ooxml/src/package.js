@@ -271,12 +271,14 @@ export class OoxmlPackage {
    */
   async saveAsync(save) {
     this._flush(save);
-    // The parts as flushed: later edits replace a part's bytes, never these.
-    const snapshot = this.entries.map((entry) => Object.assign(Object.create(entry), {
+    // The parts as flushed: later edits replace a part's bytes, never these. The list too: a part added
+    // or taken out while the others are compressed (a picture pasted) is in the next save, not this one.
+    const entries = [...this.entries];
+    const snapshot = entries.map((entry) => Object.assign(Object.create(entry), {
       _raw: entry._raw, modified: entry.modified, crc: entry.crc, uncompressedSize: entry.uncompressedSize,
     }));
-    await precompressEntries(this.entries);
-    for (const [i, entry] of this.entries.entries()) {
+    await precompressEntries(entries);
+    for (const [i, entry] of entries.entries()) {
       if (entry._deflatedFor === snapshot[i]._raw) Object.assign(snapshot[i], { _deflated: entry._deflated, _deflatedFor: entry._deflatedFor });
     }
     // The parts mapped to the form this save writes, deflated off the thread too.
