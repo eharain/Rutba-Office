@@ -386,9 +386,10 @@ notice.
 
 Notice: the PDF app draws pages with pdf.js (Apache-2.0, © Mozilla
 Foundation), vendored with its licence in apps/desktop/vendor/pdfjs, together
-with the standard fonts it ships (PDFium's, BSD-style; Liberation, SIL Open
-Font Licence) and its WebAssembly decoders (OpenJPEG, BSD; PDFium's JBIG2,
-BSD-style; qcms, MIT), each with its own licence file there.
+with the standard fonts it ships (PDFium's, BSD-style; Liberation, GNU
+GPL 2 with its own font exceptions) and its WebAssembly decoders (OpenJPEG,
+BSD; PDFium's JBIG2, BSD-style; qcms, MIT), each with its own licence file
+there.
 
 Notice: the accessibility checks (apps/desktop/main/verify-a11y-audit.js) run
 axe-core (MPL-2.0, © Deque Systems, Inc.) over the windows, as a development

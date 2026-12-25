@@ -8238,7 +8238,7 @@
   "talk.meeting.open-recorder": {"english":"Open in the Recorder","space":{"short":20,"medium":40,"complete":60},"source":"7082739e9d2c"},
   "talk.meeting.people-become-guests": {"english":"The people here become guests of your broadcast. Nothing is streamed until you go live there.","space":{"short":61,"medium":121,"complete":182},"source":"e32bdeab5f44"},
   "talk.meeting.people-become-guests-recording": {"english":"The people here become guests of your recording. Nothing is recorded until you start it there.","space":{"short":62,"medium":123,"complete":185},"source":"0029bd61f40d"},
-  "talk.meeting.poor-connection": {"english":"Poor connection","part":"talk","space":{"short":15,"medium":30,"complete":45},"source":"60a167f0b0d3"},
+  "talk.meeting.poor-connection": {"english":"Poor connection","space":{"short":15,"medium":30,"complete":45},"source":"60a167f0b0d3"},
   "talk.meeting.raise-your-hand": {"english":"Raise your hand","part":"talk","space":{"short":15,"medium":30,"complete":45},"source":"a7d9af47bf64"},
   "talk.meeting.recorded": {"english":"Recorded","part":"talk","space":{"short":12,"medium":24,"complete":36},"source":"c7175fa7a0db"},
   "talk.meeting.set-meeting-leave": {"english":"You set this meeting up. If you leave, it goes on for the others and its link still works. If you end it, everyone is taken out and the link stops working.","part":"talk","space":{"short":101,"medium":202,"complete":303},"source":"7b59019f65c0"},
