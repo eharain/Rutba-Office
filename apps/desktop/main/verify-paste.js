@@ -55,6 +55,9 @@ const SEEN = `(() => {
   };
 })()`;
 
+// Any handler still on an element of the window. Office writes none of its own as an attribute, so one is the page's.
+const HANDLERS = `[...document.querySelectorAll('*')].flatMap((n) => n.getAttributeNames().filter((a) => /^on/i.test(a)).map((a) => n.tagName.toLowerCase() + ' ' + a))`;
+
 const page = (picture) => `<html><head><style>p{background:url(https://bad.test/a.png)}</style></head><body><!--StartFragment--><h1>zzheading</h1><p onclick="window.__ran=1">zzordinary and <b>zzheavy</b> and <i>zzslanted</i> and <a href="https://example.test/">zzlink</a></p><ol><li>zzfirst</li><li>zzsecond</li></ol><table border="1"><tr><td>zzcell</td><td><img src="data:image/png;base64,${picture}" width="40" height="30"></td></tr></table><p><img src="https://bad.test/cat.png" alt="zzcat" onerror="window.__ran=1"><script>window.__ran=1</script></p><!--EndFragment--></body></html>`;
 const WORDS = 'zzheading\r\nzzordinary and zzheavy and zzslanted and zzlink\r\nzzfirst\r\nzzsecond\r\nzzcell\t';
 
@@ -102,8 +105,10 @@ export async function verifyPaste({ open, check, until, wait, errorsIn }, { dir,
       numbered.length === 2 && await js(`['1', '2'].every((n, i) => { const b = [...document.querySelectorAll('.wd-block[data-block]')].find((x) => x.textContent.includes(['zzfirst', 'zzsecond'][i])); return Boolean(b) && (b.textContent + ' ' + (b.querySelector('[data-marker]')?.dataset.marker || '') + ' ' + (b.dataset.marker || '')).includes(n); })`) && whole.lines.some((l) => l.includes('zzcat')),
       JSON.stringify({ numbered, html: await js(`[...document.querySelectorAll('.wd-block[data-block]')].find((x) => x.textContent.includes('zzfirst'))?.outerHTML.slice(0, 400)`) }));
     const ran = await js('window.__ran === undefined');
+    // The onclick would run only on a press, which nothing here makes, so it is looked for as well.
+    const handlers = await js(HANDLERS);
     const out = asked.filter((u) => !/^(rutba|data|blob|devtools):/.test(u));
-    check('paste: nothing in the page runs, and the window asks for nothing it names', ran && out.length === 0, JSON.stringify({ ran, out }));
+    check('paste: nothing in the page runs, and the window asks for nothing it names', ran && handlers.length === 0 && out.length === 0, JSON.stringify({ ran, handlers, out }));
     check('paste: one Undo takes the whole paste away', await undone(), JSON.stringify({ now: (await seen()).lines.filter((l) => l.includes('zz')) }));
 
     // Paste Text Only, by its keys and from the right-click.
