@@ -362,6 +362,9 @@ async function liveChecks(h, { dir }) {
     // The camera switched off under a scene that has one (S78): said over the picture, not in it, and asked about at Go live.
     const layersNow = () => js(`document.querySelector('.st-canvas')?.dataset.layers || ''`);
     const noteOver = () => js(`(() => { const n = document.querySelector('.st-camera-off'); const f = document.querySelector('.st-canvas'); if (!n || !f) return null; const a = n.getBoundingClientRect(); const b = f.getBoundingClientRect(); return { text: n.querySelector('span')?.textContent, inside: a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom, drawn: n.contains(f) || f.contains(n) }; })()`);
+    // How the trial went stands over the picture, and the line waits until it is closed.
+    await click('.st-again');
+    await until(() => js(`!document.querySelector('.st-end')`), 'the trial card closed', 5000);
     const noteBefore = await noteOver();
     await click('.st-camera-toggle');
     const noted = await seen('.st-camera-off', 'the camera said to be off');
