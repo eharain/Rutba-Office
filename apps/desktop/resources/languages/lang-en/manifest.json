@@ -24,7 +24,7 @@
     "one",
     "other"
   ],
-  "labels": 10471,
+  "labels": 10480,
   "source": true,
   "status": "source",
   "review": "source text",
@@ -34,9 +34,9 @@
     "complete"
   ],
   "coverage": {
-    "labels": 10471,
-    "short": 10471,
-    "medium": 10471,
-    "complete": 10471
+    "labels": 10480,
+    "short": 10480,
+    "medium": 10480,
+    "complete": 10480
   }
 }

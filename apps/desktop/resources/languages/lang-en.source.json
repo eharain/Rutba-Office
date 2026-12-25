@@ -5,20 +5,20 @@
   "from": null,
   "signatureChecked": true,
   "envelope": {
-    "sha512": "bKrs3y5prazw6o/2cHF5BW51amUflEvcktD6qUc94EXBBNzeGNNt5TZUAbk4v95YKroSuxU+XQaCEPMl2/LRaA=="
+    "sha512": "vmH3yOvL0Y1djp9bIxZC+pHxYfY5R0d+bHiyc6YKWMjGSaTWZr5Ht8gFpf9FLhJwGxSH3BNWegqea8gSofIvgg=="
   },
   "files": {
     "LICENSE.txt": {
       "sha512": "lZv7fPP4yk2KjfLYdj7ic0gTKl7smGQrcot+JDqzvEFnA4g8yEKoKj1ed9XREPlJvDJbllaiJNmL3HJtMZJtHA=="
     },
     "manifest.json": {
-      "sha512": "GnEob8LrjMftQjLfG2VUxXsyZT6eluPzRXo5bqsE6fZX2laSRACZT3Ce6cBMKVLpAiSx4YJKPK9Yckkk2ENhLA=="
+      "sha512": "lsO7gQKCQWfNt+zyvtkJZ4wtUcNxrAG0Fj19PNnFC3fRjrOo3QVTN1LmihU4F6l+uw374qTxI4Z4TVD9qZCQ3Q=="
     },
     "messages.json": {
-      "sha512": "1Xaz3pll+i6Ypjcq2ZmmWGI1vdfH4FxKknyC2ZZOorkOQ8TpD6NJGnsSakY+8VtSHc95BakYU7/g2fVKZt+h6g=="
+      "sha512": "ftScB1RwGYE/yObdlMofZusKwko+rqYtMqM3AFKk67MRMB1swFkRKAllWc1ZO9piX8le66isNoQktxox3e7IZQ=="
     },
     "versions.json": {
-      "sha512": "13f7Yaw0FYjobvJ20HfiuV+gMhUY1+EcPKbaLPmHZFipLWs6IM3ymhDiBB8dA/bANJMXn8mtnXEL4askhkpCRg=="
+      "sha512": "e30sQCAjUrVzRaZHBhC9nY5YFB/2NmJSKMWFkX/5vEKQdVFWIWWe6QnwhmeavtRDBmW6EEMuzpFQHp9Go2fasw=="
     }
   }
 }
