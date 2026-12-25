@@ -1079,7 +1079,7 @@ function MailWindow({ app, shell, opened = null }) {
       setClicked(null);
       const where = { accountId: row.accountId, folder: row.folder, id: row.id };
       if (popOutDraftRef.current?.(where)) return;
-      shell.win.create({ app: 'mail', query: { message: JSON.stringify(where) } }).catch((err) => toast(err.message, { tone: 'bad' }));
+      shell.win.create({ app: 'mail', query: { message: JSON.stringify(where) }, beside: true }).catch((err) => toast(err.message, { tone: 'bad' }));
     },
     [shell, toast]
   );
@@ -1671,7 +1671,7 @@ function MailWindow({ app, shell, opened = null }) {
     const key = `mail.handoff.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
     try {
       await shell.store.set({ key, value: draft });
-      await shell.win.create({ app: 'mail', query: { compose: key } });
+      await shell.win.create({ app: 'mail', query: { compose: key }, beside: true });
       return true;
     } catch (err) {
       toast(err.message, { tone: 'bad' });
