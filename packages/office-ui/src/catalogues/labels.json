@@ -1,6 +1,6 @@
 {
 "about": "Every label Office shows, by its meaning key (scope.name; the scope is never shown): its English, from which lang-en is made, its plural, the part that carries it, its space (the most display columns its short, medium and complete versions may take, a wide character 2 and a placeholder 8), the hash a pack entry records, and the packages id it had. Kept by tools/extract-messages.mjs; a name or a space may be set by hand. D-2026-11-14-10 to -16.",
-"count": 10409,
+"count": 10411,
 "labels": {
   "ai-tools-dialog.add-folder": {"english":"Add Folder…","space":{"short":11,"medium":22,"complete":44},"source":"c53365fd87bb","was":"ai-tools-dialog.add-folder"},
   "ai-tools-dialog.add-lines-ai": {"english":"Add these lines to the AI app’s list of MCP servers, in its settings. The app starts the tools itself when it needs them.","space":{"short":79,"medium":158,"complete":237},"source":"9d3f923b92a8","was":"ai-tools-dialog.add-these-lines-to-the-ai"},
@@ -7580,6 +7580,7 @@
   "studio.no-microphone-found": {"english":"No microphone was found.","space":{"short":20,"medium":40,"complete":80},"source":"cf757208df0f","was":"studio.no-microphone-was-found"},
   "studio.not-available": {"english":"Not available","space":{"short":13,"medium":26,"complete":52},"source":"67a926f7008e","was":"studio.not-available"},
   "studio.not-found": {"english":"Not found","space":{"short":14,"medium":27,"complete":54},"source":"e3ebaa16dd9d","was":"studio.not-found"},
+  "studio.program.recorder-did-not": {"english":"the recorder did not answer in time","space":{"short":28,"medium":56,"complete":84},"source":"b32e4dbe4ade"},
   "studio.program.recording-could-not": {"english":"The recording could not be kept: {reason}","space":{"short":37,"medium":66,"complete":99},"source":"cf15e12e61a0","was":"studio.program.the-recording-could-not-be-kept"},
   "studio.prompter.fast": {"english":"Fast","space":{"short":6,"medium":12,"complete":18},"source":"6c582b62e0e5","was":"studio.prompter.fast"},
   "studio.prompter.hide-the-prompter": {"english":"Hide the prompter","space":{"short":17,"medium":34,"complete":51},"source":"56418a801de2"},
@@ -7732,6 +7733,7 @@
   "studio.tall-frame.kept-scene-no": {"english":"Kept for this scene: it no longer follows the wide picture.","space":{"short":51,"medium":101,"complete":152},"source":"f937e2ed260d"},
   "studio.tall-frame.the-tall-picture": {"english":"The tall picture","space":{"short":16,"medium":32,"complete":48},"source":"9e6e2651f876","was":"studio.tall-frame.the-tall-picture"},
   "studio.trying-nobody-see": {"english":"Trying: nobody can see this","space":{"short":25,"medium":49,"complete":74},"source":"aa31cd4427a6"},
+  "studio.unset-window.no-window-chosen": {"english":"No window is chosen for this scene. Viewers would see black.","space":{"short":51,"medium":102,"complete":153},"source":"50d1c67007bd"},
   "studio.window.a-window": {"english":"A window","space":{"short":12,"medium":24,"complete":36},"source":"9b1f7eb460ff","was":"studio.window.a-window"},
   "studio.window.about-minutes-minutes": {"english":"About {minutes} minutes of space are left on the disk.","space":{"short":44,"medium":80,"complete":120},"source":"d52cab081b98","was":"studio.window.about-minutes-minutes-of-space-are"},
   "studio.window.another-copy-name": {"english":"Another copy of {name}","space":{"short":24,"medium":40,"complete":80},"source":"efe823439554","was":"studio.window.another-copy-of-name"},

@@ -56,11 +56,11 @@ test('under a picture that fills the frame it is not seen, and is not asked abou
   assert.equal(unsetWindow(over({ x: 0.7, y: 0.7, w: 0.25, h: 0.25 }))?.id, windowOf(s).id);
 });
 
-test('the question names the scene, says no picture is coming in, and offers the choice first and going live as it is', async () => {
+test('the question names the scene, says viewers would see black, and offers the choice first and going live as it is', async () => {
   const { UnsetWindowAsk } = await screen();
   const html = renderToStaticMarkup(React.createElement(UnsetWindowAsk, { name: 'A window', onChoose() {}, onGo() {}, onClose() {} }));
   const text = html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-  assert.match(text, /A window Stopped: no picture coming in\./);
+  assert.match(text, /A window ?: No window is chosen for this scene\. Viewers would see black\./);
   assert.match(html, /lv-choose-window/);
   assert.match(html, /lv-go-anyway/);
   assert.match(text, /Choose a window/);

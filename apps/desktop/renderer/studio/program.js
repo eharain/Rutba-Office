@@ -509,7 +509,7 @@ export class Program {
     await Promise.race([Promise.all(r.parts.map((p) => p.stopped.then(() => late.delete(p)))), over]);
     clearTimeout(timer);
     for (const p of late) p.rec.ondataavailable = null;
-    let failed = late.size ? new Error(t('common.recorder')) : null;
+    let failed = late.size ? new Error(t('studio.program.recorder-did-not')) : null;
     let written = 0;
     let anything = 0;
     const takes = [];

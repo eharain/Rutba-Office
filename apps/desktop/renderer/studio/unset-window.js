@@ -30,7 +30,7 @@ export function UnsetWindowAsk({ name, onChoose, onGo, onClose }) {
         <Button primary label={t('studio.scene-strip.choose-a-window')} className="lv-choose-window" onClick={onChoose} />
       </>
     )}>
-      <p className="lv-lead" role="alert"><b>{name}</b> {t('studio.sources-column.stopped-no-picture')}</p>
+      <p className="lv-lead" role="alert"><b>{name}</b>: {t('studio.unset-window.no-window-chosen')}</p>
     </Dialog>
   );
 }

@@ -96,7 +96,7 @@ test('a recorder that never says it has stopped: Stop answers all the same, keep
   const r = await stoppedSoon(Program, { main });
   assert.equal(r.path, 'D:/films/program.webm');
   assert.equal(r.written, 7_000_000);
-  assert.ok(r.failed, 'and the window says so');
+  assert.equal(r.failed, 'the recorder did not answer in time', 'and the window says so');
   assert.equal(main.rec.ondataavailable, null, 'nothing that comes later is written behind the finished file');
 });
 
