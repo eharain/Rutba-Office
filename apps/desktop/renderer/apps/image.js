@@ -53,6 +53,7 @@ import { TextEditor, TypeBar, TYPE_CSS } from './image/type-editor.js';
 import { InsertGroups, INSERT_CSS } from './image/insert.js';
 import { CanvasSizeDialog, CANVAS_CSS } from './image/canvas-size.js';
 import { nameOf } from './image/words.js';
+import { svgShapes, shapesAt, withShapes, pictureOfShapes, placeIn, KeepShapes, SvgInsertDialog } from './image/svg-import.js';
 import { SVG_FORMAT, SVG_EXPORT_CSS, SvgExportDialog, svgAlone, svgOfLayers, svgOfPicture } from './image/svg-export.js';
 import { PrintDialog, pageWords, wayOfShape } from '../print.js';
 import { imagePrintHtml, IMAGE_PRINT_SIZES } from './image/print.js';
@@ -193,6 +194,7 @@ export default function ImageTool({ app, shell, boot }) {
   const [paging, setPaging] = useState({ pages: 1, page: 0 });
   // An SVG being opened: the size it gives itself, and the answer the size dialog sends back.
   const [svgAsk, setSvgAsk] = useState(null);
+  const [svgPut, setSvgPut] = useState(null);
   const [svgOut, setSvgOut] = useState(null);
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
@@ -316,6 +318,21 @@ export default function ImageTool({ app, shell, boot }) {
     pendingBits.current = null;
     setPtool('move');
   }, []);
+  /** A new picture of layers, `doc`, with no file yet. */
+  const startLayers = useCallback((doc, name) => {
+    reset();
+    clearLayers();
+    setImage(null);
+    setStat(null);
+    setPath(null);
+    setFailed(null);
+    sourceRef.current = null;
+    setPastedName(name);
+    layeredRef.current = doc;
+    setLayered(doc);
+    setSide('layers');
+    setZoom(null);
+  }, [reset, clearLayers]);
   const openProjectRef = useRef(null);
   const addPictureRef = useRef(null);
 
@@ -350,9 +367,18 @@ export default function ImageTool({ app, shell, boot }) {
         let pages = 1;
         if (/\.svg$/i.test(target)) {
           // An SVG has no pixels of its own: it is drawn at the size the person chooses.
-          const own = svgSize(await (await fetch(fileUrl(target))).text());
-          const chosen = await new Promise((resolve) => setSvgAsk({ size: own, resolve }));
+          const text = await (await fetch(fileUrl(target))).text();
+          const own = svgSize(text);
+          // One made only of shapes can keep them, each a layer of its own.
+          const shapes = editFor ? null : svgShapes(text);
+          const chosen = await new Promise((resolve) => setSvgAsk({ size: own, shapes, keep: true, resolve }));
           if (!chosen) return;
+          const kept = chosen.keep ? shapesAt(shapes, chosen) : null;
+          if (kept) {
+            startLayers(pictureOfShapes(kept, chosen), basename(target).replace(/\.[^.]+$/, ''));
+            shell.app.addRecent({ path: target, app: 'image' }).catch(() => {});
+            return;
+          }
           bytes = await rasterSvg(await decode(fileUrl(target)), chosen.width, chosen.height);
           img = await decode(URL.createObjectURL(new Blob([bytes], { type: 'image/png' })));
         } else if (servedDecoded(target)) {
@@ -385,7 +411,7 @@ export default function ImageTool({ app, shell, boot }) {
         setBusy(false);
       }
     },
-    [shell, toast, decode, reset, clearLayers, editFor]
+    [shell, toast, decode, reset, clearLayers, startLayers, editFor]
   );
 
   /** A picture from the clipboard, opened as a new picture with no file yet. */
@@ -1094,6 +1120,24 @@ export default function ImageTool({ app, shell, boot }) {
   /** A picture's bytes put on the picture as a layer of its own, centred, at most most of the canvas. */
   const addPictureBytes = useCallback(async (bytes, name) => {
     try {
+      if (/\.svg$/i.test(name || '')) {
+        // One made only of shapes can go in as shapes, where they would look the same.
+        const text = new TextDecoder().decode(bytes);
+        const read = svgShapes(text);
+        const size = layeredRef.current?.size || plan?.target || { width: 1200, height: 800 };
+        const shapes = shapesAt(read, size, read && placeIn(svgSize(text), size));
+        const keep = shapes ? await new Promise((resolve) => setSvgPut({ resolve })) : false;
+        if (keep === null) return;
+        if (keep) {
+          let put = null;
+          editLayers((d) => { put = withShapes(d, shapes); return put.doc; });
+          setSelected(put.ids);
+          setSide('layers');
+          setTool(null);
+          setPtool('move');
+          return;
+        }
+      }
       const bmp = await decodeBitmap(bytes, mimeOf(name), name);
       const base = layeredRef.current || enterLayers();
       const id = nextId(base, 'image');
@@ -1117,7 +1161,7 @@ export default function ImageTool({ app, shell, boot }) {
     } catch (err) {
       toast(t('common.name-could-not', { name: name || t('image.the-picture'), reason: err.message }), { tone: 'bad' });
     }
-  }, [enterLayers, editLayers, toast]);
+  }, [enterLayers, editLayers, toast, plan]);
 
   addPictureRef.current = addPictureBytes;
 
@@ -1135,20 +1179,8 @@ export default function ImageTool({ app, shell, boot }) {
 
   /** A new, empty, clear picture to put layers on. */
   const newPicture = useCallback(() => {
-    reset();
-    clearLayers();
-    setImage(null);
-    setStat(null);
-    setPath(null);
-    setFailed(null);
-    sourceRef.current = null;
-    setPastedName(t('image.new-picture'));
-    const doc = emptyImage({ width: 1200, height: 800 });
-    layeredRef.current = doc;
-    setLayered(doc);
-    setSide('layers');
-    setZoom(null);
-  }, [reset, clearLayers]);
+    startLayers(emptyImage({ width: 1200, height: 800 }), t('image.new-picture'));
+  }, [startLayers]);
 
   const onLayerChange = useCallback((id, change, _label, key) => {
     editLayers((d) => setLayer(d, id, change), key ? `prop:${id}:${key}` : null);
@@ -3229,9 +3261,11 @@ export default function ImageTool({ app, shell, boot }) {
           note={t('image.svg-drawn-not', { width: svgAsk.size.width, height: svgAsk.size.height })}
           size={svgAsk.size}
           onClose={() => { svgAsk.resolve(null); setSvgAsk(null); }}
-          onApply={(next) => { svgAsk.resolve(next); setSvgAsk(null); }}
+          onApply={(next) => { svgAsk.resolve({ ...next, keep: svgAsk.keep }); setSvgAsk(null); }}
+          extra={svgAsk.shapes ? (next) => <KeepShapes can={Boolean(shapesAt(svgAsk.shapes, next))} keep={svgAsk.keep} onKeep={(keep) => setSvgAsk((o) => ({ ...o, keep }))} /> : null}
         />
       ) : null}
+      {svgPut ? <SvgInsertDialog onDone={(keep) => { svgPut.resolve(keep); setSvgPut(null); }} /> : null}
       {resizing && plan ? (
         <ResizeDialog
           size={plan.target}
@@ -3250,7 +3284,7 @@ export default function ImageTool({ app, shell, boot }) {
 }
 
 /** Resize: by pixels or percent, the ratio kept unless it is let go, as Paint's dialog asks. */
-function ResizeDialog({ size, onApply, onClose, title = null, okLabel = null, by0 = 'percent', note = null }) {
+function ResizeDialog({ size, onApply, onClose, title = null, okLabel = null, by0 = 'percent', note = null, extra = null }) {
   const [by, setBy] = useState(by0);
   const [keep, setKeep] = useState(true);
   const [vals, setVals] = useState(by0 === 'percent' ? { width: 100, height: 100 } : { width: size.width, height: size.height });
@@ -3307,6 +3341,7 @@ function ResizeDialog({ size, onApply, onClose, title = null, okLabel = null, by
           <span>{t('image.keep-shape-aspect')}</span>
         </label>
         <div className="rw-hint">{t('image.now-width-height', { width: size.width, height: size.height, newWidth: next.width, newHeight: next.height })}</div>
+        {extra?.(next)}
       </div>
     </Dialog>
   );

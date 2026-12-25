@@ -9,6 +9,7 @@
 
 import { needsDecoding } from '@rutba/imaging/decode';
 import { encodePicture, encodeIco, iconSizes } from '@rutba/imaging/encode';
+import { svgLength } from '@rutba/studio/svg-read';
 import { t } from '@rutba/office-ui';
 
 /** The extensions Image's Open offers, its project first. */
@@ -104,16 +105,6 @@ export const EXPORT_FORMATS = [
 /** The widest side Image draws an SVG at. */
 export const SVG_MOST = 16384;
 
-const UNITS = { px: 1, pt: 4 / 3, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, in: 96, em: 16, ex: 8 };
-
-/** A length of the SVG's root in pixels, or 0 for none (or a percentage, which has no size alone). */
-function lengthOf(value) {
-  const m = /^\s*([0-9.]+(?:e[-+]?\d+)?)\s*([a-z%]*)\s*$/i.exec(value || '');
-  if (!m || m[2] === '%') return 0;
-  const n = Number(m[1]) * (UNITS[m[2].toLowerCase() || 'px'] || 0);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
-
 /**
  * The size an SVG draws at by itself: its root's width and height, or its
  * view box, or the 300 × 150 a browser gives a picture with neither.
@@ -124,8 +115,8 @@ export function svgSize(text) {
   const box = (attr('viewBox') || '').trim().split(/[\s,]+/).map(Number);
   const bw = box.length === 4 && box[2] > 0 ? box[2] : 0;
   const bh = box.length === 4 && box[3] > 0 ? box[3] : 0;
-  let width = lengthOf(attr('width'));
-  let height = lengthOf(attr('height'));
+  let width = svgLength(attr('width'));
+  let height = svgLength(attr('height'));
   if (width && !height && bw && bh) height = (width * bh) / bw;
   if (height && !width && bw && bh) width = (height * bw) / bh;
   if (!width || !height) {

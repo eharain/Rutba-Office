@@ -129,10 +129,38 @@ export async function verifyImageCorners(h, { dir }) {
   const away = await count(-1);
   check('image corners: a double-click on a drawn polygon shows its corners, and a press away from it puts them away', byDouble && away, JSON.stringify({ byDouble, away }));
 
+  const pick = (value) => js(`(() => { const s = document.querySelector('[data-role="geometry"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, ${JSON.stringify(value)}); s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+  const list = () => js(`(() => { const s = document.querySelector('[data-role="geometry"]'); return s && { value: s.value, offers: [...s.options].filter((o) => o.value === 'freeform' && o.textContent.trim()).length }; })()`);
+
+  // The list of shapes names a drawn polygon; another shape picked there and undone brings the same corners back.
+  const own4 = async () => {
+    await js(`document.querySelector('[data-role="edit-corners"]')?.click(), 1`);
+    const at = (await count(4)) ? await js(`JSON.stringify([...document.querySelectorAll('.im-corner')].map((c) => { const r = c.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }))`) : '';
+    await js(`document.querySelector('[data-role="edit-corners"]')?.click(), 1`);
+    await count(-1);
+    return at;
+  };
+  const listed = await list();
+  const cornersWere = await own4();
+  await d.acted();
+  await pick('rect');
+  const asRect = await red(303, 64, 'the box filled');
+  await k.undo();
+  const backAgain = await clear(303, 64, 'the box empty again');
+  const listedAgain = await list();
+  const cornersAre = await own4();
+  await pick('rect');
+  await red(303, 64, 'the box filled again');
+  await pick('freeform');
+  const byList = await clear(303, 64, 'the drawn polygon picked again');
+  check('image corners: the list of shapes names a drawn polygon, and another shape undone, or the polygon picked again, brings its corners back',
+    listed?.value === 'freeform' && listed.offers === 1 && asRect && backAgain && listedAgain?.value === 'freeform' && Boolean(cornersWere) && cornersAre === cornersWere && byList && (await own4()) === cornersWere,
+    JSON.stringify({ listed, asRect, backAgain, listedAgain, cornersWere, cornersAre, byList }));
+
   // Ready-made: a star has corners to move, an ellipse has none to offer.
-  await js(`(() => { const s = document.querySelector('[data-role="geometry"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, 'ellipse'); s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+  await pick('ellipse');
   const none = await ok(() => js(`document.querySelector('[data-role="geometry"]')?.value === 'ellipse' && !document.querySelector('[data-role="edit-corners"]')`), 'no corners on an ellipse');
-  await js(`(() => { const s = document.querySelector('[data-role="geometry"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, 'star'); s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+  await pick('star');
   await ok(() => js(`Boolean(document.querySelector('[data-role="edit-corners"]'))`), 'corners on a star');
   await js(`document.querySelector('[data-role="edit-corners"]')?.click(), 1`);
   const star = await count(10);

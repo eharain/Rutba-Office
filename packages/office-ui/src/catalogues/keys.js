@@ -3114,6 +3114,7 @@ export default {
   "image.svg-export.only-name": "Only {name}",
   "image.svg-export.stay-shapes": "Stay as shapes: {names}",
   "image.svg-export.whole": "The whole picture",
+  "image.svg-import.keep-shapes": "Keep the shapes as layers you can edit",
   "image.swap-outline-fill": "Swap the outline and fill colours",
   "image.swap-the-colours": "Swap the colours",
   "image.temperature": "Temperature",

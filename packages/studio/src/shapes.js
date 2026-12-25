@@ -533,7 +533,11 @@ function paintShape(ctx, plan, layer) {
         ctx.shadowBlur = 0;
         ctx.strokeStyle = layer.stroke.color || '#000000';
         ctx.lineWidth = Math.max(1, num(layer.stroke.width, 0.006) * plan.W);
-        ctx.lineJoin = 'round';
+        // Round corners and flat ends, unless the outline says its own (one read from an SVG does).
+        const { join, miter, cap } = layer.stroke;
+        ctx.lineJoin = join === 'miter' || join === 'bevel' ? join : 'round';
+        if (join === 'miter') ctx.miterLimit = Math.max(1, num(miter, 4));
+        if (cap === 'round' || cap === 'square') ctx.lineCap = cap;
         if (Array.isArray(layer.stroke.dash) && layer.stroke.dash.length) {
             ctx.setLineDash(layer.stroke.dash.map((d) => Math.max(1, num(d, 4) * plan.W)));
         }

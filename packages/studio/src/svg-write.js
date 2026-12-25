@@ -239,18 +239,47 @@ export function shapeElement(layer, size, defs = []) {
     return `${out.join('')}>${name ? `<title>${name}</title>` : ''}</${tag}>`;
 }
 
+/** Where the points of a pointed (miter) outline reach at the corners of `ring`, in the ring's own pixels. */
+function miterTips(ring, open, half, limit) {
+    const pts = ring.filter((p, i) => !i || p[0] !== ring[i - 1][0] || p[1] !== ring[i - 1][1]);
+    const n = pts.length;
+    const tips = [];
+    for (let i = open ? 1 : 0; i < (open ? n - 1 : n); i++) {
+        const [x, y] = pts[i];
+        const unit = ([a, b]) => { const d = Math.hypot(a - x, b - y); return d ? [(a - x) / d, (b - y) / d] : [0, 0]; };
+        const a = unit(pts[(i + n - 1) % n]);
+        const b = unit(pts[(i + 1) % n]);
+        // The two sides add up to twice the cosine of half the angle between them, along its middle.
+        const mid = [a[0] + b[0], a[1] + b[1]];
+        const cos = Math.hypot(...mid) / 2;
+        const sin = Math.sqrt(Math.max(0, 1 - cos * cos));
+        if (cos < 1e-9 || sin * limit < 1) continue;
+        const reach = half / sin / (cos * 2);
+        tips.push([x - mid[0] * reach, y - mid[1] * reach]);
+    }
+    return tips;
+}
+
 /** The box a shape layer covers on the canvas, its outline and its turn counted: what a file of that shape alone shows. */
 export function shapeExtent(layer, size) {
     const { x, y, w, h } = boxOf(layer, size);
-    const pad = strokePx(layer, size.width) / 2 * (layer.stroke?.join === 'miter' ? Math.max(1, num(layer.stroke.miter, 4)) : 1);
+    const half = strokePx(layer, size.width) / 2;
+    const kind = layer.geometry || 'rect';
+    const limit = layer.stroke?.join === 'miter' && half ? Math.max(1, num(layer.stroke.miter, 4)) : 0;
+    // A box's own square corners stay inside half the line's width; other ready-made shapes are not worked out corner by corner.
+    const pad = half * Math.max(layer.stroke?.cap === 'square' ? Math.SQRT2 : 1, limit && ![FREEFORM, 'rect', 'ellipse'].includes(kind) ? limit : 1);
     let box = [-w / 2, -h / 2, w / 2, h / 2];
     // Corners pulled past the box, and the tail of a speech bubble, are part of the shape too.
     const points = layer.geometry === FREEFORM
         ? localRings(layer, size).flat()
         : recordShape(layer, w, h).steps.flatMap(([name, ...a]) => (/^(moveTo|lineTo|quadraticCurveTo|bezierCurveTo)$/.test(name) ? Array.from({ length: a.length / 2 }, (_, i) => [a[i * 2], a[i * 2 + 1]]) : []));
     for (const [px, py] of points) box = [Math.min(box[0], px), Math.min(box[1], py), Math.max(box[2], px), Math.max(box[3], py)];
+    box = [box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad];
+    if (limit && kind === FREEFORM) {
+        for (const [px, py] of localRings(layer, size).flatMap((ring) => miterTips(ring, Boolean(layer.open), half, limit))) box = [Math.min(box[0], px), Math.min(box[1], py), Math.max(box[2], px), Math.max(box[3], py)];
+    }
     const m = layerMatrix(layer);
-    const ends = [[box[0] - pad, box[1] - pad], [box[2] + pad, box[1] - pad], [box[2] + pad, box[3] + pad], [box[0] - pad, box[3] + pad]].map((p) => applyMatrix(m, p));
+    const ends = [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]].map((p) => applyMatrix(m, p));
     const xs = ends.map((p) => p[0] + x);
     const ys = ends.map((p) => p[1] + y);
     const left = Math.min(...xs);

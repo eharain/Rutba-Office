@@ -335,23 +335,26 @@ export function placedTextBox(box, size, { W, H, fw, heightAt = null }) {
  * A shape layer's outline as the Layers panel shows it: on or off, its
  * colour, its width in the canvas's pixels and its line type. The engine
  * keeps the width and the dashes as parts of the canvas's width (`W`); the
- * line type is kept beside them so it reads back by name.
+ * line type is kept beside them so it reads back by name. `ends` is how the
+ * corners and the ends are drawn, for an outline that says so (from an SVG).
  */
 export function shapeOutline(stroke, W) {
   const on = Boolean(stroke && Number(stroke.width) > 0);
   const px = on ? Math.max(1, Math.round(Number(stroke.width) * W)) : 4;
   const dash = stroke?.kind && DASHES.includes(stroke.kind) ? stroke.kind : (stroke?.dash?.length ? 'dash' : 'solid');
-  return { on, colour: stroke?.color || '#111111', px, dash };
+  const ends = Object.fromEntries(['join', 'miter', 'cap'].filter((k) => stroke?.[k] != null).map((k) => [k, stroke[k]]));
+  return { on, colour: stroke?.color || '#111111', px, dash, ...(Object.keys(ends).length ? { ends } : {}) };
 }
 
 /** The `stroke` a shape layer keeps for an outline, or null for none. */
-export function outlineStroke({ on, colour = '#111111', px = 4, dash = 'solid' }, W) {
+export function outlineStroke({ on, colour = '#111111', px = 4, dash = 'solid', ends = null }, W) {
   if (!on || !(px > 0) || !(W > 0)) return null;
   const pattern = dashPattern(dash, px, 'square');
   return {
     color: colour,
     width: +(px / W).toFixed(5),
     kind: dash,
+    ...ends,
     ...(pattern.length ? { dash: pattern.map((d) => +(d / W).toFixed(5)) } : {}),
   };
 }
