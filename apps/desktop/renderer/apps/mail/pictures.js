@@ -6,10 +6,17 @@
 //           not a hidden one, which is there only to say it was opened.
 //   'all'   "show" was pressed.
 //
-// A hidden picture is one its own tag says nobody will see: a width or height
-// of one pixel or less, or a style that hides it. A picture hidden only by a
-// stylesheet or by a box around it, and one that says nothing about its size,
-// cannot be told from here and is fetched with the rest.
+// A hidden picture is one nobody will see: a width or height of one pixel or
+// less, or a style that hides it, said by its own tag, by the message's
+// stylesheet (styles.js) or by a box around it. A picture that says nothing
+// about its size cannot be told until it is fetched, so it is held when its
+// address is one that only counts who opened the message.
+//
+// What cannot be told from here is fetched with the rest: a picture with no
+// size at an address that says nothing, one moved out of sight or covered, and
+// one hidden by a rule for some widths of window only.
+
+import { createRules, declarationsOf, cascade, saysHidden, stylesOf } from './styles.js';
 
 /** Which state a message is drawn in. `guarded`: decrypted, and not signed by anyone trusted. */
 export function pictureState({ remote = false, safety = true, junk = false, guarded = false } = {}) {
@@ -65,13 +72,17 @@ function readTag(html, at) {
 /** Elements whose content is text, not tags, outside a drawing or a formula. */
 const TEXT_ONLY = ['style', 'xmp', 'iframe', 'noembed', 'noframes', 'script', 'textarea', 'title'];
 
+/** What the two readings below part over: a page with none of it is the same both ways, and is read once. */
+const READ_TWO_WAYS = new RegExp(`<(${TEXT_ONLY.join('|')}|plaintext|!\\[CDATA\\[)`, 'i');
+
 /**
- * The start tags of a page. `textOnly`: the content of a style and its like is
+ * The tags of a page, an end tag with `closing`, and with `text` where the
+ * words of a style begin and end. `textOnly`: the content of a style and its like is
  * text, as in a web page; off, it is read as tags and comments, as inside a
  * drawing. A browser reads one way or the other by where it is, so both are
  * read and what either finds is held: at worst a picture too many.
  */
-function* startTags(html, textOnly) {
+function* tagsOf(html, textOnly) {
   const n = html.length;
   const commentEnd = /--!?>/g;
   const closers = new Map();
@@ -99,19 +110,21 @@ function* startTags(html, textOnly) {
       if (isLetter(html[lt + 2] || '')) {
         const tag = readTag(html, lt + 2);
         if (!tag) return;
+        yield { ...tag, closing: true };
         i = tag.end;
       } else i = past('>', lt + 2);
     } else if (isLetter(c || '')) {
       const tag = readTag(html, lt + 1);
       if (!tag) return;
-      yield tag;
       i = tag.end;
+      if (!(textOnly && TEXT_ONLY.includes(tag.name))) yield tag;
       if (textOnly && tag.name === 'plaintext') return;
       if (textOnly && TEXT_ONLY.includes(tag.name)) {
         let close = closers.get(tag.name);
         if (!close) closers.set(tag.name, (close = new RegExp(`</${tag.name}(?=[\\t\\n\\f\\r />])`, 'gi')));
         close.lastIndex = i;
         const found = close.exec(html);
+        yield { ...tag, text: { from: i, to: found ? found.index : n } };
         if (!found) return;
         i = found.index;
       }
@@ -137,30 +150,120 @@ function tinyAttribute(value) {
   return Boolean(found) && value[found[0].length] !== '%' && Number(found[1]) <= 1;
 }
 
-const ZERO = /^[+-]?(0+(\.0*)?|\.0+)([a-z]+|%)?$/;
-const ONE_PIXEL = /^(0*\.[0-9]+|0*1(\.0*)?)px$/;
-const tinyLength = (value) => value !== undefined && (ZERO.test(value) || ONE_PIXEL.test(value));
-
-/** What a style attribute says about being seen: hidden outright, or a pixel wide or high. */
-function styleSays(style) {
-  const said = new Map();
-  for (const part of style.replace(/\/\*[\s\S]*?(\*\/|$)/g, ' ').split(';')) {
-    const at = part.indexOf(':');
-    if (at < 0) continue;
-    said.set(part.slice(0, at).trim().toLowerCase(), part.slice(at + 1).trim().toLowerCase().replace(/!\s*important$/, '').trim());
-  }
-  return {
-    unseen: said.get('display') === 'none' || /^(hidden|collapse)$/.test(said.get('visibility') || '') || ZERO.test(said.get('opacity') || ''),
-    narrow: tinyLength(said.get('width')) || tinyLength(said.get('max-width')),
-    low: tinyLength(said.get('height')) || tinyLength(said.get('max-height')),
-  };
-}
-
 /** The attributes of a picture that fetch it, and the name each takes while held. */
 const HELD_AS = { src: 'data-blocked-pixel', srcset: 'data-blocked-set', href: 'data-blocked-link', 'xlink:href': 'data-blocked-link', background: 'data-blocked-back', poster: 'data-blocked-poster' };
 
 /** A url() in a style that asks the web for something. */
 const WEB_URL = /url\((?!\s*(["']|&quot;|&#0*39;|&#0*34;)?\s*(data|cid|blob|rutba):)/gi;
+
+/** Elements with no end tag: nothing is inside them. */
+const VOID = new Set(['area', 'base', 'basefont', 'bgsound', 'br', 'col', 'embed', 'frame', 'hr', 'image', 'img', 'input', 'keygen', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+/** Marks of looks (bold, a link): one is closed by its own end tag alone, and goes on past the end of a box it was opened in. */
+const LOOKS = new Set(['a', 'b', 'big', 'code', 'em', 'font', 'i', 'nobr', 's', 'small', 'strike', 'strong', 'tt', 'u']);
+/** Boxes that end an open paragraph. */
+const BLOCKS = new Set(['address', 'article', 'aside', 'blockquote', 'center', 'details', 'dialog', 'dir', 'div', 'dl', 'dd', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'li', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'search', 'section', 'summary', 'table', 'ul', 'xmp']);
+const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+const CELLS = ['td', 'th', 'caption'];
+const ROWS = ['tbody', 'thead', 'tfoot'];
+const TABLE_PARTS = new Set(['table', 'tr', 'td', 'th', 'caption', 'tbody', 'thead', 'tfoot', 'colgroup']);
+/** What an end tag inside does not reach past. */
+const WALLS = new Set(['table', 'td', 'th', 'caption', 'template', 'marquee', 'object', 'applet']);
+const WALLS_P = new Set([...WALLS, 'button']);
+const WALLS_LI = new Set([...WALLS, 'ul', 'ol', 'menu', 'dir']);
+const WALLS_DD = new Set([...WALLS, 'dl']);
+const WALLS_SPAN = new Set([...WALLS, ...BLOCKS]);
+const WALLS_TABLE = new Set(['table', 'template']);
+const WALLS_TEMPLATE = new Set(['template']);
+/** The page itself: written a second time, it adds to the first. */
+const PAGE = new Set(['html', 'head', 'body']);
+
+/** How much looking up a page may take. Past it, every picture left is held rather than read for ever. */
+const ENOUGH = 5_000_000;
+
+/**
+ * The boxes open at a point of the page, each with whether it hides what is in
+ * it. Read as a browser builds them where that is short to say; where a page
+ * is written to be read two ways, a box is left open rather than closed early,
+ * so that at worst a picture too many is held.
+ */
+function createBoxes(spent) {
+  const open = [];
+  // How many of each name are open, so that nothing is looked for that is not there.
+  const count = new Map();
+  const add = (box, by) => count.set(box.name, (count.get(box.name) || 0) + by);
+  /** Closed down to the nearest of these names, if one is open before a wall; marks of looks stay open. */
+  const close = (names, walls, looksStay = true) => {
+    if (!names.some((name) => count.get(name))) return;
+    for (let at = open.length - 1; at >= 0; at -= 1) {
+      spent(1);
+      const { name } = open[at];
+      if (names.includes(name)) {
+        const shut = open.splice(at);
+        spent(shut.length);
+        for (const box of shut) add(box, -1);
+        if (looksStay) for (const box of shut.slice(1)) if (LOOKS.has(box.name)) { open.push(box); add(box, 1); }
+        return;
+      }
+      if (walls.has(name)) return;
+    }
+  };
+  return {
+    top: () => open[open.length - 1] || null,
+    list: () => open,
+    page: (name) => (count.get(name) ? open.find((box) => box.name === name) : null),
+    /** What an opening tag of this name ends before it begins. */
+    before(name) {
+      if (BLOCKS.has(name)) close(['p'], WALLS_P);
+      if (name === 'li') close(['li'], WALLS_LI);
+      else if (name === 'dd' || name === 'dt') close(['dd', 'dt'], WALLS_DD);
+      else if (CELLS.includes(name)) close(CELLS, WALLS_TABLE, false);
+      else if (name === 'tr') close(['tr'], WALLS_TABLE, false);
+      else if (ROWS.includes(name)) close(ROWS, WALLS_TABLE, false);
+    },
+    push(box) {
+      open.push(box);
+      add(box, 1);
+    },
+    end(name) {
+      if (PAGE.has(name)) return;
+      if (LOOKS.has(name)) {
+        if (!count.get(name)) return;
+        for (let at = open.length - 1; at >= 0; at -= 1) {
+          spent(1);
+          if (open[at].name === name) {
+            spent(open.length - at);
+            add(open[at], -1);
+            open.splice(at, 1);
+            return;
+          }
+          if (WALLS.has(open[at].name)) return;
+        }
+      } else if (name === 'table') close(['table'], WALLS_TEMPLATE, false);
+      else if (TABLE_PARTS.has(name)) close([name], WALLS_TABLE, false);
+      else if (HEADINGS.includes(name)) close(HEADINGS, WALLS);
+      else if (BLOCKS.has(name) || WALLS.has(name) || name === 'button') close([name], WALLS);
+      // A plain span or a name of the sender's own ends at the nearest box: past that, a browser passes the tag over.
+      else close([name], WALLS_SPAN);
+    },
+  };
+}
+
+/** Words in an address that say it is there to count who opened the message. */
+const COUNTS_OPENS = /(^|[/._])(open|opens|opened|openrate|track|tracker|tracking|trk|pixel|beacon|e2t\/o|imp|impression|read-?receipt)([/._]|$)/i;
+/** Words that say a picture is one to look at. */
+const A_PICTURE = /\.(png|jpe?g|webp|svg|bmp|avif|tiff?)$/i;
+
+/** Whether an address only counts who opened the message: it names no picture and says what it is there for. */
+export function countsOpens(address) {
+  const found = /^[\t\n\f\r ]*(?:https?:)?\/\/[^/?#]*([^?#]*)/i.exec(String(address || ''));
+  if (!found) return false;
+  const path = found[1].trim();
+  return !A_PICTURE.test(path) && COUNTS_OPENS.test(path);
+}
+
+const NOTHING = new Map();
+const NO_CLASS = new Set();
+const classesOf = (value) => (value ? new Set(value.split(/[\t\n\f\r ]+/).filter(Boolean)) : NO_CLASS);
 
 /**
  * The page with every hidden picture's address set aside, so it is not
@@ -173,9 +276,37 @@ export function holdHiddenPictures(page) {
   const edit = (from, to, text) => { if (!edits.has(from)) edits.set(from, { from, to, text }); };
   const hold = (attr) => edit(attr.start, attr.stop, HELD_AS[attr.name]);
   const fetches = (attr) => attr.value.trim() !== '' && !LOCAL.test(decoded(attr.value));
+  let left = ENOUGH;
+  const spent = (n) => (left -= n) > 0;
+  /** Each address a style fetches, set aside where it is written. */
+  const holdUrls = (from, to) => {
+    let held = false;
+    for (const m of html.slice(from, to).matchAll(WEB_URL)) {
+      edit(from + m.index, from + m.index + m[0].length, 'blocked(');
+      held = true;
+    }
+    return held;
+  };
 
-  for (const textOnly of [true, false]) {
-    for (const tag of startTags(html, textOnly)) {
+  // Every stylesheet first: a rule counts for what is written before it too.
+  const rules = createRules({ spent });
+  for (const tag of tagsOf(html, true)) {
+    if (tag.name !== 'style' || !tag.text) continue;
+    const media = tag.attrs.find((a) => a.name === 'media');
+    const sheet = stylesOf(html.slice(tag.text.from, tag.text.to), { media: media ? decoded(media.value) : '' });
+    rules.add(sheet.rules);
+    // A rule that hides what it draws, and fetches a picture for it, says the same as a tag that does.
+    let held = false;
+    for (const { from, to } of sheet.hiding) {
+      if (holdUrls(tag.text.from + from, tag.text.from + to)) held = true;
+    }
+    if (held) edit(tag.nameEnd, tag.nameEnd, ` ${HELD_MARK}`);
+  }
+
+  for (const textOnly of READ_TWO_WAYS.test(html) ? [true, false] : [true]) {
+    const boxes = createBoxes(spent);
+    for (const tag of tagsOf(html, textOnly)) {
+      if (tag.closing) { if (left > 0) boxes.end(tag.name); continue; }
       // The first of a name is the one a browser uses.
       const first = (name) => tag.attrs.find((a) => a.name === name);
       const value = (name) => { const a = first(name); return a ? decoded(a.value) : undefined; };
@@ -184,11 +315,41 @@ export function holdHiddenPictures(page) {
         continue;
       }
       const picture = tag.name === 'img' || tag.name === 'image' || (tag.name === 'input' && String(value('type') || '').trim().toLowerCase() === 'image');
-      const style = styleSays(value('style') || '');
-      const narrow = style.narrow || tinyAttribute(value('width'));
-      const low = style.low || tinyAttribute(value('height'));
+      // Too long to look up: from here on nothing that asks the web is let through.
+      const tooMuch = left <= 0;
+      if (!tooMuch) boxes.before(tag.name);
+      const around = boxes.top();
+      const me = { name: tag.name, id: value('id') || '', classes: classesOf(value('class')), value, gone: false, veiled: false };
+      const own = first('style') ? declarationsOf(value('style')) : NOTHING;
+      const said = tooMuch ? NOTHING : cascade(rules.matching(me, boxes.list()), own);
+      const written = (name) => said.get(name)?.value || '';
+      const byTag = saysHidden(own);
+      const byAll = saysHidden(said);
+      // `hidden` holds unless a style draws the element after all.
+      const put = value('hidden') !== undefined && !said.has('display');
+      // Out of sight with what is around it; `visibility` alone can be turned back on inside.
+      const gone = Boolean(around?.gone) || byTag.gone || byAll.gone || put;
+      const veiled = byTag.veiled || (/^(visible|hidden|collapse)$/.test(written('visibility')) ? byAll.veiled : Boolean(around?.veiled));
+      const narrow = byTag.narrow || byAll.narrow || tinyAttribute(value('width'));
+      const low = byTag.low || byAll.low || tinyAttribute(value('height'));
+
+      if (tooMuch) { /* no more boxes are kept */ } else if (PAGE.has(tag.name) && boxes.page(tag.name)) {
+        const box = boxes.page(tag.name);
+        box.classes = new Set([...box.classes, ...me.classes]);
+        if (!box.id) box.id = me.id;
+      } else if (!VOID.has(tag.name)) {
+        // A table's cells grow with what is in them, and words in a line have no size of their own, whatever is written.
+        const sizes = !TABLE_PARTS.has(tag.name) && !((LOOKS.has(tag.name) || tag.name === 'span') && /^(inline|)$/.test(written('display')));
+        const shut = sizes && byAll.clips && (byAll.narrow || byAll.low);
+        me.gone = gone || shut;
+        me.veiled = veiled;
+        boxes.push(me);
+      }
+
+      const unsized = picture && value('width') === undefined && value('height') === undefined && /^(auto|)$/.test(written('width')) && /^(auto|)$/.test(written('height'));
+      const counter = unsized && ['src', 'href', 'xlink:href'].some((name) => countsOpens(value(name)));
       // A table cell a pixel high grows with what is in it, so only a picture is hidden by one side alone.
-      if (!(style.unseen || (picture ? narrow || low : narrow && low))) continue;
+      if (!(tooMuch || gone || veiled || counter || (picture ? narrow || low : narrow && low))) continue;
       const names = picture ? ['src', 'srcset', 'background', ...(tag.name === 'image' ? ['href', 'xlink:href'] : [])] : ['background', 'poster'];
       let held = false;
       // Every attribute of the name: with the first set aside, a second would take its place.
@@ -200,8 +361,7 @@ export function holdHiddenPictures(page) {
       }
       for (const attr of tag.attrs) {
         if (attr.name !== 'style' || attr.from < 0) continue;
-        const without = attr.value.replace(WEB_URL, 'blocked(');
-        if (without !== attr.value) { edit(attr.from, attr.to, without); held = true; }
+        if (holdUrls(attr.from, attr.to)) held = true;
       }
       if (held) edit(tag.nameEnd, tag.nameEnd, ` ${HELD_MARK}`);
     }
