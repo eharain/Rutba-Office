@@ -8,7 +8,8 @@ import { DESKTOP_ONLY } from '../src/errors.js';
 import { aboutDialog, messageDialog, nameOf, openDialog, openTab, saveDialog } from './dialogs.js';
 import { bar } from './dom.js';
 import { ask } from './line.js';
-import { isLocal, localFile } from './local.js';
+import { holdLocal, isLocal, localFile } from './local.js';
+import { isScratch, scratchCalls, scratchFile, scratchThere } from './scratch.js';
 
 const fail = (message, code = 'failed') => Object.assign(new Error(message), { name: 'OfficeError', code });
 
@@ -24,6 +25,27 @@ const fileAt = async (at) => {
   const got = await ask(`api/download?file=${encodeURIComponent(at)}`);
   return { file: new File([await got.blob()], nameOf(at)), version: decodeURIComponent(got.headers.get('x-office-version') || '') || null };
 };
+
+/** The bytes behind a path, whole and unread: a film may be larger than a page should hold twice. */
+export const blobOf = async (at, { signal = null } = {}) => {
+  if (isScratch(at)) return scratchFile(at);
+  if (typeof at !== 'string' || !/^\/[fv]\//.test(at)) return local(at);
+  return (await ask(`api/download?file=${encodeURIComponent(at)}`, { signal })).blob();
+};
+
+/** A file of My files as the desktop would describe it, or null when it is not there or is not this person's to see. */
+const statIn = async (at) => {
+  try {
+    const f = await (await ask(`api/stat?file=${encodeURIComponent(at)}`)).json();
+    const time = Date.parse(f.modified) || Date.now();
+    return { path: f.path, name: f.name, dir: false, size: f.size, mtime: time, ctime: time, ext: (/\.[^.]+$/.exec(f.name)?.[0] || '').toLowerCase(), readonly: f.may === 'view' };
+  } catch (err) {
+    if (err?.code === 'not-found' || err?.code === 'forbidden') return null;
+    throw err;
+  }
+};
+const TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', wav: 'audio/wav', png: 'image/png', jpg: 'image/jpeg' };
+const named = (blob, name) => new File([blob], name, { type: TYPES[/\.([^.]+)$/.exec(name)?.[1]?.toLowerCase()] || blob.type });
 
 const BLOCKED = 'The browser did not let Rutba Office use the clipboard. Allow it in the address bar, or use the copy and paste keys.';
 const clip = async (run) => {
@@ -197,8 +219,38 @@ export function pageCalls(office) {
       },
       readHead: async ({ path, bytes = 262144, offset = 0 }) => ({ bytes: new Uint8Array(await local(path).slice(offset, offset + bytes).arrayBuffer()), stat: statOf(path) }),
       readText: async ({ path }) => ({ text: await local(path).text(), stat: statOf(path) }),
-      stat: async ({ path }) => statOf(path),
-      exists: async ({ path }) => Boolean(localFile(path)),
+      stat: async ({ path }) => {
+        if (scratchThere(path)) return statOf(path, await scratchFile(path));
+        return office.app === 'video' && /^\/f\//.test(path) ? statIn(path) : statOf(path);
+      },
+      exists: async ({ path }) => (office.app === 'video' && /^\/f\//.test(path) ? Boolean(await statIn(path)) : Boolean(localFile(path)) || scratchThere(path)),
+      ...scratchCalls,
+      /**
+       * A finished file goes to its place: into My files, or back to the window
+       * as one of its own (`/hold/<name>`). One larger than My files takes, or
+       * that they do not take now, is saved to the person's own computer. It is
+       * never thrown away: the page has it until the person has put the line away.
+       */
+      keepTemp: async ({ path, to }) => {
+        const name = nameOf(to);
+        const file = named(await scratchFile(path), name);
+        if (to.startsWith('/hold/')) {
+          const at = holdLocal(file);
+          return { path: at, stat: statOf(at) };
+        }
+        let why = null;
+        if (file.size <= office.limits.file) {
+          try {
+            const kept = await office.write({ path: to, bytes: new Uint8Array(await file.arrayBuffer()) });
+            await scratchCalls.dropTemp({ path });
+            return { path: kept.path, where: 'files', stat: { path: kept.path, name: kept.name, dir: false, size: file.size } };
+          } catch (err) {
+            why = err.message;
+          }
+        }
+        office.toComputer(file, why, () => scratchCalls.dropTemp({ path }));
+        return { path: null, where: 'computer', stat: { path: null, name, dir: false, size: file.size } };
+      },
     },
     dialog: {
       open: openDialog,

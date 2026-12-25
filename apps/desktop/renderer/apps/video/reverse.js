@@ -29,13 +29,14 @@ export function reversedSound(buffer, from, seconds) {
 /**
  * Write `clip`'s stretch of its source backward to `target`. `media` is the
  * window's library; `onProgress(0..1)`; `signal` cancels. Answers { size,
- * duration, width, height, hasAudio }.
+ * path, duration, width, height, hasAudio }. `front` is the clock of a page
+ * that may be hidden (front.js), or null.
  */
-export async function writeReversed(clip, media, shell, target, { fps = 30, onProgress, signal } = {}) {
+export async function writeReversed(clip, media, shell, target, { fps = 30, onProgress, signal, front = null } = {}) {
   const from = Math.max(0, clip.offset || 0);
   const span = lengthOf(clip) * speedOf(clip);
   const bytes = new Uint8Array(await (await media.blob(clip.url)).arrayBuffer());
-  const reader = (await FrameReader.open(bytes).catch(() => null)) || new SeekFrames(await loadVideo(clip.url));
+  const reader = (await FrameReader.open(bytes, front ? { now: front.now } : undefined).catch(() => null)) || new SeekFrames(await loadVideo(clip.url));
   const width = reader.width || 1280;
   const height = reader.height || 720;
   const canvas = document.createElement('canvas');
@@ -67,6 +68,7 @@ export async function writeReversed(clip, media, shell, target, { fps = 30, onPr
       patch: (offset, b) => shell.fs.patch({ path: temp, offset, bytes: b }),
     };
     const paint = async (i) => {
+      await front?.hold(signal);
       if (!held.has(i)) await fill(i);
       const picture = held.get(i);
       ctx.fillStyle = '#000';
@@ -76,11 +78,11 @@ export async function writeReversed(clip, media, shell, target, { fps = 30, onPr
     };
     const out = await encodeMovie({
       sink, width, height, fps, duration: frames / fps, bitrate: Math.max(4e6, Math.round(width * height * fps * 0.12)),
-      paint, sound: sound ? reversedSound(sound, from, span) : null, onProgress, signal,
+      paint, sound: sound ? reversedSound(sound, from, span) : null, onProgress, signal, ...(front ? { now: front.now } : {}),
     });
-    await shell.fs.keepTemp({ path: temp, to: target });
+    const at = await shell.fs.keepTemp({ path: temp, to: target });
     kept = true;
-    return { size: out.size, duration: frames / fps, width, height, hasAudio: Boolean(sound) };
+    return { path: at?.path || target, size: out.size, duration: frames / fps, width, height, hasAudio: Boolean(sound) };
   } finally {
     drop();
     try { reader.close(); } catch { /* already closed */ }

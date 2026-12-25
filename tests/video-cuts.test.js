@@ -115,7 +115,7 @@ test('wired: the Export box lists the cuts, the window writes each in turn, a vo
   assert.match(win, /if \(cuts\?\.length\) \{\s*await runCuts\(/);
   assert.match(win, /const files = cutTargets\(target, cuts, format\.ext\)/);
   assert.match(win, /exportProject\(cutDoc, media, shell, file, \{ \.\.\.exportWatch\(track\), format, quality, range, preset: cut\.preset/);
-  assert.match(win, /writeBesideFilm\(cutDoc, shell, file, out, \{ range \}\)/);
+  assert.match(win, /const film = out\.path \|\| file;\s*const beside = await writeBesideFilm\(cutDoc, shell, film, out, \{ range \}\)/);
   assert.match(win, /cuts: kept \}\)/, 'the cuts are kept in the project');
   assert.match(win, /cuts: lastExport\.cuts \|\| null/);
   assert.match(read('apps/desktop/renderer/apps/video/inspector.js'), /setVoice\(d, \[sound\.id\], e\.target\.value\)/);

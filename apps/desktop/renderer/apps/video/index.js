@@ -20,6 +20,9 @@ import { History } from '@rutba/editing/history';
 import { timecode } from '@rutba/media/timeline';
 import { PlayMeter, METER_CSS } from './meter.js';
 import { samePath, withRenamed } from './renamed.js';
+import { online, worksHere } from '../../place.js';
+import { holdMade, keepBeside, keepSources, newBeside } from './online.js';
+import { frontOf, whileInFront } from './front.js';
 import { buildPlan, startAudioPreview, soundLayers, clipFromSoundLayer, driveVideoElements, pauseVideoElements, unsupportedReason, loadVideo, releaseVideos, frameToSourcePoint } from '@rutba/studio/host';
 import {
   emptyProject, normaliseProject, addMedia, splitAt, splitAll, trimStart, trimEnd, removeClips, closeGap, copyClips,
@@ -30,7 +33,7 @@ import {
   TRANSITIONS, isMoving, motionProps, motionValue, motionPointAt, changeAtTime, addMotionPoint, removeMotionPoint,
 } from '@rutba/studio/project';
 import { AUDIO_LIBRARY_KEY, PLAYABLE_ENDINGS, normaliseLibrary, addFileEntries, addRemoteEntry, removeEntry, rememberFile, entrySound, webAudioFolder } from '@rutba/studio/audio-library';
-import { writeRvid, readRvid } from '@rutba/studio/rvid';
+import { writeRvid, readRvid, sourceList } from '@rutba/studio/rvid';
 import { placeTakes, settleTakes, takeFileName } from '@rutba/studio/recorder';
 import { parseCaptions, placeCaptions, captionsOf, writeSrt, writeVtt, isCaption } from '@rutba/studio/captions';
 import { pointerOf, applyAutoZoom } from '@rutba/studio/pointer';
@@ -586,7 +589,7 @@ function VideoEditor({ app, shell, boot }) {
   }, [shell, path, toast]);
 
   // A file this window holds was renamed in Office: it goes by its new name here too, in every undo step as well (B218).
-  useEffect(() => shell.on('recent:renamed', ({ from, to }) => {
+  const fileMoved = useCallback(({ from, to }) => {
     media.renamed(from, to);
     const next = withRenamed(docRef.current, from, to);
     for (const step of [...history.current.past, ...history.current.future]) step.state = withRenamed(step.state, from, to);
@@ -596,7 +599,8 @@ function VideoEditor({ app, shell, boot }) {
     docRef.current = next;
     setDoc(next);
     setDirty(true); // the project on disk still says the old name
-  }), [shell, media]);
+  }, [media]);
+  useEffect(() => shell.on('recent:renamed', fileMoved), [shell, fileMoved]);
 
   /** Read a .rvid and make it this window's project. */
   const openProject = useCallback(async (file, { bytes = null, recovered = null } = {}) => {
@@ -706,8 +710,13 @@ function VideoEditor({ app, shell, boot }) {
       const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error(t('video.frame-could-not'));
       const bytes = new Uint8Array(await blob.arrayBuffer());
-      const { path: file } = await shell.capture.take({ dir: await madeFolder(), name: takeFileName(t('common.frame'), new Date(), 'png') });
-      await shell.fs.write({ path: file, bytes });
+      const name = takeFileName(t('common.frame'), new Date(), 'png');
+      let file;
+      if (online) file = holdMade(name, bytes, 'image/png');
+      else {
+        ({ path: file } = await shell.capture.take({ dir: await madeFolder(), name }));
+        await shell.fs.write({ path: file, bytes });
+      }
       const info = await media.describe(file, { name: basename(file), size: bytes.length });
       setBusy(null);
       const look = {};
@@ -735,19 +744,29 @@ function VideoEditor({ app, shell, boot }) {
     if (clip.reversed) { edit(t('video.reverse'), (d) => setReversed(d, clip.id)); return; }
     const name = basename(clip.url).replace(/\.[^.]+$/, '');
     setBusy(t('video.reversing-name', { name }));
+    const front = frontOf({
+      onHidden: () => setBusy(t('video.export.tab-hidden-waiting')),
+      onFront: () => setBusy(t('video.reversing-name', { name })),
+    });
     try {
-      const dir = await madeFolder();
-      const sep = dir.includes('/') && !dir.includes('\\') ? '/' : '\\';
-      let file = `${dir}${sep}${t('video.name-reversed', { name })}.mp4`;
-      for (let n = 2; await shell.fs.exists({ path: file }).catch(() => false); n++) file = `${dir}${sep}${t('video.name-reversed', { name })} (${n}).mp4`;
-      const out = await writeReversed(clip, media, shell, file, {
+      let file = `/hold/${t('video.name-reversed', { name })}.mp4`;
+      if (!online) {
+        const dir = await madeFolder();
+        const sep = dir.includes('/') && !dir.includes('\\') ? '/' : '\\';
+        file = `${dir}${sep}${t('video.name-reversed', { name })}.mp4`;
+        for (let n = 2; await shell.fs.exists({ path: file }).catch(() => false); n++) file = `${dir}${sep}${t('video.name-reversed', { name })} (${n}).mp4`;
+      }
+      const out = await whileInFront(front, null, () => writeReversed(clip, media, shell, file, {
+        front,
         onProgress: (p) => setBusy(t('video.reversing-name-percent', { name, percent: Math.round((Number(p) || 0) * 100) })),
-      });
+      }));
+      file = out.path;
       const info = await media.describe(file, { name: basename(file), size: out.size });
       edit(t('video.reverse'), (d) => setReversed(d, clip.id, info));
     } catch (err) {
       toast(t('video.clip-could-not', { reason: err?.message || String(err) }), { tone: 'bad', ms: 8000 });
     } finally {
+      front?.close();
       setBusy(null);
     }
   }, [shell, media, madeFolder, edit, toast]);
@@ -791,15 +810,16 @@ function VideoEditor({ app, shell, boot }) {
     }
     setBusy(t('video.setting-out-starter'));
     try {
-      const dir = await madeFolder();
+      const dir = online ? '' : await madeFolder();
       const sep = dir.includes('/') && !dir.includes('\\') ? '/' : '\\';
       const folder =`${dir}${sep}${STARTER_NAMES()[key] || key}`;
-      await shell.fs.mkdirp({ path: folder });
+      if (!online) await shell.fs.mkdirp({ path: folder });
       const [w, h] = def.aspect === 'vertical' ? [1080, 1920] : [1920, 1080];
       const pictures = [];
       for (let i = 0; i < def.pictures; i++) {
-        const file = `${folder}${sep}${t('video.picture-n', { n: i + 1 })}.png`;
-        if (!(await shell.fs.exists({ path: file }).catch(() => false))) await shell.fs.write({ path: file, bytes: await standInPicture(i, w, h) });
+        const name = `${t('video.picture-n', { n: i + 1 })}.png`;
+        const file = online ? holdMade(name, await standInPicture(i, w, h), 'image/png') : `${folder}${sep}${name}`;
+        if (!online && !(await shell.fs.exists({ path: file }).catch(() => false))) await shell.fs.write({ path: file, bytes: await standInPicture(i, w, h) });
         pictures.push(await media.describe(file, { name: basename(file) }));
       }
       const next = markStandIns(buildStarter(key, pictures, STARTER_WORDS(key)), pictures.map((p) => p.url));
@@ -916,6 +936,13 @@ function VideoEditor({ app, shell, boot }) {
   });
   const addEffect = useCallback(async (key) => {
     try {
+      if (online) {
+        // Held once a project: the same effect again is the same file.
+        const name = `${EFFECT_NAMES()[key] || key}.wav`;
+        const had = sourceList(docRef.current).find((s) => basename(s.url) === name && media.sounds.get(s.url));
+        await addFiles([had?.url || holdMade(name, effectWav(key), 'audio/wav')], { where: 'insert' });
+        return;
+      }
       const dir = await madeFolder();
       const sep = dir.includes('/') && !dir.includes('\\') ? '/' : '\\';
       const file =`${dir}${sep}${EFFECT_NAMES()[key] || key}.wav`;
@@ -927,7 +954,7 @@ function VideoEditor({ app, shell, boot }) {
     } catch (err) {
       toast(t('video.sound-could-not', { reason: err?.message || String(err) }), { tone: 'bad', ms: 7000 });
     }
-  }, [shell, madeFolder, addFiles, toast]);
+  }, [shell, media, madeFolder, addFiles, toast]);
 
   // The audio library (D-2026-11-22-10): a list of sound and video files from
   // this computer and of addresses that play from the web, kept with the
@@ -939,7 +966,8 @@ function VideoEditor({ app, shell, boot }) {
   const keepAudio = useCallback((next) => {
     audioRef.current = next;
     setAudioList(next);
-    shell.store.set({ key: AUDIO_LIBRARY_KEY, value: next }).catch(() => {});
+    // Online a file from the computer is held by this page alone: the list kept for next time leaves it out.
+    shell.store.set({ key: AUDIO_LIBRARY_KEY, value: online ? next.filter((e) => !String(e.path || e.file || '').startsWith('/local/')) : next }).catch(() => {});
   }, [shell]);
   const audioAddFiles = useCallback(async () => {
     const files = await shell.dialog.open({
@@ -1053,19 +1081,22 @@ function VideoEditor({ app, shell, boot }) {
 
   const saveTo = useCallback(async (target) => {
     try {
+      const stayed = online ? await keepSources(docRef.current, target, (from, to) => fileMoved({ from, to })) : [];
       const bytes = writeRvid(docRef.current, { projectPath: target });
-      await shell.fs.write({ path: target, bytes });
+      const written = await shell.fs.write({ path: target, bytes });
+      target = written?.path || target; // eslint-disable-line no-param-reassign
       setPath(target);
       setDirty(false);
       shell.doc.dropCopy({ key: copyKey.current }).catch(() => {});
       shell.app.addRecent({ path: target, app: 'video' }).catch(() => {});
-      toast(t('common.saved-name', { name: basename(target) }), { tone: 'good' });
+      if (stayed.length) toast(t('video.files-stay-computer', { names: stayed.join(', ') }), { ms: 12000 });
+      else toast(t('common.saved-name', { name: basename(target) }), { tone: 'good' });
       return true;
     } catch (err) {
       toast(t('common.project-could-not', { reason: err.message }), { tone: 'bad', ms: 8000 });
       return false;
     }
-  }, [shell, toast]);
+  }, [shell, fileMoved, toast]);
 
   const saveAs = useCallback(async () => {
     const target = await shell.dialog.save({
@@ -1231,9 +1262,11 @@ function VideoEditor({ app, shell, boot }) {
     }
   }, [sceneRecord, media, edit, stop, seek, fitTo, toast]);
 
-  const saveBrand = useCallback((kit) => {
+  const saveBrand = useCallback(async (kit) => {
     const b = normaliseBrand(kit);
     setBrandOpen(false);
+    // The kit is kept for every project, so online its logo goes into My files at once.
+    if (online && b.logo?.url?.startsWith('/local/')) b.logo = { ...b.logo, url: await keepBeside(b.logo.url, '').catch(() => b.logo.url) };
     setBrand(b);
     shell.store.set({ key: BRAND_KEY, value: b }).catch(() => {});
     if (b.logo) media.image(b.logo.url).catch(() => {});
@@ -1337,6 +1370,9 @@ function VideoEditor({ app, shell, boot }) {
       onFromPart: ({ at }) => setExporting((e) => (e ? { ...e, stalled: null, note: t('video.graphics-encoder-stalled-going', { at: timecode(at) }) } : e)),
       // Over the size: the next go starts from nothing, with the reason on the box.
       onAgain: ({ size, limit, video }) => setExporting((e) => (e ? { ...e, progress: 0, since: null, from: 0, note: t('video.came-out-size', { size: megabytes(size), limit: megabytes(limit), rate: bitrateWords(video) }) } : e)),
+      // Online: the tab is hidden, and the export waits for it; then it is back, and the speed is measured afresh.
+      onHidden: () => setExporting((e) => (e ? { ...e, hidden: true } : e)),
+      onFront: () => setExporting((e) => (e ? { ...e, hidden: false, since: null, stalled: null, note: t('video.export.tab-back-going') } : e)),
       onProgress: (p) => {
         const now = performance.now();
         if (p < 1 && now - shown < 150) return;
@@ -1373,6 +1409,8 @@ function VideoEditor({ app, shell, boot }) {
     stop();
     target = exportTarget(target, path ? folderOf(path) : null);
     const files = cutTargets(target, cuts, format.ext);
+    // Online a file that is there already goes by its own number, so a cut beside it needs a new path.
+    if (online) for (const [i, f] of files.entries()) files[i] = await newBeside(target, basename(f));
     const abort = new AbortController();
     exportAbort.current = abort;
     setExportEnding(null);
@@ -1395,11 +1433,12 @@ function VideoEditor({ app, shell, boot }) {
         track.step = null;
         try {
           const out = await exportProject(cutDoc, media, shell, file, { ...exportWatch(track), format, quality, range, preset: cut.preset, relayout: relayoutRef.current, signal: abort.signal, fit: null, fresh: false });
-          const beside = await writeBesideFilm(cutDoc, shell, file, out, { range });
+          const film = out.path || file;
+          const beside = await writeBesideFilm(cutDoc, shell, film, out, { range });
           let coverMade = null;
           if (cover) {
             try {
-              const [still] = await renderStills(cutDoc, media, shell, { stills: [{ at: Math.min(cover.at, length), file: coverFile({ cover, film: file }), kind: cover.kind }], quality, range, preset: cut.preset, relayout: relayoutRef.current });
+              const [still] = await renderStills(cutDoc, media, shell, { stills: [{ at: Math.min(cover.at, length), file: coverFile({ cover, film }), kind: cover.kind }], quality, range, preset: cut.preset, relayout: relayoutRef.current });
               coverMade = still?.file || null;
             } catch (err) {
               failed.push({ name: cut.name, reason: t('video.film-made-cover', { reason: err?.message || String(err) }) });
@@ -1468,6 +1507,7 @@ function VideoEditor({ app, shell, boot }) {
         fit,
         fresh,
       });
+      target = out.path || target;
       // The markers as a chapters list beside the film (S2), and its figures (S27).
       const beside = await writeBesideFilm(docRef.current, shell, target, out, { range });
       const chapters = beside.chapters ? basename(beside.chapters) : null;
@@ -1553,9 +1593,10 @@ function VideoEditor({ app, shell, boot }) {
     'intro.remove': { label: t('common.remove-scene'), icon: 'trash', disabled: !intro || doc.intro.scenes.length < 2, tip: t('video.takes-stay-disk'), run: () => { edit(t('common.remove-scene'), (d) => removeScene(d, currentScene.id)); setSceneId(null); } },
     'intro.brand': { label: t('common.brand-kit'), icon: 'brand', tip: t('video.logo-colours-font'), run: () => setBrandOpen(true) },
     'intro.new': { label: t('video.new-introduction'), icon: 'scenes', tip: t('video.scenes-record-one'), run: () => appMenuNewIntro.current?.() },
-    'record.screen': { label: t('video.record'), icon: 'record', disabled: Boolean(exporting) || Boolean(recordOpen), tip: t('video.screen-window-region'), run: () => { stop(); setRecordOpen('picture'); } },
-    'insert.spoken': { label: t('common.text-to-speech'), icon: 'volume', disabled: Boolean(exporting), tip: t('video.type-words-show'), run: () => { stop(); setSayAt(timeRef.current); } },
-    'record.voice': { label: t('video.record-voice'), icon: 'mic', disabled: Boolean(exporting) || Boolean(recordOpen), tip: t('video.voice-alone-sound'), run: () => { stop(); setRecordOpen('voice'); } },
+    // No page of the online version asks for a camera, a microphone or the screen.
+    'record.screen': { label: t('video.record'), when: () => !online, icon: 'record', disabled: Boolean(exporting) || Boolean(recordOpen), tip: t('video.screen-window-region'), run: () => { stop(); setRecordOpen('picture'); } },
+    'insert.spoken': { label: t('common.text-to-speech'), when: () => worksHere('speech', 'say'), icon: 'volume', disabled: Boolean(exporting), tip: t('video.type-words-show'), run: () => { stop(); setSayAt(timeRef.current); } },
+    'record.voice': { label: t('video.record-voice'), when: () => !online, icon: 'mic', disabled: Boolean(exporting) || Boolean(recordOpen), tip: t('video.voice-alone-sound'), run: () => { stop(); setRecordOpen('voice'); } },
     'edit.undo': { label: t('common.undo'), icon: 'undo', key: 'Mod+Z', disabled: !history.current.canUndo, run: undo },
     'edit.redo': { label: t('common.redo'), icon: 'redo', key: 'Mod+Y', disabled: !history.current.canRedo, run: redo },
     'edit.redo2': { label: t('common.redo'), key: 'Mod+Shift+Z', run: redo, hidden: true },
@@ -1605,7 +1646,7 @@ function VideoEditor({ app, shell, boot }) {
     'clip.mute': { label: t('common.mute'), icon: 'volume', disabled: !soundsOfSelection().size, pressed: soundsOfSelection().size > 0 && [...soundsOfSelection()].every((id) => clipById(doc, id)?.muted), tip: t('video.picked-clips-make'), run: () => { const all = [...soundsOfSelection()].every((id) => clipById(doc, id)?.muted); setSounds(t('common.mute'), () => ({ muted: !all })); } },
     'clip.fadeIn': { label: t('video.fade-in'), icon: 'trFade', disabled: !soundsOfSelection().size, tip: t('video.sound-rises-over'), run: () => setSounds(t('video.fade-in'), (p) => ({ enter: { kind: 'fade', seconds: p.enter?.seconds ? 0 : 1 } })) },
     'clip.fadeOut': { label: t('video.fade-out'), icon: 'trFade', disabled: !soundsOfSelection().size, tip: t('video.sound-falls-away'), run: () => setSounds(t('video.fade-out'), (p) => ({ exit: { kind: 'fade', seconds: p.exit?.seconds ? 0 : 1 } })) },
-    'view.monitor': { label: t('video.preview-another'), icon: 'window', pressed: monitorOpen, tip: t('video.picture-alone-window'), run: toggleMonitor },
+    'view.monitor': { label: t('video.preview-another'), when: () => !online, icon: 'window', pressed: monitorOpen, tip: t('video.picture-alone-window'), run: toggleMonitor },
     'view.library': { label: t('video.library'), icon: 'grid', pressed: panels.library, tip: t('video.media-titles-shapes'), run: () => setPanel({ library: !panels.library }) },
     'view.properties': { label: t('common.properties'), icon: 'sliders', pressed: panels.properties, tip: t('video.settings-picked-clip'), run: () => setPanel({ properties: !panels.properties }) },
     'view.zoomIn': { label: t('common.zoom-in'), icon: 'zoomIn', key: '=', run: () => setPps((v) => Math.min(600, v * 1.5)) },
@@ -1851,8 +1892,8 @@ function VideoEditor({ app, shell, boot }) {
                     {reason || t('video.add-videos-sound')}
                     <span className="vd-start-actions">
                       <Button primary icon="plus" label={t('video.add-media')} onClick={insertMedia} />
-                      <Button icon="record" label={t('video.record')} className="vd-start-record" onClick={() => setRecordOpen('picture')} />
-                      <Button icon="mic" label={t('video.record-voice')} className="vd-start-voice" onClick={() => setRecordOpen('voice')} />
+                      {online ? null : <Button icon="record" label={t('video.record')} className="vd-start-record" onClick={() => setRecordOpen('picture')} />}
+                      {online ? null : <Button icon="mic" label={t('video.record-voice')} className="vd-start-voice" onClick={() => setRecordOpen('voice')} />}
                     </span>
                     {intro ? null : (
                       <span className="vd-starters" role="group" aria-label={t('video.start-from')}>
@@ -1908,7 +1949,7 @@ function VideoEditor({ app, shell, boot }) {
                   pickPicture={pickPicture} brandLogo={brand.logo?.url || doc.intro?.brand?.logo?.url || null}
                   toSource={pointOnPicture}
                   textOut={textOut}
-                  renderSpoken={(clip, Row) => <SpokenLines key={clip.id} shell={shell} doc={doc} clip={clip} edit={edit} madeFolder={madeFolder} media={media} toast={toast} Row={Row} />}
+                  renderSpoken={(clip, Row) => !worksHere('speech', 'say') ? null : <SpokenLines key={clip.id} shell={shell} doc={doc} clip={clip} edit={edit} madeFolder={madeFolder} media={media} toast={toast} Row={Row} />}
                 />
               </Panel>
             ) : (
@@ -1957,7 +1998,7 @@ function VideoEditor({ app, shell, boot }) {
       {exportOpen ? <ExportDialog doc={doc} initialPreset={lastPreset} coverAt={time} onClose={() => setExportOpen(false)} onExport={runExport} /> : null}
       {sayAt !== null ? <SayDialog shell={shell} doc={doc} at={sayAt} edit={edit} madeFolder={madeFolder} media={media} toast={toast} onClose={() => setSayAt(null)} onPlaced={(ids) => { setSayAt(null); setSelected(ids.slice(0, 1)); setTab('clip'); }} /> : null}
       {brandOpen ? <BrandDialog shell={shell} brand={doc.intro?.brand || brand} onClose={() => setBrandOpen(false)} onSave={saveBrand} /> : null}
-      {exporting ? <ExportProgress progress={exporting.progress} total={exporting.total} fast={exporting.fast} since={exporting.since} from={exporting.from} note={exporting.note} stalled={exporting.stalled} software={exporting.software} step={exporting.step} stepAt={exporting.stepAt} stepOf={exporting.stepOf} cut={exporting.cut || null} onCancel={() => exportAbort.current?.abort()} /> : null}
+      {exporting ? <ExportProgress hidden={exporting.hidden} progress={exporting.progress} total={exporting.total} fast={exporting.fast} since={exporting.since} from={exporting.from} note={exporting.note} stalled={exporting.stalled} software={exporting.software} step={exporting.step} stepAt={exporting.stepAt} stepOf={exporting.stepOf} cut={exporting.cut || null} onCancel={() => exportAbort.current?.abort()} /> : null}
       <style>{CSS}</style>
       <style>{METER_CSS}</style>
       <style>{LIBRARY_CSS}</style>

@@ -1,11 +1,13 @@
 // Files on the person's own computer, picked or dropped.
 //
 // They stay in the page under a name of its own, `/local/<number>/<name>`,
-// and the server never sees that name. A picture is read here. A document
+// and the server never sees that name. No other page uses the same number, so
+// a name kept in a project never finds another file. A picture is read here. A document
 // goes up when something is to be done with it: into My files to be opened,
 // or lent for as long as one call takes.
 
 const held = new Map(); // '/local/1/a.docx' -> { file, kept }
+const PAGE = crypto.randomUUID().slice(0, 8);
 let made = 0;
 
 export const isLocal = (p) => typeof p === 'string' && p.startsWith('/local/');
@@ -13,7 +15,7 @@ export const isLocal = (p) => typeof p === 'string' && p.startsWith('/local/');
 export function holdLocal(file) {
   if (!(file instanceof Blob)) return null;
   made += 1;
-  const at = `/local/${made}/${String(file.name || 'file').replace(/[\\/]/g, '-')}`;
+  const at = `/local/${PAGE}${made}/${String(file.name || 'file').replace(/[\\/]/g, '-')}`;
   held.set(at, { file, kept: null });
   return at;
 }

@@ -5,6 +5,7 @@
 import React from 'react';
 import { Ribbon, Group, Button, Rows, Select, prettyKey, t } from '@rutba/office-ui';
 import { TITLE_PRESETS, TRANSITIONS } from '@rutba/studio/project';
+import { online, worksHere } from '../../place.js';
 import { transitionName } from './timeline.js';
 import { LAYOUTS } from '@rutba/studio/intro';
 import { LayoutGlyph } from './intro/scenes.js';
@@ -95,9 +96,9 @@ export default function VideoRibbon({ tab, setTab, cmds, playing, transitionSeco
               <C cmds={cmds} id="play.nextFrame" />
             </Rows>
           </Group>
-          <Group label={t('common.record')}>
-            <C cmds={cmds} id="record.screen" tall />
-            <C cmds={cmds} id="record.voice" tall />
+          <Group label={online ? t('video.scene') : t('common.record')}>
+            {online ? null : <C cmds={cmds} id="record.screen" tall />}
+            {online ? null : <C cmds={cmds} id="record.voice" tall />}
             <C cmds={cmds} id="intro.new" tall />
           </Group>
           <Group label={t('video.project')}>
@@ -150,8 +151,8 @@ export default function VideoRibbon({ tab, setTab, cmds, playing, transitionSeco
               <C cmds={cmds} id="insert.mediaLayer" />
               <C cmds={cmds} id="insert.mediaHere" />
             </Rows>
-            <C cmds={cmds} id="record.screen" tall />
-            <C cmds={cmds} id="record.voice" tall />
+            {online ? null : <C cmds={cmds} id="record.screen" tall />}
+            {online ? null : <C cmds={cmds} id="record.voice" tall />}
           </Group>
           <Group label={t('video.titles')}>
             {Object.keys(TITLE_PRESETS).map((p) => {
@@ -163,9 +164,9 @@ export default function VideoRibbon({ tab, setTab, cmds, playing, transitionSeco
               );
             })}
           </Group>
-          <Group label={t('video.ribbon.spoken-words')}>
+          {worksHere('speech', 'say') ? <Group label={t('video.ribbon.spoken-words')}>
             <C cmds={cmds} id="insert.spoken" tall />
-          </Group>
+          </Group> : null}
           <Group label={t('common.captions')}>
             <C cmds={cmds} id="captions.import" tall />
             <Rows>
@@ -306,7 +307,7 @@ export default function VideoRibbon({ tab, setTab, cmds, playing, transitionSeco
           <Group label={t('common.panels')}>
             <C cmds={cmds} id="view.library" tall />
             <C cmds={cmds} id="view.properties" tall />
-            <C cmds={cmds} id="view.monitor" tall />
+            {online ? null : <C cmds={cmds} id="view.monitor" tall />}
           </Group>
           <Group label={t('video.ribbon.helpers')}>
             <C cmds={cmds} id="view.snap" tall />

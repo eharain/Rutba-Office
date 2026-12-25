@@ -31,6 +31,9 @@ import { planPatches, projectMedia, projectDuration, cutToRange, chaptersText } 
 import { pictureOrAbort, readFrame } from '../../recording/has-picture.js';
 import { runStep, soundLevels, figuresPath, filmFigures } from './export-steps.js';
 import { exportKey, unfinishedExport, forgetUnfinished, passFromParts } from './export-parts.js';
+import { frontOf, onlyInFront, whileInFront } from './front.js';
+import { online } from '../../place.js';
+import { fileLimit } from './online.js';
 import { cutsOf, startingCuts, soundChoices, docForCut, MAX_CUTS, SHORT_SECONDS } from './cuts.js';
 import { familiesIn, loadFamilies } from './fonts.js';
 import { EXPORT_PRESETS, FIT_SIZES, MEGABYTE, bitrateWords, encodeToFit, fitPlan, megabytes, parseMegabytes, presetById, presetFrame, presetBytes, presetWarnings, presetDoc, projectFrame } from '@rutba/studio/presets';
@@ -175,14 +178,14 @@ async function soundClips(plan, media, onStep = null) {
  * <video> sought where the decoder will not take the file): { readers,
  * videos, fallbacks }, filled in as the engine's plan wants them.
  */
-async function openReaders(want, media, { hardware = true, onStep = null, readers, videos }) {
+async function openReaders(want, media, { hardware = true, onStep = null, readers, videos, front = null }) {
   let fallbacks = 0;
   const bytesByUrl = new Map();
   for (const [i, { key, url }] of want.videos.entries()) {
     try {
       const reader = await runStep('sources', async () => {
         if (!bytesByUrl.has(url)) bytesByUrl.set(url, new Uint8Array(await (await media.blob(url)).arrayBuffer()));
-        const read = await FrameReader.open(bytesByUrl.get(url), { hardware });
+        const read = await FrameReader.open(bytesByUrl.get(url), { hardware, ...(front ? { now: front.now } : {}) });
         if (read) return read;
         fallbacks++;
         return new SeekFrames(await loadVideo(key));
@@ -250,7 +253,7 @@ export async function renderStills(doc, media, shell, { stills, quality = 'high'
   }
 }
 
-async function exportMp4(doc, media, shell, target, { quality, range, preset, relayout, fit = null, onAgain = null, onProgress, onStall = null, onStep = null, onResume = null, signal, hardware = true, fresh = false }) {
+async function exportMp4(doc, media, shell, target, { quality, range, preset, relayout, fit = null, onAgain = null, onProgress, onStall = null, onStep = null, onResume = null, signal, hardware = true, fresh = false, front = null }) {
   const { source, want, assets } = await prepare(doc, media, { range, preset, relayout, fit, onStep });
   const docKey = exportKey(doc);
   // A new go from the beginning, asked for: the part kept is let go of.
@@ -260,7 +263,7 @@ async function exportMp4(doc, media, shell, target, { quality, range, preset, re
   let temp = null;
   let kept = false;
   try {
-    const fallbacks = await openReaders(want, media, { hardware, onStep, readers, videos });
+    const fallbacks = await openReaders(want, media, { hardware, onStep, readers, videos, front });
     const canvas = document.createElement('canvas');
     const plan = buildPlan({ canvas, images: [], options: { ...source.options, quality }, layerPatches: planPatches(source), videos, assets });
     const ctx = canvas.getContext('2d');
@@ -270,6 +273,8 @@ async function exportMp4(doc, media, shell, target, { quality, range, preset, re
 
     let decoding = 0;
     const paint = async (i, at) => {
+      // Online a hidden tab is given next to no time: the next frame waits until it is back in front.
+      await front?.hold(signal);
       const t = performance.now();
       await framesAt(plan, readers, videos, at);
       decoding += performance.now() - t;
@@ -285,7 +290,7 @@ async function exportMp4(doc, media, shell, target, { quality, range, preset, re
       temp = null;
       const made = await passFromParts(shell, {
         key, docKey, of: plan.duration, was, onResume,
-        encode: ({ sink, resume, onPart }) => encodeMovie({ sink, width: plan.W, height: plan.H, fps: plan.fps, duration: plan.duration, bitrate, audioBitrate, paint, sound, onProgress, onStall, onStep: (name) => onStep?.(name, null), signal, hardware, partSeconds: PART_SECONDS, resume, onPart }),
+        encode: ({ sink, resume, onPart }) => encodeMovie({ ...(front ? { now: front.now } : {}), sink, width: plan.W, height: plan.H, fps: plan.fps, duration: plan.duration, bitrate, audioBitrate, paint, sound, onProgress, onStall, onStep: (name) => onStep?.(name, null), signal, hardware, partSeconds: PART_SECONDS, resume, onPart }),
       });
       temp = made.temp;
       const written = await shell.fs.stat({ path: temp }).catch(() => null);
@@ -301,14 +306,15 @@ async function exportMp4(doc, media, shell, target, { quality, range, preset, re
     } else {
       out = await pass(plan.bitrate);
     }
-    await runStep('keep', () => shell.fs.keepTemp({ path: temp, to: target }), { onStep });
+    // Online this is the upload to My files, which takes as long as the person's line does, so it has no deadline there.
+    const at = await runStep('keep', () => shell.fs.keepTemp({ path: temp, to: target }), { onStep, ...(online ? { ms: 0 } : {}) });
     kept = true;
     // How each source was read: decoded frame by frame, or sought in a <video> where the decoder would not take it.
     const sources = Object.entries(readers).map(([key, r]) => ({ key: key.split(/[\\/]/).pop(), how: r instanceof SeekFrames ? 'seek' : 'frames', decoded: r.decoded ?? null, restarts: r.restarts ?? null, failed: r.failed ? String(r.failed.message || r.failed) : null }));
     // The figures a script checks the film by (S27): its frame, and the sound's length and level.
     const frame = { width: plan.W, height: plan.H, fps: plan.fps };
     const heard = sound ? { seconds: sound.duration, ...soundLevels(channelsOf(sound)) } : null;
-    return { ...out, frame, heard, spent: { ...out.spent, decode: Math.round(decoding) }, fallbacks, sources, fit: fitted ? { limit: fit.limit, tries: fitted.tries, over: fitted.over } : null };
+    return { ...out, path: at?.path || target, frame, heard, spent: { ...out.spent, decode: Math.round(decoding) }, fallbacks, sources, fit: fitted ? { limit: fit.limit, tries: fitted.tries, over: fitted.over } : null };
   } finally {
     closeReaders(readers);
     if (temp && !kept) shell.fs.dropTemp({ path: temp }).catch(() => {});
@@ -349,12 +355,22 @@ async function recordProject(doc, media, { quality, range, preset, relayout, fit
  * reused); `onProgress(0..1)`; `signal` cancels. Answers { size, seconds,
  * fast, hardware, codec }.
  */
-export async function exportProject(doc, media, shell, target, { format, ...options }) {
+export async function exportProject(doc, media, shell, target, { onHidden = null, onFront = null, ...options }) {
+  const front = frontOf({ onHidden, onFront });
+  try {
+    return await makeFilm(doc, media, shell, target, { ...options, front });
+  } finally {
+    front?.close();
+  }
+}
+
+async function makeFilm(doc, media, shell, target, { format, front, ...options }) {
   const started = performance.now();
   // The faces the titles and captions name, loaded before the first frame is drawn (S37).
   await loadFamilies(familiesIn(doc));
   if (format?.fast) {
     let out;
+    const fast = (opts) => whileInFront(front, options.signal, (go) => exportMp4(doc, media, shell, target, { ...opts, front, ...(go ? { fresh: false } : {}) }));
     // Whether a second go may help: not for a cancel, nor for a stall a second go would meet again.
     const againHelps = (err) => {
       if (err?.name === 'AbortError' || options.signal?.aborted) return false;
@@ -365,7 +381,7 @@ export async function exportProject(doc, media, shell, target, { format, ...opti
       return err?.code !== 'NO_ENCODER';
     };
     try {
-      out = await exportMp4(doc, media, shell, target, options);
+      out = await fast(options);
     } catch (first) {
       let err = first;
       if (!againHelps(err)) throw err;
@@ -375,7 +391,7 @@ export async function exportProject(doc, media, shell, target, { format, ...opti
       if (err?.stalled && err?.what === 'graphics encoder' && at) {
         options.onFromPart?.({ ...at, reason: err?.message || String(err) });
         try {
-          out = await exportMp4(doc, media, shell, target, { ...options, fresh: false });
+          out = await fast({ ...options, fresh: false });
         } catch (second) {
           if (!againHelps(second)) throw second;
           err = second;
@@ -385,10 +401,10 @@ export async function exportProject(doc, media, shell, target, { format, ...opti
         // A graphics encoder that gave up part way, or stalled (sent nothing for
         // fifteen seconds): once more on the processor, and the box says why.
         options.onSoftware?.({ stalled: Boolean(err?.stalled), decoder: err?.what === 'decoder', reason: err?.message || String(err) });
-        out = await exportMp4(doc, media, shell, target, { ...options, fresh: false, hardware: false });
+        out = await fast({ ...options, fresh: false, hardware: false });
       }
     }
-    return { size: out.size, seconds: (performance.now() - started) / 1000, duration: out.duration, fast: true, hardware: out.video.hardware, codec: out.video.codec, audio: out.audio?.codec || null, fallbacks: out.fallbacks, spent: out.spent, sources: out.sources, fit: out.fit, frame: out.frame, heard: out.heard, resumedFrom: out.resumedFrom ?? null };
+    return { path: out.path, size: out.size, seconds: (performance.now() - started) / 1000, duration: out.duration, fast: true, hardware: out.video.hardware, codec: out.video.codec, audio: out.audio?.codec || null, fallbacks: out.fallbacks, spent: out.spent, sources: out.sources, fit: out.fit, frame: out.frame, heard: out.heard, resumedFrom: out.resumedFrom ?? null };
   }
   // A recording plays through in real time, so a second go takes as long as the first.
   // Each is looked at before it is kept: one with the sound and no picture (a
@@ -396,15 +412,15 @@ export async function exportProject(doc, media, shell, target, { format, ...opti
   // export) is made again once, onNoPicture saying so first, and if the second
   // has none either nothing is written: the error's code is NO_PICTURE.
   // Cancelled while it is looked at, nothing is written either (an AbortError).
-  const stopped = () => Boolean(options.signal?.aborted);
-  const record = (opts) => pictureOrAbort(
+  // It plays as it records, so online it cannot wait for a hidden tab: it is stopped, and the reason said.
+  const record = (opts) => onlyInFront(front, options.signal, (signal) => pictureOrAbort(
     (again) => {
       if (again) options.onNoPicture?.();
-      return recordProject(doc, media, opts);
+      return recordProject(doc, media, { ...opts, signal });
     },
-    (made) => readFrame(made.blob, made.blob.type || 'video/webm', { cancelled: stopped }),
-    { cancelled: stopped },
-  );
+    (made) => readFrame(made.blob, made.blob.type || 'video/webm', { cancelled: () => Boolean(signal?.aborted) }),
+    { cancelled: () => Boolean(signal?.aborted) },
+  ), () => t('video.export.tab-hidden-stopped'));
   let fitted = null;
   let out;
   if (options.fit) {
@@ -420,9 +436,25 @@ export async function exportProject(doc, media, shell, target, { format, ...opti
   } else {
     out = await record(options);
   }
-  const bytes = new Uint8Array(await out.blob.arrayBuffer());
-  await shell.fs.write({ path: target, bytes });
-  return { size: bytes.length, seconds: (performance.now() - started) / 1000, duration: out.duration, fast: false, fit: fitted ? { limit: options.fit.limit, tries: fitted.tries, over: fitted.over } : null };
+  const at = await keepRecording(shell, target, out.blob);
+  return { path: at, size: out.blob.size, seconds: (performance.now() - started) / 1000, duration: out.duration, fast: false, fit: fitted ? { limit: options.fit.limit, tries: fitted.tries, over: fitted.over } : null };
+}
+
+/** A recording put where it was asked to go. Online it goes by way of the scratch file, so one too large for My files is saved to the computer and not lost. */
+async function keepRecording(shell, target, blob) {
+  if (!online) {
+    await shell.fs.write({ path: target, bytes: new Uint8Array(await blob.arrayBuffer()) });
+    return target;
+  }
+  const { path } = await shell.fs.temp({ ext: 'webm' });
+  try {
+    const piece = 8 * MEGABYTE;
+    for (let at = 0; at < blob.size; at += piece) await shell.fs.append({ path, bytes: new Uint8Array(await blob.slice(at, at + piece).arrayBuffer()) });
+    return (await shell.fs.keepTemp({ path, to: target })).path || target;
+  } catch (err) {
+    await shell.fs.dropTemp({ path }).catch(() => {});
+    throw err;
+  }
 }
 
 /**
@@ -443,6 +475,8 @@ export async function writeBesideFilm(doc, shell, target, out, { range = null } 
     } catch { /* the film is made; the list is only beside it */ }
   }
   let figures = null;
+  // The figures are for a script that drives the window, and none does online.
+  if (online) return { chapters, figures };
   try {
     const written = await shell.fs.stat({ path: target }).catch(() => null);
     const file = figuresPath(target);
@@ -718,6 +752,8 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
     : null;
   const choose = (id) => { setPreset(id); setShort(0); };
   const warnings = presetWarnings(p, length);
+  // Online: how long a film My files has room for, with these choices.
+  const perSecond = online ? (fit && !fit.tooSmall ? fit.video + fit.audio : (presetBytes(p, 60, { quality, frame: own ? projectFrame(doc) : null, fps: own ? Number(doc.options?.fps) || 30 : null, sound }) || 0) * 8 / 60) : 0;
   const cannot = !format || length <= 0 || (fitOn && (!fit || fit.tooSmall));
   // The last export of this project stopped part way (S30): the same choices go on from there, unless asked not to.
   const stopped = useMemo(() => (format?.fast ? unfinishedExport(doc) : null), [doc, format]);
@@ -804,6 +840,12 @@ export function ExportDialog({ doc, onClose, onExport, initialPreset = 'project'
             : t('video.export.export-writes-video', { length: timecode(length) }))
           : t('video.export.export-plays-project', { length: timecode(length) })}
       </div>
+      {online ? (
+        <>
+          <div className="rw-hint vd-export-front">{t('video.export.keep-tab-front')}</div>
+          {perSecond > 0 && !several ? <div className="rw-hint vd-export-room">{t('video.export.room-my-files', { length: timecode((fileLimit() * 8) / perSecond) })}</div> : null}
+        </>
+      ) : null}
     </Dialog>
   );
 }
@@ -826,7 +868,7 @@ export function stepWords(step, at = null, of = null) {
 }
 
 /** The progress of an export, with Cancel: how far, and for our own export how fast and how long is left. */
-export function ExportProgress({ progress, total, fast, since = null, from = 0, note = null, stalled = null, software = false, step = null, stepAt = null, stepOf = null, cut = null, onCancel }) {
+export function ExportProgress({ progress, total, fast, since = null, from = 0, note = null, stalled = null, software = false, step = null, stepAt = null, stepOf = null, cut = null, hidden = false, onCancel }) {
   const elapsed = since != null ? (performance.now() - since) / 1000 : 0;
   const done = progress * total;
   const speed = fast && elapsed > 1 && progress > from ? ((progress - from) * total) / elapsed : 0;
@@ -840,6 +882,7 @@ export function ExportProgress({ progress, total, fast, since = null, from = 0, 
         {fast ? t('video.export.encoding-done-total', { done: timecode(done), total: timecode(total) }) : t('video.export.recording-done-total', { done: timecode(done), total: timecode(total) })}
       </div>
       <Progress value={progress} />
+      {online ? <div className="rw-hint vd-export-front" data-hidden={hidden ? '1' : '0'}>{hidden ? t('video.export.tab-hidden-waiting') : t('video.export.keep-tab-front')}</div> : null}
       {note ? <div className="vd-export-again">{note}</div> : null}
       {fast && stalled ? (
         <div className="vd-export-stalled" data-stalled={stalled}>{software

@@ -15,6 +15,8 @@
 
 import { configureMediaFetch, loadVideo, loadImage, loadAudioTrack, releaseVideos } from '@rutba/studio/host';
 import { onsetTimes } from '@rutba/studio/lib/beats';
+import { online } from '../../place.js';
+import { readBlob } from './online.js';
 import { renameKeys } from './renamed.js';
 
 /** A path as the window reads it, over rutba://file. */
@@ -78,7 +80,7 @@ export class MediaLibrary {
   blob(url, { signal } = {}) {
     const path = sourceOfKey(url);
     if (!this.blobs.has(path)) {
-      const read = fetch(fileUrl(path), { signal }).then((res) => {
+      const read = online ? readBlob(path, { signal }) : fetch(fileUrl(path), { signal }).then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.blob();
       });

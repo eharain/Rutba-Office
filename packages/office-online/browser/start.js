@@ -7,6 +7,7 @@ import { folderDialog, messageDialog, nameDialog, newFolder } from './dialogs.js
 import { bar, dialog, h, mark, menu, size, when } from './dom.js';
 import { about, driveList, searchBox } from './drive.js';
 import { askJson, sendFile } from './line.js';
+import { sweepScratch } from './scratch.js';
 import { invitation, leaving, sharing } from './sharing.js';
 
 // An invitation is taken out of the address at once, so that it is in nobody's view, and kept with the page until it is answered.
@@ -186,6 +187,7 @@ function page(start) {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !document.querySelector('.on-dialog, .on-menu')) again(); });
 }
 
+sweepScratch().catch(() => {});
 try {
   page(await about());
 } catch (err) {
