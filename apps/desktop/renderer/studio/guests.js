@@ -36,6 +36,7 @@ export const GUESTS_CSS = `
 .st-guests-btn:hover { background: var(--hover); }
 .st-guests-btn.on { border-color: var(--accent); }
 .st-guests-btn b { font-weight: 600; }
+.st-guests-btn .bad, .st-guests-row small.bad { color: #d9822b; }
 .st-guests p { margin: 0 0 10px; line-height: 1.5; }
 .st-guests h3 { margin: 14px 0 6px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .st-guests-note { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: var(--r-2); border: 1px solid #d9822b; background: rgba(217,130,43,0.12); font-size: 13px; }
@@ -71,6 +72,21 @@ export function whereText(where) {
     case 'failed': return t('talk.meeting.could-not-connect');
     default: return t('talk.meeting.connecting');
   }
+}
+
+/** What is said of a guest: where they are, and how their connection is when it is not well. */
+export function guestText({ where, line = '', reconnecting = false }) {
+  if (reconnecting && where !== 'failed') return where === 'connecting' ? t('talk.reconnecting') : `${whereText(where)} · ${t('talk.reconnecting')}`;
+  return `${whereText(where)}${line === 'poor' ? ` · ${t('talk.meeting.poor-connection')}` : ''}`;
+}
+
+/** The one thing about the connections that the Guests button says: this computer's own line first, then a guest's. '' when all is well. */
+export function linesText(people, own = false) {
+  if (own) return t('talk.connection-poor');
+  const again = people.find((p) => p.reconnecting);
+  if (again) return `${again.name || t('common.someone')} · ${t('talk.reconnecting')}`;
+  const poor = people.find((p) => p.line === 'poor');
+  return poor ? t('talk.connection-name-poor', { name: poor.name || t('common.someone') }) : '';
 }
 
 /** Why Live Broadcast keeps no copy while it holds a meeting set up to be streamed only. */
@@ -165,7 +181,9 @@ export function useGuests({ shell, how, enabled, loaded, media, canvas, stack, a
   const { seats, room } = session;
   // A guest's sound cut by the host (B14), and a guest whose connection dropped, as the sources have them.
   const sources = media.guests;
-  const people = session.people().map((p) => ({ id: p.id, name: p.name, muted: p.muted, connected: p.connected, where: session.where(p.id), cut: Boolean(sources?.isCut?.(p.id)), reconnecting: Boolean(sources?.reconnecting?.(p.id)) }));
+  const people = session.people().map((p) => ({ id: p.id, name: p.name, muted: p.muted, connected: p.connected, where: session.where(p.id), line: p.line || '', cut: Boolean(sources?.isCut?.(p.id)), reconnecting: Boolean(sources?.reconnecting?.(p.id)) }));
+  const ownPoor = Boolean(room?.mesh?.poor);
+  const lines = linesText(people, ownPoor);
   const cutSound = (who, on) => { sources?.cutSound?.(who.id, on); setTick((n) => n + 1); };
 
   const invite = async (ids) => {
@@ -188,7 +206,10 @@ export function useGuests({ shell, how, enabled, loaded, media, canvas, stack, a
   };
 
   /** What a seat's row says under its name. */
-  const note = (item) => (seats[item.ref] ? whereText(session.where(seats[item.ref].id)) : t('studio.guests.nobody-here-yet'));
+  const note = (item) => {
+    const who = seats[item.ref];
+    return who ? guestText(people.find((p) => p.id === who.id) || { where: session.where(who.id) }) : t('studio.guests.nobody-here-yet');
+  };
 
   const rowMenu = (item) => {
     const who = seats[item.ref];
@@ -205,13 +226,13 @@ export function useGuests({ shell, how, enabled, loaded, media, canvas, stack, a
 
   const count = Object.keys(seats).length;
   const button = (
-    <button type="button" className={`st-guests-btn${room ? ' on' : ''}`} data-guests={count} data-tip={t('studio.guests.guests-from-talk')} aria-label={t('studio.guests.guests-from-talk')} onClick={() => setOpen(true)}>
-      <Icon name="contacts" size={15} /><span>{t('studio.guests.guests')}</span>{count ? <b>{count}</b> : null}
+    <button type="button" className={`st-guests-btn${room ? ' on' : ''}`} data-guests={count} data-line={lines ? 'poor' : ''} data-tip={lines || t('studio.guests.guests-from-talk')} aria-label={[t('studio.guests.guests-from-talk'), lines].filter(Boolean).join(' · ')} onClick={() => setOpen(true)}>
+      <Icon name="contacts" size={15} /><span>{t('studio.guests.guests')}</span>{count ? <b>{count}</b> : null}{lines ? <Icon name="warn" size={14} className="bad" /> : null}
     </button>
   );
   const dialog = (
     <>
-      {open ? <GuestsDialog how={how} talk={session.talk} holding={Boolean(room)} people={people} onAir={Boolean(onAir)} busy={busy}
+      {open ? <GuestsDialog how={how} talk={session.talk} holding={Boolean(room)} people={people} onAir={Boolean(onAir)} busy={busy} ownPoor={ownPoor}
         told={room?.meeting ? { live: Boolean(room.meeting.live), recorded: Boolean(room.meeting.recorded) } : { live: how === 'live', recorded: how === 'record' || session.copy || session.taping }} noCopy={session.copyBarred}
         onInvite={invite} onCopy={copy} onMute={(who) => session.mute(who.id)} onCut={sources?.cutSound ? cutSound : null} onTakeOut={(who) => setAsk({ what: 'out', who })} onToTalk={toTalk} onEnd={() => setAsk({ what: 'end' })}
         onOpenTalk={() => shell.win.create({ app: 'talk', reuse: true }).catch(() => {})} onClose={() => setOpen(false)} /> : null}
@@ -237,12 +258,13 @@ export function useGuests({ shell, how, enabled, loaded, media, canvas, stack, a
 /**
  * Guests: who is here and whether they are on air, the contacts who can be
  * asked in, the link, and going back to Talk or ending it for everyone.
- * `people` is [{ id, name, muted, connected, where }] (GuestSession.where),
+ * `people` is [{ id, name, muted, connected, where, line, reconnecting }]
+ * (GuestSession.where), `ownPoor` that this computer's own line is poor,
  * `holding` whether this window holds a meeting yet, `told` what its
  * people are told before they join ({ live, recorded }), `noCopy` that no
  * copy is kept while this meeting is here.
  */
-export function GuestsDialog({ how, talk, holding, people, onAir, busy, told = { live: how === 'live', recorded: how === 'record' }, noCopy = false, onInvite, onCopy, onMute, onCut = null, onTakeOut, onToTalk, onEnd, onOpenTalk, onClose }) {
+export function GuestsDialog({ how, talk, holding, people, onAir, busy, told = { live: how === 'live', recorded: how === 'record' }, noCopy = false, ownPoor = false, onInvite, onCopy, onMute, onCut = null, onTakeOut, onToTalk, onEnd, onOpenTalk, onClose }) {
   const [chosen, setChosen] = useState([]);
   const online = talk?.phase === 'online';
   const here = new Set(people.map((p) => p.id));
@@ -278,10 +300,11 @@ export function GuestsDialog({ how, talk, holding, people, onAir, busy, told = {
           {people.length ? (
             <>
               <h3>{t('studio.guests.here-now')}</h3>
+              {ownPoor ? <p className="st-guests-line" role="status">{t('talk.connection-poor')}</p> : null}
               <div className="st-guests-list st-guests-here">
                 {people.map((p) => (
                   <div key={p.id} className="st-guests-row" data-person={p.id} data-where={p.where}>
-                    <span><strong>{p.name || t('common.someone')}</strong><small className={p.where === 'on-air' ? 'air' : ''}>{whereText(p.where)}{p.reconnecting ? ` · ${t('talk.reconnecting')}` : ''}{p.muted ? ` · ${t('talk.meet-lines.muted')}` : ''}{p.cut ? ` · ${t('studio.guests.sound-cut')}` : ''}</small></span>
+                    <span><strong>{p.name || t('common.someone')}</strong><small className={p.reconnecting || p.line === 'poor' ? 'bad' : p.where === 'on-air' ? 'air' : ''}>{guestText(p)}{p.muted ? ` · ${t('talk.meet-lines.muted')}` : ''}{p.cut ? ` · ${t('studio.guests.sound-cut')}` : ''}</small></span>
                     <Button ghost label={t('studio.guests.ask-to-mute')} title={t('studio.guests.asks-turn-microphone')} className="st-guests-mute" disabled={p.muted || !p.connected} onClick={() => onMute(p)} />
                     {onCut ? <Button ghost label={p.cut ? t('studio.guests.let-heard') : t('studio.guests.cut-their-sound')} title={t('studio.guests.keeps-sound-out')} className="st-guests-cut" onClick={() => onCut(p, !p.cut)} /> : null}
                     <Button ghost label={t('talk.groups.take-out')} className="st-guests-out" onClick={() => onTakeOut(p)} />

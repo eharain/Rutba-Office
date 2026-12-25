@@ -23,7 +23,8 @@
 //
 // A guest with no camera is drawn as a card with their name; a seat nobody
 // sits in draws nothing. A guest whose connection has dropped is drawn as
-// their card saying "Reconnecting…", never as the last frame that came (B14).
+// their card saying "Reconnecting…", never as the last frame that came (B14);
+// one whose pictures stopped while the rest goes on, as their card.
 //
 // The host can cut a guest's sound from what is recorded and streamed
 // (cutSound): Mute in the meeting only asks the guest, who can turn their
@@ -34,6 +35,8 @@ import { t } from '@rutba/office-ui/messages';
 
 const CARD_W = 640;
 const CARD_H = 360;
+/** A camera that gave no new picture for this long has stopped; a shared screen may stand still longer. In milliseconds. */
+const STOPPED = { camera: 2000, screen: 6000 };
 const FONT = '"Segoe UI", "Segoe UI Variable", system-ui, sans-serif';
 
 const initials = (name) => String(name || '').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
@@ -47,9 +50,10 @@ export class GuestSources {
    * @param {() => void} [o.onChange]
    * @param {(playing: boolean) => void} [o.onPlaying]  a guest's voice starts or stops being played on this computer; told before the first is played
    * @param {Document} [o.doc]
+   * @param {() => number} [o.now]
    */
-  constructor({ audio, local, air, onChange = null, onPlaying = null, doc = globalThis.document }) {
-    Object.assign(this, { audio, local, air, onChange, onPlaying, doc });
+  constructor({ audio, local, air, onChange = null, onPlaying = null, doc = globalThis.document, now = () => performance.now() }) {
+    Object.assign(this, { audio, local, air, onChange, onPlaying, doc, now });
     /** A guest's voice is played on this computer, or is about to be. */
     this.playing = false;
     /** { [seat]: { id, name } } */
@@ -125,8 +129,17 @@ export class GuestSources {
   /** Whether the host has cut this person's sound. */
   isCut(id) { return this.cut.has(id); }
 
-  /** Whether this person's connection has dropped after they were in. */
-  reconnecting(id) { return this.seen.has(id) && this.people.get(id)?.connected === false; }
+  /** Whether this person's connection has dropped after they were in, or nothing comes in on it just now. */
+  reconnecting(id) { const p = this.people.get(id); return this.seen.has(id) && Boolean(p) && (p.connected === false || Boolean(p.quiet)); }
+
+  /** Whether the pictures of someone's video stopped coming: what it shows is the last one that got through. */
+  stopped(h, most) {
+    const n = h.video?.getVideoPlaybackQuality?.()?.totalVideoFrames;
+    if (typeof n !== 'number') return false;
+    const at = this.now();
+    if (n !== h.frames) { h.frames = n; h.framedAt = at; }
+    return at - h.framedAt >= most;
+  }
 
   hold(p) {
     let h = this.held.get(p.id);
@@ -212,9 +225,11 @@ export class GuestSources {
     const who = this.personOf(item);
     if (!who) return null;
     const p = this.people.get(who.id);
-    const v = this.held.get(who.id)?.video;
+    const h = this.held.get(who.id);
+    const v = h?.video;
     if (p && this.reconnecting(p.id)) return null;
-    return p && (p.camera || p.sharing) && v?.videoWidth ? v : null;
+    if (!p || !(p.camera || p.sharing) || !v?.videoWidth) return null;
+    return this.stopped(h, p.sharing ? STOPPED.screen : STOPPED.camera) ? null : v;
   }
 
   /** What a seat is drawn from: its person's picture, their name on a card when they give none, nothing when nobody sits in it. */
