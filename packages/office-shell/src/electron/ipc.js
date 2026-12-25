@@ -20,6 +20,7 @@ import { liveRemote } from './live-remote.js';
 import { recorderRemote } from './recorder-remote.js';
 import { withheld } from './withheld.js';
 import { displayAnswerer } from './display-answer.js';
+import { findSource } from './find-source.js';
 import { awake, powerOf } from './awake.js';
 import { blobOwner } from './blobs.js';
 import { runsWhenOpened, markFromInternet } from '../runs.js';
@@ -977,12 +978,16 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
       // Only the kind the id names: a window's grab drew every screen at full
       // size as well, and a screen's every window, to keep one of them.
       const kind = String(id).startsWith('screen:') ? 'screen' : 'window';
-      const found = await desktopCapturer.getSources({ types: [kind], thumbnailSize: big, fetchWindowIcons: false });
-      const source = found.find((s) => s.id === id);
+      const list = () => desktopCapturer.getSources({ types: [kind], thumbnailSize: big, fetchWindowIcons: false });
+      const { source, withheld: inCall } = await findSource({ id, list, withheld: (x) => withheld.has(x) });
+      if (inCall) throw new Error(t('shell.ipc.window-call-meeting'));
       if (!source) throw new Error('That window has closed since the list was made.');
       if (source.thumbnail.isEmpty()) throw new Error(`${source.name} could not be captured — a minimised window shows nothing to take.`);
       const { width, height } = source.thumbnail.getSize();
-      return { bytes: new Uint8Array(source.thumbnail.toPNG()), width, height, name: source.name };
+      const bytes = new Uint8Array(source.thumbnail.toPNG());
+      // Asked once more just before the picture is handed over.
+      if (withheld.has(id)) throw new Error(t('shell.ipc.window-call-meeting'));
+      return { bytes, width, height, name: source.name };
     },
   };
 

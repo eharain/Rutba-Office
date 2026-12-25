@@ -83,6 +83,40 @@ test('what was chosen is given, with the computer\'s sound only when it was chos
   assert.deepEqual(kinds, ['screen', 'screen', 'window', 'screen']);
 });
 
+test('a window the list left out is asked for again, and given in one answer', async () => {
+  const WINDOW = { id: 'window:9:0', name: 'Report' };
+  const waits = [];
+  const ask = async (lists, over = {}) => {
+    let n = 0;
+    const { given, callback } = oneTime();
+    const { handler, notes } = answerer({
+      take: () => ({ id: WINDOW.id, audio: false }),
+      sources: async () => { const next = lists[n++]; if (next instanceof Error) throw next; return next; },
+      wait: async (ms) => { waits.push(ms); },
+      ...over,
+    });
+    await handler({ audioRequested: false }, callback);
+    return { given, notes, asked: n };
+  };
+  assert.deepEqual(await ask([[SCREEN], [SCREEN, WINDOW]]), { given: [{ video: WINDOW }], notes: [], asked: 2 });
+  assert.deepEqual(await ask([[SCREEN], [SCREEN], [SCREEN], [WINDOW]]), { given: [null], notes: [], asked: 3 });
+  // A later lookup that throws is still one answer, a refusal, and the reason is noted.
+  assert.deepEqual(await ask([[SCREEN], new Error('no list')]), { given: [null], notes: ['no list'], asked: 2 });
+  assert.equal(waits.length, 4);
+  // In a call or a meeting since the wait began: refused, though the window is there again.
+  let inCall = false;
+  const joined = await ask([[SCREEN], [WINDOW]], { withheld: () => inCall, wait: async () => { inCall = true; } });
+  assert.deepEqual(joined, { given: [null], notes: [], asked: 1 });
+});
+
+test('a window that joins a call while the list is made is refused', async () => {
+  let inCall = false;
+  const { given, callback } = oneTime();
+  const { handler } = answerer({ withheld: () => inCall, sources: async () => { inCall = true; return [SCREEN]; } });
+  await handler({ audioRequested: false }, callback);
+  assert.deepEqual(given, [null]);
+});
+
 test('the shell answers through it, and nowhere else', () => {
   const ipc = fs.readFileSync(new URL('../packages/office-shell/src/electron/ipc.js', import.meta.url), 'utf8');
   assert.equal(ipc.split('setDisplayMediaRequestHandler(').length, 2);
