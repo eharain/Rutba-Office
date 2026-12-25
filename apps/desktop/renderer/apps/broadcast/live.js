@@ -237,6 +237,16 @@ export class LiveEncoder {
   }
 }
 
+/** The same sound under another stamp, in milliseconds. */
+function soundAt(data, ms) {
+  const { format, sampleRate, numberOfFrames, numberOfChannels } = data;
+  const planes = format.endsWith('-planar') ? numberOfChannels : 1;
+  const size = data.allocationSize({ planeIndex: 0 });
+  const bytes = new Uint8Array(size * planes);
+  for (let i = 0; i < planes; i++) data.copyTo(bytes.subarray(i * size, (i + 1) * size), { planeIndex: i });
+  return new AudioData({ format, sampleRate, numberOfFrames, numberOfChannels, timestamp: Math.round(ms * 1000), data: bytes });
+}
+
 /** The program's sound, AAC, on the broadcast's clock: one, whichever pictures are going. */
 export class LiveSound {
   /** @param {{ shell, rig, t0: number }} o */
@@ -249,6 +259,7 @@ export class LiveSound {
     this.running = false;
     this.kbps = AUDIO_KBPS;
     this.configSent = null;
+    this.emptied = false; // set again since the last piece went in
     this.stats = { audioFrames: 0, bytes: 0 };
   }
 
@@ -300,13 +311,27 @@ export class LiveSound {
       const now = performance.now();
       for (const piece of this.clock.begin({ data, stamp: data.timestamp / 1000, length: (data.numberOfFrames * 1000) / data.sampleRate, now: now - this.t0 }, now - asked)) {
         try {
-          if (this.audio.state === 'configured') { this.clock.piece(piece); this.audio.encode(piece.data); this.stats.audioFrames += 1; }
+          if (this.audio.state === 'configured') this.encode(piece);
         } finally {
           piece.data.close();
         }
       }
     }
     for (const piece of this.clock.held.splice(0)) piece.data.close();
+  }
+
+  /**
+   * One piece into the encoder. Emptied, the encoder takes up its count at the
+   * next piece's stamp, and sound lost before that would be added a second
+   * time by the clock: so that one piece is given under the count.
+   */
+  encode(piece) {
+    const again = this.emptied ? soundAt(piece.data, this.clock.counted) : null;
+    this.emptied = false;
+    this.clock.piece(piece);
+    this.audio.encode(again || piece.data);
+    again?.close();
+    this.stats.audioFrames += 1;
   }
 
   /** The sound's bitrate, as the main process says (S82): lowered last and put back first. */
@@ -320,6 +345,7 @@ export class LiveSound {
       // are done in the order asked, so nothing waits here.
       this.audio.flush().catch(() => {}); // a fault is told by the encoder's own error
       this.audio.configure(soundConfig({ ...this.shape, kbps: next }));
+      this.emptied = true;
     } catch (err) {
       this.failed(err);
     }

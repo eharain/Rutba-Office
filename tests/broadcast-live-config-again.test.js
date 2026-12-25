@@ -133,6 +133,7 @@ test('the sound goes to another rate, and is described again only when it change
     async flush() { this.held = 0; }
     close() { this.state = 'closed'; }
   };
+  globalThis.AudioData = class { constructor(o) { Object.assign(this, o); } close() {} };
   let give = null;
   globalThis.MediaStreamTrackProcessor = class { constructor() { this.readable = { getReader: () => ({ read: () => new Promise((r) => { give = r; }), cancel: async () => give?.({ done: true }) }) }; } };
   try {
@@ -144,7 +145,7 @@ test('the sound goes to another rate, and is described again only when it change
     let n = 0;
     const pieces = async (count) => {
       for (let i = 0; i < count; i++) {
-        give({ done: false, value: { timestamp: n * 20000, numberOfFrames: 960, sampleRate: 48000, numberOfChannels: 2, close() {} } });
+        give({ done: false, value: { timestamp: n * 20000, format: 's16', numberOfFrames: 960, sampleRate: 48000, numberOfChannels: 2, allocationSize: () => 3840, copyTo() {}, close() {} } });
         n += 1;
         await new Promise((r) => setTimeout(r, 0));
       }
@@ -167,6 +168,70 @@ test('the sound goes to another rate, and is described again only when it change
     await sound.stop();
   } finally {
     delete globalThis.AudioEncoder;
+    delete globalThis.AudioData;
+    delete globalThis.MediaStreamTrackProcessor;
+  }
+});
+
+test('sound lost earlier is not counted a second time when the rate changes: the sound stays with the picture (S82)', async () => {
+  const { LiveSound } = await loadLive();
+  // As the real one does: what it makes is stamped by counting, from the first piece given after it was emptied.
+  globalThis.AudioEncoder = class {
+    constructor({ output }) { this.output = output; this.state = 'unconfigured'; this.next = null; }
+    configure() { this.state = 'configured'; }
+    encode(data) {
+      this.next ??= data.timestamp;
+      this.output({ timestamp: this.next, byteLength: 2, copyTo: () => {} }, {});
+      this.next += 20000;
+    }
+    async flush() { this.next = null; }
+    close() { this.state = 'closed'; }
+  };
+  const piece = (o) => ({
+    format: 'f32-planar', numberOfFrames: 960, sampleRate: 48000, numberOfChannels: 2, ...o,
+    allocationSize: () => 960 * 4, copyTo: (to, { planeIndex }) => to.fill(planeIndex + 1), close() {},
+  });
+  const copies = [];
+  globalThis.AudioData = class { constructor(o) { copies.push(o); return piece(o); } };
+  let give = null;
+  globalThis.MediaStreamTrackProcessor = class { constructor() { this.readable = { getReader: () => ({ read: () => new Promise((r) => { give = r; }), cancel: async () => give?.({ done: true }) }) }; } };
+  const { now } = performance;
+  let at = 0;
+  performance.now = () => at;
+  try {
+    const sent = [];
+    const shell = { live: { send: async (p) => { sent.push(p); } } };
+    const sound = new LiveSound({ shell, rig: { mix: () => null, silence: () => ({ stop() {} }) }, t0: 0 });
+    sound.start();
+    const pieces = async (count) => {
+      for (let i = 0; i < count; i++) {
+        at += 20;
+        give({ done: false, value: piece({ timestamp: 5e6 + at * 1000 }) });
+        await new Promise((r) => setImmediate(r));
+      }
+    };
+    const off = () => at - sent.at(-1).timestamp;
+    await pieces(110);
+    const usual = off();
+    at += 8000; // the window was held up, and eight seconds of sound were lost
+    await pieces(10);
+    assert.ok(Math.abs(off() - usual) <= 2, `with the picture after a loss: ${off()}`);
+    for (const kbps of [96, 128]) {
+      const from = sent.length;
+      sound.setBitrate(kbps);
+      await pieces(10);
+      const stamps = sent.slice(from - 1).map((p) => p.timestamp);
+      assert.ok(stamps.slice(1).every((x, i) => x - stamps[i] >= 18 && x - stamps[i] <= 22), `steady at ${kbps}: ${stamps}`);
+      assert.ok(Math.abs(off() - usual) <= 2, `with the picture at ${kbps}: ${off()}`);
+    }
+    // Only the first piece after each change is given again under the count, whole.
+    assert.equal(copies.length, 2);
+    assert.deepEqual([copies[0].data.length, copies[0].data[0], copies[0].data.at(-1)], [960 * 4 * 2, 1, 2]);
+    await sound.stop();
+  } finally {
+    performance.now = now;
+    delete globalThis.AudioEncoder;
+    delete globalThis.AudioData;
     delete globalThis.MediaStreamTrackProcessor;
   }
 });

@@ -58,6 +58,11 @@ export class SoundClock {
     this.heard += length;
   }
 
+  /** Where the encoder's count has come to: an encoder that was emptied counts on from here, not from the track's stamp. */
+  get counted() {
+    return (this.first ?? 0) + this.heard;
+  }
+
   /** The picture's clock for what the encoder made, from the stamp it counted. */
   time(counted) {
     const at = counted - (this.first ?? 0);
