@@ -194,6 +194,9 @@ export async function verifyBroadcastShots(h, { dir }) {
     await pick('cam:camera-1');
     await until(async () => (await air()).ids === 'camera-1', 'the front camera on air again', 6000).catch(() => {});
     await setNext(true);
+    // In Arrange the frame shown is the one being worked on, so what is on air is read from its own canvas, kept hold of here.
+    await js(`window.__shotsAir = document.querySelector('.st-air .st-air-canvas'), 1`);
+    const onAir = () => js(`window.__shotsAir?.dataset.ids || ''`);
     await auto('/^Rotate every 3 s/');
     await go('setup');
     const sceneOf = (await stack())?.scene;
@@ -202,14 +205,17 @@ export async function verifyBroadcastShots(h, { dir }) {
     await js(`[...document.querySelectorAll('.rw-menu [role="menuitem"]')].find((n) => /^Title/.test(n.textContent.trim()))?.click(), 1`);
     const added = await ok(until(async () => (await stack())?.items?.some((it) => it.kind === 'title'), 'the title added', 4000));
     const whileOpen = [];
-    for (const from = Date.now(); Date.now() - from < 4000;) { whileOpen.push((await air()).ids); await wait(200); }
+    for (const from = Date.now(); Date.now() - from < 7000;) { whileOpen.push(await onAir()); await wait(200); }
+    const worked = (await air()).ids;
+    // The shots went on changing on air meanwhile, or nothing would be proved.
+    const moved = new Set(whileOpen).size > 1 && whileOpen.every(Boolean);
     const keptBack = whileOpen.every((ids) => !/title/.test(ids));
     await go('main');
     const wentOut = await ok(until(async () => { const a = await air(); return a.scene === sceneOf && /title/.test(a.ids); }, 'the title on air with its scene', 14000));
     await auto('/^Off/');
     await setNext(false);
     check('broadcast shots: with Auto on Rotate, a title added in Arrange stays off the air while Arrange is open and goes out with the next shot of its scene after',
-      added && keptBack && wentOut, JSON.stringify({ added, sceneOf, keptBack, whileOpen: [...new Set(whileOpen)], wentOut, air: await air(), next: await next() }));
+      added && /title/.test(worked) && moved && keptBack && wentOut, JSON.stringify({ added, sceneOf, worked, moved, keptBack, whileOpen: [...new Set(whileOpen)], wentOut, air: await air() }));
 
     // Go live with a scene showing whose window was never chosen (S69): the bar asks before a stream begins, and
     // Choose window is the pick for that scene. The stream is to this computer only, and is never begun.
@@ -223,7 +229,7 @@ export async function verifyBroadcastShots(h, { dir }) {
     });
     await win.webContents.reload();
     await until(() => js(`Boolean(document.querySelector('.st-canvas')) && Boolean(document.querySelector('.st-livebar .lv-tile'))`), 'the window again, with its stream', 15000);
-    if (await js(`document.querySelector('.lv-tile').dataset.state !== 'on'`)) await js(`document.querySelector('.lv-tile').click(), 1`);
+    if (await js(`document.querySelector('.lv-tile').dataset.state !== 'on'`)) await js(`document.querySelector('.lv-tile .lv-tile-go').click(), 1`);
     const canGo = await ok(until(() => js(`document.querySelector('.lv-tile')?.dataset.state === 'on' && document.querySelector('.lv-go')?.disabled === false`), 'Go live to be pressed', 8000));
     await js(`document.querySelector('.lv-go').click(), 1`);
     const asked = await ok(until(() => js(`Boolean(document.querySelector('.lv-unset .lv-choose-window')) && Boolean(document.querySelector('.lv-unset .lv-go-anyway'))`), 'the question about the window', 4000));
