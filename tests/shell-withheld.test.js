@@ -145,7 +145,7 @@ test('the shell answers from it: such a window is in no list, is never chosen or
     'if (id === own || withheld.has(id)) continue;',
     // Chosen by its id all the same, or chosen before the call began.
     "if (withheld.has(id)) throw new Error(t('shell.ipc.window-call-meeting'));\n      installDisplayHandler();",
-    'if (withheld.has(choice.id)) return callback({});',
+    'withheld: (id) => withheld.has(id),',
     // A window speaks for itself only: the asking window is the one kept out.
     'withhold: ({ on = false, protect = false } = {}, win) => withheld.set(win, { on: on === true, protect: protect === true }),',
     'withheld: () => ({ count: withheld.count() }),',

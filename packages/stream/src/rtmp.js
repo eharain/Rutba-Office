@@ -212,7 +212,7 @@ export class RtmpPublisher extends EventEmitter {
     const socket = this.connectFn(this.target);
     this.socket = socket;
     socket.setNoDelay?.(true);
-    const timer = setTimeout(() => this.fail(new Error('The server did not answer in time.')), this.timeoutMs);
+    this.answerTimer = setTimeout(() => this.fail(new Error('The server did not answer in time.')), this.timeoutMs);
     try {
       await new Promise((resolve, reject) => {
         socket.once(this.target.secure && socket instanceof tls.TLSSocket ? 'secureConnect' : 'connect', resolve);
@@ -252,7 +252,7 @@ export class RtmpPublisher extends EventEmitter {
       this.fail(err);
       throw err;
     } finally {
-      clearTimeout(timer);
+      clearTimeout(this.answerTimer);
     }
   }
 
@@ -382,6 +382,7 @@ export class RtmpPublisher extends EventEmitter {
     if (this.closed) return;
     this.closed = true;
     clearInterval(this.watch);
+    clearTimeout(this.answerTimer);
     this.queue.close();
     try {
       if (this.state === 'live') {

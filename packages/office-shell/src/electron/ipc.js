@@ -19,6 +19,7 @@ import { METHODS, CHANNEL_PREFIX, CONTRACT_CHANNEL } from '../contract.js';
 import { liveRemote } from './live-remote.js';
 import { recorderRemote } from './recorder-remote.js';
 import { withheld } from './withheld.js';
+import { displayAnswerer } from './display-answer.js';
 import { awake, powerOf } from './awake.js';
 import { blobOwner } from './blobs.js';
 import { runsWhenOpened, markFromInternet } from '../runs.js';
@@ -648,36 +649,25 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
     if (displayHandler) return;
     displayHandler = true;
     // A page's getDisplayMedia is answered here, never by a picker of
-    // Chromium's: with the source this window chose in its own list, and on
-    // Windows the computer's own sound ('loopback'). A request no window
-    // chose for is refused.
-    session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
-      try {
+    // Chromium's (display-answer.js).
+    session.defaultSession.setDisplayMediaRequestHandler(displayAnswerer({
+      take: (request) => {
         const win = ownerOf(request.frame);
         const choice = win ? chosen.get(win.webContents.id) : null;
-        if (!choice) return callback({});
-        chosen.delete(win.webContents.id);
-        // Chosen, and since then in a call or a meeting: not given.
-        if (withheld.has(choice.id)) return callback({});
-        if (screenStandIn()) {
-          // A check's stand-in: one of this application's own windows, answered with Chromium's stand-in screen.
-          const ours = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.getMediaSourceId() === choice.id);
-          if (!ours) return callback({});
-          const answer = { video: { id: STAND_IN_SCREEN, name: ours.getTitle() } };
-          if (choice.audio && request.audioRequested && process.platform === 'win32') answer.audio = 'loopback';
-          return callback(answer);
-        }
-        const kind = String(choice.id).startsWith('screen:') ? 'screen' : 'window';
-        const found = await desktopCapturer.getSources({ types: [kind], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false });
-        const source = found.find((x) => x.id === choice.id);
-        if (!source) return callback({});
-        const answer = { video: source };
-        if (choice.audio && request.audioRequested && process.platform === 'win32') answer.audio = 'loopback';
-        return callback(answer);
-      } catch {
-        return callback({});
-      }
-    });
+        if (choice) chosen.delete(win.webContents.id);
+        return choice || null;
+      },
+      withheld: (id) => withheld.has(id),
+      // A check's stand-in: one of this application's own windows, answered with Chromium's stand-in screen.
+      standIn: (id) => {
+        if (!screenStandIn()) return undefined;
+        const ours = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.getMediaSourceId() === id);
+        return ours ? { id: STAND_IN_SCREEN, name: ours.getTitle() } : null;
+      },
+      sources: (kind) => desktopCapturer.getSources({ types: [kind], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false }),
+      loopback: process.platform === 'win32',
+      note: (err) => console.warn(`[capture] a screen or window could not be given: ${err?.message || err}`),
+    }));
   };
 
   // While a window records: the global keys and the tray icon that stop and

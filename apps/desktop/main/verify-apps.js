@@ -3977,6 +3977,34 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
       } catch (err) {
         check('frame: the steps in What\'s new were read', false, err.message);
       }
+      // Right to left, as Urdu, Arabic and Hebrew windows are: Previous lies to the right there, and so does its arrow key.
+      // A window of its own, turned right to left without a language pack, and real key presses.
+      let turned = null;
+      try {
+        turned = await open('home', null, { whatsnew: 1 });
+        const tjs = (code) => turned.webContents.executeJavaScript(code);
+        const title = () => tjs(`document.querySelector('.rw-whatsnew .rw-dialog-head')?.textContent || ''`);
+        const at = (version) => until(async () => (await title()).includes(version), `the notes of ${version}, right to left`, 8000).then(() => true).catch(() => false);
+        const strike = (keyCode) => { for (const type of ['keyDown', 'keyUp']) turned.webContents.sendInputEvent({ type, keyCode }); };
+        const [before, latest] = [bundled.versions.at(-2), bundled.version];
+        const opened = await at(latest);
+        await tjs(`document.documentElement.dir = 'rtl', 1`);
+        const lies = await tjs(`(() => { const x = (c) => document.querySelector('.rw-whatsnew-' + c).getBoundingClientRect().left; return { dir: getComputedStyle(document.querySelector('.rw-whatsnew')).direction, previousOnTheRight: x('previous') > x('next') }; })()`);
+        await tjs(`document.querySelector('.rw-whatsnew-previous').focus(), 1`);
+        strike('Left');
+        await wait(600);
+        const stays = (await title()).includes(latest);
+        strike('Right');
+        const older = await at(before);
+        if (process.env.RUTBA_VERIFY_CAPTURE) fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, 'frame-whatsnew-rtl.png'), (await turned.webContents.capturePage()).toPNG());
+        strike('Left');
+        const newer = await at(latest);
+        check('frame: right to left, the arrow keys in What\'s new go the way its buttons lie', opened && lies.dir === 'rtl' && lies.previousOnTheRight && stays && older && newer, JSON.stringify({ opened, ...lies, stays, older, newer }));
+      } catch (err) {
+        check('frame: the arrow keys in What\'s new were tried right to left', false, err.message);
+      } finally {
+        try { turned?.destroy(); } catch { /* gone */ }
+      }
       await js(`(() => { document.querySelector('.rw-whatsnew-close')?.click(); return 1; })()`);
       const seenNow = update ? await until(() => { const a = update.state().arrived; return a == null || a.seen === true; }, 'the arrival marked seen', 4000).catch(() => false) : 'no service';
       const cardGone = await until(() => js(`!document.querySelector('.rw-update') && !document.querySelector('.rw-whatsnew')`), 'the card to go', 4000).catch(() => false);

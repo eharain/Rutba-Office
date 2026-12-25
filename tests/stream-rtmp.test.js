@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { encodeAmf0, decodeAmf0, EcmaArray, videoBody, audioBody, metadataBody, isKeyBody, RtmpPublisher, ChunkReader, chunkMessage, parseRtmpUrl, maskKey, liveBitrate, PLATFORMS } from '../packages/stream/src/index.js';
 
 test('AMF0: commands and metadata are written and read back as they were', () => {
@@ -183,4 +184,21 @@ test('no server there: the publisher says it could not connect', async () => {
   const p = new RtmpPublisher({ url: `rtmp://127.0.0.1:${port}/live2`, key: 'k', timeoutMs: 3000 });
   p.on('error', () => {});
   await assert.rejects(p.start());
+});
+
+test('closed while still connecting: the wait for an answer goes with it, and no timer is left running', () => {
+  const timers = process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length;
+  const ended = [];
+  // A server that never answers: neither connected nor refused.
+  const socket = Object.assign(new EventEmitter(), { destroyed: false, writableLength: 0, setNoDelay() {}, end() { ended.push('end'); }, destroy() { this.destroyed = true; } });
+  const p = new RtmpPublisher({ url: 'rtmp://127.0.0.1:1935/live2', key: 'k', connect: () => socket });
+  p.start().catch(() => {});
+  const waiting = process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length;
+  assert.equal(waiting, timers + 1, 'it waits for an answer while it connects');
+  p.close();
+  assert.deepEqual(ended, ['end']);
+  assert.equal(p.state, 'closed');
+  // What closes the socket half a second later holds nothing up (unref), so it is not counted.
+  const left = process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length;
+  assert.equal(left, timers, 'the 15 seconds are not waited out');
 });
