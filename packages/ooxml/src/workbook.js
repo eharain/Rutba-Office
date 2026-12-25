@@ -39,6 +39,28 @@ const DYNAMIC_ARRAY_METADATA = '<?xml version="1.0" encoding="UTF-8" standalone=
   + '<metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1" cellMeta="1"/></metadataTypes>'
   + '<futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata>'
   + '<cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>';
+/**
+ * A metadata part of something else (pictures in cells, linked data) with the
+ * dynamic-array words added after what it has, so no index it holds moves.
+ * Null when it is not laid out as metadata, or names dynamic arrays already.
+ */
+function withDynamicArrays(xml) {
+  const type = /<metadataType\b[^>]*\bname="XLDAPR"[^>]*\/>/.exec(DYNAMIC_ARRAY_METADATA)[0];
+  const about = /<futureMetadata\b[\s\S]*<\/futureMetadata>/.exec(DYNAMIC_ARRAY_METADATA)[0]
+    .replace('<xda:dynamicArrayProperties', () => '<xda:dynamicArrayProperties xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray"');
+  const types = /<metadataTypes\b[^>]*>([\s\S]*?)<\/metadataTypes>/.exec(xml);
+  if (!types || /\bname="XLDAPR"/.test(xml)) return null;
+  const count = (types[1].match(/<metadataType\b/g) ?? []).length + 1;
+  const cells = /<cellMetadata\b[^>]*>([\s\S]*?)<\/cellMetadata>/.exec(xml);
+  const marks = (cells?.[1].match(/<bk\b/g) ?? []).length + 1;
+  const cellPart = '<cellMetadata count="' + marks + '">' + (cells?.[1] ?? '') + '<bk><rc t="' + count + '" v="0"/></bk></cellMetadata>';
+  let out = cells ? xml.replace(cells[0], () => '') : xml;
+  // Schema order: the types, the strings, the MDX, every futureMetadata, the cells', the values', extLst.
+  const at = [out.indexOf('<valueMetadata'), out.search(/<extLst\b(?![\s\S]*<\/(?:futureMetadata|valueMetadata)>)/), out.lastIndexOf('</metadata>')].find((i) => i >= 0);
+  if (at === undefined) return null;
+  out = out.slice(0, at) + about + cellPart + out.slice(at);
+  return out.replace(types[0], () => '<metadataTypes count="' + count + '">' + types[1] + type + '</metadataTypes>');
+}
 /** Where `<legacyDrawing>` goes in a worksheet: after the drawing, before what follows it. */
 const AFTER_LEGACY_DRAWING = /<legacyDrawingHF\b|<picture\b|<oleObjects\b|<controls\b|<webPublishItems\b|<tableParts\b|<extLst\b|<\/worksheet>/;
 const REL_TABLE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/table';
@@ -2982,6 +3004,7 @@ export class Workbook {
     // what 2.4 million of its 2.44 million cells are — is skipped before its
     // attributes are even looked at.
     const re = /<c\b([^>]*?)(\/>|>([\s\S]*?)<\/c>)/g;
+    let dynamic = null; // looked up at the first array, for most sheets have none
     for (const row of part.rows) {
       re.lastIndex = 0;
       let m;
@@ -2996,7 +3019,9 @@ export class Workbook {
         const text = typeof value === 'string' && value.startsWith('=') && !/<f\b/.test(cell.inner);
         if (!text && typeof value === 'string' && value.startsWith('=')) {
           const array = /<f\b[^>]*\bt="array"/.test(cell.inner);
-          yield { ref: cell.ref, row: row.index, col: cell.col, value, cached: this._storedResult(cell), array, fixed: array && !/\bcm="/.test(/^<c\b[^>]*>/.exec(cell.xml)?.[0] ?? '') ? /<f\b[^>]*\bref="([^"]+)"/.exec(cell.inner)?.[1] ?? null : null };
+          // The block of an array over fixed cells; a dynamic array has none, it fills what its answer needs.
+          const fixed = array && !(dynamic ??= this.dynamicArrayMarks()).has(Number(a.cm)) ? /<f\b[^>]*\bref="([^"]+)"/.exec(cell.inner)?.[1] ?? null : null;
+          yield { ref: cell.ref, row: row.index, col: cell.col, value, cached: this._storedResult(cell), array, fixed };
           continue;
         }
         yield text ? { ref: cell.ref, row: row.index, col: cell.col, value, text } : { ref: cell.ref, row: row.index, col: cell.col, value };
@@ -3540,9 +3565,10 @@ export class Workbook {
    * The `cm` a spilling formula's cell carries so Excel 365 reads it as a
    * dynamic array — an index into the workbook's cell metadata whose entry
    * points at the XLDAPR dynamic-array properties. The metadata part is
-   * written, as Excel writes it, when the workbook has none; a workbook
-   * whose metadata says nothing of dynamic arrays answers null, and its
-   * spill stays the plain array formula every Excel can read.
+   * written, as Excel writes it, when the workbook has none, and one that
+   * says nothing of dynamic arrays (a workbook with pictures in its cells)
+   * is told of them. Null when the part cannot be read as metadata: the
+   * spill is then the plain array formula every Excel can read.
    */
   dynamicArrayMetadata() {
     const rel = this.pkg.rels(this.mainPart).find((r) => /\/sheetMetadata$/.test(r.Type));
@@ -3554,14 +3580,35 @@ export class Workbook {
       }
       return null;
     }
+    const [mark] = this.dynamicArrayMarks();
+    if (mark) return mark;
     const part = OoxmlPackage.resolveTarget(this.mainPart, rel.Target);
-    if (!this.pkg.has(part)) return null;
+    const xml = this.pkg.has(part) ? withDynamicArrays(this.pkg.text(part)) : null;
+    if (!xml) return null;
+    this.pkg.write_(part, xml);
+    return [...this.dynamicArrayMarks()][0] ?? null;
+  }
+
+  /**
+   * Every `cm` that means "a dynamic array" in this workbook. A cell's `cm`
+   * counts from 1 into the cell metadata, 0 is none, and an entry may be
+   * about something else, so having the attribute proves nothing.
+   */
+  dynamicArrayMarks() {
+    const marks = new Set();
+    const rel = this.pkg.rels(this.mainPart).find((r) => /\/sheetMetadata$/.test(r.Type));
+    const part = rel ? OoxmlPackage.resolveTarget(this.mainPart, rel.Target) : null;
+    if (!part || !this.pkg.has(part)) return marks;
     const xml = this.pkg.text(part);
-    const type = [...xml.matchAll(/<metadataType\b[^>]*\bname="([^"]*)"/g)].map((m) => m[1]).indexOf('XLDAPR') + 1;
-    const cells = /<cellMetadata\b[^>]*>([\s\S]*?)<\/cellMetadata>/.exec(xml);
-    if (!type || !cells) return null;
-    const at = [...cells[1].matchAll(/<bk>([\s\S]*?)<\/bk>/g)].findIndex((b) => new RegExp('<rc\\b[^>]*\\bt="' + type + '"').test(b[1]));
-    return at >= 0 ? at + 1 : null;
+    const blocks = (inner) => [...String(inner ?? '').matchAll(/<bk\b[^>]*>([\s\S]*?)<\/bk>/g)].map((m) => m[1]);
+    const type = [...xml.matchAll(/<metadataType\b[^>]*\bname="([^"]*)"/g)].findIndex((m) => m[1] === 'XLDAPR') + 1;
+    if (!type) return marks;
+    const about = blocks(/<futureMetadata\b[^>]*\bname="XLDAPR"[^>]*>([\s\S]*?)<\/futureMetadata>/.exec(xml)?.[1]);
+    blocks(/<cellMetadata\b[^>]*>([\s\S]*?)<\/cellMetadata>/.exec(xml)?.[1]).forEach((inner, i) => {
+      const says = [...inner.matchAll(/<rc\b([^>]*)>/g)].map((m) => attrs(m[1])).find((rc) => Number(rc.t) === type);
+      if (says && !/\bfDynamic="(?:0|false)"/.test(about[Number(says.v)] ?? '')) marks.add(i + 1);
+    });
+    return marks;
   }
 
   setFullCalcOnLoad() {
@@ -4567,10 +4614,11 @@ export class Workbook {
   /** The array over a fixed block that this edit would cut through: Excel refuses that. */
   findArrayCut(sheetName, axis, op, at, count) {
     const { part } = this._sheetPart(sheetName);
+    let dynamic = null;
     for (const row of part.rows) {
       if (!row.inner.includes('t="array"')) continue;
       for (const m of row.inner.matchAll(/<c\b([^>]*)>\s*<f\b([^>]*)/g)) {
-        if (/\bcm="/.test(m[1]) || !/\bt="array"/.test(m[2])) continue;
+        if (!/\bt="array"/.test(m[2]) || (dynamic ??= this.dynamicArrayMarks()).has(Number(attrs(m[1]).cm))) continue;
         const block = /\bref="([^"]+:[^"]+)"/.exec(m[2])?.[1];
         if (!block) continue;
         const b = rangeBounds(block);
