@@ -7257,7 +7257,7 @@ export default {
   "studio.more-panel.each-key-does": "What each key does here",
   "studio.more-panel.keep-arrangement-under": "Keep this arrangement under a name, or open one you kept",
   "studio.more-panel.name-open-open": "{name} is open. Open another, or change this one.",
-  "studio.more-panel.next-take-cut": "Next, Take, Cut or Fade, and Auto: see a scene before it goes on air",
+  "studio.more-panel.next-take-cut": "Next, Take, Straight cut or Fade between, and Auto: see a scene before it goes on air",
   "studio.more-panel.save-goes-out": "Save what goes out as a recording on this computer",
   "studio.more-panel.saved-setups": "Saved setups",
   "studio.more-panel.show-control": "Show control",

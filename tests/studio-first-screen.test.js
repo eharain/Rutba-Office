@@ -222,7 +222,7 @@ test("Recorder's first screen: what to record, the picture, the sound and camera
   assert.doesNotMatch(tile, /aria-pressed/);
 });
 
-test('Show control: Next, Take, Cut and Fade, and Auto are on the Live screen when it is on, and not when it is off', async () => {
+test('Show control: Next, Take, Straight cut and Fade between, and Auto are on the Live screen when it is on, and not when it is off', async () => {
   const { LivePanel } = await screens();
   const live = (more) => draw(LivePanel, { s: studioState({ isLive: true, stack: { follow: {}, rotate: { keys: [], every: 20 }, auto: 'off', transition: 'cut' }, ...more }) });
   const off = live({ showControl: false });

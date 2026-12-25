@@ -7519,7 +7519,7 @@
   "studio.more-panel.each-key-does": {"english":"What each key does here","space":{"short":21,"medium":42,"complete":63},"source":"cccf049f8b53"},
   "studio.more-panel.keep-arrangement-under": {"english":"Keep this arrangement under a name, or open one you kept","space":{"short":48,"medium":96,"complete":144},"source":"03b9b7c2c113"},
   "studio.more-panel.name-open-open": {"english":"{name} is open. Open another, or change this one.","space":{"short":48,"medium":87,"complete":131},"source":"db011425b857"},
-  "studio.more-panel.next-take-cut": {"english":"Next, Take, Cut or Fade, and Auto: see a scene before it goes on air","space":{"short":58,"medium":116,"complete":174},"source":"3e303ef79617"},
+  "studio.more-panel.next-take-cut": {"english":"Next, Take, Straight cut or Fade between, and Auto: see a scene before it goes on air","space":{"short":56,"medium":111,"complete":167},"source":"2a6a270cfe6b"},
   "studio.more-panel.save-goes-out": {"english":"Save what goes out as a recording on this computer","space":{"short":40,"medium":80,"complete":120},"source":"7c078df09381"},
   "studio.more-panel.saved-setups": {"english":"Saved setups","space":{"short":12,"medium":24,"complete":36},"source":"e56037f234d1"},
   "studio.more-panel.show-control": {"english":"Show control","space":{"short":12,"medium":24,"complete":36},"source":"2d90f07f7f32"},

@@ -36,6 +36,12 @@ test('a picture cut and a picture fade have labels of their own, apart from the 
   }
 });
 
+test('Show control in More names the two buttons as the buttons name themselves (B244)', () => {
+  assert.match(read(`${RENDERER}/studio/more-panel.js`), /t\('studio\.more-panel\.next-take-cut'\)/);
+  const says = labels['studio.more-panel.next-take-cut'].english;
+  for (const key of ['common.straight-cut', 'common.fade-between']) assert.ok(says.includes(labels[key].english), `${says}: ${labels[key].english}`);
+});
+
 test('the Trash outside Mail does not take the name of Mail\'s deleted items', () => {
   const all = [...callers(RENDERER, 'common.trash'), ...callers('packages/office-online/browser', 'common.trash')];
   assert.deepEqual(all, [`${RENDERER}/apps/mail.js`]);
