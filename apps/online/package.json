@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
-  "description": "Runs the online version of Rutba Office: Documents and Worksheets in a browser tab, served from this computer.",
+  "description": "Runs the online version of Rutba Office: Documents, Worksheets and Presentations in a browser tab, served from this computer.",
   "type": "module",
   "main": "index.js",
   "scripts": {

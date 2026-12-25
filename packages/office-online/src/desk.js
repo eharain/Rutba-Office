@@ -32,6 +32,12 @@ const FITS = {
   any: () => true,
 };
 
+/**
+ * An op that has the engine read a file it names by a path: a list for a chart or a table, or a screen
+ * recording. A window online has no paths, so none is right. (The `path` of another op is a line that is drawn.)
+ */
+const readsAPath = (op) => Boolean(op?.source && (op.source.path !== undefined || op.source.kind === 'csv')) || (op?.op === 'addMedia' && op.path !== undefined && op.path !== null);
+
 export class Desk {
   /** `office` is what index.js shares between the desks: parts, limits, data, mount, version, log and `mayStart`. */
   constructor({ person, office }) {
@@ -514,8 +520,7 @@ export class Desk {
     const after = [];
     try {
       const args = this.#fields(row, payload, win);
-      // A list read from a file names that file by its path, and a window online has no paths.
-      if (name === 'apply' && args.ops?.some((o) => o?.source && (o.source.path !== undefined || o.source.kind === 'csv'))) refuse('desktop-only', DESKTOP_ONLY);
+      if (name === 'apply' && args.ops?.some(readsAPath)) refuse('desktop-only', DESKTOP_ONLY);
       const value = row.by === 'engine'
         ? await this.ask(row.call || name, args, win, row)
         : await calls[group][name]({ desk: this, win, row, after }, args);

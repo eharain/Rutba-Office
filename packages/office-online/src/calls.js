@@ -375,6 +375,14 @@ export const calls = {
       return answer;
     },
 
+    /** Compare Presentations: the other file is lent for the one call, and its name is all that is kept of it. */
+    deckReview: async ({ desk, win, after }, { id, action, path: token, ids }) => {
+      if (action !== 'compare') return desk.ask('deckReview', { id, action, ids }, win, LONG);
+      const other = await lend(desk, token);
+      after.push(() => { other.busy = false; desk.sweep(); });
+      return desk.ask('deckReview', { id, action, path: desk.scratch.pathOf(other) }, win, LONG);
+    },
+
     objectFile: async ({ desk, win }, { id, part }) => {
       const answer = await desk.ask('objectFile', { id, part }, win, LONG);
       const from = answer?.path;
@@ -449,7 +457,7 @@ export const calls = {
 };
 
 /** The app that opens a file of this name, or a refusal. */
-export const openerOf = (name) => appForName(name) || refuse('bad-request', `Documents and Worksheets cannot open ${extOf(name) ? `a .${extOf(name)} file` : 'a file of this kind'}.`);
+export const openerOf = (name) => appForName(name) || refuse('bad-request', `Rutba Office online cannot open ${extOf(name) ? `a .${extOf(name)} file` : 'a file of this kind'}.`);
 
 /** An empty document, kept as a new file and open nowhere: what a page of another program asks for. */
 export const makeBlank = (desk, app, name, folder = null) => desk.aside('blank', async () => {

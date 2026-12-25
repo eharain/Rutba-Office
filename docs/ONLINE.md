@@ -5,8 +5,8 @@ ones the desktop program draws, and the documents are read, edited and written b
 the same engine. What changes is what stands between them: on the desktop it is
 Electron, and here it is HTTP.
 
-Documents and Worksheets work this way. The other apps are not offered yet, and
-the start page does not show them.
+Documents, Worksheets and Presentations work this way. The other apps are not
+offered yet, and the start page does not show them.
 
 This page has two readers. The first half is the design, for people who work on
 it. From [What the host supplies](#what-the-host-supplies) on, it is the written
@@ -267,8 +267,9 @@ requests below.
 <mount>/open/<id>?back=<address>
 ```
 
-The app follows from the file: `word` for a document, `sheets` for a workbook. The
-answer is 303 to `<mount>/edit?app=word&file=/f/<id>/<name>&back=<address>`. The older
+The app follows from the file: `word` for a document, `sheets` for a workbook, `slides`
+for a presentation. The answer is 303 to
+`<mount>/edit?app=word&file=/f/<id>/<name>&back=<address>`. The older
 addresses `<mount>/docs/<id>` and `<mount>/sheets/<id>` do the same, and neither says
 which app it is: the file does. Where those were at the top of a site and Office is
 below a mount, the host's proxy sends them on.
@@ -286,7 +287,7 @@ below a mount, the host's proxy sends them on.
 
 | Field | What it is |
 | --- | --- |
-| `app` | `word` or `sheets` |
+| `app` | `word`, `sheets` or `slides` |
 | `name` | Its name, without a folder. The ending is put on when it is missing: `.docx` or `.xlsx` |
 | `folder` | The id of the folder it goes in. Without one, the person's own top folder |
 
@@ -539,7 +540,7 @@ http.createServer(async (req, res) => {
 may({ person, app })   -> true | { ok: false, message }
 ```
 
-`app` is `word` or `sheets`. Asked when the start page is drawn, when a window is
+`app` is `word`, `sheets` or `slides`. Asked when the start page is drawn, when a window is
 made, when a document of that app is made or opened, and every five minutes for
 each open window. When the answer turns to no, an
 open window can still save what it has, and can open nothing else.
@@ -773,8 +774,8 @@ data folder; put that folder where the next server for that person can read it.
 
 - One person at a time can edit a document.
 - A document's PDF is made by the engine, as on the desktop, and goes to the
-  person's files. A workbook's needs the browser: it is laid out by the engine and
-  handed to the browser's own print dialog, which can save it as a PDF.
+  person's files. A workbook's or a presentation's needs the browser: it is laid out
+  by the engine and handed to the browser's own print dialog, which can save it as a PDF.
 - The browser asks before a page may read the clipboard. When it is not allowed,
   paste with the keyboard works.
 - A mail merge has no list of people to work from: a list in a file, a typed list
@@ -783,6 +784,9 @@ data folder; put that folder where the next server for that person can read it.
   from the recent list.
 - Each document has a tab of the browser's. Arrange All, Switch Windows and Unhide
   need the desktop program.
+- A slide show runs in the document's own tab, full screen. Presenter View needs the
+  desktop program: it is one presentation in two windows, and here a document belongs
+  to one. So do a photo album, a video made from the slides and a screen recording.
 - Several files can be put in the drive at once. A folder cannot be downloaded as one
   file.
 - Text recognition, dictation, mail merge to e-mail, printers, add-ins that run on
