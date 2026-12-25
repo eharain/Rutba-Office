@@ -14,6 +14,7 @@ import { catalogByCategory } from '@rutba/formula';
 import { numberFormats } from './dialogs.js';
 import { recentSources } from './queries.js';
 import { MARGIN_PRESETS as PRINT_MARGINS } from '../../print.js';
+import { worksHere } from '../../place.js';
 import { wordArtMenu } from '../../wordart.js';
 import { PEN_COLOURS, PEN_WIDTHS } from '../../ink-geometry.js';
 import { ColourSplit } from '../colour/palette.js';
@@ -368,7 +369,7 @@ export default function SheetsRibbon({
       {tab === 'pictureFormat' && arrange.picked.length === 1 && arrange.picked[0].kind === 'image' ? (
         <>
           <Group label={t('common.edit')}>
-            <Button tall icon="image" label={t('common.edit-in')} title={t('common.edit-image-crop')} onClick={() => act('editInImage', { id: arrange.picked[0].id })} data-role="edit-in-image" />
+            {worksHere('win', 'handBack') ? <Button tall icon="image" label={t('common.edit-in')} title={t('common.edit-image-crop')} onClick={() => act('editInImage', { id: arrange.picked[0].id })} data-role="edit-in-image" /> : null}
           </Group>
           <Group label={t('common.arrange')}>
             <Rows>

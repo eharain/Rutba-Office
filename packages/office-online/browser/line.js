@@ -172,7 +172,9 @@ export class Line {
   async call(group, name, payload) {
     const parcel = pack(payload ?? {});
     // Said before it takes a number, so nothing waits for a call that was never sent.
-    if (parcel.length > this.limits.call) throw new LineError('too-large', `That is more than the ${Math.round(this.limits.call / 1048576)} MB that can be sent at once.`);
+    // A few calls carry a whole file of the person's, and may be as large as one.
+    const most = this.limits.big?.includes(`${group}.${name}`) ? this.limits.file : 0;
+    if (parcel.length > this.limits.call + most) throw new LineError('too-large', `That is more than the ${Math.round((most || this.limits.call) / 1048576)} MB that can be sent at once.`);
     if (this.gone) throw this.gone;
     const turn = ++this.turn;
     let handOn;

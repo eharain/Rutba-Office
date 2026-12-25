@@ -110,6 +110,9 @@ function open(made) {
       bar('made', t('common.name-files', { name: nameOf(answer.path) }), [{ label: t('common.download'), href: `api/download?file=${encodeURIComponent(answer.path)}`, download: true }]);
     }
     if (group === 'doc' && name === 'save' && answer?.path?.startsWith('/f/')) nowAt(answer.path);
+    // Image reads and writes its files itself. Its project is what the window holds, and an export is another file.
+    if (app === 'image' && group === 'app' && name === 'addRecent' && String(answer).startsWith('/f/')) nowAt(answer);
+    if (group === 'fs' && name === 'write' && !/\.rimg$/i.test(answer.path)) bar('made', t('common.name-files', { name: nameOf(answer.path) }), [{ label: t('common.download'), href: `api/download?file=${encodeURIComponent(answer.path)}`, download: true }]);
     return answer;
   };
 

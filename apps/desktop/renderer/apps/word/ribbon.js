@@ -30,6 +30,7 @@ import { MailingsTab } from './mailings.js';
 import { CitationsGroup } from './references.js';
 import { IndexGroup } from './references-index.js';
 import { PEN_COLOURS, PEN_WIDTHS } from '../../ink-geometry.js';
+import { worksHere } from '../../place.js';
 import { ToaGroup } from './references-toa.js';
 import { captionsExtra } from './references-figures.js';
 import { MODEL_VIEWS } from '@rutba/imaging/model3d';
@@ -997,7 +998,7 @@ export default function WordRibbon({
       {/* ── Picture Format (contextual) ───────────────────────────────────── */}
       {tab === 'pictureFormat' ? (
         <>
-          <Group label={t('common.edit')}>
+          {worksHere('win', 'handBack') ? <Group label={t('common.edit')}>
             <Button
               tall
               icon="image"
@@ -1007,7 +1008,7 @@ export default function WordRibbon({
               onClick={() => act('editInImage')}
               data-role="edit-in-image"
             />
-          </Group>
+          </Group> : null}
           {arrange}
           <Group label={t('common.size')}>
             <Rows>

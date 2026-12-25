@@ -2,7 +2,7 @@
 // name for the file and says nothing to anyone, so its name stands for it.
 
 const contract = globalThis.rutbaOffice?.__contract;
-const online = contract?.place === 'online';
+export const online = contract?.place === 'online';
 
 /** Whether a call works where this window is. Asked before a box is filled in whose last step would be refused. */
 export const worksHere = (group, name) => !online || Boolean(contract.methods?.[group]?.includes(name));

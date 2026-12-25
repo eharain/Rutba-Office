@@ -19,7 +19,11 @@ const statOf = (at, f = localFile(at)) => {
 const local = (at) => localFile(at) || (() => { throw fail(isLocal(at) ? 'That file is no longer here. Choose it again.' : DESKTOP_ONLY, isLocal(at) ? 'not-found' : 'desktop-only'); })();
 
 /** A file to be read whole: one from this computer is here, and one in My files is fetched as a download is, which asks again whether the person may have it. */
-const fileAt = async (at) => (typeof at === 'string' && /^\/[fv]\//.test(at) ? new File([await (await ask(`api/download?file=${encodeURIComponent(at)}`)).blob()], nameOf(at)) : local(at));
+const fileAt = async (at) => {
+  if (typeof at !== 'string' || !/^\/[fv]\//.test(at)) return { file: local(at) };
+  const got = await ask(`api/download?file=${encodeURIComponent(at)}`);
+  return { file: new File([await got.blob()], nameOf(at)), version: decodeURIComponent(got.headers.get('x-office-version') || '') || null };
+};
 
 const BLOCKED = 'The browser did not let Rutba Office use the clipboard. Allow it in the address bar, or use the copy and paste keys.';
 const clip = async (run) => {
@@ -65,6 +69,37 @@ export function showPrint(id, as) {
     document.body.append(frame);
   });
 }
+
+/**
+ * A page an app laid out itself, given to the browser's print window. It is
+ * the app's own HTML and runs no script here: the frame allows none.
+ */
+async function printLaid({ html, pages = null }) {
+  const laid = new DOMParser().parseFromString(String(html ?? ''), 'text/html');
+  // Only the sheets asked for. An app lays each on a page of its own.
+  if (Array.isArray(pages)) [...laid.querySelectorAll('section.sheet')].forEach((sheet, i) => { if (!pages.includes(i + 1)) sheet.remove(); });
+  document.querySelector('iframe.on-print')?.remove();
+  const frame = document.createElement('iframe');
+  frame.className = 'on-print';
+  frame.title = t('common.print');
+  frame.tabIndex = -1;
+  frame.setAttribute('sandbox', 'allow-same-origin allow-modals');
+  frame.srcdoc = `<!doctype html>${laid.documentElement.outerHTML}`;
+  await new Promise((resolve) => {
+    frame.addEventListener('load', resolve, { once: true });
+    document.body.append(frame);
+  });
+  try {
+    await Promise.all([...frame.contentDocument.images].map((img) => img.decode()));
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  } catch {
+    throw fail('The browser could not print these pages. Export the picture and print that.');
+  }
+}
+
+/** The picture held for the print window: one at a time, let go when the next is made. */
+let toPrint = null;
 
 /** `office`: what the bridge keeps about this window. */
 export function pageCalls(office) {
@@ -156,8 +191,9 @@ export function pageCalls(office) {
     },
     fs: {
       read: async ({ path }) => {
-        const file = await fileAt(path);
-        return { bytes: new Uint8Array(await file.arrayBuffer()), stat: statOf(path, file) };
+        const { file, version = null } = await fileAt(path);
+        // Which version these bytes are is given back with a save, so nobody's later one is written over.
+        return { bytes: new Uint8Array(await file.arrayBuffer()), stat: { ...statOf(path, file), version } };
       },
       readHead: async ({ path, bytes = 262144, offset = 0 }) => ({ bytes: new Uint8Array(await local(path).slice(offset, offset + bytes).arrayBuffer()), stat: statOf(path) }),
       readText: async ({ path }) => ({ text: await local(path).text(), stat: statOf(path) }),
@@ -204,6 +240,19 @@ export function pageCalls(office) {
     print: {
       // Which printer, how many copies: the browser's print window asks that.
       printers: async () => [{ name: 'browser', description: t('common.browsers-print-window'), default: true, state: '' }],
+      // A picture is laid out and printed in the page. None of it goes to the server.
+      picture: async ({ bytes, type }) => {
+        if (toPrint) URL.revokeObjectURL(toPrint);
+        toPrint = URL.createObjectURL(new Blob([bytes], { type }));
+        return { url: toPrint, size: bytes.length };
+      },
+      pageSummary: async ({ html }) => ({ kind: 'page', pages: new DOMParser().parseFromString(String(html ?? ''), 'text/html').querySelectorAll('section.sheet').length || 1, first: null }),
+      page: async (job) => { await printLaid(job); return { ok: true }; },
+      pagePdf: async (job) => {
+        await printLaid(job);
+        // No file was made here, so the window is not told that one was.
+        throw fail(t('common.choose-save-pdf'), 'print-window');
+      },
     },
   };
 }
