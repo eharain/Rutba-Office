@@ -59,7 +59,7 @@ const unescapeAmp = (url) => url.replace(/&amp;/g, '&');
 export function remotePictureUrls(message, { safe = false } = {}) {
   const out = new Set();
   const html = safe ? holdHiddenPictures(message?.html) : String(message?.html || '');
-  for (const m of html.matchAll(REMOTE_IMG)) if (/^https:/i.test(m[3])) out.add(unescapeAmp(m[3]));
+  for (const m of html.matchAll(REMOTE_IMG)) out.add(unescapeAmp(m[3]));
   return [...out];
 }
 

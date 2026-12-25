@@ -5,7 +5,7 @@
 // another. Ctrl+C while typing in the search box copies words, not messages.
 // Run alone with RUTBA_VERIFY_ONLY=mail-copy-paste.
 
-export async function verifyMailCopyPaste({ open, check, until, wait, errorsIn }) {
+export async function verifyMailCopyPaste({ open, check, until, wait, press, errorsIn }) {
   const stamp = Date.now();
   const subjects = { one: `Paste: one ${stamp}`, two: `Paste: two ${stamp}` };
   const raw = (subject, n) => [
@@ -55,7 +55,7 @@ export async function verifyMailCopyPaste({ open, check, until, wait, errorsIn }
     await until(() => toastSaid('/copied/'), 'the copied note', 4000).catch(() => {});
     const copiedNote = await toastSaid('/copied/');
     await js(`document.querySelector('.ml-drop[data-folder="${made}"] button, .ml-drop[data-folder="${made}"] [tabindex]')?.focus(), 1`);
-    key('V');
+    await press(win.webContents, 'V', { modifiers: ['control'] });
     await until(async () => (await subjectsIn(made)).includes(subjects.one), 'the copy in the new folder', 6000).catch(() => {});
     const afterCopy = { there: await subjectsIn(made), inbox: await subjectsIn(inbox) };
     check('mail: Ctrl+C on a message, then Ctrl+V on a folder in the tree, copies it there and leaves it where it was',

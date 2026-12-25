@@ -138,6 +138,84 @@ test('each shape has its own metadata and its own bitrate: a slow tall stream le
   b.close();
 });
 
+test('the note of a line that cannot keep up says the rate it was brought down to, and what that went by (B237)', async () => {
+  const notes = [];
+  const { b, pubs, stream } = open({ onNote: (what, more) => notes.push([what, more]) });
+  stream('w', 'wide');
+  await tick();
+  b.send({ kind: 'video', timestamp: 33, data: data(), key: true });
+  notes.length = 0;
+  pubs[0].dropped = 9; // all of them since it began
+  pubs[0].looks = { dropped: 2, queued: 0.5, held: 0.914, carriedKbps: 2600 };
+  b.tick();
+  assert.equal(notes.length, 1);
+  const [what, more] = notes[0];
+  assert.equal(what, 'cannot keep up');
+  assert.equal(b.rates().wide.kbps, 2082); // 2,600 less a margin, less the sound
+  assert.deepEqual([more.kbps, more.carriedKbps, more.waitedMs, more.held, more.dropped, more.lookDropped], [2082, 2600, 1000, 0.91, 9, 2]);
+  b.close();
+});
+
+test('sound alone is not called a line that cannot keep up; a line that stops still is (B237)', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const notes = [];
+  const { b, pubs, stream } = open({ onNote: (what) => notes.push(what) });
+  stream('w', 'wide');
+  await tick();
+  b.send({ kind: 'video', timestamp: 33, data: data(), key: true });
+  b.tick();
+  tc.mock.timers.tick(7000); // no picture in all that time
+  notes.length = 0;
+  pubs[0].looks = { queued: 0.4, held: 0.1, carriedKbps: 90 };
+  for (let i = 0; i < 3; i++) b.tick();
+  assert.deepEqual(notes, ['no pictures given']);
+  assert.equal(b.status().destinations[0].line, '');
+  pubs[0].looks = { queued: 0.9, stalls: 1, stalled: true, held: 1, stoppedMs: 2000 };
+  b.tick();
+  assert.deepEqual(notes, ['no pictures given', 'line stopped']);
+  b.close();
+});
+
+test('a very poor line gets fewer pictures and then a lower sound, both said and noted, and both come back (S73, S82)', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: 1000000 });
+  const notes = [];
+  const { b, pubs, stream } = open({ audio: { kbps: 128, rates: [128, 96] }, onNote: (what, more) => notes.push([what, more]) });
+  stream('a');
+  stream('t', 'tall');
+  await tick();
+  const [a, t] = pubs;
+  const look = (n) => { for (let i = 0; i < n; i++) { tc.mock.timers.tick(2000); b.tick(); } };
+  a.looks = { dropped: 3, queued: 0.9, held: 0.9, carriedKbps: 400 };
+  a.droppedSound = 7;
+  look(12);
+  const s = b.status();
+  assert.deepEqual(s.rates, { wide: { kbps: 750, target: 6000, every: 2 }, tall: { kbps: 6000, target: 6000 } });
+  assert.deepEqual(s.sound, { kbps: 96, target: 128 });
+  assert.equal(s.destinations[0].droppedSound, 7);
+  assert.equal(s.destinations[1].droppedSound, 0);
+  a.drop();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(b.status().destinations[0].droppedSound, 7, 'kept when the line is joined again');
+  pubs.at(-1).looks = {};
+  t.looks = {};
+  look(200);
+  assert.deepEqual(b.status().rates.wide, { kbps: 6000, target: 6000 });
+  assert.deepEqual(b.status().sound, { kbps: 128, target: 128 });
+  const said = notes.filter(([what]) => /fewer|again|sound/.test(what) && !/keeping/.test(what)).map(([what, more]) => [what, more.shape || more.kbps]);
+  assert.deepEqual(said, [['fewer pictures', 'wide'], ['sound lowered', 96], ['sound raised', 128], ['all pictures again', 'wide']]);
+  b.close();
+});
+
+test('with no rates given the sound is never touched', async () => {
+  const { b, pubs, stream } = open();
+  stream('a');
+  await tick();
+  pubs[0].looks = { dropped: 3, queued: 0.9, held: 0.9, carriedKbps: 400 };
+  for (let i = 0; i < 20; i++) b.tick();
+  assert.deepEqual(b.status().sound, { kbps: 128, target: 128 });
+  b.close();
+});
+
 test('a platform\'s ceiling holds its shape down while it is on, and lifts when it leaves', async () => {
   const { b, stream } = open({ video: { width: 1920, height: 1080, fps: 60, kbps: 9000 } });
   stream('y', 'wide');
@@ -166,6 +244,31 @@ test('a refused key is said once and not tried again; a dropped line is tried ag
   assert.equal(pubs.length, 3, 'a new connection');
   assert.equal(b.status().destinations.find((x) => x.id === 'l').state, 'live');
   b.close();
+});
+
+test('after a reconnect the pictures dropped, the sound dropped and the bytes sent count the whole broadcast (B249)', async () => {
+  const notes = [];
+  const { b, pubs, stream } = open({ onNote: (what, more) => notes.push([what, more]) });
+  const said = () => { const { bytes, dropped, droppedSound } = b.status().destinations[0]; return { bytes, dropped, droppedSound }; };
+  const written = (what) => { const { bytes, dropped, droppedSound } = notes.filter((n) => n[0] === what).at(-1)[1]; return { bytes, dropped, droppedSound }; };
+  stream('a');
+  await tick();
+  Object.assign(pubs[0], { sent: 1000, dropped: 7, droppedSound: 2 });
+  assert.deepEqual(said(), { bytes: 1000, dropped: 7, droppedSound: 2 });
+  pubs[0].drop();
+  assert.deepEqual(written('dropped'), { bytes: 1000, dropped: 7, droppedSound: 2 });
+  assert.deepEqual(said(), { bytes: 1000, dropped: 7, droppedSound: 2 }, 'while it waits to try again');
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(b.status().destinations[0].state, 'live');
+  assert.deepEqual(written('live'), { bytes: 1000, dropped: 7, droppedSound: 2 }, 'the new connection starts from what went before');
+  Object.assign(pubs[1], { sent: 500, dropped: 3, droppedSound: 1 });
+  assert.deepEqual(said(), { bytes: 1500, dropped: 10, droppedSound: 3 }, 'both connections together');
+  pubs[1].drop();
+  assert.deepEqual(said(), { bytes: 1500, dropped: 10, droppedSound: 3 }, 'and none counted twice');
+  await new Promise((r) => setTimeout(r, 40));
+  pubs[2].sent = 20;
+  b.close();
+  assert.deepEqual(said(), { bytes: 1520, dropped: 10, droppedSound: 3 }, 'the end says the whole of it');
 });
 
 test('a refused stream can be started afresh, as after a new key', async () => {

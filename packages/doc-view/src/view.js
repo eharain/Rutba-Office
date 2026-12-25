@@ -1887,17 +1887,6 @@ export class DocView {
   }
 
   /**
-   * Insert a picture after the caret's paragraph — the ribbon's Insert
-   * picture. The image lands as its OWN paragraph (the painter has always
-   * drawn images as a block under the text, so this is the honest shape),
-   * and the caret moves onto it so an immediate Backspace-equivalent gesture
-   * stays possible via undo.
-   *
-   * Refused inside a table cell: images in cell paragraphs are not painted
-   * yet (a known D5 remainder), and an insert nothing shows is a dead
-   * control wearing a working one's clothes.
-   */
-  /**
    * How a picture sits: in the line, or floating with the text wrapping round
    * it (square, tight, topAndBottom), or behind or in front of the text —
    * Word's Wrap Text menu. `hAlign` puts a floating picture at the left,
@@ -1974,12 +1963,45 @@ export class DocView {
     return this.doc.model3dSource(block, image);
   }
 
+  /**
+   * The room for a picture in the table cell holding `index`, in px: its
+   * columns' width less the cell's margins. Null outside a table, and where
+   * the file gives no widths.
+   */
+  _cellRoom(index) {
+    const here = this.blocks[index];
+    const m = /^(t\d+:r\d+:c)(\d+)$/.exec(here?.container ?? '');
+    if (!m || !here.gridPx?.length) return null;
+    // The columns before it: one for each cell of its row, more for a merged one.
+    let first = 0;
+    for (let c = 0; c < Number(m[2]); c++) {
+      first += this.blocks.find((b) => b.container === m[1] + c)?.cellSpan ?? 1;
+    }
+    const columns = here.gridPx.slice(first, first + (here.cellSpan ?? 1));
+    // A cell's margins where the table names none: 0.08 in each side.
+    const margins = here.tableLook?.cellMarginPx ?? { left: 7.7, right: 7.7 };
+    const room = columns.reduce((sum, w) => sum + w, 0) - margins.left - margins.right;
+    return room >= 1 ? room : null;
+  }
+
+  /**
+   * Insert a picture after the caret's paragraph, the ribbon's Insert
+   * picture. The image lands as its OWN paragraph (the painter has always
+   * drawn images as a block under the text, so this is the honest shape),
+   * and the caret moves onto it so an immediate Backspace-equivalent gesture
+   * stays possible via undo.
+   *
+   * In a table cell or a text box it lands there, after the caret's own
+   * paragraph. One wider than its cell is made to fit, its shape kept.
+   */
   insertImage({ name, contentType, data, widthPx, heightPx, model3d = null, descr = null, title = null } = {}) {
     if (typeof this.doc.insertImage !== 'function') {
       throw new Error('this document backend does not support pictures');
     }
-    if (this._containerOf(this.focus.block) !== null) {
-      throw new Error('A picture cannot go inside a table cell yet — move the caret out of the table.');
+    const room = this._cellRoom(this.focus.block);
+    if (room !== null && widthPx > room) {
+      heightPx = Math.max(1, (heightPx * room) / widthPx);
+      widthPx = room;
     }
     return this._edit('insert picture', null, () => {
       const { block } = this.focus;

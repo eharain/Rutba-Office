@@ -13,8 +13,8 @@ import { t } from '@rutba/office-ui';
 /** The Transition to This Slide gallery, in PowerPoint's order and names. `shape` stands for circle, diamond, plus and zoom — PowerPoint's own "Shape". */
 export const TRANSITION_GALLERY = [
   ['none', t('common.none'), t('slides.motion.no-effect-slide')],
-  ['cut', t('common.cut'), t('slides.motion.slide-replaces-last')],
-  ['fade', t('common.fade'), t('slides.motion.slide-fades-over')],
+  ['cut', t('common.straight-cut'), t('slides.motion.slide-replaces-last')],
+  ['fade', t('common.fade-between'), t('slides.motion.slide-fades-over')],
   ['push', t('common.push'), t('slides.motion.slide-pushes-last')],
   ['wipe', t('common.wipe'), t('slides.motion.slide-wiped-across')],
   ['split', t('common.split'), t('slides.motion.slide-opens-middle')],
@@ -37,7 +37,7 @@ const EIGHT = [...SIDES, ['lu', t('slides.from-bottom-right')], ['ru', t('slides
  * options switch between elements rather than set a direction.
  */
 export const TRANSITION_OPTIONS = {
-  cut: [['smooth', t('common.cut')], ['black', t('slides.motion.through-black')]],
+  cut: [['smooth', t('common.straight-cut')], ['black', t('slides.motion.through-black')]],
   fade: [['smooth', t('slides.motion.smoothly')], ['black', t('slides.motion.through-black')]],
   push: SIDES,
   wipe: SIDES,

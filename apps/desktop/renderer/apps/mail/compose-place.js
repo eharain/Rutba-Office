@@ -1,4 +1,5 @@
-// Where the message being written sits in Mail.
+// Where the message being written sits in Mail, and where the one being read
+// does with the reading pane off.
 //
 // A saved draft opens where any message opens (owner, 2026-12-22): in the
 // reading pane, in place of the list when there is no pane, with the header of
@@ -20,6 +21,22 @@ export function composePlaceFor({ draft, composeAlone = false, composePlace = 'd
   if (opensAsMessage(draft)) return 'docked';
   return composePlace === 'docked' && (alone || layout !== 'off') ? 'docked' : 'full';
 }
+
+/**
+ * Whether there is no place showing the message selected: the reading pane is
+ * off, and no message was opened from the list in its place (S63). What acts
+ * on "this message" then takes the row selected, with nothing to wait for.
+ */
+export const noPaneFor = ({ layout = 'right', opened = false }) => layout === 'off' && !opened;
+
+/**
+ * Whether the message read stands in the list's place, as a draft does: the
+ * reading pane off, a message opened from its row and here to be shown, and no
+ * form where it would be.
+ */
+export const readInPlaceOfList = ({ layout = 'right', alone = false, composeAlone = false, docked = false, opened = false, shown = false }) => (
+  layout === 'off' && opened && shown && !alone && !composeAlone && !docked
+);
 
 /** Whether two places name the same stored message. */
 export const samePlace = (a, b) => Boolean(a && b) && a.accountId === b.accountId && a.folder === b.folder && a.id === b.id;

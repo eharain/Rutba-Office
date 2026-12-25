@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { opensAsMessage, composePlaceFor, samePlace } from '../apps/desktop/renderer/apps/mail/compose-place.js';
+import { opensAsMessage, composePlaceFor, noPaneFor, readInPlaceOfList, samePlace } from '../apps/desktop/renderer/apps/mail/compose-place.js';
 
 const draft = { fromDraft: true, subject: 'Numbers' };
 const reply = { subject: 'Re: Numbers', inReplyTo: '<a@work.example>' };
@@ -35,6 +35,24 @@ test('a new message or a reply goes where it was last put, and full with no read
   assert.equal(composePlaceFor({ draft: reply, composePlace: 'full', layout: 'right' }), 'full');
   assert.equal(composePlaceFor({ draft: reply, composePlace: 'docked', layout: 'off' }), 'full');
   assert.equal(composePlaceFor({ draft: reply, composePlace: 'docked', layout: 'off', alone: true }), 'docked');
+});
+
+test('with the reading pane off, a message opened from its row is read in the place of the list (S63)', () => {
+  const read = { layout: 'off', opened: true, shown: true };
+  assert.equal(readInPlaceOfList(read), true);
+  assert.equal(readInPlaceOfList({ ...read, opened: false }), false, 'a row only selected leaves the list');
+  assert.equal(readInPlaceOfList({ ...read, shown: false }), false, 'the list stays until the message is here');
+  assert.equal(readInPlaceOfList({ ...read, docked: true }), false, 'a form there is the form');
+  for (const layout of ['right', 'bottom']) assert.equal(readInPlaceOfList({ ...read, layout }), false, layout);
+  assert.equal(readInPlaceOfList({ ...read, alone: true }), false);
+  assert.equal(readInPlaceOfList({ ...read, composeAlone: true }), false);
+});
+
+test('what acts on this message waits for the one shown wherever one is shown', () => {
+  assert.equal(noPaneFor({ layout: 'off' }), true, 'the row selected');
+  assert.equal(noPaneFor({ layout: 'off', opened: true }), false, 'read in the place of the list');
+  assert.equal(noPaneFor({ layout: 'right' }), false);
+  assert.equal(noPaneFor({ layout: 'bottom', opened: true }), false);
 });
 
 test('two places are the same message only with the same account, folder and id', () => {

@@ -20,10 +20,12 @@ import { Button, Dialog, Icon, t } from '@rutba/office-ui';
 import { barModel, groupStops, pressedSince, pressOf, reconcileOn, toggleGroup, toggleStream, uploadMbps } from '@rutba/stream/bar';
 import { LiveNotices, NOTHING } from '@rutba/stream/notices';
 import { trialResult } from '@rutba/stream/trial';
-import { LiveDialog, Logo, platformName } from '../apps/broadcast/live-dialog.js';
+import { justSending } from '@rutba/stream/sending';
+import { LiveDialog, Logo, livePage, platformName } from '../apps/broadcast/live-dialog.js';
 import { LiveSession } from '../apps/broadcast/live-session.js';
 import { whyNotLive, SMALLER } from '../apps/broadcast/live.js';
 import { makeTallProgram } from './tall-program.js';
+import { UnsetWindowAsk } from './unset-window.js';
 
 const clock = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -96,7 +98,8 @@ export function PressedDialog({ tiles, shape = null, said, platforms, onRetry, o
 
 function Tile({ tile, said, platforms, onToggle, onAddKey }) {
   const d = tile.stream;
-  const word = { off: t('common.off'), on: t('common.on'), live: t('common.live'), retrying: t('studio.live-bar.retrying'), nokey: t('studio.live-bar.no-key-yet'), refused: said?.refused ? t('studio.live-bar.new-key') : t('common.check') }[tile.state];
+  // The service takes the pictures: whether viewers see them is the service's to say (S81).
+  const word = { off: t('common.off'), on: t('common.on'), live: t('mail.sending'), retrying: t('studio.live-bar.retrying'), nokey: t('studio.live-bar.no-key-yet'), refused: said?.refused ? t('studio.live-bar.new-key') : t('common.check') }[tile.state];
   const name = `${d.name}, ${platformName(d.platform, platforms)}`;
   const label = tile.state === 'nokey' ? t('studio.live-bar.name-needs-key', { name }) : `${name}, ${word}`;
   const tone = tile.state === 'live' ? ' ok' : tile.state === 'retrying' || tile.state === 'refused' ? ' wn' : tile.state === 'on' ? ' b' : '';
@@ -104,7 +107,7 @@ function Tile({ tile, said, platforms, onToggle, onAddKey }) {
   const tip = streamTrouble(name, tile, said) || label;
   return (
     <div className={`lv-tile${tile.on ? ' on' : ''}${noKey ? ' quiet' : ''}`} data-id={d.id} data-state={tile.state} data-on={tile.on ? '1' : '0'}>
-      <button type="button" className="lv-tile-go" aria-pressed={noKey ? undefined : tile.on} aria-label={label} title={tip} onClick={() => (noKey ? onAddKey(d.id) : onToggle(d.id))}>
+      <button type="button" className="lv-tile-go" aria-label={label} title={tip} onClick={() => (noKey ? onAddKey(d.id) : onToggle(d.id))}>
         <Logo platform={d.platform} platforms={platforms} size={20} muted={!tile.on} />
         <span className="lv-name" dir="auto">{d.name}</span>
         {tile.state === 'refused' ? null : <span className={`lv-word${tone}`}>{word}</span>}
@@ -148,12 +151,13 @@ function Group({ group, named, label, said, platforms, onToggleGroup, onToggle, 
  * @param {(() => object|null)} [p.makeTall]  a tall picture's Program, in place of the one made here
  * @param {string} [p.rateText]  said when the picture's bitrate has been lowered
  * @param {number|null} [p.viewers]  how many are watching, when a platform says
+ * @param {{ name: string, choose: () => void }} [p.unset]  the scene on air shows a window with none chosen: asked about before going live
  * @param {{ current: object }} [p.control]  filled with { end, setList, ready, add, try, phase, dropped }: the window ends the broadcast when it closes, tells the bar of a change made in My streams from the settings, and asks for a platform's key
  * @param {(o: { count: number, platforms: object|null }) => void} [p.onStreams]  told how many streams there are, once they are read, and the platforms
  * @param {(size: number, fps: number) => number} [p.bitrateFor]  the bitrate of a picture of another size
  * @param {(o: { size: number, fps: number }) => void} [p.onSmaller]  the person took the smaller picture this computer can make
  */
-export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, onStreams = null, tryHere = true, bitrateFor = null, onSmaller = null }) {
+export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, unset = null, onStreams = null, tryHere = true, bitrateFor = null, onSmaller = null, before = null }) {
   const [streams, setStreams] = useState([]);
   const [platforms, setPlatforms] = useState(null);
   const [onKept, setOnKept] = useState([]);
@@ -162,6 +166,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   const [since, setSince] = useState(0);
   const [dialog, setDialog] = useState(null); // null, or { start } for My streams
   const [asking, setAsking] = useState(false);
+  const [unsetAsk, setUnsetAsk] = useState(false);
   const [pressed, setPressed] = useState(null); // null, or { ids, shape } for the question a press opened
   const [count, setCount] = useState(null); // seconds left before going live, while counting down
   const [, setTick] = useState(0);
@@ -263,7 +268,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
       const next = notices.look({
         now: performance.now(), open: live, fps,
         destinations: session.current ? statusRef.current.destinations : [],
-        encoders: [...((session.current || trial.current)?.encoders || [])].map(([shape, e]) => ({ shape, frames: e.stats?.frames || 0 })),
+        encoders: [...((session.current || trial.current)?.encoders || [])].map(([shape, e]) => ({ shape, frames: e.stats?.frames || 0, every: e.every })),
         // With no stream on, nothing is about to go out: nothing is said of its sound.
         ...(live || canGoRef.current ? { heard: media.heard(), level: media.sentLevel() } : { heard: true }),
       });
@@ -414,13 +419,17 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     setTrialPhase('ending');
     const dropped = droppedBy(s);
     const end = await s.end().catch(() => null);
-    setTrialPhase('off', end?.tried ? trialResult({ fps, seen: end.tried.seen, until, dropped: dropped + end.tried.dropped, heard: heardIn.current }) : null);
+    setTrialPhase('off', end?.tried ? trialResult({ fps, seen: end.tried.seen, until, dropped: dropped + end.tried.dropped, droppedSound: end.tried.droppedSound, heard: heardIn.current }) : null);
   }, [fps, setTrialPhase]);
 
   // Go live counts down first, as Record does, so a click can still be taken back (S18 point 20).
   const goRef = useRef(goLive);
   goRef.current = goLive;
-  const press = () => { if (countdown > 0) setCount(countdown); else goLive(); };
+  const go = () => { if (countdown > 0) setCount(countdown); else goRef.current(); };
+  // The window may ask something first (before-live.js), and goes on from there.
+  const ask = () => { setUnsetAsk(false); if (!before?.(go)) go(); };
+  // A window with none chosen is black to the audience: said before anything goes out (S69).
+  const press = () => { if (unset) setUnsetAsk(true); else ask(); };
   useEffect(() => {
     if (count == null) return undefined;
     if (count <= 0) { setCount(null); goRef.current(); return undefined; }
@@ -475,6 +484,10 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   }
   const airWord = trying ? t('studio.trying-nobody-see') : { ready: t('common.ready'), live: `${t('studio.live')} ${elapsed}`, offline: `${t('studio.live-bar.offline')} ${elapsed}`, connecting: t('common.connecting') }[model.air];
 
+  const sendingSince = useRef(new Map());
+  const fresh = justSending(sendingSince.current, { tiles: model.tiles, open, now: Date.now() }).map((id) => streams.find((d) => d.id === id)).filter(Boolean);
+  const pages = [...new Set(fresh.map((d) => d.platform))].map((id) => livePage(id)).filter(Boolean);
+
   const names = says.line ? says.line.ids.map((id) => streams.find((d) => d.id === id)?.name).filter(Boolean).join(', ') : '';
   const words = [
     says.line?.how === 'stopped' && { of: 'line', text: t('studio.live-bar.nothing-reaching-names', { names }) },
@@ -482,12 +495,13 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     says.computer && { of: 'computer', text: t('studio.live-bar.computer-cannot-keep') },
     says.sound === 'none' && { of: 'sound', text: t('studio.live-bar.broadcast-no-sound') },
     says.sound === 'quiet' && { of: 'sound', text: t('studio.live-bar.nothing-heard-broadcast') },
+    fresh.length && { of: 'sending', text: t('studio.live-bar.sending-check-there', { names: fresh.map((d) => d.name).join(', ') }), pages },
   ].filter(Boolean);
 
   return (
     <>
     <div className="lv-bar" role="group" aria-label={t('studio.live-bar.where-it-goes')} data-air={trying ? 'trying' : model.air}>
-      <span className={`lv-air ${trying ? 'trying' : model.air}`} role={trying ? 'status' : undefined}>{model.air === 'live' ? <i /> : null}{airWord}</span>
+      <span className={`lv-air ${trying ? 'trying' : model.air}`} role={trying ? 'status' : undefined} title={model.air === 'live' ? t('studio.live-bar.office-is-sending') : undefined}>{model.air === 'live' ? <i /> : null}{airWord}</span>
       <div className="lv-bar-streams">
         <Group group={model.wide} named={model.tall.tiles.length > 0} label={t('studio.live-bar.wide-streams')} said={said} platforms={platforms} onToggleGroup={onToggleGroup} onToggle={onToggle} onAddKey={(id) => setDialog({ start: { id } })} />
         {model.wide.tiles.length && model.tall.tiles.length ? <span className="lv-sep" aria-hidden="true" /> : null}
@@ -539,6 +553,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
           onMend={() => { const id = pressedTiles[0].id; setPressed(null); setDialog({ start: { id } }); }}
           onOff={turnOff} onClose={() => setPressed(null)} />
       ) : null}
+      {unsetAsk && unset ? <UnsetWindowAsk name={unset.name} onGo={ask} onChoose={() => { setUnsetAsk(false); unset.choose(); }} onClose={() => setUnsetAsk(false)} /> : null}
       {asking ? (
         <Dialog title={t('studio.live-bar.end-the-broadcast')} className="lv-ask" onClose={() => setAsking(false)} actions={(
           <>
@@ -550,7 +565,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
         </Dialog>
       ) : null}
     </div>
-    <div className="lv-says" role="status">{words.map((w) => <span key={w.of} data-of={w.of}><Icon name="info" size={14} />{w.text}</span>)}</div>
+    <div className="lv-says" role="status">{words.map((w) => <span key={w.of} data-of={w.of}><Icon name="info" size={14} />{w.text}{(w.pages || []).map((x) => <button key={x.url} type="button" onClick={() => shell.shell.openExternal({ url: x.url }).catch(() => {})}>{x.link}</button>)}</span>)}</div>
     </>
   );
 }
@@ -559,6 +574,8 @@ export const LIVE_BAR_CSS = `
 .lv-bar { flex: none; display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; background: var(--surface); }
 .lv-says { flex: none; display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 0 16px 8px; background: var(--surface); font-size: 13px; color: #8a4b05; }
 .lv-says:empty { padding: 0; }
+.lv-says [data-of="sending"] { color: var(--ink-2); }
+.lv-says button { border: 0; padding: 0 2px; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .lv-says span { display: inline-flex; align-items: center; gap: 6px; }
 .lv-air { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lv-air i { width: 9px; height: 9px; border-radius: 50%; background: #fff; display: block; }

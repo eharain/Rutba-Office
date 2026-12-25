@@ -36,6 +36,7 @@ export function trialLines(r) {
   return [
     r.held ? t('studio.end-card.speed-held-made', speed) : t('studio.end-card.speed-did-not', speed),
     t('studio.end-card.pictures-dropped-n', { n: r.dropped }),
+    ...(r.droppedSound ? [t('studio.end-card.pieces-sound-dropped', { n: r.droppedSound })] : []),
     r.sound === 'heard' ? t('studio.end-card.sound-was-heard') : r.sound === 'silent' ? t('studio.end-card.sound-sent-nothing') : t('studio.end-card.no-sound-sent'),
     t('studio.end-card.nothing-left-computer'),
   ];

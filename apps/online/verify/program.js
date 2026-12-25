@@ -57,10 +57,15 @@ export function ask(...args) {
   });
 }
 
-/** Every server still there is stopped, and then their folder goes. An engine whose server was killed ends a moment after it. */
-export async function clearUp(folder) {
-  const ended = await Promise.allSettled([...running].map((p) => p.stop()));
-  await removeTreeAsync(folder, { retries: 20, delayMs: 100 });
+/**
+ * What else was started is closed, a browser say, every server still there is stopped, and then their folder goes. One that
+ * fails holds up none of the others: a server left behind would keep the whole run waiting for ever. The first failure is
+ * still said. An engine whose server was killed ends a moment after it.
+ */
+export async function clearUp(folder, ...others) {
+  const ended = await Promise.allSettled(others.map(async (o) => o?.close()));
+  ended.push(...await Promise.allSettled([...running].map((p) => p.stop())));
+  ended.push(...await Promise.allSettled([removeTreeAsync(folder, { retries: 20, delayMs: 100 })]));
   const bad = ended.find((e) => e.status === 'rejected');
   if (bad) throw bad.reason;
 }

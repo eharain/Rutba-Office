@@ -10,7 +10,8 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
-import { calls, makeNewest, recentFiles, throwAway, upload } from './calls.js';
+import { wayBack } from './callers.js';
+import { calls, makeBlank, makeNewest, makePdf, openerOf, recentFiles, throwAway, upload } from './calls.js';
 import { DESKTOP_ONLY, NOT_THERE, OnlineError, STATUS, isKnown, refuse } from './errors.js';
 import { cleanName, extOf, fileToken, isId, readToken, versionToken } from './names.js';
 import { HELD_CSP, PAGE_CSP, WORKER_CSP, editPage, messagePage, printCsp, printPage, sourcePage, startPage } from './pages.js';
@@ -37,6 +38,10 @@ const TYPES = {
 /** What a file may hold that a page shows. Anything else is only ever a download. */
 const SHOWN = /^(image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml|x-icon|tiff)|font\/(ttf|otf|woff|woff2))$/;
 const JOIN = /^\/join\/([A-Za-z0-9_-]{1,100})$/;
+/** A file by its id alone, for a link of another program. The last two are how the business apps wrote theirs. */
+const OPEN = /^\/(?:open|docs|sheets)\/([A-Za-z0-9_-]{1,200})$/;
+/** What a page of a listed site may ask for with the browser's own request. */
+const CALLED = new Set(['/api/blank', '/api/pdf']);
 const DAY = 24 * 60 * 60 * 1000;
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 export const isLoopbackName = (host) => ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(String(host).toLowerCase());
@@ -112,11 +117,11 @@ export function httpFor(office) {
   };
 
   /** Asked by a page of ours: another site can neither send the header nor hide where it is. */
-  const fromUs = (req, site) => {
+  const fromUs = (req, site, listed = false) => {
     const { origin } = req.headers;
-    if (origin !== undefined && origin !== site) refuse('forbidden', 'This request came from another site.');
+    if (origin !== undefined && origin !== site && !listed) refuse('forbidden', 'This request came from another site.');
     const from = req.headers['sec-fetch-site'];
-    if (from !== undefined && from !== 'same-origin') refuse('forbidden', 'This request came from another site.');
+    if (from !== undefined && from !== 'same-origin' && !listed) refuse('forbidden', 'This request came from another site.');
     if (!req.headers['x-office-window'] && !req.headers['x-office-request']) refuse('forbidden', 'This request did not come from the program.');
   };
   /** Pictures, downloads and pages to print are asked for by the browser itself, which says from where but sends no header of ours. */
@@ -357,6 +362,17 @@ export function httpFor(office) {
       await calls.doc.discardRecovery({ desk }, { file });
       json(res, {});
     },
+    '/api/blank': async (req, res, desk) => {
+      const { app, name, folder = null } = await jsonOf(req);
+      if (typeof app !== 'string' || !Object.hasOwn(APPS, app)) refuse('bad-request', `Say which app the file is for: ${Object.keys(APPS).join(' or ')}.`);
+      const made = await makeBlank(desk, app, nameIn(name), folder === null ? null : idIn(folder));
+      json(res, { ...made, app, path: fileToken(made.id, made.name), open: `${ours(req)}${mount}/open/${made.id}` });
+    },
+    '/api/pdf': async (req, res, desk) => {
+      const id = idIn((await jsonOf(req)).id);
+      const { id: folder } = await besideFolder(desk.person, fileToken(id, 'Document'));
+      json(res, await makePdf(desk, id, folder));
+    },
     '/api/folder': async (req, res, desk) => {
       const { folder, name } = await jsonOf(req);
       json(res, row(await has('makeFolder')({ person: desk.person, folder: idIn(folder), name: nameIn(name, 'Folder') })));
@@ -476,20 +492,45 @@ export function httpFor(office) {
     return answered(win.turns.take(turn, run));
   };
 
+  /** Asked by a page of a listed site, which the browser then lets read the answer, a refusal too. */
+  const fromListed = (req, res, at) => {
+    if (!CALLED.has(at)) return false;
+    res.setHeader('vary', 'origin');
+    if (!office.callers.includes(req.headers.origin)) return false;
+    res.setHeader('access-control-allow-origin', req.headers.origin);
+    res.setHeader('access-control-allow-credentials', 'true');
+    return true;
+  };
+
+  /** A link's file: the storage says whether it is there for this person and what it is called, and the name says which app. */
+  const openFile = async (res, person, id, query) => {
+    const file = await drive().stat({ person, id });
+    if (file.kind === 'folder') refuse('not-found', NOT_THERE);
+    const to = new URLSearchParams({ app: openerOf(file.name), file: fileToken(file.id, file.name) });
+    const back = wayBack(query.get('back'), office.callers);
+    if (back) to.set('back', back);
+    for (const k of ['lang', 'digits']) if (query.has(k)) to.set(k, query.get(k));
+    return send(res, 303, { location: `${mount}/edit?${to}` });
+  };
+
   const answer = async (req, res, at, query) => {
     const site = ours(req);
     const { method } = req;
+    const listed = fromListed(req, res, at);
+    if (method === 'OPTIONS' && listed) return send(res, 204, { 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type, x-office-request', 'access-control-max-age': '600' });
     if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') refuse('bad-request', 'The server does not take this kind of request.');
     if (method !== 'POST') {
       const joins = office.shares && JOIN.test(at);
-      if (at === '/' || at === '/edit' || joins) {
+      const opens = OPEN.exec(at)?.[1];
+      if (at === '/' || at === '/edit' || joins || opens) {
         const person = await personOf(req, res);
         if (!person) {
           const to = await office.part('identity').signIn?.({ req });
           if (to) return send(res, 303, { location: String(to) });
           refuse('sign-in', 'Sign in to use Rutba Office here.');
         }
-        return html(res, at === '/edit' ? editPage() : startPage(joins ? `${mount}/` : ''));
+        if (opens) return openFile(res, person, opens, query);
+        return html(res, at === '/edit' ? editPage(wayBack(query.get('back'), office.callers)) : startPage(joins ? `${mount}/` : ''));
       }
       if (at === '/source') return html(res, sourcePage(office));
       if (office.files.has(at.slice(1))) {
@@ -515,7 +556,7 @@ export function httpFor(office) {
         return get[at](req, res, await deskOf(req, res), query);
       }
     } else {
-      fromUs(req, site);
+      fromUs(req, site, listed);
       if (Object.hasOwn(post, at)) return post[at](req, res, await deskOf(req, res), query);
       const [, api, word, group, name, ...more] = at.split('/');
       if (api === 'api' && word === 'call' && name && !more.length) return call(req, res, await deskOf(req, res), group, name);

@@ -21,9 +21,12 @@ import crypto from 'node:crypto';
 import { RtmpPublisher, parseRtmpUrl, maskKey, PLATFORMS } from '@rutba/stream';
 import { Broadcast } from '@rutba/stream/broadcast';
 import { openReceiver } from '@rutba/stream/receiver';
+import { startShare } from '@rutba/stream/upload';
 import { cleanWords, shortId } from './live-notes.js';
 
 const LIST_KEY = 'live.destinations';
+// What the upload was last seen to carry, when it was too little (S74): { kbps, at }.
+const UPLOAD_KEY = 'live.upload';
 const keyName = (id) => `live.key.${id}`;
 // What can have asked for a change, as the window says it; anything else is written as 'other'.
 const WHYS = ['stream pressed', 'group pressed', 'pressed while starting', 'started again', 'stream removed'];
@@ -84,18 +87,26 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
     broadcast.add({ id: d.id, name: d.name, url: d.url, key, shape: shapeName(d.shape), maxKbps: PLATFORMS[d.platform]?.maxKbps || 0 });
   };
 
+  /** The broadcast closed, and what its lines said of the upload kept for the next one. Never a trial's: that went no further than here. */
+  const closeBroadcast = (why) => {
+    const seen = trial || !broadcast.running ? undefined : broadcast.upload.keep();
+    const status = broadcast.close(why);
+    if (seen !== undefined) try { settings.set(UPLOAD_KEY, seen); } catch { /* the next one starts at the full rate */ }
+    return status;
+  };
+
   /** A broadcast opened for a window, and told to it. It ends with that window: nobody is left to end it or to see it fail. */
-  const openFor = (win, { video, tall, audio }) => {
+  const openFor = (win, { video, tall, audio, startAt = 1 }) => {
     window = win;
     win?.once?.('closed', () => {
       if (window !== win) return;
       window = null;
-      if (broadcast?.running) broadcast.close('window closed');
+      if (broadcast?.running) closeBroadcast('window closed');
       trial?.close();
       trial = null;
     });
     broadcast = new Broadcast({
-      video, tall, audio, makePublisher: trial ? (o) => new RtmpPublisher(o) : makePublisher,
+      video, tall, audio, startAt, makePublisher: trial ? (o) => new RtmpPublisher(o) : makePublisher,
       onChange: (status) => { if (window) send(window, 'live:status', marked(status)); }, onNote: note,
     });
   };
@@ -110,11 +121,13 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
     const at = trial;
     if (broadcast?.running) await letIn(at);
     if (trial !== at) return empty(); // its window went meanwhile, and closed it
-    const dropped = broadcast.status().destinations.reduce((n, d) => n + (d.dropped || 0), 0);
+    const { destinations } = broadcast.status();
+    const lost = (what) => destinations.reduce((n, d) => n + (d[what] || 0), 0);
+    const tried = { dropped: lost('dropped'), droppedSound: lost('droppedSound') };
     const status = marked(broadcast.close('ended'));
     trial = null;
     await at.close();
-    return { ...status, tried: { seen: at.seen(), dropped } };
+    return { ...status, tried: { seen: at.seen(), ...tried } };
   };
 
   return {
@@ -172,7 +185,7 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
 
     /**
      * ({ ids?, video: { width, height, fps, kbps }, tall?: same, audio: { kbps, sampleRate, channels } }, win)
-     * -> { started: [id], skipped: [{ id, name, reason }] }: a broadcast opened,
+     * -> { started: [id], skipped: [{ id, name, reason }], rates }: a broadcast opened,
      * each chosen stream that has a key connecting. Without `ids`, the streams
      * that are on. It stays open with none going: nothing here refuses that.
      * With `trying`, the wide picture goes to a receiver on this computer and
@@ -195,7 +208,9 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
       const all = read();
       const wanted = new Set(ids || []);
       const chosen = ids ? all.filter((d) => wanted.has(d.id)) : all.filter((d) => d.on);
-      openFor(win, { video, tall, audio });
+      // Each stream takes its own copy of the picture up the line.
+      const rates = chosen.filter((d) => secrets.get(keyName(d.id))).map((d) => Math.min(...[tall && shapeName(d.shape) === 'tall' ? tall.kbps : video.kbps, PLATFORMS[d.platform]?.maxKbps].filter(Boolean)));
+      openFor(win, { video, tall, audio, startAt: startShare(settings.get(UPLOAD_KEY, null), rates, { audioKbps: audio.kbps }) });
       const started = [];
       const skipped = [];
       for (const d of chosen) {
@@ -204,7 +219,7 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
         join(d, key);
         started.push(d.id);
       }
-      return { started, skipped };
+      return { started, skipped, rates: broadcast.rates() };
     },
 
     /**
@@ -240,7 +255,7 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
       return { live: 0 };
     },
 
-    /** () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, since, reconnects }], kbps, target, rates, trying? } */
+    /** () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, droppedSound, since, reconnects }], kbps, target, rates, sound?, trying? } */
     status: () => statusNow(),
 
     /**
@@ -249,7 +264,7 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
      */
     keys: () => read().map((d) => secrets.get(keyName(d.id))).filter(Boolean),
 
-    /** () -> status: every stream closed, nothing tried again. After a trial, with `tried`: { seen, dropped }, what reached the receiver. */
-    stop: async () => (trial ? endTrial() : broadcast ? broadcast.close('ended') : empty()),
+    /** () -> status: every stream closed, nothing tried again. After a trial, with `tried`: { seen, dropped, droppedSound }, what reached the receiver. */
+    stop: async () => (trial ? endTrial() : broadcast ? closeBroadcast('ended') : empty()),
   };
 }

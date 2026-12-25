@@ -142,7 +142,6 @@ export const ENGINE_WORDS = [
   msg('engine.track-changes-stays-document'),
   msg('engine.page-break-cannot'),
   msg('engine.put-caret-paragraph'),
-  msg('engine.picture-cannot-go'),
   msg('engine.signature-line-cannot'),
   msg('engine.object-cannot-go'),
   msg('engine.diagram-cannot-go'),

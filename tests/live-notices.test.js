@@ -65,6 +65,22 @@ test('a picture turned on in the middle of a broadcast is not taken for a slow c
   }
 });
 
+test('a picture told to be made at half the rate for a poor line is not taken for a slow computer, and one below even that is (S73)', () => {
+  const go = (perLook) => {
+    const n = new LiveNotices();
+    let frames = 0;
+    const said = [];
+    for (let s = 0; s < 60; s++) {
+      const fewer = s >= 10;
+      frames += fewer ? perLook : 30;
+      said.push(Boolean(n.look({ now: s * 1000, open: true, fps: 30, heard: true, level: 0.2, encoders: [{ shape: 'wide', frames, ...(fewer ? { every: 2 } : {}) }] }).computer));
+    }
+    return said;
+  };
+  assert.ok(go(15).every((x) => !x));
+  assert.ok(go(8).at(-1));
+});
+
 test('no sound is said before Go live and during the broadcast, and goes as soon as there is some', () => {
   const out = run(30, (s) => ({ open: s >= 10, heard: s >= 20 }));
   assert.equal(out[1].sound, null);

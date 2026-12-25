@@ -26,6 +26,24 @@ is published as `set-<version>` (`tools/publish-set.mjs` there) with the
 release. The packages are built for the same number from their pin
 (`office.json` in rutba-office-packages) and released as `v<version>`.
 
+### A release of only a fix
+
+`tools/fix-release.js` prepares a release that holds the last published
+release and the fixes named, and nothing else that was built since:
+
+```
+node tools/fix-release.js <fix>...           what it would hold; nothing is made
+node tools/fix-release.js <fix>... --make    make its branch and folder
+node tools/fix-release.js --check            in that folder: the fixes and nothing else
+```
+
+A fix is a commit, or a branch made from the release's tag. The branch
+`fix-<version>` starts at the tag, takes each fix with the commit it came
+from named in its message, and has the next number set but not committed. A
+fix that does not apply to the released code stops it, and says so. The tool
+pushes, tags, builds and publishes nothing: the rest of this page is done
+for it as for any release.
+
 ## Before the number is moved
 
 1. Each piece of work is on a branch of its own, off an up-to-date `main`,
@@ -76,15 +94,16 @@ RELEASING.md).
   the signature with the contract's packages key) and commit the copy by
   itself, before the record run. Built from the frozen candidate, it holds
   every label X uses. The release build (`npm run dist`) refuses with no
-  copy, with one taken `--unchecked` or signed with another key, and with a
-  copy at X that lacks a label or has a stale one
+  copy, with one taken `--unchecked` or signed with another key, with a
+  copy that is not at X, and with one that lacks a label or has a stale one
   (`node tools/check-english-copy.mjs` says which). Taking it is a step of
   every release: with no copy taken, `npm run dist` stops there.
 - **If that lang-en is not ready,** the release waits. A release must carry
-  a complete English pack. With the last released copy still in place the
-  check does not fail: it reports how many labels are uncovered or stale,
-  and the build goes on. So read what it says. It must name lang-en X "as
-  this Office's labels".
+  a complete English pack, and with the last released copy still in place
+  the build stops. A test build made before then says so:
+  `npm run dist:win --workspace=@rutba/office-desktop -- --earlier-english`.
+  It reports how many labels are uncovered or stale and goes on. Never build
+  a release with it.
 - **What a missing label looks like.** A packed copy does not show it as the
   code writes it. It shows the last part of the label's key, with spaces for
   the hyphens and without the name or number the label should hold:
@@ -253,8 +272,18 @@ RUTBA_VERIFY_LANE=machine npm run verify:apps    the machine lane alone
 After a failure, fix it and run `--resume`: only the passes and the chunks
 that did not pass run again, and `--record` adds the runs up. The record
 holds only while the commit and the working tree stay the same; a commit
-starts it afresh. `--apps` and `--changed` are for working days, and a run
-limited to some chunks is never put on the record.
+starts it afresh. `--apps` is for working days and never goes on the
+record. Neither does `--changed`, except for a patch release (2.30.1, not
+2.31.0): that one may go on the record with every pass and the chunks it
+changed (D-2026-10-23-01), and its Gate section says which.
+
+Which chunks a changed file is for: an app's own file is for that app, and
+an engine for the apps built on it. A shared file of the windows is for the
+apps that import it, read from the code as the gate starts
+(`tools/gate-map.js`), with the five shared chunks and the Shell, and every
+chunk whose checks open one of those apps. A file whose users the code does
+not prove is for every app: the main process, the labels, the contract, the
+packages' versions, the build.
 
 The budgets (`test:perf` and the machine lane) wait up to fifteen minutes
 for the machine to settle, and a machine that never does is the gate's own

@@ -1,4 +1,4 @@
-import { decode1252 } from './codepage.js';
+import { decode1252, encode1252 } from './codepage.js';
 import { parseMarkdown, serializeMarkdown } from './markdown.js';
 
 // The plain formats: delimited data, Markdown, plain text.
@@ -9,22 +9,48 @@ import { parseMarkdown, serializeMarkdown } from './markdown.js';
 
 /** Strip a byte-order mark and decode, honouring UTF-16 when the BOM says so. */
 export function decodeText(bytes) {
-  if (typeof bytes === 'string') return bytes.replace(/^﻿/, '');
+  return readText(bytes).text;
+}
+
+/**
+ * The same, with how the bytes were written: `{ text, encoding, bom }`, which `encodeText` takes to
+ * write a file back as it came.
+ */
+export function readText(bytes) {
+  const as = (text, encoding = 'utf-8', bom = false) => ({ text, encoding, bom });
+  if (typeof bytes === 'string') return as(bytes.replace(/^\ufeff/, ''));
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b.subarray(2));
-  if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b.subarray(2));
-  if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return new TextDecoder('utf-8').decode(b.subarray(3));
+  if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe) return as(new TextDecoder('utf-16le').decode(b.subarray(2)), 'utf-16le', true);
+  if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) return as(new TextDecoder('utf-16be').decode(b.subarray(2)), 'utf-16be', true);
+  if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return as(new TextDecoder('utf-8').decode(b.subarray(3)), 'utf-8', true);
   // No BOM. A file with many NULs at even offsets is UTF-16 that forgot one.
   let nuls = 0;
   const probe = Math.min(b.length, 512);
   for (let i = 1; i < probe; i += 2) if (b[i] === 0) nuls++;
-  if (probe > 16 && nuls / (probe / 2) > 0.7) return new TextDecoder('utf-16le').decode(b);
+  if (probe > 16 && nuls / (probe / 2) > 0.7) return as(new TextDecoder('utf-16le').decode(b), 'utf-16le');
   const utf8 = new TextDecoder('utf-8', { fatal: false });
   const text = utf8.decode(b);
   // U+FFFD everywhere means it was never UTF-8; Windows-1252 is the safe guess.
   const bad = (text.match(/�/g) || []).length;
-  if (bad > text.length * 0.02) return decode1252(b);
-  return text;
+  if (bad > text.length * 0.02) return as(decode1252(b), 'windows-1252');
+  return as(text);
+}
+
+/**
+ * Text as the bytes of a file, in the encoding `readText` found it in. Words that encoding has no
+ * place for, or that would not be read back as they are, are written as UTF-8.
+ */
+export function encodeText(text, { encoding = 'utf-8', bom = false } = {}) {
+  const utf8 = new TextEncoder().encode(`${bom ? '\uFEFF' : ''}${text}`);
+  let out = utf8;
+  if (encoding === 'windows-1252') out = encode1252(text);
+  else if (encoding === 'utf-16le' || encoding === 'utf-16be') {
+    const marked = `${bom ? '\uFEFF' : ''}${text}`;
+    out = new Uint8Array(marked.length * 2);
+    const view = new DataView(out.buffer);
+    for (let i = 0; i < marked.length; i++) view.setUint16(i * 2, marked.charCodeAt(i), encoding === 'utf-16le');
+  }
+  return out === utf8 || decodeText(out) === text ? out : utf8;
 }
 
 /** Guess the delimiter from the first lines: the one with a consistent count. */

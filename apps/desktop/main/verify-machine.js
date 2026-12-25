@@ -4,15 +4,17 @@
 // can run side by side; here the system adapters are proved: words, words
 // with a table, and a picture written and read back through the system
 // clipboard, the suite's clipboard service reaching it from a window, and a
-// global shortcut held and let go. What was on the person's clipboard is put
-// back at the end. Run alone with RUTBA_VERIFY_ONLY=machine. In the
-// machine lane the system adapters must be the ones in use; a whole run in
-// one process (no lane) has the stand-ins like every check run, and puts
-// them aside for these checks only, putting them back after.
+// global shortcut held and let go. What was on the person's clipboard is read
+// before anything is written and put back at the end (clipboard-kept.js). Run
+// alone with RUTBA_VERIFY_ONLY=machine. In the machine lane the system adapters
+// must be the ones in use; a whole run in one process (no lane) has the
+// stand-ins like every check run, and puts them aside for these checks only,
+// putting them back after.
 
-import { clipboard as electronClipboard, globalShortcut, nativeImage } from 'electron';
+import { clipboard as electronClipboard, ClipboardItem, globalShortcut, nativeImage } from 'electron';
 import { clipboard as adapter, readHTML, readImage, writeParts, writeImage, useClipboard, uncollectedClipboard } from '@rutba/office-shell/electron/clipboard';
 import { shortcuts, useShortcuts, systemShortcuts } from '@rutba/office-shell/electron/shortcuts';
+import { withClipboardKept } from './clipboard-kept.js';
 
 export async function verifyMachine(h) {
   const lane = process.env.RUTBA_VERIFY_LANE || 'all';
@@ -40,17 +42,14 @@ async function machineChecks({ open, check, until }) {
   // four checks reading back nothing.
   // Electron's clipboard here answers with a promise, so each call is
   // awaited: compared unawaited, the probe failed on every run.
-  let reachable = false;
-  for (let i = 0; i < 10 && !reachable; i++) {
-    await c.writeText(`machine probe ${i}`);
-    reachable = (await electronClipboard.readText()) === `machine probe ${i}`;
-    if (!reachable) await new Promise((r) => setTimeout(r, 300));
+  const went = await withClipboardKept({ clip: c, plain: electronClipboard, Item: ClipboardItem }, () => systemChecks({ open, check, until }, c));
+  if (went !== 'ran') {
+    check("machine: the computer's clipboard can be reached (it cannot while the screen is locked or another desktop is showing)", false,
+      went === 'unread' ? 'every read for three seconds failed, and nothing was written over what is there' : 'every write and read for three seconds failed');
   }
-  if (!reachable) {
-    check("machine: the computer's clipboard can be reached (it cannot while the screen is locked or another desktop is showing)", false, 'every write and read for three seconds failed');
-    return;
-  }
-  const kept = await electronClipboard.read().catch(() => []);
+}
+
+async function systemChecks({ open, check, until }, c) {
   try {
     // Words, through the adapter, are on the system clipboard, and back.
     await c.writeText('machine words');
@@ -88,9 +87,5 @@ async function machineChecks({ open, check, until }) {
       held && registered && !globalShortcut.isRegistered(key), JSON.stringify({ held, registered }));
   } catch (err) {
     check('machine: the system adapter checks ran', false, err?.message || String(err));
-  } finally {
-    // What the person had on the clipboard, put back: kept out of the history,
-    // or, where their items cannot be marked, put back as they were.
-    try { if (kept.length) await c.write(kept).catch(() => electronClipboard.write(kept)); else await c.clear(); } catch { /* the clipboard is busy: nothing more to do */ }
   }
 }

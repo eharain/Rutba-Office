@@ -34,7 +34,7 @@ import Reader from './mail/reader.js';
 import { InviteCard } from './calendar-invite-card.js';
 import { frameMenuItems, pictureBytes, savePicture, SourceDialog, SAFETY_CSS } from './mail/safety.js';
 import Compose from './mail/compose.js';
-import { opensAsMessage, composePlaceFor, samePlace } from './mail/compose-place.js';
+import { opensAsMessage, composePlaceFor, noPaneFor, readInPlaceOfList, samePlace } from './mail/compose-place.js';
 import { AccountDialog, AccountsDialog, ImportDialog, ImportPreview, ImportingDialog, FilesView, PeopleView, SignatureDialog, OutOfOfficeDialog, JunkDialog } from './mail/dialogs.js';
 import { RulesDialog } from './mail/rules.js';
 import { PromptDialog } from '@rutba/office-ui/proofing';
@@ -159,6 +159,11 @@ function MailWindow({ app, shell, opened = null }) {
   const composeOpen = useRef(null);
   const editAsked = useRef(0);
   const selectedWas = useRef(null);
+  // With the reading pane off: whether the message selected was opened from its row, and is read in the list's place (S63).
+  const [openedHere, setOpenedHere] = useState(false);
+  const rowOpened = useRef(null); // the key of the row opened, until its message is here
+  // The row just clicked, held for as long as a second click makes it a double-click: the list may be gone from under it.
+  const [clicked, setClicked] = useState(null);
   // Every new form (Reply, Reply all, Forward, New message, a message taken back, a mailto link, an answer to an
   // invitation) opens through here. A form already being written, in view or out of sight (Read Aloud reads, or
   // Attachments or People is shown), is kept in Drafts first if it was changed, as opening a draft does
@@ -538,7 +543,10 @@ function MailWindow({ app, shell, opened = null }) {
     const moved = selectedNow !== selectedWas.current;
     selectedWas.current = selectedNow;
     const formWhenAsked = composeKey.current;
+    // Gone to by anything but its row (a message removed, Read Aloud): the list is there again.
+    if (moved && !(selected && rowOpened.current === keyOf(selected))) setOpenedHere(false);
     if (!selected) {
+      rowOpened.current = null;
       setMessage(null);
       setShownAt(null);
       setOpenError(null);
@@ -566,6 +574,10 @@ function MailWindow({ app, shell, opened = null }) {
         setOpenError(null);
         setInsight(i);
         const does = openingDoes({ quiet, readOnly: Boolean(m?.readOnly), unread: Boolean(m?.unread), inDrafts: Boolean(m) && isDraftsFolder(a, f), moved, formUntouched: formWhenAsked === composeKey.current });
+        if (rowOpened.current === keyOf(selected)) {
+          rowOpened.current = null;
+          setOpenedHere(!does.editDraft);
+        }
         // A draft is opened to be finished, not read (owner, 2026-10-20).
         if (does.editDraft) editDraftRef.current?.({ accountId: a, folder: f, id }, m);
         // Anything else clicked (Sent, the Inbox) is there to be read, in the place the form was holding.
@@ -584,6 +596,8 @@ function MailWindow({ app, shell, opened = null }) {
         toast(err.message, { tone: 'bad' });
         // Not left showing the message before it: the one clicked is the one Delete and the rest then take.
         if (!current) return;
+        rowOpened.current = null;
+        setOpenedHere(false);
         setMessage(null);
         setInsight(null);
         setShownAt({ accountId: a, folder: f, id });
@@ -593,6 +607,23 @@ function MailWindow({ app, shell, opened = null }) {
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, smimeTick]);
+
+  /** A row clicked, or Enter on it: its message, which with the reading pane off is read in the list's place. */
+  const openRow = (row) => {
+    const where = { accountId: row.accountId, folder: row.folder, id: row.id };
+    if (prefs.layout === 'off') {
+      rowOpened.current = keyOf(where);
+      setClicked(where);
+    }
+    setSelected(where);
+  };
+  useEffect(() => {
+    if (!clicked) return undefined;
+    const timer = setTimeout(() => setClicked(null), 500);
+    return () => clearTimeout(timer);
+  }, [clicked]);
+  useEffect(() => { if (prefs.layout !== 'off') setOpenedHere(false); }, [prefs.layout]);
+  const noPane = noPaneFor({ layout: prefs.layout, opened: openedHere });
 
   // A PDF or picture attached to the message open, read as an invoice or a receipt now it is opened.
   const attachmentNotes = useAttachmentNotes({ shell, where: shownAt, message });
@@ -772,7 +803,7 @@ function MailWindow({ app, shell, opened = null }) {
   }, [stopReading]);
   // What Read aloud reads: the message the reading pane shows, as the ribbon takes it (openMessage); never one
   // clicked that the pane does not show yet, nor one that could not be opened. With the pane off, the row selected.
-  const readable = alone || prefs.layout === 'off' ? selected : (openError ? null : openMessage(selected, shownFor));
+  const readable = alone || noPane ? selected : (openError ? null : openMessage(selected, shownFor));
   const readAloud = useCallback((mode) => {
     // Read aloud again on the message being read stops it; on another message, reads that one.
     if (mode === 'open' && buttons.open.pressed) return stopReadingAsked();
@@ -864,13 +895,13 @@ function MailWindow({ app, shell, opened = null }) {
     if (checkedRows.length) return writable(checkedRows);
     // The message open in the reading pane, never one clicked that it does not show yet.
     // With the reading pane off, the row selected is the message open: there is no pane to wait for.
-    const open = prefs.layout === 'off' ? selected : openMessage(selected, shownFor);
+    const open = noPane ? selected : openMessage(selected, shownFor);
     if (!open) return [];
     const thread = threads.find((t) => allRowsIn(t).some((r) => keyOf(r) === keyOf(open)));
     return writable(thread && prefs.threaded ? thread.messages : [listed(open)]);
-  }, [alone, checkedRows, selected, shownFor, threads, allRowsIn, prefs.threaded, prefs.layout, message]);
+  }, [alone, checkedRows, selected, shownFor, threads, allRowsIn, prefs.threaded, noPane, message]);
   // Nothing checked and no message open: the ribbon's message buttons are greyed until the pane shows the one clicked.
-  const noMessage = !checked.size && !(alone || prefs.layout === 'off' ? selected : openMessage(selected, shownFor));
+  const noMessage = !checked.size && !(alone || noPane ? selected : openMessage(selected, shownFor));
 
   const foldersFor = useCallback(
     (accId) => (accId === accountId && !unified ? folders : []),
@@ -905,6 +936,7 @@ function MailWindow({ app, shell, opened = null }) {
   /** Called safe, its sender not: the person is told only this message is, and why. */
   const sayOnlyThis = useCallback((held, sender) => {
     const why = held === 'none' ? t('mail.only-message-marked-safe', { sender })
+      : held === 'learning' ? t('mail.only-message-marked-safe-mail-still', { sender })
       : held === 'failed' ? t('mail.only-message-marked', { sender })
       : held === 'other' ? t('mail.only-message-marked-safe-mail', { sender })
       : null;
@@ -1041,6 +1073,10 @@ function MailWindow({ app, shell, opened = null }) {
   const popOutDraftRef = useRef(null);
   const popOut = useCallback(
     (row) => {
+      // In its own window, so not in the list's place as well (the first click asked for that).
+      rowOpened.current = null;
+      setOpenedHere(false);
+      setClicked(null);
       const where = { accountId: row.accountId, folder: row.folder, id: row.id };
       if (popOutDraftRef.current?.(where)) return;
       shell.win.create({ app: 'mail', query: { message: JSON.stringify(where) } }).catch((err) => toast(err.message, { tone: 'bad' }));
@@ -1305,7 +1341,7 @@ function MailWindow({ app, shell, opened = null }) {
 
   // What Reply and Forward take: the message the reading pane shows. With the pane off nothing is shown, so it is
   // the row selected, once it has loaded: never the message loaded before it.
-  const answerable = Boolean(message) && (alone || prefs.layout !== 'off' || Boolean(openMessage(selected, shownFor)));
+  const answerable = Boolean(message) && (alone || !noPane || Boolean(openMessage(selected, shownFor)));
   const reply = useCallback(
     (all = false) => {
       if (!answerable) return;
@@ -2062,14 +2098,17 @@ function MailWindow({ app, shell, opened = null }) {
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
       // A message's own window has no list to move through: the arrows scroll the message.
       if (alone && ['j', 'k', 'u', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      const inPlace = prefs.layout === 'off' && openedHere;
       const at = threads.findIndex((t) => selected && allRowsIn(t).some((r) => keyOf(r) === keyOf(selected)));
       const go = (delta) => {
         const next = threads[Math.max(0, Math.min(threads.length - 1, (at < 0 ? -1 : at) + delta))];
-        if (next) setSelected({ accountId: next.accountId, folder: next.folder, id: next.id });
+        if (!next) return;
+        if (inPlace) rowOpened.current = keyOf(next); // reading in the list's place goes on there
+        setSelected({ accountId: next.accountId, folder: next.folder, id: next.id });
       };
       if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); go(1); }
       else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); go(-1); }
-      else if (e.key === 'u') setSelected(null);
+      else if (e.key === 'u') (inPlace ? setOpenedHere(false) : setSelected(null));
       else if (e.key === 's') act('flag');
       else if (e.key === 'r') reply(false);
       else if (e.key === 'a') reply(true);
@@ -2079,7 +2118,7 @@ function MailWindow({ app, shell, opened = null }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [alone, threads, selected, allRowsIn, act, reply, forward]);
+  }, [alone, threads, selected, allRowsIn, act, reply, forward, prefs.layout, openedHere]);
 
   /* ── chrome ───────────────────────────────────────────────────────────── */
 
@@ -2343,6 +2382,7 @@ function MailWindow({ app, shell, opened = null }) {
   const heldSender = safety && insight?.safety?.held ? { why: insight.safety.held, sender: insight.safety.sender } : null;
   const safetyNote = !heldSender ? null
     : heldSender.why === 'none' ? t('mail.sender-safe-sender', { sender: heldSender.sender })
+    : heldSender.why === 'learning' ? t('mail.sender-safe-sender-mail-still', { sender: heldSender.sender })
     : heldSender.why === 'failed' ? t('mail.sender-safe-sender-message', { sender: heldSender.sender })
     : t('mail.sender-safe-sender-mail', { sender: heldSender.sender });
   const safetyFirst = useCallback(() => toast(t('mail.safety-message-turn'), { ms: 4500 }), [toast]);
@@ -2447,6 +2487,19 @@ function MailWindow({ app, shell, opened = null }) {
   formHidden.current = hiddenForReading || (hasDocked && view !== 'mail');
   // With the reading pane off, a draft takes the list's place (the list is kept, out of sight, where it was).
   const draftInPlaceOfList = prefs.layout === 'off' && !alone && !composeAlone && hasDocked && asMessage;
+  // So does a message opened from its row: closed, the list is there again, with that row selected and the keys on it.
+  const messageInPlaceOfList = readInPlaceOfList({ layout: prefs.layout, alone, composeAlone, docked: hasDocked, opened: openedHere, shown: Boolean(message) });
+  const inPlaceOfList = draftInPlaceOfList || messageInPlaceOfList;
+  const wasInPlace = useRef(false);
+  useEffect(() => {
+    const over = wasInPlace.current && !messageInPlaceOfList;
+    wasInPlace.current = messageInPlaceOfList;
+    const active = document.activeElement;
+    // Only from where the keys are lost: the row hidden with the list, or the message gone.
+    if (active && active !== document.body && active.getClientRects().length) return;
+    if (messageInPlaceOfList) document.querySelector('.ml-reader-close')?.focus({ preventScroll: true });
+    else if (over) document.querySelector('.ml-list .ml-row.selected')?.focus({ preventScroll: true });
+  }, [messageInPlaceOfList]);
   // The reading over, the docked form it kept out of sight takes the keys again, to go on writing.
   const wasHidden = useRef(false);
   useEffect(() => {
@@ -2511,7 +2564,7 @@ function MailWindow({ app, shell, opened = null }) {
       safetyNote={safetyNote}
       safetyWhy={heldSender?.why}
       onBlocked={safetyFirst}
-      onClose={alone ? null : () => setSelected(null)}
+      onClose={alone ? null : () => (messageInPlaceOfList ? setOpenedHere(false) : setSelected(null))}
       onSource={async () => {
         setSourceView({ loading: true });
         try {
@@ -3064,7 +3117,7 @@ function MailWindow({ app, shell, opened = null }) {
                     background: 'var(--surface)',
                     ...(prefs.layout === 'bottom' ? { flex: 1 } : {}),
                     ...(prefs.layout === 'off' ? { flex: 1 } : {}),
-                    ...(draftInPlaceOfList ? { display: 'none' } : {}),
+                    ...(inPlaceOfList ? { display: 'none' } : {}),
                   }}
                 >
                   {openArchive ? (
@@ -3076,8 +3129,8 @@ function MailWindow({ app, shell, opened = null }) {
                       onResumeIndexing={() => shell.mail.resumeIndexing({ id: openArchive.id }).catch(() => {})}
                     />
                   ) : null}
-                  {/* With the reading pane off, the Read Aloud bar sits above the list. */}
-                  {prefs.layout === 'off' ? readingBar : null}
+                  {/* With the reading pane off, the Read Aloud bar sits above the list, or above what stands in its place. */}
+                  {prefs.layout === 'off' && !inPlaceOfList ? readingBar : null}
                   <div className="ml-tools">
                     <Search value={query} onChange={setQuery} placeholder={scope === 'all' ? t('mail.search-all-mail') : unified ? t('mail.search-every-account') : t('mail.search-folder', { folder: current?.name || t('mail.mail') })} />
                     <div className="ml-filters">
@@ -3196,7 +3249,7 @@ function MailWindow({ app, shell, opened = null }) {
                           selected={Boolean(selected) && allRowsIn(thread).some((r) => keyOf(r) === keyOf(selected))}
                           checked={allRowsIn(thread).every((r) => checked.has(keyOf(r)))}
                           expanded={expanded.has(thread.threadKey)}
-                          onOpen={(row) => setSelected({ accountId: row.accountId, folder: row.folder, id: row.id })}
+                          onOpen={openRow}
                           onPopOut={popOut}
                           onCheck={(e) => toggleCheck(thread, e)}
                           onStar={star}
@@ -3229,8 +3282,10 @@ function MailWindow({ app, shell, opened = null }) {
                 </Panel>
               ) : null}
 
-              {view !== 'mail' || prefs.layout !== 'off' || draftInPlaceOfList ? (
-                <Content style={view === 'mail' ? undefined : { display: 'none' }}>
+              {view !== 'mail' || prefs.layout !== 'off' || inPlaceOfList ? (
+                <Content style={view !== 'mail' ? { display: 'none' } : inPlaceOfList ? { position: 'relative' } : undefined}>
+                  {/* The second click of a double-click on the row that was here is the row's, not a link's in the message. */}
+                  {clicked && inPlaceOfList ? <div className="ml-second-click" style={{ position: 'absolute', inset: 0, zIndex: 5 }} onDoubleClick={() => popOut(clicked)} /> : null}
                   {readingBar}
                   {paneBody(
                     <Empty icon="mail" title={t('mail.no-message-selected')}>

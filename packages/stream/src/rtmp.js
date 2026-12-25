@@ -179,6 +179,11 @@ export class RtmpPublisher extends EventEmitter {
     return this.queue.dropped;
   }
 
+  /** Pieces of sound let go for the same reason. */
+  get droppedSound() {
+    return this.queue.droppedSound;
+  }
+
   /** The bytes waiting, here and in the socket. */
   get queuedBytes() {
     return this.queue.bytes + (this.socket?.writableLength || 0);

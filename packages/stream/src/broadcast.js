@@ -18,7 +18,8 @@
 // Node only, and no Electron: main/live.js holds the keys and the window.
 
 import { videoBody, audioBody, metadataBody } from './flv.js';
-import { BitrateGovernor } from './adapt.js';
+import { BitrateGovernor, SoundGovernor } from './adapt.js';
+import { UploadSeen } from './upload.js';
 
 // No picture given for a shape this long, with a stream of it live, is worth a note.
 const NO_PICTURES_MS = 6000;
@@ -31,14 +32,16 @@ const BACKOFF_MS = [2000, 4000, 8000, 15000, 30000];
 
 export const STREAM_SHAPES = ['wide', 'tall'];
 
-function shapeFrom(video, audio) {
+function shapeFrom(video, audio, startAt) {
   const asked = Number(video.kbps) || 4500;
+  // The last step (S73) is half the usual lowest rate: under 200 kb/s there is no picture to speak of.
+  const governor = new BitrateGovernor({ target: asked, last: Math.max(200, Math.round(asked * 0.125)), fps: video.fps || 30, start: asked * startAt });
   return {
     meta: metadataBody({ width: video.width, height: video.height, fps: video.fps, videoKbps: video.kbps, audioKbps: audio.kbps, sampleRate: audio.sampleRate || 48000, channels: audio.channels || 2 }),
     videoConfig: null,
     asked,
-    governor: new BitrateGovernor({ target: asked }),
-    kbps: asked,
+    governor,
+    kbps: governor.kbps,
     pictures: 0,
     pictureAt: 0,
     without: false,
@@ -50,24 +53,28 @@ export class Broadcast {
    * @param {object} o
    * @param {{ width, height, fps, kbps }} o.video  the wide picture
    * @param {{ width, height, fps, kbps }} [o.tall]  the tall picture, when one can go out
-   * @param {{ kbps, sampleRate, channels }} [o.audio]
+   * @param {{ kbps, sampleRate, channels, rates?: number[] }} [o.audio]  `rates`: those this computer's encoder makes,
+   *   the usual one first, for a line too poor for the lowest picture (S82). Left out, the sound keeps its one rate.
    * @param {(o: { url, key }) => import('./rtmp.js').RtmpPublisher} o.makePublisher
    * @param {(status: object) => void} [o.onChange]  told whenever anything a window shows has changed
    * @param {(what: string, more: object) => void} [o.onNote]  told what each stream did, to be written down
    *   (B136). A server's own words may be in `detail`: whoever writes them takes out what is private.
    * @param {number[]} [o.backoffMs]  the waits before a dropped stream is tried again
    * @param {number} [o.tickMs]  how often the slowest line is looked at
+   * @param {number} [o.startAt]  the part of each picture's rate to begin at, 0 to 1 (upload.js)
    */
-  constructor({ video = {}, tall = null, audio = {}, makePublisher, onChange = () => {}, onNote = () => {}, backoffMs = BACKOFF_MS, tickMs = 2000 }) {
+  constructor({ video = {}, tall = null, audio = {}, makePublisher, onChange = () => {}, onNote = () => {}, backoffMs = BACKOFF_MS, tickMs = 2000, startAt = 1 }) {
     this.running = true;
     this.makePublisher = makePublisher;
     this.onChange = onChange;
     this.onNote = onNote;
     this.backoffMs = backoffMs;
     this.dest = new Map();
-    this.shapes = new Map([['wide', shapeFrom(video, audio)]]);
-    if (tall) this.shapes.set('tall', shapeFrom(tall, audio));
+    this.shapes = new Map([['wide', shapeFrom(video, audio, startAt)]]);
+    if (tall) this.shapes.set('tall', shapeFrom(tall, audio, startAt));
+    this.upload = new UploadSeen();
     this.audioConfig = null;
+    this.sound = new SoundGovernor({ rates: audio.rates?.length ? audio.rates : [audio.kbps || 128] });
     this.last = 0;
     this.keyFor = new Set();
     this.ticker = setInterval(() => this.tick(), tickMs);
@@ -80,16 +87,24 @@ export class Broadcast {
     try { this.onNote(what, more); } catch { /* a note is best effort */ }
   }
 
-  /** What is written of a stream: which, how it was, and what its line has carried. */
-  about(s) {
-    const { bytes, dropped } = s.pub ? { bytes: s.pub.sent, dropped: s.pub.dropped } : s;
-    return { id: s.id, shape: s.shape, state: s.state, bytes, dropped, queued: s.pub?.queuedBytes || 0, tries: s.reconnects };
+  /** What a stream has sent and let go, over every connection it has had: the closed ones' count and the present one's (B249). */
+  totals(s) {
+    return {
+      bytes: s.bytes + (s.pub?.sent || 0),
+      dropped: s.dropped + (s.pub?.dropped || 0),
+      droppedSound: s.droppedSound + (s.pub?.droppedSound || 0),
+    };
   }
 
-  /** Each shape's rate: { wide: { kbps, target }, tall: ... }. */
+  /** What is written of a stream: which, how it was, and what its lines have carried since it joined. */
+  about(s) {
+    return { id: s.id, shape: s.shape, state: s.state, ...this.totals(s), queued: s.pub?.queuedBytes || 0, tries: s.reconnects };
+  }
+
+  /** Each shape's rate: { wide: { kbps, target, every? }, tall: ... }; with `every`, one picture in that many is made. */
   rates() {
     const out = {};
-    for (const [name, sh] of this.shapes) out[name] = { kbps: sh.kbps, target: sh.governor.target };
+    for (const [name, sh] of this.shapes) out[name] = { kbps: sh.kbps, target: sh.governor.target, ...(sh.governor.every > 1 ? { every: sh.governor.every } : {}) };
     return out;
   }
 
@@ -105,13 +120,13 @@ export class Broadcast {
         state: s.state,
         detail: s.detail,
         refused: Boolean(s.refused),
-        bytes: s.pub ? s.pub.sent : s.bytes,
-        dropped: s.pub ? s.pub.dropped : s.dropped,
+        ...this.totals(s),
         since: s.since,
         reconnects: s.reconnects,
         line: s.line,
       })),
       rates,
+      sound: { kbps: this.sound.kbps, target: this.sound.target },
       kbps: rates.wide?.kbps || 0,
       target: rates.wide?.target || 0,
     };
@@ -149,7 +164,7 @@ export class Broadcast {
       // A broadcast opened with no tall picture sends a tall stream the wide one rather than nothing.
       shape: this.shapes.has(shape) ? shape : 'wide',
       maxKbps,
-      state: 'waiting', detail: '', refused: false, pub: null, bytes: 0, dropped: 0, since: 0, reconnects: 0, stopped: false, retry: null, tries: 0, line: '', liveAt: 0,
+      state: 'waiting', detail: '', refused: false, pub: null, bytes: 0, dropped: 0, droppedSound: 0, since: 0, reconnects: 0, stopped: false, retry: null, tries: 0, line: '', liveAt: 0,
     };
     this.dest.set(id, s);
     this.note('joined', { id, shape: s.shape, on: this.dest.size });
@@ -200,6 +215,7 @@ export class Broadcast {
       const was = this.about(s);
       s.bytes += pub.sent;
       s.dropped += pub.dropped;
+      s.droppedSound += pub.droppedSound || 0;
       s.pub = null;
       if (!this.running || s.stopped) return;
       // Dropped while live: try again, waiting longer each time.
@@ -269,35 +285,48 @@ export class Broadcast {
   /**
    * How a stream's line does, for the window and for the note: 'stopped',
    * 'behind' or nothing. It is well again only after a few good looks, so the
-   * words do not come and go (B196).
+   * words do not come and go (B196). Sound alone is too little to say that a
+   * line cannot keep up, so while no pictures are given only 'stopped' is said
+   * (B237).
    */
   seeLine(s, look, sh) {
-    const bad = look.stoppedMs >= STOPPED_MS ? 'stopped' : look.dropped || look.stalls || look.queued > 0.25 ? 'behind' : '';
+    const bad = look.stoppedMs >= STOPPED_MS ? 'stopped' : !sh.without && (look.dropped || look.stalls || look.queued > 0.25) ? 'behind' : '';
     s.goodLooks = bad ? 0 : (s.goodLooks || 0) + 1;
     const line = bad || (s.goodLooks >= GOOD_LOOKS ? '' : s.line && 'behind');
     if (line === s.line) return;
     const was = s.line;
     s.line = line;
-    // The start and the end of it, not every look at it.
-    if (line === 'stopped' || !was || !line) this.note(line === 'stopped' ? 'line stopped' : line ? 'cannot keep up' : 'keeping up again', { ...this.about(s), kbps: sh.kbps, carriedKbps: look.carriedKbps, waitedMs: Math.round(look.queued * 2000) });
+    // The start and the end of it, not every look at it. `dropped` is all of them so far, `lookDropped` this look's
+    // own; `held` is the share of the look in which the line, not the pace, held things up (adapt.js goes by both).
+    if (line === 'stopped' || !was || !line) this.note(line === 'stopped' ? 'line stopped' : line ? 'cannot keep up' : 'keeping up again', { ...this.about(s), kbps: sh.kbps, carriedKbps: look.carriedKbps, waitedMs: Math.round(look.queued * 2000), held: Math.round((look.held || 0) * 100) / 100, lookDropped: look.dropped });
   }
 
-  /** The picture's bitrate follows each shape's slowest stream (adapt.js), so a slow tall stream leaves wide alone. */
+  /** The picture's bitrate follows each shape's slowest stream (adapt.js), so a slow tall stream leaves wide alone. The sound is every stream's. */
   tick() {
     if (!this.running) return;
+    const lines = [];
+    const going = [];
+    const soundKbps = this.sound.kbps;
     for (const [name, sh] of this.shapes) {
-      const looks = [...this.dest.values()].filter((s) => s.shape === name && s.pub?.state === 'live').map((s) => {
-        const look = s.pub.look();
-        this.seeLine(s, look, sh);
-        return look;
-      });
-      if (looks.length) sh.kbps = sh.governor.tick(looks);
+      const seen = [...this.dest.values()].filter((s) => s.shape === name && s.pub?.state === 'live').map((s) => [s, s.pub.look()]);
+      const looks = seen.map(([, look]) => look);
+      lines.push(...looks);
+      if (looks.length) {
+        const { every } = sh.governor;
+        sh.kbps = sh.governor.tick(looks, Date.now(), { soundKbps, hold: this.sound.lowered });
+        going.push(sh.governor);
+        if (sh.governor.every !== every) this.note(sh.governor.every > every ? 'fewer pictures' : 'all pictures again', { shape: name, every: sh.governor.every, kbps: sh.kbps });
+      }
       // A stream can be live with nothing to send: an encoder that stopped gives no pictures and says nothing here.
       if (!looks.length) sh.waiting = 0;
       else sh.waiting ||= Date.now();
       const without = Boolean(looks.length) && Date.now() - Math.max(sh.pictureAt, sh.waiting) >= NO_PICTURES_MS;
       if (without !== sh.without) { sh.without = without; if (looks.length) this.note(without ? 'no pictures given' : 'pictures given again', { shape: name, pictures: sh.pictures }); }
+      // Last, so a note says the rate this look brought it to, and knows whether pictures go out (B237).
+      for (const [s, look] of seen) this.seeLine(s, look, sh);
     }
+    if (going.length && this.sound.tick(going) !== soundKbps) this.note(this.sound.kbps < soundKbps ? 'sound lowered' : 'sound raised', { kbps: this.sound.kbps });
+    this.upload.look(lines, { lowered: [...this.shapes.values()].some((sh) => sh.governor.lowered) });
     this.tell();
   }
 

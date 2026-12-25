@@ -28,6 +28,11 @@ import { NetCameras } from './net-camera.js';
 import { netCameraTrouble } from './net-camera-words.js';
 import { GuestSources } from './guest-source.js';
 
+/** What is left of a microphone's level while a voice reads over it by itself: half, about 6 dB down. */
+const MIC_LOWERED = 0.5;
+/** How long a camera has run before its stopping is a new trouble and not the last one again. */
+const STEADY_MS = 60000;
+
 const stopAll = (stream) => { for (const k of stream?.getTracks() || []) { try { k.stop(); } catch { /* ended */ } } };
 
 /** Where the playing video elements are kept: in the page, a pixel, unseen (a video outside the page was not always given a still window's frames). */
@@ -262,10 +267,16 @@ export class StudioMedia {
       // The window went away: its last picture stands in, and the capture is not tried again until it is found.
       const still = grab(cap.video);
       if (still) this.stills.set(stillKey(key, cap), still);
-      cap.ended = true;
+      // A camera that goes, as one does with a Remote Desktop session or a driver starting again, is opened again (revive).
+      if (cap.camera) cap.lost = performance.now(); else cap.ended = true;
       cap.error = item.kind === 'window' ? t('studio.media.window-closed') : t('studio.media.name-closed-stopped', { name: item.name || t('studio.media.the-screen') });
       this.changed();
     });
+    // A camera that is there and sends nothing: its track says so with 'mute', and with 'unmute' when pictures come again.
+    if (cap.camera) {
+      track?.addEventListener('mute', () => { cap.silentAt ||= performance.now(); });
+      track?.addEventListener('unmute', () => { cap.silentAt = 0; });
+    }
     cap.video.addEventListener('loadeddata', () => this.changed(), { once: true });
     this.changed();
   }
@@ -285,15 +296,26 @@ export class StudioMedia {
   /**
    * A source that is live but has given no frame for three seconds, opened
    * again: a camera up to five times, each wait longer than the last; a
-   * screen or window once.
+   * screen or window once. So is a camera that gave pictures and then sent no
+   * more (B234); one that has gone is opened again for as long as an item shows it.
    */
   revive(stack, opts) {
+    const now = performance.now();
     for (const [key, cap] of [...this.captures]) {
       if (cap.ended || this.captures.get(key) !== cap) continue;
-      const frameless = cap.video && !cap.video.videoWidth && cap.since && performance.now() - cap.since > framelessWaitMs(cap.reopened);
-      if (frameless && cap.reopened < reopenLimit(cap.camera)) {
+      // One that ran well for a minute before it stopped starts its count again.
+      const stoppedAt = cap.lost || cap.silentAt || 0;
+      const reopened = stoppedAt - cap.since > STEADY_MS ? 0 : cap.reopened;
+      const wait = framelessWaitMs(reopened);
+      const frameless = cap.video && !cap.video.videoWidth && cap.since && now - cap.since > wait;
+      const silent = cap.silentAt && now - cap.silentAt > wait;
+      if (cap.lost ? now - cap.since > wait : (frameless || silent) && reopened < reopenLimit(cap.camera)) {
         const it = stack.items.find((x) => this.keyOf(x) === key);
-        if (it) { this.close(key); this.open(sourceKey(it), it, { ...opts, opts: cap.opts, reopened: cap.reopened + 1 }); }
+        if (it) {
+          if (silent && !cap.lost) { const still = grab(cap.video); if (still) this.stills.set(stillKey(key, cap), still); }
+          this.close(key);
+          this.open(sourceKey(it), it, { ...opts, opts: cap.opts, reopened: reopened + 1 });
+        }
       } else if (cap.video?.paused) {
         cap.video.play().catch(() => {});
       }
@@ -306,8 +328,9 @@ export class StudioMedia {
     if (item.kind === 'web') return this.web.statusOf(item) === 'unavailable' ? null : this.web.drawable(item);
     if (item.kind === 'netcam') return this.cams.drawable(item);
     if (item.kind === 'guest') return this.guests.drawable(item);
-    const v = this.captures.get(this.keyOf(item))?.video;
-    if (v?.videoWidth) return v;
+    const cap = this.captures.get(this.keyOf(item));
+    // The video of a camera that has gone is black: its last picture is drawn until it is back.
+    if (cap?.video?.videoWidth && !cap.lost) return cap.video;
     return this.stills.get(sourceKey(item)) || null;
   }
 
@@ -420,7 +443,8 @@ export class StudioMedia {
         this.sounds.set(s.id, n);
         this.openSound(s, n);
       }
-      n.gain.gain.value = s.muted ? 0 : s.gain;
+      n.level = s.muted ? 0 : s.gain;
+      n.gain.gain.value = this.levelOut(n);
       this.route(n);
     }
     await this.syncMusic(stack);
@@ -429,6 +453,15 @@ export class StudioMedia {
 
   /** Whether a sound is kept out of the mix for the guests' sake: the computer's own sound, while a guest's voice is played here. */
   shut(n) { return Boolean(n?.system && this.guests.playing); }
+
+  /** The level a sound goes out at: its own, a microphone's halved while lines read by themselves are heard (read-again.js). */
+  levelOut(n) { return n.level * (this.micsLowered && n.kind === 'mic' ? MIC_LOWERED : 1); }
+
+  /** The microphones lowered while a voice speaks over them, and put back after; their own levels are kept. */
+  lowerMics(on) {
+    this.micsLowered = Boolean(on);
+    for (const n of this.sounds.values()) if (n.kind === 'mic' && n.level != null) n.gain.gain.setTargetAtTime(this.levelOut(n), this.ctx.currentTime, 0.1);
+  }
 
   route(n) {
     try { n.gain.disconnect(this.out); } catch { /* not joined */ }

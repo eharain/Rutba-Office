@@ -19,6 +19,8 @@ import { within } from './within.js';
 
 const KEY_EVERY_US = 2_000_000;
 const AUDIO_KBPS = 128;
+/** The sound's rates, the usual one first: the others are for a line too poor for the lowest picture (S82). Windows makes none under 96. */
+const SOUND_RATES = [AUDIO_KBPS, 96, 64];
 /** The longest an encoder is waited for at its end, before it is closed as it is (B235). */
 const LAST_MS = 1500;
 
@@ -47,15 +49,22 @@ export async function chooseLiveVideo({ width, height, fps, kbps }) {
   return null;
 }
 
-/** The sound encoder: AAC, which RTMP's platforms take, or null. */
+const soundConfig = ({ sampleRate, channels, kbps }) => ({ codec: 'mp4a.40.2', sampleRate, numberOfChannels: channels, bitrate: kbps * 1000, aac: { format: 'aac' } });
+
+/** The sound encoder: AAC, which RTMP's platforms take, with the rates it makes, or null. */
 export async function chooseLiveAudio({ sampleRate = 48000, channels = 2 } = {}) {
   if (typeof AudioEncoder === 'undefined') return null;
-  const config = { codec: 'mp4a.40.2', sampleRate, numberOfChannels: channels, bitrate: AUDIO_KBPS * 1000, aac: { format: 'aac' } };
-  try {
-    return (await AudioEncoder.isConfigSupported(config))?.supported ? { config } : null;
-  } catch {
-    return null;
-  }
+  const makes = async (kbps) => {
+    try {
+      return Boolean((await AudioEncoder.isConfigSupported(soundConfig({ sampleRate, channels, kbps })))?.supported);
+    } catch {
+      return false;
+    }
+  };
+  if (!(await makes(AUDIO_KBPS))) return null;
+  const rates = [];
+  for (const kbps of SOUND_RATES) if (await makes(kbps)) rates.push(kbps);
+  return { config: soundConfig({ sampleRate, channels, kbps: AUDIO_KBPS }), rates };
 }
 
 /** What a computer that cannot make the full picture is offered instead. */
@@ -111,6 +120,8 @@ export class LiveEncoder {
     this.t0 = t0;
     this.lastKey = -Infinity;
     this.stats = { frames: 0, dropped: 0, bytes: 0, hardware: false };
+    this.every = 1; // one picture in how many is made: more than one for a very poor line (S73)
+    this.drawn = 0;
     this.running = false;
     this.sentVideoConfig = false;
     this.videoConfigSent = null;
@@ -157,10 +168,13 @@ export class LiveEncoder {
     });
     this.config = { ...video.config, width: canvas.width, height: canvas.height };
     this.kbps = Math.round(this.config.bitrate / 1000);
+    this.fps = this.config.framerate;
     this.video.configure(this.config);
 
     this.off = this.program.onFrame((cv) => {
       if (!this.running || this.video.state !== 'configured') return;
+      this.drawn += 1;
+      if (this.drawn % this.every) return; // left out on purpose, so not counted as dropped
       if (this.video.encodeQueueSize > 2) { this.stats.dropped += 1; return; }
       const ts = Math.round((performance.now() - this.t0) * 1000);
       const keyFrame = ts - this.lastKey >= KEY_EVERY_US;
@@ -187,14 +201,16 @@ export class LiveEncoder {
 
   /**
    * The picture's bitrate, as the main process says the slowest line can
-   * carry (@rutba/stream/adapt). The encoder is set again, and the next frame
-   * is a key frame, so the platforms pick the new rate up cleanly.
+   * carry (@rutba/stream/adapt), and one picture in how many is made. The
+   * encoder is set again, and the next frame is a key frame, so the platforms
+   * pick the new rate up cleanly.
    */
-  setBitrate(kbps) {
+  setBitrate(kbps, every = 1) {
     const next = Math.round(Number(kbps) || 0);
-    if (!next || next === this.kbps || !this.video || this.video.state !== 'configured') return;
+    if (!next || (next === this.kbps && every === this.every) || !this.video || this.video.state !== 'configured') return;
     this.kbps = next;
-    this.config = { ...this.config, bitrate: next * 1000 };
+    this.every = every;
+    this.config = { ...this.config, bitrate: next * 1000, framerate: this.fps / every };
     try {
       this.video.configure(this.config);
       this.lastKey = -Infinity;
@@ -221,6 +237,16 @@ export class LiveEncoder {
   }
 }
 
+/** The same sound under another stamp, in milliseconds. */
+function soundAt(data, ms) {
+  const { format, sampleRate, numberOfFrames, numberOfChannels } = data;
+  const planes = format.endsWith('-planar') ? numberOfChannels : 1;
+  const size = data.allocationSize({ planeIndex: 0 });
+  const bytes = new Uint8Array(size * planes);
+  for (let i = 0; i < planes; i++) data.copyTo(bytes.subarray(i * size, (i + 1) * size), { planeIndex: i });
+  return new AudioData({ format, sampleRate, numberOfFrames, numberOfChannels, timestamp: Math.round(ms * 1000), data: bytes });
+}
+
 /** The program's sound, AAC, on the broadcast's clock: one, whichever pictures are going. */
 export class LiveSound {
   /** @param {{ shell, rig, t0: number }} o */
@@ -231,7 +257,9 @@ export class LiveSound {
     this.audio = null;
     this.reader = null;
     this.running = false;
-    this.sentAudioConfig = false;
+    this.kbps = AUDIO_KBPS;
+    this.configSent = null;
+    this.emptied = false; // set again since the last piece went in
     this.stats = { audioFrames: 0, bytes: 0 };
   }
 
@@ -265,28 +293,67 @@ export class LiveSound {
         this.audio = new AudioEncoder({
           output: (chunk, meta) => {
             const description = meta?.decoderConfig?.description;
-            if (description && !this.sentAudioConfig) {
-              this.sentAudioConfig = true;
-              this.send({ kind: 'audio', timestamp: 0, data: new Uint8Array(description.buffer ? description.buffer.slice(description.byteOffset, description.byteOffset + description.byteLength) : description), config: true });
+            // Sent again only when the encoder describes the sound anew, as for the picture.
+            const config = description ? newConfig(this.configSent, description) : null;
+            if (config) {
+              this.send({ kind: 'audio', timestamp: this.configSent ? this.clock.time(chunk.timestamp / 1000) : 0, data: config, config: true });
+              this.configSent = config;
             }
             const bytes = new Uint8Array(chunk.byteLength);
             chunk.copyTo(bytes);
             this.send({ kind: 'audio', timestamp: this.clock.time(chunk.timestamp / 1000), data: bytes });
           },
-          error: (err) => { this.error = err; this.send({ kind: 'fault', of: 'audio', message: String(err?.message || err) }); },
+          error: (err) => this.failed(err),
         });
-        this.audio.configure({ codec: 'mp4a.40.2', sampleRate: data.sampleRate, numberOfChannels: Math.min(2, data.numberOfChannels), bitrate: AUDIO_KBPS * 1000, aac: { format: 'aac' } });
+        this.shape = { sampleRate: data.sampleRate, channels: Math.min(2, data.numberOfChannels) };
+        this.audio.configure(soundConfig({ ...this.shape, kbps: this.kbps }));
       }
       const now = performance.now();
       for (const piece of this.clock.begin({ data, stamp: data.timestamp / 1000, length: (data.numberOfFrames * 1000) / data.sampleRate, now: now - this.t0 }, now - asked)) {
         try {
-          if (this.audio.state === 'configured') { this.clock.piece(piece); this.audio.encode(piece.data); this.stats.audioFrames += 1; }
+          if (this.audio.state === 'configured') this.encode(piece);
         } finally {
           piece.data.close();
         }
       }
     }
     for (const piece of this.clock.held.splice(0)) piece.data.close();
+  }
+
+  /**
+   * One piece into the encoder. Emptied, the encoder takes up its count at the
+   * next piece's stamp, and sound lost before that would be added a second
+   * time by the clock: so that one piece is given under the count.
+   */
+  encode(piece) {
+    const again = this.emptied ? soundAt(piece.data, this.clock.counted) : null;
+    this.emptied = false;
+    this.clock.piece(piece);
+    this.audio.encode(again || piece.data);
+    again?.close();
+    this.stats.audioFrames += 1;
+  }
+
+  /** The sound's bitrate, as the main process says (S82): lowered last and put back first. */
+  setBitrate(kbps) {
+    const next = Math.round(Number(kbps) || 0);
+    if (!next || next === this.kbps) return;
+    this.kbps = next;
+    if (this.audio?.state !== 'configured') return; // not started yet: it starts at this rate
+    try {
+      // Emptied first: set again with sound still in it, the encoder leaves 60 to 100 ms out. The two
+      // are done in the order asked, so nothing waits here.
+      this.audio.flush().catch(() => {}); // a fault is told by the encoder's own error
+      this.audio.configure(soundConfig({ ...this.shape, kbps: next }));
+      this.emptied = true;
+    } catch (err) {
+      this.failed(err);
+    }
+  }
+
+  failed(err) {
+    this.error = err;
+    this.send({ kind: 'fault', of: 'audio', message: String(err?.message || err) });
   }
 
   async stop() {

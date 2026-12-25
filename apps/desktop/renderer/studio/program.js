@@ -37,6 +37,9 @@ const TYPED_BOX_TALL = { x: 0.05, y: 0.8, w: 0.9, h: 0.09 };
 /** Hebrew, Arabic and Urdu letters: a line drawn right to left. */
 const RTL_TEXT = /[\u0590-\u08FF\uFB50-\uFDFF\uFE70-\uFEFC]/;
 
+/** How long Stop waits for the recorders to say they have stopped. A busy computer takes a second or two. */
+const STOP_WITHIN_MS = 15000;
+
 /** The container the program is recorded in. */
 export function programType() {
   const R = typeof MediaRecorder !== 'undefined' ? MediaRecorder : null;
@@ -492,14 +495,21 @@ export class Program {
     return r.side.map((p) => ({ ...takeOut(p.take), duration, written: p.writer.written }));
   }
 
-  /** Stop: every piece written. Answers { path, written, seconds, heard, type, takes }, or throws why it could not be kept. */
+  /** Stop: every piece written, or what came before the limit. Answers { path, written, seconds, heard, type, takes }, or throws why it could not be kept. */
   async stop() {
     const r = this.recording;
     if (!r) return null;
     const seconds = this.elapsed / 1000;
     for (const p of r.parts) if (p.rec.state !== 'inactive') { try { p.rec.stop(); } catch { /* stopped */ } }
-    await Promise.all(r.parts.map((p) => p.stopped));
-    let failed = null;
+    // A recorder that never says it has stopped is not waited for past the limit (B236). What it gave until
+    // then is the recording, its end may be cut short, and nothing it gives later is written behind it.
+    let timer;
+    const over = new Promise((resolve) => { timer = setTimeout(resolve, this.stopWithin ?? STOP_WITHIN_MS); });
+    const late = new Set(r.parts);
+    await Promise.race([Promise.all(r.parts.map((p) => p.stopped.then(() => late.delete(p)))), over]);
+    clearTimeout(timer);
+    for (const p of late) p.rec.ondataavailable = null;
+    let failed = late.size ? new Error(t('studio.program.recorder-did-not')) : null;
     let written = 0;
     let anything = 0;
     const takes = [];

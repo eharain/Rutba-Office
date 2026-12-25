@@ -337,6 +337,16 @@ import { verifySheetPointing } from './verify-sheet-pointing.js';
 import { verifySheet228 } from './verify-sheet-228.js';
 import { verifySheet228Features } from './verify-sheet-228-features.js';
 import { verifySheetLeave } from './verify-sheet-leave.js';
+import { verifySheetSaveEntry } from './verify-sheet-save-entry.js';
+import { verifyDeckSaveWords } from './verify-deck-save-words.js';
+import { verifyClosingTyped } from './verify-closing-typed.js';
+import { verifySheetRecoveryEntry } from './verify-sheet-recovery-entry.js';
+import { verifySheetSaveUndo } from './verify-sheet-save-undo.js';
+import { verifyDeckRecoveryBox } from './verify-deck-recovery-box.js';
+import { verifyBaseAway } from './verify-base-away.js';
+import { verifySheetSavePdf } from './verify-sheet-save-pdf.js';
+import { verifyDeckSavePdf } from './verify-deck-save-pdf.js';
+import { verifyWordPlainFile } from './verify-word-plain-file.js';
 import { verifySheetRtl } from './verify-sheet-rtl.js';
 import { verifyWordMailMerge } from './verify-word-mailmerge.js';
 import { verifyWordMailMergeDatabase } from './verify-word-mailmerge-database.js';
@@ -378,6 +388,8 @@ import { createSelector } from './verify-select.js';
 import { until } from './verify-waits.js';
 import { gaveUp } from './verify-waits.js';
 import { raise } from './verify-steady.js';
+import { clipboard } from '@rutba/office-shell/electron/clipboard';
+import { isPaste, standInPaste } from './paste-stand-in.js';
 import { openSeeded } from './verify-mail-seed.js';
 import { saidLoad } from './verify-load.js';
 import { readRegistry, idOf, callSite } from './verify-ids.js';
@@ -410,8 +422,9 @@ const READY_ANY = 'html[data-ready]';
 
 // raise(win), the page given the keyboard without taking the desktop's, is verify-steady.js's.
 
-
+// A paste the browser makes of the keys carries the run's own clipboard (paste-stand-in.js).
 async function press(wc, keyCode, { modifiers = [], char = false } = {}) {
+  if (isPaste(keyCode, modifiers)) await standInPaste(wc, clipboard(), { plain: modifiers.includes('shift') });
   wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
   if (char) wc.sendInputEvent({ type: 'char', keyCode, modifiers });
   wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
@@ -5362,7 +5375,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('mail-accounts-manager')) await verifyMailAccountsManager({ open, check, until, wait, errorsIn });
     if (only.includes('mail-default-account')) await verifyMailDefaultAccount({ open, check, until, wait, errorsIn });
     if (only.includes('mail-row-delete')) await verifyMailRowDelete({ open, check, until, wait, errorsIn });
-    if (only.includes('mail-copy-paste')) await verifyMailCopyPaste({ open, check, until, wait, errorsIn });
+    if (only.includes('mail-copy-paste')) await verifyMailCopyPaste({ open, check, until, wait, press, errorsIn });
     if (only.includes('mail-eml')) await verifyMailEml({ open, check, until, wait, errorsIn });
     if (only.includes('mail-mailto')) await verifyMailMailto({ open, check, until, wait, errorsIn });
     if (only.includes('mail-outlook-invite')) await verifyMailOutlookInvite({ open, check, until, wait, errorsIn });
@@ -5576,6 +5589,16 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('sheet228')) await verifySheet228({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('sheet228b')) await verifySheet228Features({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('sheet-leave')) await verifySheetLeave({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('sheet-save-entry')) await verifySheetSaveEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('deck-save-words')) await verifyDeckSaveWords({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('closing-typed')) await verifyClosingTyped({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('sheet-recovery-entry')) await verifySheetRecoveryEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('sheet-save-undo')) await verifySheetSaveUndo({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('deck-recovery-box')) await verifyDeckRecoveryBox({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('base-away')) await verifyBaseAway({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('sheet-save-pdf')) await verifySheetSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('deck-save-pdf')) await verifyDeckSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('word-plain-file')) await verifyWordPlainFile({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('sheetrtl')) await verifySheetRtl({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('wordindex')) await verifyWordIndex({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir });
     if (only.includes('figures')) await verifyWordFigures({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir });
@@ -6050,6 +6073,16 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('sheets', () => verifySheet228({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
   await part('sheets', () => verifySheet228Features({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
   await part('sheets', () => verifySheetLeave({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('sheets', () => verifySheetSaveEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('slides', () => verifyDeckSaveWords({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('shell', () => verifyClosingTyped({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('sheets', () => verifySheetRecoveryEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('sheets', () => verifySheetSaveUndo({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('slides', () => verifyDeckRecoveryBox({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('base', () => verifyBaseAway({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('sheets', () => verifySheetSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('slides', () => verifyDeckSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('word', () => verifyWordPlainFile({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('sheets', () => verifySheetRtl({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
   await part('word', () => verifyWordIndex({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir }));
   await part('word', () => verifyWordFigures({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir }));
@@ -7865,7 +7898,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('mail', () => verifyMailAccountsManager({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailDefaultAccount({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailRowDelete({ open, check, until, wait, errorsIn }));
-  await part('mail', () => verifyMailCopyPaste({ open, check, until, wait, errorsIn }));
+  await part('mail', () => verifyMailCopyPaste({ open, check, until, wait, press, errorsIn }));
   await part('mail', () => verifyMailEml({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailMailto({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailOutlookInvite({ open, check, until, wait, errorsIn }));

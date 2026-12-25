@@ -184,7 +184,7 @@ export default function VideoRibbon({ tab, setTab, cmds, playing, transitionSeco
 
       {tab === 'edit' ? (
         <>
-          <Group label={t('common.cut')}>
+          <Group label={t('video.ribbon.cut-and-trim')}>
             <C cmds={cmds} id="edit.split" tall />
             <Rows>
               <C cmds={cmds} id="edit.splitAll" />

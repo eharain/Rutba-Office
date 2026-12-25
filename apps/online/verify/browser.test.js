@@ -83,8 +83,7 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     })]);
   });
   after(async () => {
-    await browser?.close();
-    await clearUp(base);
+    await clearUp(base, browser);
   });
 
   test('a letter is opened, changed, saved and opened again, and nothing else in it changes', async () => {

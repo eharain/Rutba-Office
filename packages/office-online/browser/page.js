@@ -68,8 +68,8 @@ export function pageCalls(office) {
   const state = () => ({ maximized: false, fullscreen: Boolean(document.fullscreenElement), focused: document.hasFocus(), platform: 'web' });
   const leaveFor = () => {
     window.close();
-    // Only a tab a page opened may be closed by one. Any other goes to the files.
-    setTimeout(() => window.location.replace('./'), 150);
+    // Only a tab a page opened may be closed by one. Any other goes back to the page it came from, or to the files.
+    setTimeout(() => window.location.replace(office.back || './'), 150);
   };
   const close = async ({ force = false } = {}) => {
     const { dirty, name, asksItself } = office.unsaved;

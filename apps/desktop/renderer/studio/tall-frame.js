@@ -13,6 +13,7 @@ import { setTallLayers, tallKey, tallLayersFor, tallSize, tallStackOf } from '@r
 import { CanvasSlot, Drawn } from './parts.js';
 import { Program } from './program.js';
 import { itemName } from './list.js';
+import { cropDrag } from './crop-drag.js';
 
 const MIN = 0.06;
 
@@ -73,20 +74,8 @@ export function TallFrame({ s }) {
     e.stopPropagation();
     const at = (ev) => { const r = frame.current.getBoundingClientRect(); return { fx: (ev.clientX - r.left) / r.width, fy: (ev.clientY - r.top) / r.height }; };
     const p = at(e);
-    const b = cropping.box;
-    if (p.fx < b.x || p.fy < b.y || p.fx > b.x + b.w || p.fy > b.y + b.h) { s.setClipping(false); return; }
     const it = s.inFrame(s.selItem);
-    s.setDrawing({ a: p, b: p });
-    const move = (ev) => s.setDrawing({ a: p, b: at(ev) });
-    const up = (ev) => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      s.setDrawing(null);
-      s.tallCropDrawn(it, p, at(ev));
-      s.setClipping(false);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    cropDrag({ box: cropping.box, from: p, at, draw: s.setDrawing, crop: (a, b) => s.tallCropDrawn(it, a, b), done: () => s.setClipping(false) });
   };
 
   const begin = (e, l, handle) => {

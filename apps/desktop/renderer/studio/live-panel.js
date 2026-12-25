@@ -64,7 +64,7 @@ function LiveRoom({ s }) {
   ];
   // "On air" is said only when it is true (B153): until a stream is live, the picture is showing.
   const onAirLabel = airNow ? t('studio.live-panel.on-air') : t('studio.showing');
-  const transition = <Seg value={stack.transition} options={[['cut', t('common.cut')], ['fade', t('common.fade')]]} label={t('common.transition')} className="st-transition" onChange={(v) => s.changeStack((st) => ({ ...st, transition: v }))} />;
+  const transition = <Seg value={stack.transition} options={[['cut', t('common.straight-cut')], ['fade', t('common.fade-between')]]} label={t('common.transition')} className="st-transition" onChange={(v) => s.changeStack((st) => ({ ...st, transition: v }))} />;
   return (
     <div className="st-panel" data-panel="live">
       {s.savedBand}
@@ -75,7 +75,7 @@ function LiveRoom({ s }) {
             <>
               <div className="st-pane st-next-pane">
                 <span className="st-pane-label">{t('common.next')}</span>
-                <div className="st-pane-frame"><Frame canvas={s.canvases.next} className="st-next" label={t('common.next')}><PickRow s={s} /></Frame></div>
+                <div className="st-pane-frame"><Frame canvas={s.canvases.next} className="st-next" label={t('common.next')}><PickRow s={s} />{s.cameraNote(stack)}</Frame></div>
               </div>
               <div className="st-take">
                 <button type="button" className="st-act primary st-take-btn" data-tip={t('studio.live-panel.take-send-next')} onClick={() => s.take(stack.transition)}><Icon name="chevronRight" size={16} />{t('studio.live-panel.take')}</button>

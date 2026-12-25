@@ -52,7 +52,7 @@ test('the frame writes the paper and margins as @page, and a policy that fetches
 test('the frame turns the paper, takes the reader\'s language and direction, and lets remote pictures in only when told', () => {
   const html = pageHtml({ options: { paper: 'Letter', orientation: 'landscape', margins: { top: 10, right: 20, bottom: 30, left: 40 } }, remote: true, lang: 'ur', dir: 'rtl' });
   assert.match(html, /@page \{ size: 279\.4mm 215\.9mm; margin: 10mm 20mm 30mm 40mm; \}/);
-  assert.ok(html.includes('img-src data: rutba: https:;'));
+  assert.ok(html.includes('img-src data: rutba: http: https:;'));
   assert.match(html, /<html lang="ur" dir="rtl">/);
   assert.match(pageHtml({ lang: '"><x', dir: 'up' }), /<html lang="&quot;&gt;&lt;x" dir="ltr">/);
   for (const paper of Object.keys(PAPER_MM)) assert.ok(pageHtml({ options: { paper } }).includes(`size: ${PAPER_MM[paper].width}mm ${PAPER_MM[paper].height}mm`), paper);
@@ -174,10 +174,10 @@ test('remote pictures print only when the reader has let them be shown', () => {
   const blocked = messagePrintBody(m);
   assert.ok(blocked.includes('src="" data-blocked-remote="https://tracker.example/p.gif"'), 'the address is kept as a note, and nothing is fetched');
   assert.ok(blocked.includes('src="rutba://blob/3"'), 'a picture the message carries is drawn from where it is held');
-  assert.ok(!messagePrintHtml(m).includes('rutba: https:'));
+  assert.ok(!messagePrintHtml(m).includes('rutba: http'));
   const shown = messagePrintBody(m, { remote: true });
   assert.ok(shown.includes('src="https://tracker.example/p.gif"'));
-  assert.ok(messagePrintHtml(m, { remote: true }).includes('img-src data: rutba://blob https:;'));
+  assert.ok(messagePrintHtml(m, { remote: true }).includes('img-src data: rutba://blob http: https:;'));
   assert.ok(!/img-src[^;]*https:/.test(messagePrintHtml(m, { remote: true, plain: true })), 'plain text fetches nothing whatever was let');
   assert.ok(!/img-src[^;]*https:/.test(messagePrintHtml(m)));
 });
@@ -190,12 +190,12 @@ test('a message draws the pictures it carries and no file on this computer, what
   assert.ok(body.includes('Open rutba:&#47;/file/x to see.'), 'the words read the same on paper');
   for (const o of [{}, { remote: true }, { plain: true }]) {
     const policy = /Content-Security-Policy" content="([^"]*)"/.exec(messagePrintHtml(m, o))[1];
-    assert.match(policy, /img-src data: rutba:\/\/blob( https:)?;/, 'held pictures only');
+    assert.match(policy, /img-src data: rutba:\/\/blob( http: https:)?;/, 'held pictures only');
     assert.ok(!/rutba:[ ;]/.test(policy), 'never the whole of Office\'s own addresses');
   }
   // The pages an app writes itself still draw files: Image and Pictures print them.
   assert.ok(pageHtml({}).includes('img-src data: rutba:;'));
-  assert.ok(pageHtml({ files: false, remote: true }).includes('img-src data: rutba://blob https:;'));
+  assert.ok(pageHtml({ files: false, remote: true }).includes('img-src data: rutba://blob http: https:;'));
 });
 
 test('with Safety on a link prints as its words; with it off the address stays', () => {

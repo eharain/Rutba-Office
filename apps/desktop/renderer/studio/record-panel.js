@@ -47,8 +47,8 @@ export function RecordPanel({ s }) {
       <BottomBar s={s}>
         {canStop ? (
           <>
-            <button type="button" className={`st-bb st-pause${paused ? ' on' : ''}`} aria-pressed={paused} disabled={phase !== 'recording'} onClick={s.togglePause}><Icon name={paused ? 'play' : 'pause'} size={16} />{paused ? t('common.resume') : t('common.pause')}</button>
-            <button type="button" className={`st-rec st-record on${paused ? ' held' : ''}`} aria-pressed={recording} data-tip={s.stopTip} disabled={phase === 'stopping' || phase === 'starting'} onClick={s.stop}>
+            <button type="button" className={`st-bb st-pause${paused ? ' on' : ''}`} disabled={phase !== 'recording'} onClick={s.togglePause}><Icon name={paused ? 'play' : 'pause'} size={16} />{paused ? t('common.resume') : t('common.pause')}</button>
+            <button type="button" className={`st-rec st-record on${paused ? ' held' : ''}`} data-tip={s.stopTip} disabled={phase === 'stopping' || phase === 'starting'} onClick={s.stop}>
               <i className="st-square" />{counting ? t('studio.record-panel.starting-in-n', { n: count }) : `${t('common.stop')} ${clock(elapsed, true)}`}
             </button>
           </>

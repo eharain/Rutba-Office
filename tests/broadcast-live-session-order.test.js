@@ -25,8 +25,8 @@ async function loadSession() {
         b.onResolve({ filter: /\/live\.js$/ }, () => ({ path: 'live', namespace: 'stub' }));
         b.onLoad({ filter: /^live$/, namespace: 'stub' }, () => ({
           contents: `export const AUDIO_KBPS = 128;
-            export class LiveEncoder { static async check(v) { return { video: v }; } constructor(o) { this.o = o; } async start() {} async stop() {} setBitrate() {} askKey() {} }
-            export class LiveSound { start() {} async stop() {} }`,
+            export class LiveEncoder { static async check(v) { return { video: v, audio: { rates: [128, 96] } }; } constructor(o) { this.o = o; } async start() {} async stop() {} setBitrate(...to) { this.to = to; } askKey() {} }
+            export class LiveSound { start() {} async stop() {} setBitrate(to) { this.to = to; } }`,
           loader: 'js',
         }));
       },
@@ -71,6 +71,20 @@ test('Try it first opens the wide picture alone, asks for no stream, and its end
   const real = new LiveSession({ shell, media: {}, program, fps: 30, kbps: 4500 });
   await real.open({ ids: ['a'], streams: STREAMS });
   assert.ok(!('trying' in asked[1]));
+});
+
+test('the broadcast is told the sound rates this computer makes, and the encoders follow what it says back (S73, S82)', async () => {
+  const { LiveSession } = await loadSession();
+  const shell = fakeShell(0);
+  let asked = null;
+  shell.live.start = async (o) => { asked = o; return { started: ['a'], skipped: [] }; };
+  const s = new LiveSession({ shell, media: {}, program, fps: 30, kbps: 4500 });
+  await s.open({ ids: ['a'], streams: STREAMS });
+  assert.deepEqual(asked.audio, { kbps: 128, sampleRate: 48000, channels: 2, rates: [128, 96] });
+  s.onStatus({ rates: { wide: { kbps: 560, every: 2 } }, sound: { kbps: 96, target: 128 } });
+  assert.deepEqual(s.encoders.get('wide').to, [560, 2]);
+  assert.equal(s.sound.to, 96);
+  await s.end();
 });
 
 test('a second stream turned on while the first change is still being made leaves the first going', async () => {

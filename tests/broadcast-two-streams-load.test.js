@@ -107,7 +107,7 @@ async function loadSession() {
           contents: `export const AUDIO_KBPS = 128;
             const now = () => performance.now();
             export class LiveEncoder {
-              static async check(v) { return { video: v }; }
+              static async check(v) { return { video: v, audio: { rates: [128] } }; }
               constructor(o) { this.o = o; this.lastKey = -Infinity; this.n = 0; globalThis.__encoders = (globalThis.__encoders || 0) + 1; }
               async start() {
                 const send = (p) => this.o.shell.live.send({ ...p, shape: this.o.shape }).catch(() => {});
@@ -134,6 +134,7 @@ async function loadSession() {
                 send({ kind: 'audio', timestamp: 0, data: new Uint8Array([0x11, 0x90]), config: true });
                 this.timer = setInterval(() => send({ kind: 'audio', timestamp: now() - this.o.t0, data: new Uint8Array(300) }), 21);
               }
+              setBitrate() {}
               async stop() { clearInterval(this.timer); }
             }`,
           loader: 'js',

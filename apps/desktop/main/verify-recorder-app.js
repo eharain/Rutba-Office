@@ -274,7 +274,7 @@ async function appChecks(h, { dir }) {
 
     // Record: one button that turns red with the time, one file growing, the scene changed, a picture taken, a pause.
     await js(`document.querySelector('.st-record')?.click(), 1`);
-    const recording = await ok(until(() => js(`(() => { const b = document.querySelector('.st-record'); return Boolean(b) && !b.disabled && b.classList.contains('on') && b.getAttribute('aria-pressed') === 'true' && /\\d:\\d\\d/.test(b.textContent); })()`), 'the recording to start', 15000));
+    const recording = await ok(until(() => js(`(() => { const b = document.querySelector('.st-record'); return Boolean(b) && !b.disabled && b.classList.contains('on') && document.querySelector('.st-pause')?.disabled === false && /\\d:\\d\\d/.test(b.textContent); })()`), 'the recording to start', 15000));
     // The check's own clock of what was recorded: from here to Stop, less the pause.
     const recordedFrom = Date.now();
     const held = () => globalThis.__rutbaPower.types().join();

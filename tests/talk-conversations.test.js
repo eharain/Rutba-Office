@@ -314,6 +314,27 @@ test('a message the introducer would not take is marked as not sent, to a person
   assert.equal(svc.history({ contactId: 'u-ben' }).find((m) => m.id === three.id).state, 'sending');
 });
 
+test('a call carried again after a lost line does not ring and is never listed as missed', async () => {
+  const { svc, say, told } = service();
+  await online(svc);
+  const rang = () => told.filter((t) => t.payload?.kind === 'call').length;
+  say({ type: 'call.incoming', callId: 'call-0021', from: BEN, sdp: 'v=0' });
+  await tick();
+  svc.send({ type: 'call.answer', callId: 'call-0021', sdp: 'v=0' });
+  const before = rang();
+  say({ type: 'call.incoming', callId: 'call-0021-again-1', from: BEN, sdp: 'v=0' });
+  say({ type: 'call.ended', callId: 'call-0021-again-1', reason: 'hung-up' });
+  say({ type: 'notices', notices: [{ id: 'n_again', kind: 'missed-call', callId: 'call-0021-again-2', from: { id: 'u-ben', name: 'Ben Ortiz' }, video: false, why: 'offline', at: 40 }] });
+  await tick();
+  assert.equal(rang(), before);
+  assert.deepEqual([svc.state().missed, svc.calls().length, svc.history({ contactId: 'u-ben' }).length], [0, 0, 0]);
+  // Any other call still counts.
+  say({ type: 'call.incoming', callId: 'call-0022', from: BEN, sdp: 'v=0' });
+  say({ type: 'call.ended', callId: 'call-0022', reason: 'hung-up' });
+  await tick();
+  assert.deepEqual([rang(), svc.state().missed], [before + 1, 1]);
+});
+
 test('every window is told when a conversation is read, the missed calls are looked at, or a call is turned away as busy', async () => {
   const { svc, say, told } = service();
   await online(svc);

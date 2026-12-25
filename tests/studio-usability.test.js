@@ -182,6 +182,19 @@ test('a scene with a source not found keeps its own name; the mark and its tip s
   for (const attr of ['aria-label', 'data-tip']) assert.match(mark, new RegExp(`${attr}="[^"]*HD webcam[^"]*"`));
 });
 
+test('Save as scene stands beside the row of scenes, not in it, so it lies on none (S70)', async () => {
+  const html = await drawStrip({ editing: true });
+  const beside = html.indexOf('st-scenes-beside');
+  const save = html.lastIndexOf('<button', html.indexOf('st-scene-save'));
+  assert.ok(beside > 0 && save > beside, 'both stand in one line');
+  // Every element of the row is closed before the button starts.
+  const row = html.slice(html.lastIndexOf('<div', html.indexOf('role="toolbar"')), save);
+  assert.equal([...row.matchAll(/<div\b/g)].length, [...row.matchAll(/<\/div>/g)].length);
+  assert.doesNotMatch(await drawStrip({ editing: false }), /st-scene-save|st-scenes-beside/);
+  const css = fs.readFileSync(new URL('../apps/desktop/renderer/studio/css.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(/^\.st-scene-save \{[^}]*\}/m.exec(css)[0], /sticky|z-index/);
+});
+
 test('a scene says SHOWING until a stream is live, and ON AIR only then (B153)', async () => {
   const before = await drawStrip({ editing: false, isLive: true, onAirKey: 'wide' });
   assert.match(before, /class="st-tag air showing">SHOWING</);
@@ -513,7 +526,12 @@ test('point 19: Both adds a wide and a tall stream for one platform', async () =
 test('point 20: Go live counts down, as Record does, with Cancel', () => {
   const bar = studio('live-bar.js');
   // Pressed: the countdown from Settings, or at once when it is None.
-  assert.match(bar, /const press = \(\) => \{ if \(countdown > 0\) setCount\(countdown\); else goLive\(\); \};/);
+  assert.match(bar, /const go = \(\) => \{ if \(countdown > 0\) setCount\(countdown\); else goRef\.current\(\); \};/);
+  // What the window asks first (before-live.js) goes on to the same countdown.
+  assert.match(bar, /const ask = \(\) => \{ setUnsetAsk\(false\); if \(!before\?\.\(go\)\) go\(\); \};/);
+  // A window with none chosen is asked about before that (S69).
+  assert.match(bar, /const press = \(\) => \{ if \(unset\) setUnsetAsk\(true\); else ask\(\); \};/);
+  assert.match(bar, /<UnsetWindowAsk name=\{unset\.name\} onGo=\{ask\} /);
   assert.match(bar, /if \(count <= 0\) \{ setCount\(null\); goRef\.current\(\); return undefined; \}/);
   assert.match(bar, /onClick=\{press\}/);
   // While counting: Cancel, and the button says how long is left; .lv-go stays for the window checks.

@@ -43,7 +43,9 @@ import { Program } from './program.js';
 import { whileStopping } from './stopping.js';
 import { answerLive, spareOf, spareSoundsOf } from './live-remote.js';
 import { WebPageDialog, FLIP_CSS } from './flip-strip.js';
+import { WEB_LIST_CSS } from './web-list-props.js';
 import { useNetCamera } from './net-camera-dialog.js';
+import { cropDrag } from './crop-drag.js';
 import { TALL_FRAME_CSS } from './tall-frame.js';
 import { makeTallProgram } from './tall-program.js';
 import { TALL_RATIO, changeTall, tallAspectOf, tallItemOf, tallPlacedAt, tallSize } from '@rutba/studio/tall';
@@ -67,10 +69,13 @@ import { SetupPanel } from './setup-panel.js';
 import { clock, watchingNow } from './shared.js';
 import { MorePanel, MORE_CSS } from './more-panel.js';
 import { useSpokenRun, STUDIO_SPOKEN_CSS } from './spoken-run.js';
+import { useReadAgain } from './read-again.js';
+import { useBeforeLive, CameraOffNote, BEFORE_LIVE_CSS } from './before-live.js';
 import { speaksIntoRecording, linesOf } from '@rutba/studio/spoken';
 import { SPOKEN_CSS } from '../spoken/voices.js';
 import { useGuests, GUESTS_CSS } from './guests.js';
-import { rotationKeys } from './rotation.js';
+import { automaticShot, rotationKeys, shotsFrom } from './rotation.js';
+import { unsetWindow } from './unset-window.js';
 
 const DISK_EVERY_MS = 5000;
 const COPY_EVERY_MS = 5000;
@@ -258,6 +263,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const takenRef = useRef(null);
 
   const holding = Boolean(air);
+  const heldRef = useRef(air);
+  heldRef.current = air;
   const airStack = air || stack;
   // A title with lines to read and their voice on counts as heard when Record is pressed (spoken.js).
   // So do words typed to say with their voice on (TypedSpeech); one said after Record keeps the sound too (Program.heardIn).
@@ -528,6 +535,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     program.current?.setStack(airStack, { fade: fadeNext.current });
     fadeNext.current = 0;
   }, [airStack]);
+  // A web page source set to go to the next by itself goes on from what is on air.
+  useEffect(() => { if (loaded) media.web.onAir(airStack); }, [media, loaded, airStack]);
   useEffect(() => {
     const next = previewProgram.current;
     if (!next) return;
@@ -592,6 +601,12 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     ? changeStack((s) => changeTall(s, id, (it) => change(it, { aspect: tallAspect(it), frame: TALL_RATIO }), tallOpts))
     : changeFrame((s) => updateItem(s, id, (it) => change(it, { aspect: aspectOf(media, it, sources) }))));
   const cropTo = (id, crop) => changeInFrame(id, (it, o) => clippedTo(it, crop, o));
+  /** The crop drawn from one point of the frame to another; false for one too small to be meant. */
+  const cropFrom = (it, a, b, fit) => {
+    const crop = cropDrawn(it, a, b, fit);
+    if (crop) cropTo(it.id, crop);
+    return Boolean(crop);
+  };
 
   const barAct = {
     live: (on) => selItem && act.live(selItem.id, on),
@@ -724,20 +739,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     if (clipping && selItem && !handle) {
       e.preventDefault();
       const it = s.items.find((x) => x.id === selItem.id);
-      const b = it.box;
-      if (p.fx < b.x || p.fy < b.y || p.fx > b.x + b.w || p.fy > b.y + b.h) { setClipping(false); return; }
-      setDrawing({ a: p, b: p });
-      const move = (ev) => setDrawing({ a: p, b: frameAt(ev) });
-      const up = (ev) => {
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', up);
-        setDrawing(null);
-        const crop = cropDrawn(it, p, frameAt(ev), { aspect: aspectOf(media, it, sources) });
-        if (crop) cropTo(it.id, crop);
-        setClipping(false);
-      };
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', up);
+      cropDrag({ box: it.box, from: p, at: frameAt, draw: setDrawing, crop: (a, b) => cropFrom(it, a, b, { aspect: aspectOf(media, it, sources) }), done: () => setClipping(false) });
       return;
     }
     const hit = handle ? s.items.find((x) => x.id === selected) : itemAt(s, p.fx, p.fy);
@@ -807,13 +809,13 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
    * A shot put up. By hand while something is held on air, it is the next
    * shot, and goes on air with Take; otherwise, and always when it comes from
    * Follow the speaker or the rotation, it goes on air at once, cut or faded
-   * as the transition says.
+   * as the transition says, with what was changed in Arrange once that is closed (B240).
    */
   const cutTo = useCallback((sc, { automatic = false } = {}) => {
     if (!sc) return;
     if (holding && automatic) {
       fadeNext.current = fadeMs();
-      setAir((a) => normaliseStack(applyScene(a || stackRef.current, sc)));
+      setAir((a) => automaticShot(a, stackRef.current, sc, panelRef.current === 'setup'));
       return;
     }
     if (!holding) fadeNext.current = fadeMs();
@@ -887,6 +889,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const airNow = live && wentOut;
   const liveRef = useRef(live);
   liveRef.current = live;
+  // A title's lines read again every so many minutes, while the broadcast is out.
+  useReadAgain({ live: airNow, stack, spoken, media, toast });
 
   /** Between the panels. Set up while live works on Next and leaves the picture on air alone; back from it, what was changed waits in Next for Take. */
   const goPanel = useCallback((to) => {
@@ -916,6 +920,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const cameraShots = scenes.filter((sc) => sc.layers?.length === 1 && stack.items.find((it) => it.id === sc.layers[0].id)?.kind === 'camera');
   const auto = stack.auto;
 
+  /** What the automatic shots are chosen from: what is worked on, or what is held on air while Arrange is open over it. */
+  const autoFrom = useCallback(() => shotsFrom(heldRef.current, stackRef.current, panelRef.current === 'setup'), []);
+
   // Follow the speaker: who is speaking, read ten times a second, and the shot of the one who has spoken long enough.
   useEffect(() => {
     if (auto !== 'follow') return undefined;
@@ -926,11 +933,12 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       const st = stackRef.current;
       for (const s of st.sounds) if (s.live && !s.muted && media.level(s.id) > SPEAK_LEVEL) loud.set(s.id, now);
       const speaking = [...loud].filter((e) => now - e[1] < SPEAK_HANG_MS).map(([id]) => id);
-      const there = new Set(scenesRef.current.map((sc) => sc.key));
+      const shots = autoFrom().scenes;
+      const there = new Set(shots.map((sc) => sc.key));
       const pairs = Object.fromEntries(Object.entries(st.follow).filter(([k]) => there.has(k)));
       const r = followStep(state, { now, speaking, pairs, wide: there.has('wide') ? 'wide' : null, on: onAirRef.current });
       state = r.state;
-      if (r.cut) cutTo(scenesRef.current.find((sc) => sc.key === r.cut), { automatic: true });
+      if (r.cut) cutTo(shots.find((sc) => sc.key === r.cut), { automatic: true });
     }, 100);
     return () => clearInterval(tick);
   }, [auto, media, cutTo]);
@@ -939,8 +947,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   useEffect(() => {
     if (auto !== 'rotate') return undefined;
     const tick = setInterval(() => {
-      const there = scenesRef.current.filter((sc) => sc.own);
-      const keys = rotationKeys(there, stackRef.current.items, stackRef.current.rotate.keys);
+      const from = autoFrom();
+      const there = from.scenes;
+      const keys = rotationKeys(there, from.items, from.rotate.keys);
       const next = nextInRotation(keys, onAirRef.current);
       if (next && next !== onAirRef.current) cutTo(there.find((sc) => sc.key === next), { automatic: true });
     }, stack.rotate.every * 1000);
@@ -1791,6 +1800,11 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     </div>
   );
 
+  const emptyWindow = isLive ? unsetWindow(airStack) : null;
+  const unsetOnAir = emptyWindow ? {
+    name: scenes.find((sc) => sc.key === airStack.scene)?.name || t('studio.window.a-window'),
+    choose: () => { goPanel('main'); setPickRow({ kind: 'window', item: emptyWindow.id, current: '' }); if (!busyRef.current) loadSources(); },
+  } : null;
   const airName = scenes.find((sc) => sc.key === airStack.scene)?.name;
   // What happens now and the time left on the disk; the size, frames, quality and folder are said once, in Settings.
   const status = (
@@ -1804,10 +1818,12 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     </span>
   );
 
+  const cameraNote = (st) => <CameraOffNote stack={st} onTurnOn={toggleCamera} />;
   const overlayShared = (
     <>
       {shotCount != null && shotCount > 0 && phase !== 'countdown' ? <div className="rec-count st-shot-count" aria-live="assertive"><span key={shotCount}>{shotCount}</span></div> : null}
       {flash ? <div key={flash} className="st-flash" aria-hidden="true" /> : null}
+      {panel !== 'setup' && phase === 'setup' && !running && (saved || ended) ? null : cameraNote(panel === 'setup' ? stack : airStack)}
     </>
   );
 
@@ -1838,9 +1854,11 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const savedBand = !into && offersSaved({ shown: offerSaved, setup, changed, count: savedList.length, busy })
     ? <SavedSetupsBand list={savedList} onOpen={openSetup} onClose={() => setOfferSaved(false)} /> : null;
 
+  const beforeLive = useBeforeLive({ stack: airStack, setup, changed, list: savedList, sceneName: airName || '', openSetup, turnOn: toggleCamera });
+
   // Everything the panels draw from and act on.
   const s = {
-    savedBand,
+    savedBand, cameraNote,
     into, brief, setPrompterSpeed, ownPrompter, editPrompter: () => setPrompterAsk(true),
     shell, media, program: program.current, canvases, isLive, stack, named, scenes, sources, devices, settings, setup, missing, loaded,
     holding, air, airStack, onAirKey: airStack.scene, nextKey: stack.scene, anyShown,
@@ -1851,7 +1869,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     pickScene, sceneLost, unsetScene, openSetupAt, sceneMenu, setSceneMenu, sceneMenuItems, moveSceneBy, saveAsScene,
     pickRow, setPickRow, choosePick, useMic, useCamera, toggleCamera,
     selected, setSelected, selItem, selSound, thumbs, chooseSource, withItem, inFrame, tallOpts, drawing, setClipping, setDrawing,
-    tallCropDrawn: (it, p, q) => { const crop = cropDrawn(it, p, q, { aspect: tallAspect(it), frame: TALL_RATIO }); if (crop) cropTo(it.id, crop); }, onAirIds: live ? airStack.items.filter((it) => it.on).map((it) => it.id) : [], clipping, overlay, editFrameRef, onFramePointer, onFrameKey, setGuides,
+    tallCropDrawn: (it, p, q) => cropFrom(it, p, q, { aspect: tallAspect(it), frame: TALL_RATIO }), onAirIds: live ? airStack.items.filter((it) => it.on).map((it) => it.id) : [], clipping, overlay, editFrameRef, onFramePointer, onFrameKey, setGuides,
     fileOpening, setFileOpening, addOpenedFile, chooseFolder, choosePlaceholder, chooseMusic,
     spoken, toast, guests, setups, speechOpen, setSpeechOpen, openSettings: () => setSettingsOpen(true), openKeys: () => setKeysOpen(true), toMain: () => goPanel('main'),
     // Asked until there is a stream, or until the person would sooner set up the picture; never in the tools' own session.
@@ -1871,9 +1889,11 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       <style>{MORE_CSS}</style>
       <style>{SPOKEN_CSS + STUDIO_SPOKEN_CSS}</style>
       {isLive ? <style>{liveKit.LIVE_CSS}</style> : null}
-      {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onStreams={setLiveStreams} tryHere={!s.whereTo} bitrateFor={liveKit.liveBitrate} onSmaller={change} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} />, liveBarHost) : null}
+      {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onStreams={setLiveStreams} tryHere={!s.whereTo} bitrateFor={liveKit.liveBitrate} onSmaller={change} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} unset={unsetOnAir} before={beforeLive.before} />, liveBarHost) : null}
       {isLive && liveOpen ? <liveKit.LiveDialog shell={shell} toast={toast} onChanged={(list) => liveControl.current?.setList(list)} onReady={(ids) => liveControl.current?.ready(ids)} onClose={() => setLiveOpen(false)} /> : null}
-      <style>{FLIP_CSS}</style>
+      <style>{FLIP_CSS}{WEB_LIST_CSS}</style>
+      <style>{BEFORE_LIVE_CSS}</style>
+      {beforeLive.dialog}
       <style>{GUESTS_CSS}</style>
       {guests.dialog}
       {renaming && saved ? <NameDialog title={t('common.rename')} label={t('common.name')} value={nameToChange(saved.path)} okLabel={t('common.rename')} onOk={renameSaved} onClose={() => setRenaming(false)} /> : null}
@@ -1881,7 +1901,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       {moreOpen && loaded ? <MorePanel s={s} onClose={() => setMoreOpen(false)} /> : null}
       <style>{TALL_FRAME_CSS}</style>
       {netCamera.dialog}
-      {askWeb ? <WebPageDialog allowLoopback={Boolean(window.__rutbaLocalPages)} onClose={() => setAskWeb(false)} onAdd={({ url, name }) => { setAskWeb(false); changeStack((s) => addItem(s, { kind: 'web', ref: url, name, sound: false }).stack); }} /> : null}
+      {askWeb ? <WebPageDialog allowLoopback={Boolean(window.__rutbaLocalPages)} onClose={() => setAskWeb(false)} onAdd={({ url, refs, name }) => { setAskWeb(false); changeStack((s) => addItem(s, { kind: 'web', ref: url, refs, name, sound: false }).stack); }} /> : null}
       {settingsOpen ? (
         <StudioSettings settings={settings} setupName={setup.name} kept={!setup.clean} busy={busy} live={isLive} noCopy={noCopy} pictureKey={pictureKey} apart={!isLive && !into} title={settingsLabel.replace('…', '')} change={change} chooseFolder={chooseFolder} onClose={() => setSettingsOpen(false)} />
       ) : null}

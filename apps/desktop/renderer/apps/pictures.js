@@ -890,7 +890,7 @@ export default function Pictures({ app, shell, boot }) {
                 )}
                 <Button tall icon="video" label={t('pictures.in-video')} disabled={!current || !isMedia} onClick={() => commands['file.video'].run()} />
                 <Button tall icon="folderOpen" label={t('pictures.reveal')} disabled={!current} onClick={() => commands['file.reveal'].run()} />
-                <Button tall icon="trash" label={t('common.trash')} disabled={!current} onClick={() => commands['file.trash'].run()} />
+                <Button tall icon="trash" label={t('pictures.move-to-trash')} disabled={!current} onClick={() => commands['file.trash'].run()} />
               </Group>
               <Group label={t('pictures.batch')}>
                 <Button tall icon="mkResize" label={t('pictures.batch-edit')} title={t('pictures.batch-edit-resize')} disabled={!files.some((f) => !f.dir && canBatch(f.path))} onClick={() => setBatching(true)} />

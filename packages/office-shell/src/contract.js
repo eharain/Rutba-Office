@@ -126,6 +126,7 @@ export const METHODS = {
     'export',       // ({ id, format, path, options }) -> { path }
     'search',       // ({ id, query, options }) -> [hit]
     'asset',        // ({ id, ref }) -> { url, type, name }
+    'takeCopy',     // ({ id, token, version, anchor, focus }) -> whether what is selected is held for a paste in Documents
     'pageSetup',    // ({ id, sheet }) -> the page setup the workbook carries
     'shapeClip',    // ({ id, slide, shape }) -> { xml, tag, rels } — a slide's shape as something to paste
     'deckFind',     // ({ id, query, options }) -> [hit] — every occurrence across a deck, for the find pane
@@ -595,7 +596,7 @@ export const METHODS = {
     'saveDestination',  // ({ id?, platform, name?, url?, on?, shape?, key? }) -> destinations   a key given replaces the one kept; a new stream is off
     'removeDestination',// ({ id }) -> destinations
     'setOn',            // ({ ids }) -> destinations   which streams are on
-    'start',            // ({ ids?, video: { width, height, fps, kbps }, tall?, audio: { kbps, sampleRate, channels }, trying? }) -> { started: [id], skipped: [{ id, name, reason }] }   a broadcast opened, staying open with nothing going; trying: to a receiver on this computer alone, with no stream and no key
+    'start',            // ({ ids?, video: { width, height, fps, kbps }, tall?, audio: { kbps, sampleRate, channels }, trying? }) -> { started: [id], skipped: [{ id, name, reason }], rates }   a broadcast opened, staying open with nothing going; trying: to a receiver on this computer alone, with no stream and no key
     'startOne',         // ({ id, how? }) -> status   one stream joins the open broadcast; how: { why, asked, held, listed, keyless }, what asked for it, written down in the live log
     'stopOne',          // ({ id, how? }) -> status   one stream leaves it
     'send',             // ({ kind: 'video' | 'audio', shape?, timestamp, data, key, config }) -> { live }   one encoded piece, to every live stream of that shape; kind 'fault' with a message is an encoder's error, written down
@@ -708,6 +709,7 @@ export const EVENTS = [
   'win:frameMenu',    // { x, y, link, linkText, src, media, selection }   a right-click inside such a frame: what was under the pointer, for the window's own menu
   'live:status',      // { live, destinations }  Go Live's destinations as they connect, stream, drop and come back
   'app:open-file',    // { path }            OS asked us to open a document
+  'recent:renamed',   // { from, to }        a file was renamed in Office, for a window that holds it by its path
   'app:command',      // { command, args }   menu / accelerator
   'app:link',         // { invite } | { meet } | { mailto }   a rutba-office:// link Office was opened with, or what another window asked for, for the window of its app already open
   'mail:progress',    // { accountId, folder, done, total, phase }

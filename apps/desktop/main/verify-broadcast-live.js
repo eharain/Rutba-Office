@@ -27,10 +27,11 @@ import crypto from 'node:crypto';
 import { buildDocx } from '@rutba/ooxml/build';
 import { probeMedia } from '@rutba/media/probe';
 import { ChunkReader, chunkMessage, encodeAmf0, decodeAmf0 } from '@rutba/stream';
+import { RtmpPublisher } from '@rutba/stream/rtmp';
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { LIVE_LOG } from './live-notes.js';
 import { withScreenStandIn } from './verify-recorder.js';
-import { seedSetup, restoreSetup, pictureFirst, FIRST_SCREEN, allWorded, PANEL, IN_PANEL, IN_MORE, CLOSE_MORE } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, pictureFirst, FIRST_SCREEN, allWorded, PANEL, IN_PANEL, IN_MORE, CLOSE_MORE, SETUP_OPEN } from './verify-studio-seed.js';
 import { drawnAs } from './verify-keys.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 
@@ -79,7 +80,7 @@ export function startIngest() {
           if (kind === 'config') sound = m.body[5] === 1 && [66, 77, 100].includes(m.body[6]);
           else { let at = 5; let units = 0; while (at + 4 <= m.body.length) { const n = m.body.readUInt32BE(at); at += 4 + n; units += 1; } sound = at === m.body.length && units > 0; }
           conn.video.push({ ts: m.timestamp, kind, size: m.body.length, sound, at: Date.now(), avcc: kind === 'config' ? Buffer.from(m.body) : null });
-        } else if (m.type === 8) conn.audio.push({ ts: m.timestamp, kind: m.body[1] === 0 ? 'config' : 'frame', sound: m.body[0] === 0xaf && (m.body[1] !== 0 || (m.body[2] >> 3) === 2), sum: sumOf(m.body.subarray(2)) });
+        } else if (m.type === 8) conn.audio.push({ ts: m.timestamp, size: m.body.length, kind: m.body[1] === 0 ? 'config' : 'frame', sound: m.body[0] === 0xaf && (m.body[1] !== 0 || (m.body[2] >> 3) === 2), sum: sumOf(m.body.subarray(2)) });
       }
     });
   });
@@ -358,6 +359,30 @@ async function liveChecks(h, { dir }) {
     const goAfterTrial = await js(`({ first: window.__goAtFirst, now: document.querySelector('.lv-go')?.disabled === false })`);
     check('broadcast live: after a trial Go live waits a moment where Stop trying was, so a second press does not start a broadcast, and is then ready',
       goAfterTrial.first === 'waits' && goAfterTrial.now, JSON.stringify(goAfterTrial));
+
+    // The camera switched off under a scene that has one (S78): said over the picture, not in it, and asked about at Go live.
+    const layersNow = () => js(`document.querySelector('.st-canvas')?.dataset.layers || ''`);
+    const noteOver = () => js(`(() => { const n = document.querySelector('.st-camera-off'); const f = document.querySelector('.st-canvas'); if (!n || !f) return null; const a = n.getBoundingClientRect(); const b = f.getBoundingClientRect(); return { text: n.querySelector('span')?.textContent, inside: a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom, drawn: n.contains(f) || f.contains(n) }; })()`);
+    // How the trial went stands over the picture, and the line waits until it is closed.
+    await click('.st-again');
+    await until(() => js(`!document.querySelector('.st-end')`), 'the trial card closed', 5000);
+    const noteBefore = await noteOver();
+    await click('.st-camera-toggle');
+    const noted = await seen('.st-camera-off', 'the camera said to be off');
+    const leftOut = await ok(until(async () => (await layersNow()) === 'window', 'the camera out of the picture', 8000));
+    const note = await noteOver();
+    await capture('live-camera-off.png');
+    await click('.lv-go');
+    const cameraAsked = await seen('.lv-ask-camera', 'the question about the camera');
+    await capture('live-camera-asked.png');
+    const heldBack = ingest.seen.connections.length === callsBefore && await js(`Boolean(document.querySelector('.lv-go')) && !document.querySelector('.lv-end')`);
+    await click('.lv-ask-camera .lv-camera-on');
+    const camBack = await ok(until(async () => (await layersNow()) === 'window camera', 'the camera back', 15000));
+    await wait(1000);
+    const notLive = ingest.seen.connections.length === callsBefore && await js(`Boolean(document.querySelector('.lv-go')) && !document.querySelector('.lv-ask') && !document.querySelector('.st-camera-off')`);
+    check('broadcast live: with the camera off under a scene that has one, the preview says so with a button, Go live asks first and nothing goes out, and turning the camera on from the question brings it back without going live',
+      noteBefore === null && noted && leftOut && note?.text === drawnAs('The camera is off, so this scene is shown without it.') && note.inside && !note.drawn && cameraAsked && heldBack && camBack && notLive,
+      JSON.stringify({ noteBefore, noted, leftOut, note, cameraAsked, heldBack, camBack, notLive }));
     await js(NOTE_SOUND);
     await click('.lv-go');
     const went = await ok(until(async () => (await tileState(a)) === 'live', 'the stream live', 30000));
@@ -378,6 +403,11 @@ async function liveChecks(h, { dir }) {
     globalThis.__rutbaPower.unplug();
     const saidBattery = await ok(until(() => js(`document.body.textContent.includes(${JSON.stringify(drawnAs('This computer is on its battery. Plug it in if this will take long.'))})`), 'the battery said', 4000));
     globalThis.__rutbaPower.plug();
+    // The service takes the pictures; whether viewers see them is its own to say (S81).
+    const sendingSaid = { bar: await says(), tile: await js(`document.querySelector(${JSON.stringify(tile(a))})?.textContent || ''`) };
+    check('broadcast live: a stream that has just begun is said to be sending, not live, with its name and to look there for whether viewers see it',
+      sendingSaid.bar.some((x) => x.of === 'sending' && x.text === drawnAs('Sending to {names}. Check there that viewers can see it.', { names: 'Stream A' })) && /sending/i.test(sendingSaid.tile),
+      JSON.stringify(sendingSaid));
     const barLive = await js(`({ air: document.querySelector('.lv-air')?.textContent, end: document.querySelector('.lv-end')?.textContent, go: Boolean(document.querySelector('.lv-go')), tip: document.querySelector(${JSON.stringify(tile(a))})?.textContent })`);
     await capture('live-bar-live.png');
     check('broadcast live: live on the one stream that is on, the other left alone; the metadata, the H.264 and AAC configurations (well formed: an avcC record, AAC-LC) and a key frame first, every frame whole NAL units, frames on a rising clock, sound alongside, a copy recording, LIVE on the picture and the bar, and the one button is End broadcast',
@@ -453,7 +483,7 @@ async function liveChecks(h, { dir }) {
       JSON.stringify({ wrong, leftOn, mended }));
 
     // A slow line: the server stops reading, the queue fills, and the picture's bitrate comes down
-    // (owner, 2026-10-20: "lower the quality to keep it upto speed"); the sound is not touched.
+    // (owner, 2026-10-20: "lower the quality to keep it upto speed"); the sound is lowered last of all (below).
     for (const sock of ingest.seen.sockets) sock.pause();
     const lowered = await ok(until(() => js(`/lowered to keep up/.test(document.querySelector('.st-live-rate')?.textContent || '')`), 'the bitrate lowered', 30000));
     const rateText = await js(`document.querySelector('.st-live-rate')?.textContent || ''`);
@@ -593,6 +623,36 @@ async function liveChecks(h, { dir }) {
     check('broadcast live: Set up while live changes only Next and says so, the picture on air stays, and back on Live the change waits for Take',
       band && nextChanged && airHeld === layersAir && waits && taken, JSON.stringify({ band, nextChanged, layersAir, airHeld, waits, taken }));
 
+    // A line too poor for the usual lowest picture (S73, S82): what is said of the line is a stand-in, as this computer's
+    // own line cannot be made slow evenly; all that follows from it is real. One picture in two, then the lower sound, with
+    // none of it left out while its rate changes; the sound comes back first.
+    const middle = (list) => [...list].sort((x, y) => x - y)[Math.floor(list.length / 2)] ?? 0;
+    const apart = (list) => list.slice(1).map((x, i) => x.ts - list[i].ts);
+    const lately = () => {
+      const sounds = cA2.audio.filter((x) => x.kind === 'frame').slice(-60);
+      return { apart: middle(apart(cA2.video.filter((v) => v.kind !== 'config').slice(-20))), sound: Math.round(sounds.reduce((n, x) => n + x.size, 0) / Math.max(1, sounds.length)) };
+    };
+    const usual = lately();
+    const soundsBefore = cA2.audio.length;
+    const { look } = RtmpPublisher.prototype;
+    let poor = null;
+    let lowSaid = '';
+    let soundBack = false;
+    try {
+      RtmpPublisher.prototype.look = function behind() { return { ...look.call(this), queued: 0.9, stalls: 0, stalled: false, held: 0.9, carriedKbps: 120 }; };
+      await ok(until(() => { const x = lately(); return x.apart >= usual.apart * 1.6 && x.sound < usual.sound * 0.85; }, 'fewer pictures and the lower sound', 60000));
+      poor = lately();
+      lowSaid = await js(`document.querySelector('.st-live-rate')?.textContent || ''`);
+      await capture('live-line-very-poor.png');
+    } finally {
+      RtmpPublisher.prototype.look = look;
+    }
+    soundBack = await ok(until(() => lately().sound > usual.sound * 0.93, 'the usual sound again', 60000));
+    const longest = Math.max(0, ...apart(cA2.audio.slice(soundsBefore).filter((x) => x.kind === 'frame')));
+    check('broadcast live: on a line too poor for the usual lowest picture one picture in two goes out, then the sound is lowered, none of it left out, and it comes back once the line is well',
+      poor.apart >= usual.apart * 1.6 && poor.sound < usual.sound * 0.85 && soundBack && longest < 60 && (await tileState(a)) === 'live' && !cA2.closedAt,
+      JSON.stringify({ usual, poor, lowSaid: lowSaid.slice(0, 80), soundBack, longest, after: lately() }));
+
     // End broadcast asks first, unpublishes, and keeps the copy.
     await click('.lv-end');
     const askedEnd = await seen('.lv-ask', 'the question');
@@ -631,6 +691,29 @@ async function liveChecks(h, { dir }) {
       why(a.id).includes('stream pressed') && why(b.id).includes('stream pressed') && lines.some((l) => l.what === 'dropped') && lines.some((l) => l.what === 'ended' && l.why === 'ended') && lines.at(-1)?.what === 'closed'
         && !/check-key|rtmp|127\.0\.0\.1|Stream [AB]/.test(text),
       JSON.stringify({ log: Boolean(log), n: lines.length, whats: [...new Set(lines.map((l) => l.what))], a: why(a.id), b: why(b.id), last: lines.at(-1)?.what }));
+
+    // A new session with a setup saved (S80): Go live asks once whether to open it, and opening it starts nothing.
+    const callsAtEnd = ingest.seen.connections.length;
+    await js(IN_MORE('.st-setup-btn'));
+    await seen('.rw-menu [data-key="reset-new-session"]', 'Reset in the Setups menu', 4000);
+    await click('.rw-menu [data-key="reset-new-session"]');
+    await wait(500);
+    await click('.st-confirm-ok');
+    const cleanNow = await ok(until(async () => /New session/.test(await js(SETUP_OPEN)), 'a new session', 8000));
+    await js(CLOSE_MORE);
+    if ((await tileState(a)) === 'off') await click(`${tile(a)} .lv-tile-go`);
+    const canGo = await ok(until(() => js(`document.querySelector('.lv-go')?.disabled === false`), 'Go live ready in the new session', 8000));
+    await click('.lv-go');
+    const setupsAsked = await seen('.lv-ask-setups', 'the question about the setups');
+    const setupsOffered = await js(`[...document.querySelectorAll('.lv-ask-setups .lv-ask-list button')].map((n) => n.textContent)`);
+    await capture('live-setups-asked.png');
+    await click('.lv-ask-setups .lv-ask-list button');
+    const openedSetup = await ok(until(async () => !/New session/.test(await js(SETUP_OPEN)), 'the setup opened', 8000));
+    await js(CLOSE_MORE);
+    await wait(1000);
+    const noneWent = ingest.seen.connections.length === callsAtEnd && await js(`!document.querySelector('.lv-end') && !document.querySelector('.lv-ask')`);
+    check('broadcast live: Go live from a new session nobody arranged asks whether to open a saved setup, and opening one from the question starts no broadcast',
+      cleanNow && canGo && setupsAsked && setupsOffered.length === 1 && openedSetup && noneWent, JSON.stringify({ cleanNow, canGo, setupsAsked, setupsOffered, openedSetup, noneWent }));
 
     const complaints = await errorsIn(win);
     check('broadcast live: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');

@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { withinFolders } from './access.js';
+import { folderFor, withinFolders, writeOnce } from './access.js';
 import { lockerWatch, isLockerName } from './locker-marks.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
@@ -206,22 +206,6 @@ async function inTurn(items, atOnce, until, work) {
   };
   await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, run));
   return items.slice(next);
-}
-
-/** Make a folder for new files, answering how to take away what was made if nothing comes to be in it. */
-function folderFor(dir) {
-  const first = fs.mkdirSync(dir, { recursive: true });
-  return () => {
-    if (!first) return;
-    for (let d = dir; ; d = path.dirname(d)) {
-      try {
-        fs.rmdirSync(d);
-      } catch {
-        return;
-      }
-      if (d === first || path.dirname(d) === d) return;
-    }
-  };
 }
 
 const stopAfter = (ms) => AbortSignal.timeout(ms);
@@ -428,14 +412,7 @@ export function pictureHandlers({ pictures = async () => null, image = async () 
         throw new Error(`${whyOf(err)} Nothing was made.`);
       }
       if (!sheet.shown) return refusal(`None of the pictures could be read, so no sheet was made: ${some(sheet.unread.map((u) => `${path.basename(u.file)} (${u.why})`), 4)}.`);
-      const undo = folderFor(path.dirname(to));
-      try {
-        fs.writeFileSync(to, sheet.bytes, { flag: 'wx' });
-      } catch (err) {
-        undo();
-        if (err.code === 'EEXIST') throw new Error(`${path.basename(to)} appeared meanwhile, and the AI tools never overwrite a file. Nothing was written. Choose another name.`);
-        throw err;
-      }
+      writeOnce(to, sheet.bytes);
       const lines = [`Made ${to}: ${count(sheet.shown, 'picture', 'pictures')} on ${count(sheet.pages, 'page', 'pages')}, each with its file name. The pictures themselves are as they were.`];
       if (sheet.unread.length) lines.push(`${count(sheet.unread.length, 'picture', 'pictures')} could not be read and ${sheet.unread.length === 1 ? 'stands' : 'stand'} as an empty frame: ${some(sheet.unread.map((u) => `${path.basename(u.file)} (${u.why})`), 6)}.`);
       return text(lines.join('\n'));

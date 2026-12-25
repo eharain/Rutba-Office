@@ -55,8 +55,8 @@ test('a picture in a cell paragraph reaches the frame as a data URI', () => {
   view.insertTable({ rows: 1, cols: 1 });
   const cell = view.focus.block;
   view.insertText('Logo cell');
-  // insertImage refuses in cells (its own paragraph would not paint before);
-  // graft the drawing into the cell paragraph the way a real file carries one.
+  // insertImage gives a picture a paragraph of its own; graft the drawing in
+  // beside the words, the way a real file can carry one.
   const pkg = OoxmlPackage.read(view.save());
   const media = 'word/media/rutba1.png';
   pkg.addPart(media, Buffer.from(PNG_1x1, 'base64'), 'image/png');
