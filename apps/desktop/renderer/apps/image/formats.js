@@ -84,6 +84,7 @@ export function formatHint(format, info) {
   if (format === 'bmp') return t('image.formats.bmp-keeps-every');
   if (format === 'tiff') return t('image.formats.tiff-keeps-every');
   if (format === 'ico') return t('image.formats.icon-each-size');
+  if (format === 'svg') return t('image.formats.svg-keeps-shapes');
   return t('image.formats.png-keeps-every');
 }
 
@@ -95,6 +96,7 @@ export const EXPORT_FORMATS = [
   ['bmp', 'BMP'],
   ['tiff', 'TIFF'],
   ['ico', 'ICO'],
+  ['svg', 'SVG'],
 ];
 
 /* ── SVG: drawn at a size a person chooses ── */

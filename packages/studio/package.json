@@ -12,6 +12,7 @@
     "./toolset": "./src/toolset.js",
     "./freeform": "./src/freeform.js",
     "./shape-path": "./src/shape-path.js",
+    "./svg-write": "./src/svg-write.js",
     "./resolve": "./src/resolve.js",
     "./doc": "./src/doc.js",
     "./project": "./src/project.js",
