@@ -378,6 +378,8 @@ import { createSelector } from './verify-select.js';
 import { until } from './verify-waits.js';
 import { gaveUp } from './verify-waits.js';
 import { raise } from './verify-steady.js';
+import { clipboard } from '@rutba/office-shell/electron/clipboard';
+import { isPaste, standInPaste } from './paste-stand-in.js';
 import { openSeeded } from './verify-mail-seed.js';
 import { saidLoad } from './verify-load.js';
 import { readRegistry, idOf, callSite } from './verify-ids.js';
@@ -410,8 +412,9 @@ const READY_ANY = 'html[data-ready]';
 
 // raise(win), the page given the keyboard without taking the desktop's, is verify-steady.js's.
 
-
+// A paste the browser makes of the keys carries the run's own clipboard (paste-stand-in.js).
 async function press(wc, keyCode, { modifiers = [], char = false } = {}) {
+  if (isPaste(keyCode, modifiers)) await standInPaste(wc, clipboard(), { plain: modifiers.includes('shift') });
   wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
   if (char) wc.sendInputEvent({ type: 'char', keyCode, modifiers });
   wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
@@ -5362,7 +5365,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('mail-accounts-manager')) await verifyMailAccountsManager({ open, check, until, wait, errorsIn });
     if (only.includes('mail-default-account')) await verifyMailDefaultAccount({ open, check, until, wait, errorsIn });
     if (only.includes('mail-row-delete')) await verifyMailRowDelete({ open, check, until, wait, errorsIn });
-    if (only.includes('mail-copy-paste')) await verifyMailCopyPaste({ open, check, until, wait, errorsIn });
+    if (only.includes('mail-copy-paste')) await verifyMailCopyPaste({ open, check, until, wait, press, errorsIn });
     if (only.includes('mail-eml')) await verifyMailEml({ open, check, until, wait, errorsIn });
     if (only.includes('mail-mailto')) await verifyMailMailto({ open, check, until, wait, errorsIn });
     if (only.includes('mail-outlook-invite')) await verifyMailOutlookInvite({ open, check, until, wait, errorsIn });
@@ -7865,7 +7868,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('mail', () => verifyMailAccountsManager({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailDefaultAccount({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailRowDelete({ open, check, until, wait, errorsIn }));
-  await part('mail', () => verifyMailCopyPaste({ open, check, until, wait, errorsIn }));
+  await part('mail', () => verifyMailCopyPaste({ open, check, until, wait, press, errorsIn }));
   await part('mail', () => verifyMailEml({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailMailto({ open, check, until, wait, errorsIn }));
   await part('mail', () => verifyMailOutlookInvite({ open, check, until, wait, errorsIn }));
