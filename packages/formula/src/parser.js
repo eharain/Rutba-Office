@@ -496,17 +496,23 @@ function parseTree(input, { spans = false } = {}) {
     }
     return parsePostfix();
   }
+  /** What a call is handed, up to its closing bracket. One left empty, as the second in IF(A1,,5), has its place kept: see empty-arguments.js. */
+  function parseArguments() {
+    const args = [];
+    if (at(T.RPAREN)) return args;
+    for (;;) {
+      args.push(at(T.COMMA) || at(T.RPAREN) ? mark({ type: 'empty' }, peek().pos, peek().pos) : parseComparison());
+      if (!at(T.COMMA)) return args;
+      next();
+    }
+  }
   function parsePostfix() {
     let node = parsePrimary();
     // A LAMBDA called where it is written — LAMBDA(x, x+1)(5) — or the
     // LAMBDA another call hands back, called in turn.
     while (at(T.LPAREN) && (node.type === 'call' || node.type === 'invoke')) {
       next();
-      const args = [];
-      if (!at(T.RPAREN)) {
-        args.push(parseComparison());
-        while (at(T.COMMA)) { next(); args.push(parseComparison()); }
-      }
+      const args = parseArguments();
       const close = expect(T.RPAREN);
       node = spans ? mark({ type: 'invoke', callee: node, args }, ext(node)[0], close.end) : { type: 'invoke', callee: node, args };
     }
@@ -548,11 +554,7 @@ function parseTree(input, { spans = false } = {}) {
     if (t.type === T.FUNC) {
       const name = next().value;
       expect(T.LPAREN);
-      const args = [];
-      if (!at(T.RPAREN)) {
-        args.push(parseComparison());
-        while (at(T.COMMA)) { next(); args.push(parseComparison()); }
-      }
+      const args = parseArguments();
       const close = expect(T.RPAREN);
       return mark({ type: 'call', name, args }, t.pos, close.end);
     }
