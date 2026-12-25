@@ -78,9 +78,9 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
   before(async () => {
     fs.writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC', 'base64'));
     [browser, main] = await Promise.all([hiddenBrowser(exe), serve('main', {
-      'letter.docx': 'docx/letter.docx', 'typing.docx': 'docx/letter.docx', 'late.docx': 'docx/letter.docx', 'line.docx': 'docx/letter.docx', 'pictures.docx': 'docx/letter.docx',
+      'letter.docx': 'docx/letter.docx', 'typing.docx': 'docx/letter.docx', 'late.docx': 'docx/letter.docx', 'line.docx': 'docx/letter.docx', 'pictures.docx': 'docx/letter.docx', 'holder.docx': 'docx/letter.docx',
       'found.docx': 'docx/letter.docx', 'budget.xlsx': 'xlsx/budget.xlsx', 'cells.xlsx': 'xlsx/budget.xlsx', 'found.xlsx': 'xlsx/budget.xlsx',
-      'deck.pptx': 'pptx/office-showcase.pptx', 'show.pptx': 'pptx/office-showcase.pptx',
+      'deck.pptx': 'pptx/office-showcase.pptx', 'show.pptx': 'pptx/office-showcase.pptx', 'holder.pptx': 'pptx/office-showcase.pptx', 'figures.xlsx': 'xlsx/budget.xlsx',
     })]);
   });
   after(async () => {
@@ -312,6 +312,33 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     quiet(page);
     await page.close();
   });
+
+  for (const [name, words, part] of [['holder.docx', 'Bo Lindqvist', /^word\/embeddings\/.*\.xlsx$/], ['holder.pptx', 'The Rutba Office showcase', /^ppt\/embeddings\/.*\.xlsx$/]]) {
+    test(`a workbook in My files goes into ${name} as an object, whole`, async () => {
+      const had = new Set((await partsOf(main, name)).keys());
+      const was = await savedAt(main, name);
+      const page = await openFile(main, name, words);
+      if (name.endsWith('docx')) await page.click(paragraph(words));
+      await page.press('Insert');
+      await page.press('Object');
+      await page.click('.obj-mode-file');
+      await page.click('.obj-browse');
+      const row = "([...document.querySelectorAll('dialog [role=\"option\"]')].find((e) => /figures\\.xlsx/.test(e.textContent)))";
+      await page.click(row, { count: 2 });
+      await page.until("document.querySelector('.obj-path')?.textContent === 'figures.xlsx'");
+      const drawn = "document.querySelectorAll('img, image').length";
+      const before = await page.eval(drawn);
+      await page.click('.obj-ok');
+      await page.until(`!document.querySelector('.obj') && ${drawn} > ${before}`);
+      await page.key('s', { ctrl: true });
+      await saved(main, name, was, page);
+      const made = readZip(await bytesOf(main, name)).entries.filter((e) => part.test(e.name) && !had.has(e.name));
+      assert.equal(made.length, 1);
+      assert.ok(made[0].data.equals(await bytesOf(main, 'figures.xlsx')), 'the workbook is in the file as it is in My files');
+      quiet(page);
+      await page.close();
+    });
+  }
 
   test('find goes to the words, in a letter and in a workbook', async () => {
     await Promise.all([

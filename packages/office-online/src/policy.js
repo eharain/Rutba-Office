@@ -72,7 +72,7 @@ export const TABLE = {
     fullscreen: page,
     state: page,
   },
-  // Files the person picked on their own computer, read by the page. No path reaches the server.
+  // Read by the page: files picked on the person's own computer, whose paths never reach the server, and with `read` also files in My files, fetched as a download is.
   fs: { read: page, readHead: page, readText: page, stat: page, exists: page },
   dialog: { open: page, save: page, message: page, error: page },
   shell: { openExternal: page },

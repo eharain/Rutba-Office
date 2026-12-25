@@ -32,6 +32,18 @@ test('the page answers exactly the calls the list says are its own', () => {
   assert.deepEqual(named(pageCalls({})), named(TABLE, (row) => row.by === 'page'));
 });
 
+test('a file in My files is read whole through the download address, and no other place is', async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (at) => { asked.push(at); return new Response(new Uint8Array([80, 75, 3])); });
+  const { fs: files } = pageCalls({});
+  const { bytes, stat } = await files.read({ path: '/f/abc123/a plan.docx' });
+  assert.deepEqual([...bytes], [80, 75, 3]);
+  assert.deepEqual([stat.name, stat.ext, stat.size], ['a plan.docx', '.docx', 3]);
+  assert.deepEqual(asked, ['api/download?file=%2Ff%2Fabc123%2Fa%20plan.docx']);
+  for (const path of ['C:\\Users\\a.docx', '/etc/passwd', '//other.example/f/x/a.docx', 'https://other.example/f/x/a.docx', '/t/abc/a.docx']) await assert.rejects(files.read({ path }), { code: 'desktop-only' });
+  assert.equal(asked.length, 1);
+});
+
 test('presenting in two windows is refused before a tab is opened for it', async () => {
   const { win } = pageCalls({ apps: new Set(['slides']) });
   await assert.rejects(async () => win.create({ app: 'slides', query: { presenter: 'd1' } }), { code: 'desktop-only' });

@@ -7,16 +7,19 @@ import { t } from '@rutba/office-ui/messages';
 import { DESKTOP_ONLY } from '../src/errors.js';
 import { aboutDialog, messageDialog, nameOf, openDialog, openTab, saveDialog } from './dialogs.js';
 import { bar } from './dom.js';
+import { ask } from './line.js';
 import { isLocal, localFile } from './local.js';
 
 const fail = (message, code = 'failed') => Object.assign(new Error(message), { name: 'OfficeError', code });
 
-const statOf = (at) => {
-  const f = localFile(at);
+const statOf = (at, f = localFile(at)) => {
   const time = f?.lastModified || Date.now();
   return f ? { path: at, name: nameOf(at), dir: false, size: f.size, mtime: time, ctime: time, ext: (/\.[^.]+$/.exec(f.name)?.[0] || '').toLowerCase(), readonly: true } : null;
 };
 const local = (at) => localFile(at) || (() => { throw fail(isLocal(at) ? 'That file is no longer here. Choose it again.' : DESKTOP_ONLY, isLocal(at) ? 'not-found' : 'desktop-only'); })();
+
+/** A file to be read whole: one from this computer is here, and one in My files is fetched as a download is, which asks again whether the person may have it. */
+const fileAt = async (at) => (typeof at === 'string' && /^\/[fv]\//.test(at) ? new File([await (await ask(`api/download?file=${encodeURIComponent(at)}`)).blob()], nameOf(at)) : local(at));
 
 const BLOCKED = 'The browser did not let Rutba Office use the clipboard. Allow it in the address bar, or use the copy and paste keys.';
 const clip = async (run) => {
@@ -152,7 +155,10 @@ export function pageCalls(office) {
       state: async () => state(),
     },
     fs: {
-      read: async ({ path }) => ({ bytes: new Uint8Array(await local(path).arrayBuffer()), stat: statOf(path) }),
+      read: async ({ path }) => {
+        const file = await fileAt(path);
+        return { bytes: new Uint8Array(await file.arrayBuffer()), stat: statOf(path, file) };
+      },
       readHead: async ({ path, bytes = 262144, offset = 0 }) => ({ bytes: new Uint8Array(await local(path).slice(offset, offset + bytes).arrayBuffer()), stat: statOf(path) }),
       readText: async ({ path }) => ({ text: await local(path).text(), stat: statOf(path) }),
       stat: async ({ path }) => statOf(path),

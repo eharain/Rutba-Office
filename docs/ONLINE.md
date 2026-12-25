@@ -228,7 +228,7 @@ All addresses are below the place the host mounts the program.
 | `POST /api/invite`, `/api/withdraw` | A new invitation link; it no longer works |
 | `GET /join/<secret>` | The start page, with an invitation on it |
 | `POST /api/invitation`, `/api/accept` | What a link is for; yes to it |
-| `GET /api/download?file=<token>` | A stored file, a version or an export, always as an attachment |
+| `GET /api/download?file=<token>` | A stored file, a version or an export, always as an attachment. The page also reads a file in My files whole this way, as for an object put into a document or a slide, so the person's access is checked each time |
 | `GET /blob/<id>` | A picture or a font in an open document |
 | `GET /print/<id>` | A workbook laid out for the browser to print |
 | `GET /source` | Where to get the source of the version being served |

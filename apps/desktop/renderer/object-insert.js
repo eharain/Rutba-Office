@@ -7,6 +7,7 @@
 import React, { useState } from 'react';
 import { Button, Dialog, t } from '@rutba/office-ui';
 import { iconSvg } from '@rutba/office-ui/icons';
+import { shownPath } from './place.js';
 
 export const OBJECT_TYPES = [
   { ext: 'docx', label: t('object-insert.microsoft-word'), glyph: 'word', colour: '#2B5FD9', app: 'word' },
@@ -72,7 +73,7 @@ export function ObjectDialog({ shell, onInsert, onClose }) {
           </div>
         ) : (
           <div className="obj-file">
-            <div className="obj-path">{file || t('object-insert.no-file-chosen')}</div>
+            <div className="obj-path">{shownPath(file) || t('object-insert.no-file-chosen')}</div>
             <Button label={t('common.browse')} className="obj-browse" onClick={browse} />
           </div>
         )}
