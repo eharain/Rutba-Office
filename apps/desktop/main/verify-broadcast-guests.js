@@ -20,7 +20,7 @@ import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL, IN_MORE, OPEN_M
 import { startIngest } from './verify-broadcast-live.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { standInIntroducer } from './verify-talk.js';
-import { standInMeetings, BEN } from './verify-talk-meet.js';
+import { standInMeetings, seatWhileJoiningAgain, BEN } from './verify-talk-meet.js';
 
 export async function verifyBroadcastGuests(h, { dir }) {
   const { open, check, until, wait, errorsIn } = h;
@@ -102,6 +102,11 @@ export async function verifyBroadcastGuests(h, { dir }) {
     // The eye of the seat the guest sits in, among the sources in Set up.
     const SEAT = '.st-card[data-kind="guest"][data-state="live"]';
 
+    // The connections to the guests, known by the look taken at each line every second, and the most their picture may take (0: no limit).
+    await js(`(() => { const look = RTCPeerConnection.prototype.getStats; window.guestLines = new Set(); RTCPeerConnection.prototype.getStats = function (...a) { window.guestLines.add(this); return look.apply(this, a); }; return 1; })()`);
+    const most = () => js(`[...window.guestLines].filter((p) => p.connectionState === 'connected').map((p) => p.getSenders().find((x) => x.track?.kind === 'video')?.getParameters().encodings?.[0]?.maxBitrate || 0).join()`);
+    const mostIs = (want, what) => ok(until(() => most().then((m) => m === want), what, 12000));
+
     // Guests and Keep a copy are in More until there are people here.
     await js(OPEN_MORE);
     const there = await seen('.st-morebox .st-guests-open', 'Guests in Live Broadcast', 15000);
@@ -150,6 +155,7 @@ export async function verifyBroadcastGuests(h, { dir }) {
     await openGuests();
     const notYet = await benIs('off-air');
     await closeGuests();
+    const pictureFree = await mostIs('0', 'the picture to Ben with no limit');
     const tile = `.lv-tile[data-id="${(await js(`window.rutbaOffice.live.destinations()`))[0]?.id}"]`;
     await seen(tile, 'the place to broadcast to');
     await click(`${tile} .lv-tile-go`);
@@ -160,6 +166,11 @@ export async function verifyBroadcastGuests(h, { dir }) {
     const arrives = await ok(until(() => (out()?.video.length || 0) > 30 && (out()?.audio.length || 0) > 5 || null, 'picture and sound at the ingest', 30000));
     await openGuests();
     const onAir = await benIs('on-air');
+    const pictureKept = await mostIs('250000', 'the picture to Ben kept to its limit');
+    const again = await seatWhileJoiningAgain({ js, bjs, until, wait, id: made.id });
+    check('live broadcast guests: a guest on air whose connection goes keeps their seat: still on air while they are reached, said to be joining again on the list and the Guests button once they are not, and on air again when they come back in, the broadcast going on',
+      again.ok && await js(`${q(tile)}?.dataset.state === 'live'`), JSON.stringify(again));
+    const pictureKeptAnew = await mostIs('250000', 'the picture to Ben kept to its limit on the new connection');
     await closeGuests();
     await toSetup();
     const heldOnAir = await soundIs('held', true, 'Computer sound still kept out');
@@ -179,6 +190,9 @@ export async function verifyBroadcastGuests(h, { dir }) {
     await seen('.lv-ask', 'the question');
     await click('.lv-ask .lv-end-now');
     const over = await ok(until(() => js(`Boolean(${q('.lv-go')}) && !${q('.lv-end')}`), 'the broadcast ended', 15000));
+    const pictureLetGo = await mostIs('0', 'the picture to Ben let go of its limit');
+    check('live broadcast guests: while the broadcast is on air the picture sent to a guest is kept to 250 kb/s, on a connection made anew as well, and it has no limit before and after',
+      pictureFree && pictureKept && pictureKeptAnew && pictureLetGo, JSON.stringify({ pictureFree, pictureKept, pictureKeptAnew, pictureLetGo, now: await most() }));
     const guestStays = await js(`Boolean(${q('.st-guests-btn.on')}) && ${q('.st-guests-btn')}?.dataset.guests === '1'`);
     await openGuests();
     check('live broadcast guests: while a guest is heard here Computer sound is kept out of the mix and its row says why; the seat the guest sits in is among the sources, and in the frame of a broadcast that is going out they are on air, not before; taken off the frame in Set up they stay on air until Take, then wait off air again with the broadcast going on, and ending the broadcast leaves the guest here',

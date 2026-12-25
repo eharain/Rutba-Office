@@ -57,6 +57,14 @@ export class GuestSession {
     this.told = '';
     this.ending = false;
     this.closed = false;
+    /** The most the picture to each guest may take while a broadcast is on air, in kb/s (guest-feed.js), or null. */
+    this.limit = null;
+  }
+
+  /** The picture to the guests kept to a limit, or let go of it: for who is here and for whoever comes. */
+  fit(limit) {
+    this.limit = limit;
+    this.room?.mesh?.fit?.(limit);
   }
 
   changed() { if (!this.closed) this.onChange?.(); }
@@ -124,8 +132,11 @@ export class GuestSession {
       me: { id: this.talk.me.id, name: this.talk.me.name || '' },
       feed: this.feed,
       rtc: this.rtc,
+      // A guest keeps their seat while they are joining again, unless they were taken out.
+      keeps: (who) => this.seated(who) && !this.takenOut?.has(who),
       onChange: (r) => {
         if (this.room !== r) return;
+        if (r.mesh && r.mesh.limit !== this.limit) r.mesh.fit?.(this.limit);
         if (r.state === 'gone') {
           this.room = null;
           this.told = '';

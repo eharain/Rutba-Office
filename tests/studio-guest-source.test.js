@@ -51,13 +51,13 @@ function page() {
   return { doc, made };
 }
 
-function studio() {
+function studio(more = {}) {
   const s = sound();
   const p = page();
   let changes = 0;
   // What was said of a guest being played here, and how many voices were at the speakers when it was said.
   const told = [];
-  const guests = new GuestSources({ audio: () => s.ctx, local: () => s.local, air: () => s.air, onChange: () => { changes += 1; }, onPlaying: (on) => told.push([on, [...guests.held.values()].filter((h) => h.hear).length]), doc: p.doc });
+  const guests = new GuestSources({ audio: () => s.ctx, local: () => s.local, air: () => s.air, onChange: () => { changes += 1; }, onPlaying: (on) => told.push([on, [...guests.held.values()].filter((h) => h.hear).length]), doc: p.doc, ...more });
   return { guests, ...s, ...p, told, changes: () => changes };
 }
 
@@ -93,6 +93,40 @@ test('a seat nobody sits in draws nothing; a guest with no picture is a card wit
   // Still connecting says so.
   guests.set({ 'seat-1': { id: 'u-ben', name: 'Ben Ortiz' } }, [{ ...ben, connected: false }]);
   assert.equal(guests.stateOf(seat('seat-1')), 'opening');
+});
+
+test('a guest whose picture stopped coming is their card, never the last frame that got through', () => {
+  let at = 1000;
+  const { guests } = studio({ now: () => at });
+  const seated = { 'seat-1': { id: 'u-ben', name: 'Ben Ortiz' } };
+  const ben = person('u-ben', 'Ben Ortiz');
+  guests.set(seated, [ben]);
+  const { video } = guests.held.get('u-ben');
+  let frames = 10;
+  video.videoWidth = 1280;
+  video.getVideoPlaybackQuality = () => ({ totalVideoFrames: frames });
+  const drawn = () => guests.drawable(seat('seat-1')).tag;
+  assert.equal(drawn(), 'video');
+  at += 1900;
+  assert.equal(drawn(), 'video', 'a slow line gives few pictures');
+  frames += 1; at += 1900;
+  assert.equal(drawn(), 'video');
+  at += 2000;
+  assert.equal(drawn(), 'canvas');
+  frames += 1; at += 40;
+  assert.equal(drawn(), 'video', 'back with the first new one');
+  // A screen that stands still is not a line that stopped.
+  guests.set(seated, [{ ...ben, camera: false, sharing: true }]);
+  at += 4000;
+  assert.equal(drawn(), 'video');
+  at += 3000;
+  assert.equal(drawn(), 'canvas');
+  frames += 1;
+  assert.equal(drawn(), 'video');
+  // Nothing at all comes in from them: the card, and it says so, before the connection counts as lost.
+  guests.set(seated, [{ ...ben, quiet: true }]);
+  assert.equal(drawn(), 'canvas');
+  assert.equal(guests.reconnecting('u-ben'), true);
 });
 
 test('a guest is always heard at this computer, and reaches what is recorded and streamed only while shown on air with Sound on', () => {

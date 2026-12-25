@@ -27,7 +27,8 @@ export function fakeRtc({ microphone = true, camera = true, prints = false } = {
   class Channel {
     constructor() { this.readyState = 'connecting'; this.other = null; this.sent = []; this.onopen = null; this.onmessage = null; }
     send(data) { this.sent.push(data); this.other?.onmessage?.({ data }); }
-    close() { this.readyState = 'closed'; }
+    /** Closed here, the other side hears of it, as a browser tells it. */
+    close() { if (this.readyState === 'closed') return; this.readyState = 'closed'; if (this.other && this.other.readyState !== 'closed') { this.other.readyState = 'closed'; this.other.onclose?.(); } }
   }
   class PeerConnection {
     constructor(config) {
@@ -74,7 +75,7 @@ export function fakeRtc({ microphone = true, camera = true, prints = false } = {
     /** The figures of this connection, set by a check: what it can send, what of it is lost, and what comes in. */
     async getStats() { return new Map((this.figures || []).map((s, i) => [i, s])); }
     async addIceCandidate(c) { this.candidates.push(c); }
-    close() { this.closed = true; this.connectionState = 'closed'; }
+    close() { this.closed = true; this.connectionState = 'closed'; this.channel?.close(); }
   }
 
   return {

@@ -179,3 +179,32 @@ test('a connection that tells nothing about itself is left alone', async () => {
   const broken = new LineWatch({ connectionState: 'connected', getStats: async () => { throw new Error('closed'); } });
   assert.equal(await broken.look(1000), false);
 });
+
+test('a picture given a limit keeps to it from the next look, the sound left as it is, and lets go of it again', async () => {
+  const { pc, watch, video, go, sent } = await watched();
+  const kept = () => { const [e] = video.sender.parameters.encodings; return e.maxBitrate ?? null; };
+  await go(1);
+  assert.equal(kept(), null);
+  watch.limit = 100;
+  await go(1);
+  assert.equal(kept(), 100000);
+  assert.equal(pc.getTransceivers()[0].sender.parameters.encodings[0].maxBitrate, undefined, 'the sound has no limit');
+  // Stopped and sent on by the line's own rule, it is still kept to.
+  await go(5, { room: 70, lost: 0.2 });
+  assert.deepEqual([sent(), kept()], [false, 100000]);
+  watch.limit = null;
+  await go(14);
+  assert.deepEqual([sent(), kept()], [true, null]);
+});
+
+test('a limit the connection would not take is tried again at the next look', async () => {
+  const { watch, video, go } = await watched();
+  const take = video.sender.setParameters;
+  video.sender.setParameters = async () => { throw new Error('not now'); };
+  watch.limit = 100;
+  await go(1);
+  assert.equal(video.sender.parameters.encodings[0].maxBitrate, undefined);
+  video.sender.setParameters = take;
+  await go(1);
+  assert.equal(video.sender.parameters.encodings[0].maxBitrate, 100000);
+});
