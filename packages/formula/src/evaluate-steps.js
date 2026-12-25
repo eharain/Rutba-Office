@@ -96,7 +96,7 @@ export class FormulaStepper {
 
   /** Whether a node is written as it stands: a literal, or a sign on one. */
   _constant(node) {
-    if (node.type === 'literal' || node.type === 'errorLiteral') return true;
+    if (node.type === 'literal' || node.type === 'errorLiteral' || node.type === 'empty') return true;
     if (node.type === 'unary') return this._constant(node.operand);
     if (node.type === 'array') return node.rows.every((row) => row.every((n) => this._constant(n)));
     return false;
