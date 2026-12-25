@@ -299,7 +299,23 @@ export function writeCachedValue(wb, sheetName, ref, formula, value, { arrayRef 
   } else if (!fMatch) {
     attrs = attrs.replace(/\s+cm="[^"]*"/, '');
   }
-  // The cached value's type attribute must agree with what we cached.
+  const stored = storedValue(wb, attrs, value);
+  const rebuilt = '<c' + stored.attrs + '>' + fXml + stored.v + '</c>';
+  // Idempotent: a cache that already agrees is left exactly as it is, so
+  // re-caching every formula on save costs nothing for the ones that did not
+  // move and never marks a part modified without cause.
+  if (rebuilt === existing[0]) return false;
+
+  // A function, not the string: in a replacement string `$$`, `$&` and `$'`
+  // are instructions, so a formula holding "a$$b" was saved as "a$b".
+  rowRec.inner = rowRec.inner.replace(existing[0], () => rebuilt);
+  rowRec.dirty = true;
+  part.dirty = true;
+  return true;
+}
+
+/** A result as a cell stores it: the cell's attributes with the type that agrees, and its `<v>`. */
+function storedValue(wb, attrs, value) {
   attrs = attrs.replace(/\s+t="[^"]*"/, '');
   let vXml;
   if (typeof value === 'number' && !Number.isFinite(value)) {
@@ -322,19 +338,57 @@ export function writeCachedValue(wb, sheetName, ref, formula, value, { arrayRef 
     attrs += ' t="str"'; // a formula that returns text caches it as str
     vXml = '<v>' + escapeXml(String(value)) + '</v>';
   }
+  return { attrs, v: vXml };
+}
 
-  const rebuilt = '<c' + attrs + '>' + fXml + vXml + '</c>';
-  // Idempotent: a cache that already agrees is left exactly as it is, so
-  // re-caching every formula on save costs nothing for the ones that did not
-  // move and never marks a part modified without cause.
-  if (rebuilt === existing[0]) return false;
-
-  // A function, not the string: in a replacement string `$$`, `$&` and `$'`
-  // are instructions, so a formula holding "a$$b" was saved as "a$b".
-  rowRec.inner = rowRec.inner.replace(existing[0], () => rebuilt);
-  rowRec.dirty = true;
-  part.dirty = true;
-  return true;
+/**
+ * The results Excel stores in the cells an array formula fills, beside the
+ * formula's own. They carry no formula, so once the array's block shrinks,
+ * moves or goes, the ones left outside it would read as numbers somebody
+ * typed. Call it BEFORE edits are written, while each `<f ref>` still says
+ * which cells were filled. `answer(anchor, row, col)` gives what a filled cell
+ * holds now: a value, null for nothing, undefined to leave it as it is.
+ * Answers with the arrays that filled more than their own cell.
+ */
+export function updateFilledCells(wb, sheetName, answer) {
+  const { part } = wb._sheetPart(sheetName);
+  const arrays = [];
+  for (const row of part.rows) {
+    if (!row.inner.includes('t="array"')) continue;
+    for (const m of row.inner.matchAll(/<c\b([^>]*)>\s*<f\b([^>]*)/g)) {
+      const block = /\bt="array"/.test(m[2]) && /\bref="([A-Z]+\d+):([A-Z]+\d+)"/.exec(m[2]);
+      const at = /\br="([A-Z]+\d+)"/.exec(m[1]);
+      if (!block || !at) continue;
+      const [a, b] = [parseRef(block[1]), parseRef(block[2])];
+      arrays.push({ ref: at[1], ...parseRef(at[1]), top: Math.min(a.row, b.row), bottom: Math.max(a.row, b.row), left: Math.min(a.col, b.col), right: Math.max(a.col, b.col) });
+    }
+  }
+  if (!arrays.length) return arrays;
+  const last = part.rows.reduce((most, r) => Math.max(most, r.index), 0);
+  let changed = false;
+  for (const array of arrays) {
+    for (let r = array.top; r <= Math.min(array.bottom, last); r++) {
+      const row = part._rowAt(r);
+      if (!row) continue;
+      const inner = row.inner.replace(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g, (xml, attrsText, holds) => {
+        const at = holds && !/<f\b/.test(holds) ? /\br="([A-Z]+)\d+"/.exec(attrsText) : null;
+        if (!at) return xml;
+        const { col } = parseRef(at[1] + '1');
+        if (col < array.left || col > array.right || (r === array.row && col === array.col)) return xml;
+        const value = answer(array, r, col);
+        if (value === undefined) return xml;
+        const stored = storedValue(wb, attrsText, value);
+        return stored.v ? '<c' + stored.attrs + '>' + stored.v + '</c>' : '<c' + stored.attrs.replace(/\s+[cv]m="[^"]*"/g, '') + '/>';
+      });
+      if (inner === row.inner) continue;
+      row.inner = inner;
+      row.dirty = true;
+      part.dirty = true;
+      changed = true;
+    }
+  }
+  if (changed) wb.setFullCalcOnLoad();
+  return arrays;
 }
 
 const escapeXml = (s) =>

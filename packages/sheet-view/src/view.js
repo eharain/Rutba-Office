@@ -18,7 +18,7 @@
  * typing fast and keeps the preserving write path on one well-tested road.
  */
 import { Workbook, OoxmlPackage, toFileFormula, fromFileFormula } from '@rutba/ooxml';
-import { toSpreadsheet, writeCachedValue, parseDefinedNameRange, parseDefinedName, loadDefinedNames } from '@rutba/ooxml/recalc';
+import { toSpreadsheet, writeCachedValue, updateFilledCells, parseDefinedNameRange, parseDefinedName, loadDefinedNames } from '@rutba/ooxml/recalc';
 import {
 
   readPivots, computePivot, updatePivotLocation, dataFieldLabel, areaRef,
@@ -2930,8 +2930,43 @@ export class SheetView {
     if (!shape.plain) writeCachedValue(this.workbook, sheetName, cellRef, shape.text, cell.value, { arrayRef: cellRef });
   }
 
+  /**
+   * What the file stores in the cells its array formulas fill, brought up to
+   * date before the edits go in: the answer now, or nothing in a cell the
+   * array no longer fills. A cell with something of its own is left to the
+   * edits, and so is an array whose formula cannot be worked out here.
+   *
+   * `release`: rows, columns or sheets are about to change, and the parts are
+   * read back afterwards. A dynamic array then gives up its cells and is
+   * written over its own alone, so nothing it filled is taken for a typed
+   * value and nothing typed in its way is taken for its answer.
+   */
+  _updateFilledCells({ release = false } = {}) {
+    const spills = new Map();
+    for (const s of this.calc.spills.values()) if (!s.blocked) spills.set(s.sheet + '|' + s.top + '|' + s.left, s);
+    for (const { name } of this.workbook.sheets()) {
+      if (!this.calc.sheets.has(name)) continue;
+      const own = (a) => {
+        const cell = this.calc.cell(name, a.row, a.col);
+        return cell?.formula && !this.dirtyCells.has(name + '!' + a.ref) ? cell : null;
+      };
+      const arrays = updateFilledCells(this.workbook, name, (a, row, col) => {
+        const anchor = own(a);
+        if (anchor?.foreign || (release && anchor?.fixed) || this.calc.cell(name, row, col)) return undefined;
+        const s = release ? null : spills.get(name + '|' + a.row + '|' + a.col);
+        return s?.values[row - s.top]?.[col - s.left] ?? null;
+      });
+      for (const a of release ? arrays : []) {
+        const cell = own(a);
+        if (!cell || cell.fixed || cell.foreign) continue;
+        writeCachedValue(this.workbook, name, a.ref, this.calc.fileShape(cell).text, cell.value, { arrayRef: a.ref });
+      }
+    }
+  }
+
   /** Write pending calc-level edits into the workbook parts, as save() would. */
   _flushPendingEdits() {
+    this._updateFilledCells({ release: true });
     if (this.dirtyCells.size || this.styledCells.size) this._partsWritten();
     for (const key of this.dirtyCells) {
       const [sheetName, cellRef] = splitCellKey(key);
@@ -9701,6 +9736,7 @@ export class SheetView {
     const edited = this.isDirty;
     if (this.dirtyCells.size || this.styledCells.size) this._partsWritten();
     if (edited) this._saves += 1;
+    this._updateFilledCells();
     for (const key of this.dirtyCells) {
       const [sheetName, cellRef] = splitCellKey(key);
       const input = this.calc.getInput(sheetName, ...parseRefPair(cellRef));
@@ -9726,7 +9762,8 @@ export class SheetView {
     // same thing in an Excel without dynamic arrays. One whose answer is a
     // single cell for now, or that is blocked, is marked over its own cell:
     // whether it is marked goes by what was entered, not by today's answer.
-    // An array over a fixed block keeps the words and the block the file gave it.
+    // An array over a fixed block keeps the words and the block the file gave
+    // it, and so does one that cannot be worked out here.
     const spillAnchors = new Map();
     for (const s of (this.calc.spills ?? new Map()).values()) {
       if (s.blocked || (s.h <= 1 && s.w <= 1)) continue;
@@ -9738,7 +9775,7 @@ export class SheetView {
         if (!cell.formula) continue;
         const shape = this.calc.fileShape(cell);
         writeCachedValue(this.workbook, sheetName, ref(cell.row, cell.col), shape.text, cell.value,
-          { arrayRef: cell.fixed ? null : spillAnchors.get(sheetName + '|' + cell.row + '|' + cell.col) ?? (shape.plain && !cell.arrayAnswer ? null : ref(cell.row, cell.col)) });
+          { arrayRef: cell.fixed || cell.foreign ? null : spillAnchors.get(sheetName + '|' + cell.row + '|' + cell.col) ?? (shape.plain && !cell.arrayAnswer ? null : ref(cell.row, cell.col)) });
       }
     }
     // Ghost cells cache no values, so the next consumer must compute them.
