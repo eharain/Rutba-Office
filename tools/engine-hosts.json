@@ -82,6 +82,8 @@
  },
  "portable": {
   "tests/clipboard-copy.test.js": "its clipboard is a stand-in object, the same on any system",
+  "tests/clipboard-kept.test.js": "its clipboard is a stand-in object, and the one file it reads is source code",
+  "tests/paste-stand-in.test.js": "its page and clipboard are stand-in objects, and the files it reads are source code",
   "tests/online-contract.test.js": "its Windows paths are test data, names a window might send, refused as text the same on any system",
   "tests/installed-copy.test.js": "its Windows paths are test data, read with the Windows path rules on any system, and the file checks are made up",
   "tests/pin-repair.test.js": "its Windows paths and shortcuts are test data on a made-up disk, read with the Windows path rules on any system",
