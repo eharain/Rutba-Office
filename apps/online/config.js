@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isIP } from 'node:net';
+import { callersFrom } from '@rutba/office-online/callers';
 import { isLoopback, providerAddress } from '@rutba/office-online/signin';
 
 const GB = 1024 ** 3;
@@ -14,7 +15,7 @@ const UNITS = { MB: 1024 ** 2, GB, TB: 1024 ** 4 };
 const HOUR = 60 * 60 * 1000;
 
 const KNOWN = {
-  '': ['address', 'listen', 'proxy', 'files', 'data', 'people', 'signIn', 'session', 'drive', 'copies', 'limits', 'source'],
+  '': ['address', 'listen', 'proxy', 'files', 'data', 'people', 'signIn', 'session', 'drive', 'copies', 'callers', 'limits', 'source'],
   listen: ['host', 'port'],
   people: ['who', 'claim', 'value', 'byLink'],
   signIn: ['name', 'issuer', 'client', 'secretFile', 'secretEnv', 'scope', 'hosts'],
@@ -204,6 +205,10 @@ export function readConfig(file, { env = process.env } = {}) {
   const issuers = providers.map((p) => p.issuer?.replace(/\/$/, '')).filter(Boolean);
   if (new Set(issuers).size !== issuers.length) say('"signIn" has the same issuer twice');
 
+  // ---- whose pages may send people here
+  const callers = strings(given.callers, 'callers');
+  for (const one of callers) try { callersFrom([one]); } catch (err) { say(`"callers": ${err.message.replace(/^callers: /, '')}`); }
+
   const session = part('session');
   const drive = part('drive');
   const limits = part('limits');
@@ -218,6 +223,7 @@ export function readConfig(file, { env = process.env } = {}) {
     people: who === 'claim' ? { who, claim: people.claim, value: people.value } : { who },
     byLink: people.byLink === true,
     providers,
+    callers,
     session: {
       idleMs: number(session.idleHours, 'session.idleHours', { least: 0.25, most: 24 * 90, usual: 12, whole: false }) * HOUR,
       mostMs: number(session.days, 'session.days', { least: 0.25, most: 90, usual: 7, whole: false }) * 24 * HOUR,

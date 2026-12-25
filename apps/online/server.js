@@ -113,7 +113,7 @@ export async function startServer(config, { program, browser, log = console.erro
       ...more,
     });
     undo.unshift(() => signIn.close());
-    const office = await createOnlineOffice({ data: config.data, program, browser, origin: config.origin, identity: signIn.identity, access: openAccess(), storage, leases, limits: config.limits, ...(config.source ? { source: config.source } : {}), log });
+    const office = await createOnlineOffice({ data: config.data, program, browser, origin: config.origin, identity: signIn.identity, access: openAccess(), storage, leases, callers: config.callers, limits: config.limits, ...(config.source ? { source: config.source } : {}), log });
     undo.unshift(() => office.close());
     signIn.onEnd((person) => office.end(person));
 

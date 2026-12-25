@@ -229,6 +229,7 @@ not in this table is refused.
 | `limits.engineMemory` | Memory for one person's documents | `"1.5 GB"` |
 | `limits.signIns` | Sign-ins begun from one address in five minutes | 60 |
 | `limits.wrongLinks` | Links that do not work, from one address in ten minutes | 20 |
+| `callers` | Other programs of yours that may send people here and take them back, such as `["https://desk.example.org"]`: `https://` and a host, nothing after. A way back to anywhere else is left out. See [Called from another program](ONLINE.md#called-from-another-program) | None |
 | `source` | Where the source of this version is. Set it when you run a changed one: the licence asks for it | This repository |
 
 A person whose drive is full can still open, download and delete. A save is refused with

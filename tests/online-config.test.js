@@ -52,6 +52,14 @@ test('a plain configuration is taken, with the closed choice where none was made
   assert.equal(readConfig(write(good({ drive: { perPerson: '1.5 GB' } }))).drive.total, 1.5 * 1024 ** 3);
 });
 
+test('other programs that may send people here are named one by one, and none is when none was', () => {
+  assert.deepEqual(readConfig(write(good())).callers, []);
+  assert.deepEqual(readConfig(write(good({ callers: ['https://desk.example.org', 'http://localhost:3000'] }))).callers, ['https://desk.example.org', 'http://localhost:3000']);
+  for (const callers of [['http://desk.example.org'], ['https://*.example.org'], ['https://desk.example.org/app'], ['https://desk.example.org/'], ['https://me@desk.example.org'], ['desk.example.org'], ['*'], [7], { a: 1 }]) {
+    assert.match(wrong(good({ callers })), /"callers"/, JSON.stringify(callers));
+  }
+});
+
 test('an unsafe set-up is refused, and the message says what to do', () => {
   const { proxy, ...bare } = good();
   for (const [config, says] of [
@@ -125,7 +133,7 @@ test('a server from its file: invited, signed in, copied and checked while it ru
   const port = 20000 + Math.floor(Math.random() * 20000);
   const origin = `http://localhost:${port}`;
   provider.redirects.push(`${origin}/auth/callback`);
-  const config = readConfig(write({ address: origin, listen: { port }, files: 'files', data: 'data', signIn: [{ issuer: provider.issuer, client: provider.client }], copies: { folder: 'copies', everyHours: 0, keep: 2 } }));
+  const config = readConfig(write({ address: origin, listen: { port }, files: 'files', data: 'data', callers: ['https://desk.example.org'], signIn: [{ issuer: provider.issuer, client: provider.client }], copies: { folder: 'copies', everyHours: 0, keep: 2 } }));
   // The web pages are not what this looks at, so it does not need them built.
   const site = path.join(top, 'site');
   fs.mkdirSync(site, { recursive: true });
@@ -165,6 +173,18 @@ test('a server from its file: invited, signed in, copied and checked while it ru
   assert.equal(came.status, 200, came.text.slice(0, 500));
   const start = () => fetch(`${origin}/api/start`, { headers: { cookie: [...anna].map(([k, v]) => `${k}=${v}`).join('; '), 'x-office-request': '1' } });
   assert.equal((await (await start()).json()).person.name, 'Anna Bell');
+
+  // A link of another program to a file, pressed by somebody who is not signed in: from the sign-in to that same file, with its way back.
+  const blank = await fetch(`${origin}/api/blank`, { method: 'POST', headers: { cookie: [...anna].map(([k, v]) => `${k}=${v}`).join('; '), 'x-office-request': '1', 'content-type': 'application/json' }, body: JSON.stringify({ app: 'sheets', name: 'Budget' }) });
+  assert.equal(blank.status, 200, await blank.clone().text());
+  const { id: made, open: address } = await blank.json();
+  const home = 'https://desk.example.org/jobs/7?tab=files#top';
+  for (const [asked, back] of [[home, home], ['https://strange.example/', null]]) {
+    const later = await visit(jar('anna'), `${address}?back=${encodeURIComponent(asked)}`);
+    const to = new URL(later.at);
+    assert.deepEqual([later.status, to.origin, to.pathname, to.searchParams.get('app'), to.searchParams.get('file'), to.searchParams.get('back')], [200, origin, '/edit', 'sheets', `/f/${made}/Budget.xlsx`, back]);
+    assert.equal(/<meta name="office-back" content="([^"]*)"/.exec(later.text)?.[1] ?? null, back);
+  }
 
   assert.equal(await command(config, { check: true }, say), 0);
   assert.equal(said.at(-1), 'The drive is whole.');

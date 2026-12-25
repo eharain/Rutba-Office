@@ -8,7 +8,7 @@
 //
 // With no parts of its own it is for development: one person, no sign-in, a
 // drive in a folder, and only this computer can reach it. A parts module exports
-// `identity`, `access`, `storage` and `leases`, and may export `settings`
+// `identity`, `access`, `storage` and `leases`, and may export `settings` and `callers`
 // (docs/ONLINE.md).
 
 import fs from 'node:fs';
@@ -84,7 +84,7 @@ async function main() {
   let parts;
   if (given.parts) {
     const own = await import(pathToFileURL(path.resolve(given.parts)).href);
-    parts = { identity: own.identity, access: own.access, storage: own.storage, leases: own.leases, settings: own.settings };
+    parts = { identity: own.identity, access: own.access, storage: own.storage, leases: own.leases, settings: own.settings, callers: own.callers };
   } else {
     fs.mkdirSync(files, { recursive: true });
     parts = developmentParts({ folder: files });
