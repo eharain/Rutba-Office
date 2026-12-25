@@ -6,10 +6,11 @@
 // WebM in a file named .mp4.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
-import { RECORDING_TYPES, supportedTypes, recordingType, typesFrom, openRecorder, openProgramRecorder, takeType } from '../apps/desktop/renderer/recording/session.js';
+import { RECORDING_TYPES, supportedTypes, recordingType, typesFrom, openRecorder, openProgramRecorder, takeType, keyFrames } from '../apps/desktop/renderer/recording/session.js';
 import { pickMimeType } from '../packages/studio/src/index.js';
 
 /** A MediaRecorder that says yes to `says` and whose constructor takes only `takes` (all it says yes to, unless given). */
@@ -81,6 +82,16 @@ test('a file chosen as MP4 is never recorded as WebM: with no MP4 type taken, th
   assert.throws(() => openRecorder({}, 'video/mp4;codecs=avc3', {}, R), (err) => err.name === 'NotSupportedError' && /video\/mp4/.test(err.message));
 });
 
+test('key frames stand five seconds of frames apart, never closer than a recorder left to itself puts them, and never by the clock', () => {
+  assert.deepEqual([15, 30, 60, undefined].map((fps) => keyFrames(fps)), [100, 150, 300, 150].map((n) => ({ videoKeyFrameIntervalCount: n })));
+  // By the clock, a window that seldom changes would get more of them, and a larger file.
+  for (const f of ['apps/desktop/renderer/studio/program.js', 'apps/desktop/renderer/studio/takes.js', 'packages/studio/src/index.js']) {
+    const src = fs.readFileSync(path.join(here, '..', f), 'utf8');
+    assert.match(src, /\.\.\.keyFrames\((this|settings)\.fps\)|videoKeyFrameIntervalCount: Math\.max\(100, Math\.round\(plan\.fps \* 5\)\)/, f);
+    assert.doesNotMatch(src, /videoKeyFrameIntervalDuration/, f);
+  }
+});
+
 test('a take for Video stays WebM: the change is to MP4 recordings alone', () => {
   const R = fakeRecorder({ says: ['video/webm;codecs=vp9,opus', 'video/webm', ...ALL_MP4] });
   const original = globalThis.MediaRecorder;
@@ -146,6 +157,7 @@ function recordingFake({ says, takes = says, plainTakes = true }) {
       if (asked ? !takes.includes(asked) : !plainTakes) throw new DOMException(`not ${asked || 'as it comes'}`, 'NotSupportedError');
       this.stream = stream;
       this.mimeType = asked;
+      this.options = options;
       this.state = 'inactive';
       made.push(this);
     }
@@ -220,6 +232,7 @@ test('a slide\'s recording in the Recorder falls back from avc3 to avc1 and keep
   const r = await withGlobals({ MediaRecorder: Fake }, () => programFor(Program).record({ shell: shellFor(), path: 'D:/films/slide.mp4', type: 'video/mp4;codecs=avc3' }));
   assert.deepEqual(made.map((m) => m.mimeType), ['video/mp4;codecs=avc1']);
   assert.equal(r.type, 'video/mp4;codecs=avc1');
+  assert.equal(made[0].options.videoKeyFrameIntervalCount, 150, 'five seconds between key frames, in the fall-back too');
   made[0].stop();
 });
 
@@ -249,6 +262,7 @@ test('Export to Video: the warm-up and the file\'s content type are the type ope
   const { renderVideo } = await loadWindowModule('../apps/desktop/renderer/apps/slides/export-video.js');
   const { Fake, made } = recordingFake({ says: ALL_MP4, takes: ALL_MP4.slice(1) });
   const out = await withGlobals(windowFakes(Fake), () => renderVideo([], { width: 1280, height: 720 }));
+  assert.equal(made[0].options.videoKeyFrameIntervalCount, 150, 'five seconds between the deck\'s key frames');
   // The deck's recorder first, then the warm-up on its own canvas, both avc1.
   assert.deepEqual(made.map((m) => m.mimeType), ['video/mp4;codecs=avc1', 'video/mp4;codecs=avc1']);
   assert.equal(out.contentType, 'video/mp4');
@@ -277,6 +291,7 @@ test('a cameo\'s recording is made in the type openRecorder answers, and kept as
       return cam.parts;
     });
     assert.deepEqual(made.map((m) => m.mimeType), [want]);
+    assert.equal(made[0].options.videoKeyFrameIntervalCount, 150);
     assert.equal(parts.length, 1);
     assert.equal(parts[0].type, want.split(';')[0]);
   }

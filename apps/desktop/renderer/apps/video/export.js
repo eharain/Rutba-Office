@@ -24,7 +24,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Dialog, Field, Input, Select, Progress, t, tn } from '@rutba/office-ui';
 import { timecode } from '@rutba/media/timeline';
-import { chooseVideo, chooseAudio, encodeMovie, PART_SECONDS } from '@rutba/media/export';
+import { chooseVideo, chooseAudio, encodeMovie, FILM_KEY_SECONDS, PART_SECONDS } from '@rutba/media/export';
 import { FrameReader } from '@rutba/media/frames';
 import { buildPlan, paintFrame, renderVideo, soundLayers, clipFromSoundLayer, pickMimeType, extensionFor, loadVideo, releaseVideos, videoTimesAt, mixAudioOffline } from '@rutba/studio/host';
 import { planPatches, projectMedia, projectDuration, cutToRange, chaptersText } from '@rutba/studio/project';
@@ -285,12 +285,13 @@ async function exportMp4(doc, media, shell, target, { quality, range, preset, re
     // One pass to a scratch file: answers the movie, its size as read back from the file written.
     // The same film stopped part way before goes on from its last finished part, in the file it was writing (S30).
     const pass = async (bitrate) => {
-      const key = exportKey({ source, quality, bitrate, audioBitrate, W: plan.W, H: plan.H, fps: plan.fps, duration: plan.duration });
+      // Every setting the file is made with is in the key: a part made with others is never gone on from.
+      const key = exportKey({ source, quality, bitrate, audioBitrate, keySeconds: FILM_KEY_SECONDS, W: plan.W, H: plan.H, fps: plan.fps, duration: plan.duration });
       const was = temp;
       temp = null;
       const made = await passFromParts(shell, {
         key, docKey, of: plan.duration, was, onResume,
-        encode: ({ sink, resume, onPart }) => encodeMovie({ ...(front ? { now: front.now } : {}), sink, width: plan.W, height: plan.H, fps: plan.fps, duration: plan.duration, bitrate, audioBitrate, paint, sound, onProgress, onStall, onStep: (name) => onStep?.(name, null), signal, hardware, partSeconds: PART_SECONDS, resume, onPart }),
+        encode: ({ sink, resume, onPart }) => encodeMovie({ ...(front ? { now: front.now } : {}), sink, width: plan.W, height: plan.H, fps: plan.fps, duration: plan.duration, bitrate, audioBitrate, paint, sound, onProgress, onStall, onStep: (name) => onStep?.(name, null), signal, hardware, keySeconds: FILM_KEY_SECONDS, partSeconds: PART_SECONDS, resume, onPart }),
       });
       temp = made.temp;
       const written = await shell.fs.stat({ path: temp }).catch(() => null);

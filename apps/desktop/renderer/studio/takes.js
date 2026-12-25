@@ -6,7 +6,7 @@
 import { takesPlan } from '@rutba/studio/stack';
 import { videoBitrate, takeFileName, AUDIO_BITRATE } from '@rutba/studio/recorder';
 import { t } from '@rutba/office-ui';
-import { takeType, voiceType } from '../recording/session.js';
+import { takeType, voiceType, keyFrames } from '../recording/session.js';
 
 const STEM = { screen: () => t('common.screen'), camera: () => t('common.camera'), voice: () => t('common.voice') };
 
@@ -45,7 +45,7 @@ export async function makeTakes({ stack, media, shell, settings }) {
     const sound = p.sound ? media.mix() : media.silence();
     const stream = new MediaStream([video, ...(sound ? [sound] : [])]);
     let rec;
-    try { rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: bits, audioBitsPerSecond: AUDIO_BITRATE }); } catch { rec = new MediaRecorder(stream); }
+    try { rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: bits, audioBitsPerSecond: AUDIO_BITRATE, ...keyFrames(settings.fps) }); } catch { rec = new MediaRecorder(stream); }
     made.push({
       role: p.role, path: await file(p.role, ext), rec, contentType, ext,
       // The take that carries the sound, so Video knows it has a spoken line's voice in it (spoken.js soundedTakes).

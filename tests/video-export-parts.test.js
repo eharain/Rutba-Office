@@ -9,8 +9,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodeMovie } from '../packages/media/src/export.js';
+import { encodeMovie, FILM_KEY_SECONDS, PART_SECONDS } from '../packages/media/src/export.js';
 import { exportKey, unfinishedExport, forgetUnfinished, passFromParts } from '../apps/desktop/renderer/apps/video/export-parts.js';
+import { readMp4 } from '../packages/media/src/mp4-read.js';
 import { kit, framesIn, OTHER } from './fake-encoders.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -151,6 +152,38 @@ test('a shell that cannot cut a file back starts again, and an earlier pass\'s f
   assert.equal(shell.files.has(made.temp), false);
   assert.equal(shell.files.size, 1);
   assert.ok(shell.files.has(again.temp));
+});
+
+test('a film has a key frame every five seconds, parts stay ten seconds, and going on from one gives the same frames and keys', async () => {
+  assert.equal(PART_SECONDS % FILM_KEY_SECONDS, 0, 'a part ends on a key frame at its own length');
+  const film = (shell, stopAt = null) => {
+    const stop = new AbortController();
+    return passFromParts(shell, {
+      key: 'film-keys', docKey: exportKey(doc), of: 25, was: null,
+      encode: ({ sink, resume, onPart }) => encodeMovie({
+        sink, width: 640, height: 360, fps: 30, duration: 25, bitrate: 1e6,
+        paint: (i) => { if (i === stopAt) stop.abort(); return {}; },
+        signal: stop.signal, keySeconds: FILM_KEY_SECONDS, partSeconds: PART_SECONDS, resume, onPart, ...kit(),
+      }),
+    });
+  };
+  const keysOf = (shell, made) => readMp4(shell.files.get(made.temp).buf).tracks.find((k) => k.kind === 'video').tables.stss;
+  const whole = fakeShell();
+  assert.deepEqual(keysOf(whole, await film(whole)), [1, 151, 301, 451, 601]);
+  const stopped = fakeShell();
+  await assert.rejects(film(stopped, 400), (err) => err.name === 'AbortError');
+  assert.deepEqual(unfinishedExport(doc), { at: 10, of: 25 });
+  const made = await film(stopped);
+  assert.equal(made.movie.resumedFrom, 10);
+  assert.deepEqual(keysOf(stopped, made), [1, 151, 301, 451, 601]);
+});
+
+test('a part made with another gap between key frames is not gone on from: the gap is in the key', () => {
+  const src = read('apps/desktop/renderer/apps/video/export.js');
+  assert.match(src, /const key = exportKey\(\{ source, quality, bitrate, audioBitrate, keySeconds: FILM_KEY_SECONDS, /);
+  assert.match(src, /encodeMovie\(\{ [^\n]*keySeconds: FILM_KEY_SECONDS, partSeconds: PART_SECONDS, resume, onPart \}\)/);
+  // A reversed copy is scrubbed on the timeline: it keeps the short gap.
+  assert.doesNotMatch(read('apps/desktop/renderer/apps/video/reverse.js'), /keySeconds|FILM_KEY_SECONDS/);
 });
 
 test('Export uses the parts, says where it goes on from, and tries a new graphics encoder from the part before the processor', () => {
