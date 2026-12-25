@@ -56,6 +56,57 @@ test('a picture one pixel wide or high, or hidden by its own tag, is held; other
   ]) assert.equal(held(tag), tag);
 });
 
+const PICTURE = '<img src="https://t.example/a.png" width="200" height="50">';
+
+test('a picture hidden by the message\'s stylesheet, or by a box around it, is held (S63)', () => {
+  for (const page of [
+    '<style>.x{display:none}</style><img class="x" src="https://t.example/a.png">',
+    '<style>#p{width:1px;height:1px}</style><img id="p" src="https://t.example/a.png">',
+    `<div class="q">${PICTURE}</div><style>.q{visibility:hidden}</style>`,
+    '<style>.x{display:none !important}</style><img class="x" style="display:block" src="https://t.example/a.png">',
+    `<style>img[src*="t.example"]{display:none}</style>${PICTURE}`,
+    `<style>.a .b{display:none}</style><div class="a"><span class="b">${PICTURE}</span></div>`,
+    '<style>.x{displ\\61 y:none}</style><img class="x" src="https://t.example/a.png">',
+    `<div style="display:none">${PICTURE}</div>`,
+    `<div style="display:none"><table><tr><td><p>x</p>${PICTURE}</td></tr></table></div>`,
+    `<div style="opacity:0">${PICTURE}</div>`,
+    `<div style="width:0;height:0;overflow:hidden">${PICTURE}</div>`,
+    `<div style="max-height:0px;overflow:hidden">${PICTURE}</div>`,
+    `<div hidden>${PICTURE}</div>`,
+    `<div style="display:none"></span>${PICTURE}</div>`,
+  ]) {
+    const out = held(page);
+    assert.equal(count(out), 1, page);
+    assert.ok(!/<img[^>]*\ssrc\s*=/i.test(out), out);
+  }
+});
+
+test('a picture with no size is held when its address only counts who opened the message (S63)', () => {
+  const out = held('<img src="https://t.example/open?id=5">');
+  assert.equal(count(out), 1);
+  assert.ok(!asks(out, 't.example'), out);
+  for (const tag of ['<img src="https://t.example/logo.png">', '<img src="https://t.example/track/logo.png">', '<img src="https://t.example/i/abc">']) assert.equal(held(tag), tag);
+});
+
+test('a picture the reader would see stays, whatever is hidden near it (S63)', () => {
+  for (const page of [
+    PICTURE,
+    `<div style="display:none">x</div>${PICTURE}`,
+    `<style>.x{display:none}</style>${PICTURE}`,
+    '<style>@media (max-width:600px){.x{display:none}}</style><img class="x" src="https://t.example/a.png">',
+    '<style>.x{display:none}</style><img class="x" style="display:block" src="https://t.example/a.png">',
+    '<style>.x{display:none}.x{display:block}</style><img class="x" src="https://t.example/a.png">',
+    '<div style="visibility:hidden"><img style="visibility:visible" src="https://t.example/a.png"></div>',
+    `<table><tr><td height="1" style="height:1px;overflow:hidden">${PICTURE}</td></tr></table>`,
+    `<div style="font-size:0;line-height:0">${PICTURE}</div>`,
+    `<div style="height:0;padding-bottom:50%;overflow:hidden">${PICTURE}</div>`,
+    `<p style="display:none">x<div>${PICTURE}</div>`,
+    `<ul><li style="display:none">x<li>${PICTURE}</ul>`,
+    `<style>img{max-width:100%;height:auto}</style>${PICTURE}`,
+    `<!--[if mso]><div style="display:none"><![endif]-->${PICTURE}`,
+  ]) assert.equal(held(page), page);
+});
+
 test('every other way a hidden picture asks the web is held too', () => {
   const all = [
     '<img srcset="http://t.example/a.png 1x" width="1">',
@@ -106,6 +157,12 @@ test('a page made to be slow to read is read in good time', () => {
     '<![CDATA['.repeat(100_000),
     `<img width=1 src=http://t.example/p.png style="${'/*'.repeat(100_000)}">`,
     `${'<img width=1 src=http://t.example/p.png>'.repeat(20_000)}`,
+    `${'<div>'.repeat(200_000)}${PICTURE}`,
+    `${'<div>'.repeat(50_000)}${'<p>'.repeat(50_000)}`,
+    `${'<b>'.repeat(50_000)}${'</div>'.repeat(50_000)}`,
+    `<style>${'.a .a .a .a .a .b{display:none}'.repeat(2_000)}</style>${'<div class="a">'.repeat(300)}${'<b class="b">'.repeat(3_000)}`,
+    `<style>${'a{'.repeat(200_000)}</style>`,
+    '<style></style>'.repeat(50_000),
   ]) {
     const at = Date.now();
     held(page);
@@ -133,8 +190,8 @@ test('the pane: nothing as a message opens, hidden pictures held once Safety is 
 });
 
 test('printing follows the pane', () => {
-  assert.deepEqual(remotePictureUrls(MESSAGE), ['https://t.example/dot.png']);
-  assert.deepEqual(remotePictureUrls(MESSAGE, { safe: true }), []);
+  assert.deepEqual(remotePictureUrls(MESSAGE), ['http://t.example/chart.png', 'https://t.example/dot.png']);
+  assert.deepEqual(remotePictureUrls(MESSAGE, { safe: true }), ['http://t.example/chart.png']);
   assert.ok(!asks(messagePrintBody(MESSAGE), 'chart'));
   const safe = messagePrintBody(MESSAGE, { safe: true });
   assert.ok(asks(safe, 'chart') && !asks(safe, 'dot'), safe);

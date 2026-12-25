@@ -30,12 +30,15 @@ export async function verifyMailPictures(h) {
   const from = `http://127.0.0.1:${server.address().port}`;
 
   const SENDER = 'pat@pictures.example';
-  // Each message has a chart to see and two hidden pictures that only report: one sized by its attributes, one by its style.
+  // Each message has a chart to see and hidden pictures that only report: one sized by its attributes, one by its style,
+  // one hidden by the message's stylesheet, one by the box around it, and one that says no size but what it is for (S63).
   const raw = (n, name, subject, sender = SENDER) => [
     `From: Pat <${sender}>`, 'To: You <you@example.com>', `Subject: ${subject}`, `Date: ${new Date(stamp + n * 60000).toUTCString()}`,
     `Message-ID: <pictures-${stamp}-${n}@example.org>`, 'MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8', '',
     `<html><body><p>The figures.</p><img src="${from}/${name}-chart.png" width="240" height="160" style="display:block">`
-      + `<img src="${from}/${name}-dot.png" width="1" height="1"><img src="${from}/${name}-spot.png" style="width:1px; height:1px"></body></html>`,
+      + `<img src="${from}/${name}-dot.png" width="1" height="1"><img src="${from}/${name}-spot.png" style="width:1px; height:1px">`
+      + `<style>.quiet { display: none }</style><img class="quiet" src="${from}/${name}-sheet.png"><div style="height:0; overflow:hidden"><img src="${from}/${name}-box.png" width="50" height="50"></div>`
+      + `<img src="${from}/${name}-seen/open?m=7"></body></html>`,
     '',
   ].join('\r\n');
   const PASSED = `spf=pass smtp.mailfrom=${SENDER}; dkim=pass header.d=pictures.example`;
@@ -82,8 +85,12 @@ export async function verifyMailPictures(h) {
       chartOnly('first') && Boolean(shownChip), JSON.stringify({ asked: askedFor('first'), chip: shownChip }));
 
     await js(`document.querySelector('.ml-reader .ml-badge.act.warn')?.click(), 1`);
-    await ok(until(() => askedFor('first').length >= 3, 'the hidden pictures asked for', 6000));
-    check('mail pictures: "show" asks for the hidden ones too', askedFor('first').includes('first-dot.png') && askedFor('first').includes('first-spot.png'), askedFor('first').join(', '));
+    await ok(until(() => askedFor('first').length >= 5, 'the hidden pictures asked for', 6000));
+    check('mail pictures: "show" asks for the hidden ones too', ['first-dot.png', 'first-spot.png', 'first-box.png', 'first-seen/open?m=7'].every((u) => askedFor('first').includes(u)), askedFor('first').join(', '));
+
+    // A print takes the pictures the pane shows, those at http: addresses too (S63).
+    const printed = await js(`window.rutbaOffice.print.webPictures({ urls: [${JSON.stringify(`${from}/print-chart.png`)}] }).then((r) => Object.keys(r.held || {}), (e) => String(e?.message || e))`);
+    check('mail pictures: a picture at an http: address is fetched once for a print', askedFor('print').length === 1 && Array.isArray(printed) && printed.length === 1, JSON.stringify({ printed, asked: askedFor('print') }));
 
     // The sender is trusted by hand (no server vouched for the first message).
     await setSafe([SENDER]);

@@ -9,8 +9,8 @@
 // window of its own, as reading a message is, never over the main window, and
 // nothing about it is remembered. Words typed, the attachment and the link to
 // the saved draft go with it, and saving there leaves one draft. With the
-// reading pane off the draft takes the list's place. Opened again and sent,
-// it leaves Drafts. A new message still pops out to a window of its own
+// reading pane off the draft takes the list's place, as a message clicked does
+// (S63). Opened again and sent, it leaves Drafts. A new message still pops out to a window of its own
 // (owner, 2026-10-21). Run alone with RUTBA_VERIFY_ONLY=mail-drafts.
 
 import fs from 'node:fs';
@@ -246,6 +246,65 @@ export async function verifyMailDrafts(h) {
     check('mail drafts: with the reading pane off a draft takes the place of the list, as a message does, Close gives the list back, and Full view is a window of its own',
       off.docked && !off.page && !off.listShown && off.folders && backToList && offWindow && listAfter,
       JSON.stringify({ off, backToList, offWindow, listAfter }));
+    // A message clicked is read there too (S63): the list gives way once it is here, Close and "u" give the list back
+    // with its row selected, "j" reads the next one in the same place, and a double-click is still a window of its own.
+    const read = ['first', 'second'].map((w) => `Read in place: ${w} ${stamp}`);
+    for (const [n, s] of read.entries()) {
+      await js(`window.rutbaOffice.mail.deliverTest(${JSON.stringify({
+        accountId, folder: 'Inbox',
+        raw: ['From: Amina Yusuf <amina@work.example>', 'To: You <you@example.com>', `Subject: ${s}`, `Date: ${new Date(stamp + 86_400_000 - n * 60_000).toUTCString()}`,
+          `Message-ID: <read-in-place-${n}-${stamp}@example.org>`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', `Words of message ${n}.`, ''].join('\r\n'),
+      })})`);
+    }
+    await reload('the account with two more messages');
+    const inInbox = (s) => `[...document.querySelectorAll('.ml-list .ml-row')].find((r) => r.querySelector('.ml-subject')?.textContent.includes(${JSON.stringify(s)}))`;
+    const openInbox = () => js(`(() => { const f = ((list) => list.find((n) => ${labelKeyed('Inbox', { start: true })}(n)) || list.find((n) => n.textContent.trim().startsWith('Inbox')))([...document.querySelectorAll('[title="Inbox"], [title="INBOX"]')]); f?.click(); return Boolean(f); })()`);
+    await until(async () => (await js(`Boolean(${inInbox(read[0])} && ${inInbox(read[1])})`)) || (await openInbox(), await wait(400), false), 'the two messages in the Inbox', 10000).catch(() => {});
+    const place = () => js(`(() => { const list = document.querySelector('.ml-list'); const r = document.querySelector('.ml-reader'); const row = document.querySelector('.ml-list .ml-row.selected'); return { list: Boolean(list && list.offsetParent), reader: Boolean(r && r.offsetParent), reads: r?.textContent.match(/Read in place: \\w+/)?.[0] || '', row: row?.querySelector('.ml-subject')?.textContent.match(/Read in place: \\w+/)?.[0] || '', focus: document.activeElement?.className || '' }; })()`);
+    const inPlace = (word) => until(async () => { const p = await place(); return p.reader && !p.list && p.reads.endsWith(word); }, `the ${word} message in the place of the list`, 6000).then(() => true, () => false);
+    const listBack = () => until(async () => { const p = await place(); return p.list && !p.reader; }, 'the list again', 6000).then(() => true, () => false);
+    const key = (keyCode) => { for (const type of ['keyDown', 'char', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode }); };
+    await js(`${inInbox(read[0])}?.click(), 1`);
+    const clickedOpens = await inPlace('first');
+    const whileRead = await place();
+    await shot(win, 'message-pane-off');
+    await js(`document.querySelector('.ml-reader-close')?.click(), 1`);
+    const closeGives = await listBack();
+    await wait(200);
+    const afterRead = await place();
+    check('mail: with the reading pane off a message clicked is read in the place of the list, and Close gives the list back with its row selected and the keys on it',
+      clickedOpens && closeGives && afterRead.row.endsWith('first') && /ml-row/.test(afterRead.focus), JSON.stringify({ clickedOpens, whileRead, closeGives, afterRead }));
+    // The same row again, which is selected already; then on to the next, and back.
+    await js(`${inInbox(read[0])}?.click(), 1`);
+    const again = await inPlace('first');
+    await wait(600);
+    key('j');
+    const nextReads = await inPlace('second');
+    key('u');
+    const byKey = await listBack();
+    const afterKeys = await place();
+    key('k');
+    await wait(900);
+    const movedOnly = await place();
+    check('mail: read in the place of the list, the row opens again, "j" reads the next message there and "u" goes back to the list, where the keys only select',
+      again && nextReads && byKey && afterKeys.row.endsWith('second') && movedOnly.list && !movedOnly.reader && movedOnly.row.endsWith('first'), JSON.stringify({ again, nextReads, byKey, afterKeys, movedOnly }));
+    // A real double-click, the first press of which hides the list.
+    before = windowsNow();
+    const spot = await js(`(() => { const r = ${inInbox(read[1])}; if (!r) return null; r.scrollIntoView({ block: 'center' }); const b = r.querySelector('.ml-subject').getBoundingClientRect(); return { x: Math.round(b.left + 20), y: Math.round(b.top + b.height / 2) }; })()`);
+    const pressAt = (clickCount) => { for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...spot, button: 'left', clickCount }); };
+    if (spot) { pressAt(1); await wait(250); pressAt(2); }
+    const ownWindow = () => BrowserWindow.getAllWindows().find((w) => !before.has(w.id) && !w.isDestroyed()) || null;
+    await until(ownWindow, 'the message in a window of its own', 8000).catch(() => {});
+    const readWin = ownWindow();
+    const listThere = await listBack();
+    await wait(900);
+    const settled = await place();
+    check('mail: with the reading pane off a double-click still opens the message in a window of its own, and the list is there after it',
+      Boolean(readWin) && listThere && settled.list && !settled.reader, JSON.stringify({ spot, ownWindow: Boolean(readWin), listThere, settled }));
+    if (readWin) readWin.destroy();
+    const taken = (await js(`window.rutbaOffice.mail.messages({ accountId: ${JSON.stringify(accountId)}, folder: 'Inbox', query: '', limit: 200 })`));
+    const ids = (taken.rows || taken).filter((r) => read.includes(r.subject)).map((r) => r.id);
+    if (ids.length) await js(`window.rutbaOffice.mail.delete({ accountId: ${JSON.stringify(accountId)}, folder: 'Inbox', ids: ${JSON.stringify(ids)} })`);
     await keep('mail.view', { ...(view || {}), layout: 'right' });
     await reload('the account with the pane back');
 

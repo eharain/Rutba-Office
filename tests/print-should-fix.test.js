@@ -121,8 +121,8 @@ const LETTER = {
   html: '<p>Hi</p><img src="https://img.example.com/a.png?x=1&amp;y=2"><img src="https://img.example.com/t.gif"><img src="http://plain.example.com/b.png">',
 };
 
-test('the pictures from the web a message draws are the https ones, each once', () => {
-  assert.deepEqual(remotePictureUrls(LETTER), ['https://img.example.com/a.png?x=1&y=2', 'https://img.example.com/t.gif']);
+test('the pictures from the web a message draws are the ones the pane fetches, http and https, each once', () => {
+  assert.deepEqual(remotePictureUrls(LETTER), ['https://img.example.com/a.png?x=1&y=2', 'https://img.example.com/t.gif', 'http://plain.example.com/b.png']);
   assert.deepEqual(remotePictureUrls({ html: '' }), []);
   assert.deepEqual(remotePictureUrls(null), []);
 });
@@ -134,7 +134,9 @@ test('with the pictures held for the print the page reaches nothing on the web, 
   assert.ok(!/img-src[^;]*https:/.test(html), 'the print window fetches nothing');
   assert.ok(html.includes(t('Some pictures from the web could not be fetched, and are not printed.')));
   const whole = messagePrintHtml(LETTER, { remote: true, held: { 'https://img.example.com/a.png?x=1&y=2': 'rutba://blob/w1', 'https://img.example.com/t.gif': 'rutba://blob/w2' } });
-  assert.ok(whole.includes(t('Some pictures from the web could not be fetched, and are not printed.')), 'the http picture is never fetched');
+  assert.ok(whole.includes(t('Some pictures from the web could not be fetched, and are not printed.')), 'the http picture was not fetched, and that is said');
+  const all = messagePrintHtml(LETTER, { remote: true, held: { 'https://img.example.com/a.png?x=1&y=2': 'rutba://blob/w1', 'https://img.example.com/t.gif': 'rutba://blob/w2', 'http://plain.example.com/b.png': 'rutba://blob/w3' } });
+  assert.ok(all.includes('src="rutba://blob/w3"') && !all.includes('class="note"'), 'a picture at an http address prints as the others do');
   const shut = messagePrintHtml(LETTER, {});
   assert.ok(shut.includes(t('Pictures from the web are not printed, as the message does not show them.')));
   const none = messagePrintHtml({ subject: 'Plain', html: '<p>no pictures</p>' }, {});
@@ -178,7 +180,7 @@ test('each message of a conversation prints as the pane shows it, a decrypted on
   assert.match(read('apps/desktop/renderer/apps/mail.js'), /const words = \{ options, remote: pictures === 'all', safe: pictures === 'safe', plain, links: !safety, held, \.\.\.pageWords\(\) \};/);
 });
 
-test('a message\'s pictures from the web are fetched once, only https pictures, without cookies', async () => {
+test('a message\'s pictures from the web are fetched once, only pictures, without cookies', async () => {
   const asked = [];
   // Answers as net.fetch gives them: a Response, its body a stream.
   const reply = (status, type, bytes, length = null) => new Response(status === 200 ? bytes : null, { status, headers: { 'content-type': type, ...(length ? { 'content-length': length } : {}) } });
@@ -194,6 +196,7 @@ test('a message\'s pictures from the web are fetched once, only https pictures, 
   }, { highWaterMark: 0 });
   const web = {
     'https://img.example.com/a.png': reply(200, 'image/png', new Uint8Array([1, 2, 3])),
+    'http://plain.example.com/b.png': reply(200, 'image/png', new Uint8Array([4, 5])),
     'https://img.example.com/page': reply(200, 'text/html', new Uint8Array([60])),
     'https://img.example.com/gone.png': reply(404, 'image/png', new Uint8Array([])),
     'https://img.example.com/huge.png': reply(200, 'image/png', new Uint8Array([1]), String(WEB_PICTURE_LIMIT + 1)),
@@ -209,11 +212,11 @@ test('a message\'s pictures from the web are fetched once, only https pictures, 
       return web[url];
     },
   });
-  const { held } = await print.webPictures({ urls: ['https://img.example.com/a.png', 'https://img.example.com/a.png', 'http://img.example.com/a.png', 'https://img.example.com/page', 'https://img.example.com/gone.png', 'https://img.example.com/huge.png', 'https://img.example.com/endless.png', 'https://img.example.com/throws.png'] });
-  assert.deepEqual(held, { 'https://img.example.com/a.png': 'rutba://blob/1' });
+  const { held } = await print.webPictures({ urls: ['https://img.example.com/a.png', 'https://img.example.com/a.png', 'http://plain.example.com/b.png', 'file:///C:/a.png', 'rutba://blob/x', 'https://img.example.com/page', 'https://img.example.com/gone.png', 'https://img.example.com/huge.png', 'https://img.example.com/endless.png', 'https://img.example.com/throws.png'] });
+  assert.deepEqual(held, { 'https://img.example.com/a.png': 'rutba://blob/1', 'http://plain.example.com/b.png': 'rutba://blob/2' });
   assert.ok(pulled <= WEB_PICTURE_LIMIT + 2 * MB, `a body with no length is read only to the limit (${pulled} bytes asked for)`);
   assert.equal(asked.filter((a) => a.url === 'https://img.example.com/a.png').length, 1, 'each address once');
-  assert.ok(!asked.some((a) => a.url.startsWith('http:')), 'never plain http');
+  assert.ok(asked.every((a) => /^https?:/.test(a.url)), 'nothing but web addresses');
   assert.ok(asked.every((a) => a.init.credentials === 'omit' && a.init.referrerPolicy === 'no-referrer'));
   assert.deepEqual(holds[0], { type: 'image/png', o: { group: 'print-web', generation: '1' } });
   assert.deepEqual(await print.webPictures({ urls: [] }), { held: {} });

@@ -1,6 +1,6 @@
 // What the checks of words still being typed share: a window of Worksheets, Presentations or Documents with a
 // file in it, the caret put where a person puts it, and what the file on the disk holds. Used by
-// verify-sheet-save-entry, verify-deck-save-words, verify-closing-typed, verify-sheet-recovery-entry and the
+// verify-sheet-save-entry, verify-deck-save-words, verify-closing-typed, verify-sheet-recovery-entry, verify-sheet-save-undo and the
 // two of Save As given a PDF.
 import { dialog } from 'electron';
 import { raise } from './verify-steady.js';

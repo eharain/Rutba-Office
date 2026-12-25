@@ -39,10 +39,10 @@ const src = asEnglish(fs.readFileSync(new URL('../apps/desktop/renderer/apps/mai
 
 test('what the ribbon and its keys act on is the message open, and its buttons are greyed while there is none', () => {
   const targets = src.slice(src.indexOf('const targets = useCallback('), src.indexOf('const foldersFor = useCallback('));
-  assert.match(targets, /const open = prefs\.layout === 'off' \? selected : openMessage\(selected, shownFor\);\n\s*if \(!open\) return \[\];/);
+  assert.match(targets, /const open = noPane \? selected : openMessage\(selected, shownFor\);\n\s*if \(!open\) return \[\];/);
   assert.doesNotMatch(targets.slice(targets.indexOf('const open')), /\[selected\]/, 'the selection is not taken in place of the message open');
   assert.match(targets, /\[alone, checkedRows, selected, shownFor,/);
-  assert.match(targets, /const noMessage = !checked\.size && !\(alone \|\| prefs\.layout === 'off' \? selected : openMessage\(selected, shownFor\)\);/);
+  assert.match(targets, /const noMessage = !checked\.size && !\(alone \|\| noPane \? selected : openMessage\(selected, shownFor\)\);/);
   assert.doesNotMatch(src, /!selected && !checked\.size/, 'no ribbon button is enabled by the selection alone');
 });
 
@@ -50,9 +50,9 @@ test('the pane says which message it shows, and one that will not open is not le
   const opening = src.slice(src.indexOf('// Opening a message: the body'), src.indexOf('// A PDF or picture attached'));
   assert.match(opening, /setMessage\(m\);\n\s*setShownAt\(\{ accountId: a, folder: f, id \}\);/);
   const failed = opening.slice(opening.indexOf('}, (err) => {'));
-  assert.match(failed, /if \(!current\) return;\n\s*setMessage\(null\);/);
+  assert.match(failed, /if \(!current\) return;\n\s*rowOpened\.current = null;\n\s*setOpenedHere\(false\);\n\s*setMessage\(null\);/);
   assert.match(failed, /setShownAt\(\{ accountId: a, folder: f, id \}\);/);
-  assert.match(opening, /if \(!selected\) \{\n\s*setMessage\(null\);\n\s*setShownAt\(null\);/);
+  assert.match(opening, /if \(!selected\) \{\n\s*rowOpened\.current = null;\n\s*setMessage\(null\);\n\s*setShownAt\(null\);/);
 });
 
 test('the pane\'s own buttons act on the message it shows, not the one selected', () => {
@@ -153,7 +153,7 @@ test('Safety turned off is held against the message the pane shows, not the sele
 });
 
 test('with the reading pane off, Reply and Forward wait for the message selected to load', () => {
-  assert.match(src, /const answerable = Boolean\(message\) && \(alone \|\| prefs\.layout !== 'off' \|\| Boolean\(openMessage\(selected, shownFor\)\)\);/);
+  assert.match(src, /const answerable = Boolean\(message\) && \(alone \|\| !noPane \|\| Boolean\(openMessage\(selected, shownFor\)\)\);/);
   assert.equal((src.match(/if \(!answerable\) return;/g) || []).length, 2, 'reply and forward');
   for (const b of ["label={t('Reply')} disabled={!answerable}", "label={t('Reply all')} disabled={!answerable}", "label={t('Forward')} disabled={!answerable}"]) assert.ok(src.includes(b), b);
 });
@@ -256,7 +256,7 @@ test('a form left while Read Aloud keeps it out of sight is shown again first', 
 // Attachments and People used to take the form down with the reading pane, and what was typed with it (B158).
 test('the pane holding a docked form is kept, out of sight, while Attachments or People is shown', () => {
   assert.match(src, /\{view === 'mail' \|\| hasDocked \? \(/);
-  assert.match(src, /<Content style=\{view === 'mail' \? undefined : \{ display: 'none' \}\}>/);
+  assert.match(src, /<Content style=\{view !== 'mail' \? \{ display: 'none' \} : inPlaceOfList \? \{ position: 'relative' \} : undefined\}>/);
   assert.match(src, /if \(alone \|\| \(sameList && composeOpen\.current\?\.\(\)\?\.draft\.replaces\)\) return;\n\s*setSelected\(null\);/, 'a draft keeps its place while only the view changes');
 });
 
