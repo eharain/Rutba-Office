@@ -21,7 +21,7 @@ export function plainFile(bytes) {
 
 /** The text as the file's bytes. */
 export function plainBytes({ eol, encoding, bom }, text) {
-  return encodeText(eol === '\n' ? text : text.replace(/\n/g, eol), { encoding, bom });
+  return encodeText(eol === '\n' ? text : text.replace(/\n/g, () => eol), { encoding, bom });
 }
 
 const GAP = /\n{2,}/g;
