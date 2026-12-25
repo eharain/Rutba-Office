@@ -81,6 +81,7 @@ const verifySources = () => Object.fromEntries(fs.readdirSync(MAIN).filter((f) =
  */
 const NOT_THE_WINDOWS_LANGUAGE = {
   'verify-apps.js': 'names the verifyWordRtl run (RUTBA_VERIFY_ONLY=rtl), no window in another language',
+  'verify-broadcast-comments.js': "one viewer's comment written in Arabic, the viewer's own words",
   'verify-broadcast-shots.js': 'the page set right to left by the check itself, to lay the Set up cards out both ways',
   'verify-deck-rtl.js': "a slide's own right to left text",
   'verify-image-text-edit.js': 'Urdu typed into a picture as its text',

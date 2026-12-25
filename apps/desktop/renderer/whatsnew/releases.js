@@ -40,9 +40,10 @@ export function releasesIn(names, installed) {
  */
 export function neighbours(versions, at, installed) {
   if (!read(at)) return { previous: null, next: null };
-  const all = [...versions.filter((v) => compareVersions(v, installed) < 0), installed];
+  const before = (v, other) => Math.sign(compareVersions(v, other)) === -1;
+  const all = [...versions.filter((v) => before(v, installed)), installed];
   return {
-    previous: all.filter((v) => compareVersions(v, at) < 0).at(-1) ?? null,
+    previous: all.filter((v) => before(v, at)).at(-1) ?? null,
     next: all.find((v) => compareVersions(v, at) > 0) ?? null,
   };
 }
