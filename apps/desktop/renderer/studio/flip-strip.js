@@ -14,13 +14,31 @@
 // for the pictures of the item shown (S49). An older page says nothing of them
 // and the strip is as it was.
 //
+// A source with several addresses (S86) has Previous and Next through all of
+// them: "3 of 12" is then the address, with the page's name, and what the page
+// says of its own items stands under it. Left and Right turn it too, while
+// nothing else in the window has the keyboard.
+//
 // Also the box Set up › Add › Web page opens.
 
-import React, { useEffect, useState } from 'react';
-import { Button, Dialog, Field, Icon, Input, t } from '@rutba/office-ui';
+import React, { useEffect, useRef, useState } from 'react';
+import { Button, Dialog, Field, Icon, t } from '@rutba/office-ui';
+import { addressName, hasMoreInside, readAddresses } from './web-list.js';
+import { AddressBox, Refused } from './web-list-props.js';
 
-/** What the strip offers for a page's state: pure, so a check can read it. */
-export function flipOffer(state) {
+/** What the strip offers for a page's state, and its list of addresses: pure, so a check can read it. */
+export function flipOffer(state, list = null) {
+  const offer = pageOffer(state);
+  if (!offer.show || !(list?.count > 1)) return offer;
+  return {
+    ...offer,
+    list: { at: list.at, count: list.count, name: list.name },
+    canPrevious: list.others || (!offer.unavailable && hasMoreInside(state, -1)),
+    canNext: list.others || (!offer.unavailable && hasMoreInside(state, 1)),
+  };
+}
+
+function pageOffer(state) {
   if (!state || state.status === 'off') return { show: false };
   if (state.status === 'unavailable') return { show: true, unavailable: true, canPrevious: false, canNext: false };
   const reported = Boolean(state.reported);
@@ -46,30 +64,50 @@ export function flipOffer(state) {
   };
 }
 
+/**
+ * Which way a key turns the page: 'next', 'previous' or null. Page Up and Page Down do so wherever nobody is typing, as a
+ * clicker sends them. Left and Right turn a list of addresses only: they belong to whatever has the keyboard, so they do
+ * when that is the strip, or nothing. A source with one address has the keys it had before lists.
+ */
+export function turnKey(e, strip, list) {
+  const el = e.target;
+  if (el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.isContentEditable) return null;
+  if (e.key === 'PageDown') return 'next';
+  if (e.key === 'PageUp') return 'previous';
+  if (!list || e.defaultPrevented || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
+  if (el?.tagName !== 'BODY' && !strip?.contains(el)) return null;
+  return e.key === 'ArrowRight' ? 'next' : 'previous';
+}
+
 function Strip({ item, web, primary }) {
-  const offer = flipOffer(web.stateOf(item));
+  const offer = flipOffer(web.stateOf(item), web.listOf?.(item));
   const flip = (verb) => web.flip(item, verb);
+  const strip = useRef(null);
   const sound = web.stateOf(item)?.sound;
   useEffect(() => {
     if (!primary) return undefined;
     const onKey = (e) => {
-      if (e.key !== 'PageDown' && e.key !== 'PageUp') return;
-      const el = e.target;
-      if (el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.isContentEditable) return;
+      const way = turnKey(e, strip.current, Boolean(offer.list));
+      if (!way) return;
       e.preventDefault();
-      if (e.key === 'PageDown' && offer.canNext) web.flip(item, 'next');
-      else if (e.key === 'PageUp' && offer.canPrevious) web.flip(item, 'previous');
+      if (way === 'next' ? offer.canNext : offer.canPrevious) web.next(item, way);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [primary, offer.canNext, offer.canPrevious, web, item]);
+  }, [primary, offer.canNext, offer.canPrevious, Boolean(offer.list), web, item]);
   if (!offer.show) return null;
   return (
-    <div className="st-flip" role="group" aria-label={t('studio.flip-strip.flip-the-page')} data-id={item.id} data-status={offer.unavailable ? 'unavailable' : 'ready'} data-reported={offer.reported ? '1' : '0'}>
-      <button type="button" className="st-flip-btn st-flip-prev" disabled={!offer.canPrevious} title={t('common.previous')} onClick={() => flip('previous')}>
+    <div ref={strip} className="st-flip" role="group" aria-label={t('studio.flip-strip.flip-the-page')} data-id={item.id} data-status={offer.unavailable ? 'unavailable' : 'ready'} data-reported={offer.reported ? '1' : '0'}>
+      <button type="button" className="st-flip-btn st-flip-prev" disabled={!offer.canPrevious} title={t('common.previous')} onClick={() => web.next(item, 'previous')}>
         <Icon name="chevronLeft" size={14} />{t('common.previous')} <kbd>PgUp</kbd> {/* words-ok: a key's name */}
       </button>
       <div className="st-flip-now" aria-live="polite">
+        {offer.list ? (
+          <>
+            <small className="st-flip-at">{t('studio.flip-strip.n-of-count', { n: offer.list.at + 1, count: offer.list.count })}</small>
+            <b className="st-flip-page">{offer.list.name}</b>
+          </>
+        ) : null}
         {offer.unavailable ? <b className="wn">{t('studio.not-available')}</b>
           : offer.reported ? (
             <>
@@ -85,7 +123,7 @@ function Strip({ item, web, primary }) {
             </>
           ) : null}
       </div>
-      <button type="button" className="st-flip-btn st-flip-next" disabled={!offer.canNext} title={t('common.next')} onClick={() => flip('next')}>
+      <button type="button" className="st-flip-btn st-flip-next" disabled={!offer.canNext} title={t('common.next')} onClick={() => web.next(item, 'next')}>
         {t('common.next')} <kbd>PgDn</kbd> {/* words-ok: a key's name */}<Icon name="chevronRight" size={14} />
       </button>
       <button type="button" className="st-flip-sound" aria-pressed={Boolean(sound)} title={sound ? t('studio.flip-strip.turn-pages-sound') : t('studio.flip-strip.turn-pages')} onClick={() => web.sound(item, !sound)}>
@@ -112,25 +150,16 @@ export function FlipStrip({ stack, web }) {
   );
 }
 
-const nameFrom = (url) => {
-  try {
-    const u = new URL(url);
-    return `${u.hostname}${u.pathname === '/' ? '' : u.pathname}`.slice(0, 120);
-  } catch {
-    return '';
-  }
-};
-
 /**
- * Add › Web page: the address, pasted. https only; the store's Product Groups
+ * Add › Web page: the address, pasted, or several. https only; the store's Product Groups
  * screen has a copy button for each group's show address.
- * @param {{ onAdd: (o: { url: string, name: string }) => void, onClose: () => void, allowLoopback?: boolean }} p
+ * @param {{ onAdd: (o: { url: string, refs: string[], name: string }) => void, onClose: () => void, allowLoopback?: boolean }} p
  */
 export function WebPageDialog({ onAdd, onClose, allowLoopback = false }) {
-  const [url, setUrl] = useState('');
-  const clean = url.trim();
-  const ok = clean.startsWith('https://') || (allowLoopback && clean.startsWith('http://127.0.0.1'));
-  const add = () => { if (ok) onAdd({ url: clean, name: nameFrom(clean) }); };
+  const [text, setText] = useState('');
+  const { urls, refused } = readAddresses(text, { allowLoopback });
+  const ok = urls.length > 0;
+  const add = () => { if (ok) onAdd({ url: urls[0], refs: urls, name: addressName(urls[0]) }); };
   return (
     <Dialog title={t('studio.flip-strip.add-web-page')} className="st-web-dialog" onClose={onClose} actions={(
       <>
@@ -139,8 +168,10 @@ export function WebPageDialog({ onAdd, onClose, allowLoopback = false }) {
       </>
     )}>
       <Field label={t('common.address')} hint={t('studio.flip-strip.page-starts-https')}>
-        <Input className="st-web-url" value={url} placeholder="https://" autoFocus onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} aria-label={t('common.address')} />
+        <AddressBox value={text} onChange={setText} onEnter={add} autoFocus />
       </Field>
+      <div className="st-col-note">{t('studio.web-list.several-one-line')}</div>
+      <Refused refused={refused} />
     </Dialog>
   );
 }

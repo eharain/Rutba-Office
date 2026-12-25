@@ -50,6 +50,12 @@ const CORNER_W = 0.24;
 const FRAME_ASPECT = 16 / 9;
 // Scenes are as many as a person wants; this only guards against a damaged file.
 const MAX_SCENES = 500;
+/** The most addresses one web page source holds, and the longest an address may be. */
+export const MAX_ADDRESSES = 100;
+export const MAX_ADDRESS = 2000;
+/** The seconds a web page source may wait between one page and the next. */
+const TURN_MIN = 3;
+const TURN_MAX = 3600;
 
 const r4 = (n) => Math.round(n * 10000) / 10000;
 const num = (v, lo, hi, fallback) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Number(v))) : fallback);
@@ -137,7 +143,7 @@ export function normaliseItem(raw) {
     return {
         ...b,
         id: str(raw.id, '', 60),
-        ref: str(raw.ref, '', 400),
+        ref: str(raw.ref, '', raw.kind === 'web' ? MAX_ADDRESS : 400),
         name: str(raw.name, '', 200),
         // The person's own name for it; `name` is what the source calls itself, which finds it again (A4.1).
         label: str(raw.label, '', 200),
@@ -158,10 +164,28 @@ export function normaliseItem(raw) {
         size: normaliseSize(raw.size),
         // Standing in for another screen until one is chosen: which it was ("Was Screen 2 (2560 × 1440)").
         was: str(raw.was, '', 200),
-        ...(raw.kind === 'web' ? { sound: Boolean(raw.sound) } : {}),
+        ...(raw.kind === 'web' ? { sound: Boolean(raw.sound), ...normaliseAddresses(raw), ...normaliseTurn(raw.turn) } : {}),
         // A title's lines to read aloud, and how (D-2026-11-13-31; spoken.js).
         ...(raw.kind === 'title' ? { lines: normaliseLines(raw.lines), spoken: normaliseSpoken(raw.spoken) } : {}),
     };
+}
+
+/**
+ * A web page source's addresses, when it has more than one to show in turn (S86). `ref` is always the first,
+ * so an Office from before lists shows that one.
+ */
+function normaliseAddresses(raw) {
+    if (!Array.isArray(raw.refs)) return {};
+    const refs = [...new Set(raw.refs.filter((r) => typeof r === 'string' && r && r.length <= MAX_ADDRESS))].slice(0, MAX_ADDRESSES);
+    if (!refs.length) return {};
+    return refs.length > 1 ? { ref: refs[0], refs } : { ref: refs[0] };
+}
+
+/** When a web page source presses Next by itself (S84): each time it comes on air, or every so many seconds. */
+function normaliseTurn(raw) {
+    if (raw === 'scene') return { turn: 'scene' };
+    const n = Math.round(Number(raw));
+    return raw && Number.isFinite(n) && n > 0 ? { turn: Math.max(TURN_MIN, Math.min(TURN_MAX, n)) } : {};
 }
 
 function normaliseSize(raw) {

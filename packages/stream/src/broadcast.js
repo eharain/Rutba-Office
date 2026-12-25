@@ -19,6 +19,7 @@
 
 import { videoBody, audioBody, metadataBody } from './flv.js';
 import { BitrateGovernor } from './adapt.js';
+import { UploadSeen } from './upload.js';
 
 // No picture given for a shape this long, with a stream of it live, is worth a note.
 const NO_PICTURES_MS = 6000;
@@ -31,14 +32,15 @@ const BACKOFF_MS = [2000, 4000, 8000, 15000, 30000];
 
 export const STREAM_SHAPES = ['wide', 'tall'];
 
-function shapeFrom(video, audio) {
+function shapeFrom(video, audio, startAt) {
   const asked = Number(video.kbps) || 4500;
+  const governor = new BitrateGovernor({ target: asked, start: asked * startAt });
   return {
     meta: metadataBody({ width: video.width, height: video.height, fps: video.fps, videoKbps: video.kbps, audioKbps: audio.kbps, sampleRate: audio.sampleRate || 48000, channels: audio.channels || 2 }),
     videoConfig: null,
     asked,
-    governor: new BitrateGovernor({ target: asked }),
-    kbps: asked,
+    governor,
+    kbps: governor.kbps,
     pictures: 0,
     pictureAt: 0,
     without: false,
@@ -57,16 +59,18 @@ export class Broadcast {
    *   (B136). A server's own words may be in `detail`: whoever writes them takes out what is private.
    * @param {number[]} [o.backoffMs]  the waits before a dropped stream is tried again
    * @param {number} [o.tickMs]  how often the slowest line is looked at
+   * @param {number} [o.startAt]  the part of each picture's rate to begin at, 0 to 1 (upload.js)
    */
-  constructor({ video = {}, tall = null, audio = {}, makePublisher, onChange = () => {}, onNote = () => {}, backoffMs = BACKOFF_MS, tickMs = 2000 }) {
+  constructor({ video = {}, tall = null, audio = {}, makePublisher, onChange = () => {}, onNote = () => {}, backoffMs = BACKOFF_MS, tickMs = 2000, startAt = 1 }) {
     this.running = true;
     this.makePublisher = makePublisher;
     this.onChange = onChange;
     this.onNote = onNote;
     this.backoffMs = backoffMs;
     this.dest = new Map();
-    this.shapes = new Map([['wide', shapeFrom(video, audio)]]);
-    if (tall) this.shapes.set('tall', shapeFrom(tall, audio));
+    this.shapes = new Map([['wide', shapeFrom(video, audio, startAt)]]);
+    if (tall) this.shapes.set('tall', shapeFrom(tall, audio, startAt));
+    this.upload = new UploadSeen();
     this.audioConfig = null;
     this.last = 0;
     this.keyFor = new Set();
@@ -285,10 +289,12 @@ export class Broadcast {
   /** The picture's bitrate follows each shape's slowest stream (adapt.js), so a slow tall stream leaves wide alone. */
   tick() {
     if (!this.running) return;
+    const lines = [];
     for (const [name, sh] of this.shapes) {
       const looks = [...this.dest.values()].filter((s) => s.shape === name && s.pub?.state === 'live').map((s) => {
         const look = s.pub.look();
         this.seeLine(s, look, sh);
+        lines.push(look);
         return look;
       });
       if (looks.length) sh.kbps = sh.governor.tick(looks);
@@ -298,6 +304,7 @@ export class Broadcast {
       const without = Boolean(looks.length) && Date.now() - Math.max(sh.pictureAt, sh.waiting) >= NO_PICTURES_MS;
       if (without !== sh.without) { sh.without = without; if (looks.length) this.note(without ? 'no pictures given' : 'pictures given again', { shape: name, pictures: sh.pictures }); }
     }
+    this.upload.look(lines, { lowered: [...this.shapes.values()].some((sh) => sh.governor.lowered) });
     this.tell();
   }
 

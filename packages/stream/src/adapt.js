@@ -26,12 +26,13 @@ export class BitrateGovernor {
    * @param {number} o.target the bitrate asked for, kb/s
    * @param {number} [o.floor] the lowest it goes, kb/s (a quarter of the target, at least 300)
    * @param {number} [o.recoverMs] how long every destination keeps up before it goes up again
+   * @param {number} [o.start] the bitrate to begin at, when the upload is known to be small (upload.js)
    */
-  constructor({ target, floor = Math.max(300, Math.round(target * 0.25)), recoverMs = 10000 }) {
+  constructor({ target, floor = Math.max(300, Math.round(target * 0.25)), recoverMs = 10000, start = target }) {
     this.target = target;
     this.floor = Math.min(floor, target);
     this.recoverMs = recoverMs;
-    this.kbps = target;
+    this.kbps = Math.min(target, Math.max(this.floor, Math.round(start)));
     this.calmSince = null;
   }
 

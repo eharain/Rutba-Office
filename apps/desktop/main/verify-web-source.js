@@ -118,14 +118,14 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
     const toPanel = async (p, shows) => { await js(PANEL(p)); await until(() => js(IN_PANEL(shows)), `the ${shows} panel`, 5000); };
 
     const click = (sel) => js(`(() => { const n = document.querySelector(${JSON.stringify(sel)}); if (!n) return 'no ' + ${JSON.stringify(sel)}; n.click(); return 1; })()`);
-    const setUrl = (value) => js(`(() => { const n = document.querySelector('.st-web-dialog input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, ${JSON.stringify(value)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    const setUrl = (value) => js(`(() => { const n = document.querySelector('.st-web-dialog textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(n, ${JSON.stringify(value)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     const openAsk = async () => {
       await toPanel('setup', 'setup');
       await click('.st-add');
       // 5 s was not enough beside another lane (gate 8, 11 Nov); alone it opens at once.
       await until(() => js(`Boolean(document.querySelector('.rw-menu'))`), 'the Add menu', 12000);
       await js(`[...document.querySelectorAll('.rw-menu button')].find((b) => /Web page/.test(b.textContent))?.click(), 1`);
-      await until(() => js(`Boolean(document.querySelector('.st-web-dialog input'))`), 'the address box', 5000);
+      await until(() => js(`Boolean(document.querySelector('.st-web-dialog textarea'))`), 'the address box', 5000);
     };
     const addPage = async (url) => {
       await openAsk();
@@ -256,6 +256,47 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
     await addPage(`${base}/missing`);
     const gone = await ok(until(async () => (await strip())?.status === 'unavailable', '404 Not available', 15000));
     check('web source: an address the store does not know (404) shows Not available', gone, JSON.stringify(await strip()));
+
+    // Several addresses in one source, shown one at a time (S86): a page of three items, one that does not answer and a
+    // plain one; and the next by itself when the source comes back on air (S84).
+    await clearStack();
+    await addPage([`${base}/show/products/deck`, `${base}/missing`, `${base}/plain?list`].join('\n'));
+    const place = () => js(`document.querySelector('.st-flip-at')?.textContent || ''`);
+    const isPlace = (text, n) => Boolean(text?.includes(drawnAs('{n} of {count}', { n, count: 3 })));
+    const oneSource = await js(`document.querySelectorAll('.st-flip').length`) === 1 && (await js(`document.querySelectorAll('.st-src').length`)) <= 1;
+    const listFirst = await ok(until(async () => isPlace(await place(), 1) && (await strip())?.reported === '1' && (await shownColour()) === 0, 'the first address', 20000));
+    const tried = await ok(until(() => store.asked.includes('/missing') && store.asked.filter((p) => p === '/plain').length > 1, 'the other addresses tried before they are reached', 15000));
+    const seen = new Set();
+    const watchColour = async (ms) => { for (const end = Date.now() + ms; Date.now() < end; await wait(60)) seen.add(await shownColour()); };
+    for (const c of [1, 2]) { await click('.st-flip-next'); await until(async () => (await shownColour()) === c, `item ${c + 1} of the first address`, 8000).catch(() => {}); }
+    const inside = isPlace(await place(), 1) && (await shownColour()) === 2;
+    await click('.st-flip-next');
+    await watchColour(1500);
+    const past = await ok(until(async () => isPlace(await place(), 3) && (await shownColour()) === 0, 'the third address, past the one that does not answer', 12000));
+    await capture('web-list-strip.png');
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })), 1`);
+    const backAgain = await ok(until(async () => isPlace(await place(), 1) && (await shownColour()) === 2, 'Page Up to the last item of the first address', 12000));
+    check('web source: several addresses make one source, shown one at a time: Next goes through the items of a page, then to the next address, past one that does not answer without a moment of nothing on the program, and Page Up goes back',
+      oneSource && listFirst && tried && inside && past && !seen.has(-1) && backAgain,
+      JSON.stringify({ oneSource, listFirst, tried, inside, past, seen: [...seen], backAgain, place: await place(), strip: await strip(), asked: store.asked.slice(-8) }));
+
+    // Its list in Properties, and the next by itself.
+    await toPanel('setup', 'setup');
+    await click('.st-src .st-src-name, .st-src');
+    const listed = await ok(until(async () => (await js(`document.querySelectorAll('.st-web-row').length`)) === 3, 'the list in Properties', 6000));
+    const marked = await js(`[...document.querySelectorAll('.st-web-row')].map((r) => r.dataset.silent).join()`);
+    await js(`(() => { const n = document.querySelector('.st-web-turn'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(n, 'scene'); n.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    await capture('web-list-properties.png');
+    await wait(300);
+    await click('.st-src .st-eye');
+    await wait(1600);
+    await click('.st-src .st-eye');
+    // The strip that says where the list stands is on the Live panel.
+    await toPanel('main', 'live');
+    const byItself = await ok(until(async () => (await shownColour()) === 0 && isPlace(await place(), 3), 'the next one as the source came back', 8000));
+    check('web source: the list is in Properties with the silent address marked, and a source set to go on each time it comes on air shows the next when it is back',
+      listed && marked === '0,1,0' && byItself, JSON.stringify({ listed, marked, byItself, place: await place(), colour: await shownColour() }));
+    await clearStack();
 
     // A page is painted whole at the size it is asked for, whatever the screen is (B187): wide, tall, and larger than a
     // screen of a laptop. It comes shared from the graphics card where this computer has one in use, and as pixels where

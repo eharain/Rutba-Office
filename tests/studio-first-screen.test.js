@@ -148,7 +148,7 @@ const studioState = (more = {}) => {
     devices: { mics: [{ id: 'mic1', name: 'Desk microphone' }], cameras: [{ id: 'cam1', name: 'Front camera' }] },
     media: { soundState: () => 'live', web: null },
     act: { sound: (id, change) => calls.push([id, change]) },
-    scenes: SCENES, sceneLost: () => [], unsetScene: () => false, sceneMenuItems: () => [], nextKey: 's0',
+    scenes: SCENES, cameraNote: () => null, sceneLost: () => [], unsetScene: () => false, sceneMenuItems: () => [], nextKey: 's0',
     stack: { follow: {}, rotate: { keys: [] } }, airStack: { items: [] }, canvases: {}, settings: { folder: 'D:\\Rec', isolated: false },
     phase: 'setup', recordLabel: 'Record', canRecord: true, spoken: { state: {}, typed: {}, ready: false, looking: false, changeTyped() {} }, recent: [], shell: {},
     ...more,

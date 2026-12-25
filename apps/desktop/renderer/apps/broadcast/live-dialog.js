@@ -38,6 +38,9 @@ const keyHelp = (platform) => ({
   custom: { line: t('broadcast.live-dialog.server-address-stream-key-streaming') },
 }[platform] || { line: '' });
 
+/** The platform's own page for a broadcast, `{ link, url }`, or null where its help names none. */
+export const livePage = (platform) => { const { link, url } = keyHelp(platform); return url ? { link, url } : null; };
+
 export function Logo({ platform, platforms, size = 30, muted = false }) {
   const p = platforms?.[platform];
   return <span className="lv-logo" aria-hidden="true" style={{ width: size, height: size, background: muted ? undefined : p?.colour, fontSize: Math.round(size * 0.4) }}>{p?.mark || '?'}</span>;
@@ -128,6 +131,7 @@ export function StreamForm({ shell, toast, platforms, editing, focusKey, first =
         {help.url ? <>{' '}<a href={help.url} onClick={(e) => { e.preventDefault(); shell.shell.openExternal({ url: help.url }).catch(() => {}); }}>{help.link}</a></> : null}
       </p>
       {help.note ? <p className="lv-pnote" role="note"><Icon name="info" size={14} />{help.note}</p> : null}
+      {platform === 'custom' ? null : <p className="lv-pnote lv-order" role="note"><Icon name="info" size={14} />{t('broadcast.live-dialog.open-page-first')}</p>}
       {!fixed ? (
         <label className="lv-field">
           <span>{t('broadcast.live-dialog.server-address')}</span>
@@ -285,6 +289,7 @@ export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, onR
           ))}
         </ul>
       ) : <p className="lv-none">{t('broadcast.live-dialog.nothing-set-yet')}</p>}
+      {list?.some((d) => d.platform !== 'custom') ? <p className="lv-pnote lv-order" role="note"><Icon name="info" size={14} />{t('broadcast.live-dialog.open-page-first')}</p> : null}
       <div className="lv-add">
         <Button icon="plus" label={t('broadcast.live-dialog.add-a-stream')} className="lv-add-stream" onClick={() => setScreen({ add: true })} />
       </div>

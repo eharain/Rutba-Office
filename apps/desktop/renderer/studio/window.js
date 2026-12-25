@@ -43,6 +43,7 @@ import { Program } from './program.js';
 import { whileStopping } from './stopping.js';
 import { answerLive, spareOf, spareSoundsOf } from './live-remote.js';
 import { WebPageDialog, FLIP_CSS } from './flip-strip.js';
+import { WEB_LIST_CSS } from './web-list-props.js';
 import { useNetCamera } from './net-camera-dialog.js';
 import { TALL_FRAME_CSS } from './tall-frame.js';
 import { makeTallProgram } from './tall-program.js';
@@ -67,6 +68,8 @@ import { SetupPanel } from './setup-panel.js';
 import { clock, watchingNow } from './shared.js';
 import { MorePanel, MORE_CSS } from './more-panel.js';
 import { useSpokenRun, STUDIO_SPOKEN_CSS } from './spoken-run.js';
+import { useReadAgain } from './read-again.js';
+import { useBeforeLive, CameraOffNote, BEFORE_LIVE_CSS } from './before-live.js';
 import { speaksIntoRecording, linesOf } from '@rutba/studio/spoken';
 import { SPOKEN_CSS } from '../spoken/voices.js';
 import { useGuests, GUESTS_CSS } from './guests.js';
@@ -528,6 +531,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     program.current?.setStack(airStack, { fade: fadeNext.current });
     fadeNext.current = 0;
   }, [airStack]);
+  // A web page source set to go to the next by itself goes on from what is on air.
+  useEffect(() => { if (loaded) media.web.onAir(airStack); }, [media, loaded, airStack]);
   useEffect(() => {
     const next = previewProgram.current;
     if (!next) return;
@@ -887,6 +892,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const airNow = live && wentOut;
   const liveRef = useRef(live);
   liveRef.current = live;
+  // A title's lines read again every so many minutes, while the broadcast is out.
+  useReadAgain({ live: airNow, stack, spoken, media, toast });
 
   /** Between the panels. Set up while live works on Next and leaves the picture on air alone; back from it, what was changed waits in Next for Take. */
   const goPanel = useCallback((to) => {
@@ -1804,10 +1811,12 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     </span>
   );
 
+  const cameraNote = (st) => <CameraOffNote stack={st} onTurnOn={toggleCamera} />;
   const overlayShared = (
     <>
       {shotCount != null && shotCount > 0 && phase !== 'countdown' ? <div className="rec-count st-shot-count" aria-live="assertive"><span key={shotCount}>{shotCount}</span></div> : null}
       {flash ? <div key={flash} className="st-flash" aria-hidden="true" /> : null}
+      {panel !== 'setup' && phase === 'setup' && !running && (saved || ended) ? null : cameraNote(panel === 'setup' ? stack : airStack)}
     </>
   );
 
@@ -1838,9 +1847,11 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const savedBand = !into && offersSaved({ shown: offerSaved, setup, changed, count: savedList.length, busy })
     ? <SavedSetupsBand list={savedList} onOpen={openSetup} onClose={() => setOfferSaved(false)} /> : null;
 
+  const beforeLive = useBeforeLive({ stack: airStack, setup, changed, list: savedList, sceneName: airName || '', openSetup, turnOn: toggleCamera });
+
   // Everything the panels draw from and act on.
   const s = {
-    savedBand,
+    savedBand, cameraNote,
     into, brief, setPrompterSpeed, ownPrompter, editPrompter: () => setPrompterAsk(true),
     shell, media, program: program.current, canvases, isLive, stack, named, scenes, sources, devices, settings, setup, missing, loaded,
     holding, air, airStack, onAirKey: airStack.scene, nextKey: stack.scene, anyShown,
@@ -1871,9 +1882,11 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       <style>{MORE_CSS}</style>
       <style>{SPOKEN_CSS + STUDIO_SPOKEN_CSS}</style>
       {isLive ? <style>{liveKit.LIVE_CSS}</style> : null}
-      {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onStreams={setLiveStreams} tryHere={!s.whereTo} bitrateFor={liveKit.liveBitrate} onSmaller={change} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} />, liveBarHost) : null}
+      {isLive && loaded ? createPortal(<liveKit.LiveBar shell={shell} toast={toast} program={program} media={media} fps={settings.fps} kbps={kbps} size={settings.size} makeTall={getTall} copy={live && (recording || phase === 'starting')} blocked={phase === 'countdown' || phase === 'starting'} countdown={settings.countdown} on={setup ? setup.liveOn : undefined} onChangeOn={changeLiveOn} onStreams={setLiveStreams} tryHere={!s.whereTo} bitrateFor={liveKit.liveBitrate} onSmaller={change} onPhase={barPhase} rateText={liveRateText} viewers={viewers} control={liveControl} before={beforeLive.before} />, liveBarHost) : null}
       {isLive && liveOpen ? <liveKit.LiveDialog shell={shell} toast={toast} onChanged={(list) => liveControl.current?.setList(list)} onReady={(ids) => liveControl.current?.ready(ids)} onClose={() => setLiveOpen(false)} /> : null}
-      <style>{FLIP_CSS}</style>
+      <style>{FLIP_CSS}{WEB_LIST_CSS}</style>
+      <style>{BEFORE_LIVE_CSS}</style>
+      {beforeLive.dialog}
       <style>{GUESTS_CSS}</style>
       {guests.dialog}
       {renaming && saved ? <NameDialog title={t('common.rename')} label={t('common.name')} value={nameToChange(saved.path)} okLabel={t('common.rename')} onOk={renameSaved} onClose={() => setRenaming(false)} /> : null}
@@ -1881,7 +1894,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       {moreOpen && loaded ? <MorePanel s={s} onClose={() => setMoreOpen(false)} /> : null}
       <style>{TALL_FRAME_CSS}</style>
       {netCamera.dialog}
-      {askWeb ? <WebPageDialog allowLoopback={Boolean(window.__rutbaLocalPages)} onClose={() => setAskWeb(false)} onAdd={({ url, name }) => { setAskWeb(false); changeStack((s) => addItem(s, { kind: 'web', ref: url, name, sound: false }).stack); }} /> : null}
+      {askWeb ? <WebPageDialog allowLoopback={Boolean(window.__rutbaLocalPages)} onClose={() => setAskWeb(false)} onAdd={({ url, refs, name }) => { setAskWeb(false); changeStack((s) => addItem(s, { kind: 'web', ref: url, refs, name, sound: false }).stack); }} /> : null}
       {settingsOpen ? (
         <StudioSettings settings={settings} setupName={setup.name} kept={!setup.clean} busy={busy} live={isLive} noCopy={noCopy} pictureKey={pictureKey} apart={!isLive && !into} title={settingsLabel.replace('…', '')} change={change} chooseFolder={chooseFolder} onClose={() => setSettingsOpen(false)} />
       ) : null}

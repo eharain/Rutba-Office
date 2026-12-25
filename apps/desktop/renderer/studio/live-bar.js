@@ -20,7 +20,8 @@ import { Button, Dialog, Icon, t } from '@rutba/office-ui';
 import { barModel, groupStops, pressedSince, pressOf, reconcileOn, toggleGroup, toggleStream, uploadMbps } from '@rutba/stream/bar';
 import { LiveNotices, NOTHING } from '@rutba/stream/notices';
 import { trialResult } from '@rutba/stream/trial';
-import { LiveDialog, Logo, platformName } from '../apps/broadcast/live-dialog.js';
+import { justSending } from '@rutba/stream/sending';
+import { LiveDialog, Logo, livePage, platformName } from '../apps/broadcast/live-dialog.js';
 import { LiveSession } from '../apps/broadcast/live-session.js';
 import { whyNotLive, SMALLER } from '../apps/broadcast/live.js';
 import { makeTallProgram } from './tall-program.js';
@@ -96,7 +97,8 @@ export function PressedDialog({ tiles, shape = null, said, platforms, onRetry, o
 
 function Tile({ tile, said, platforms, onToggle, onAddKey }) {
   const d = tile.stream;
-  const word = { off: t('common.off'), on: t('common.on'), live: t('common.live'), retrying: t('studio.live-bar.retrying'), nokey: t('studio.live-bar.no-key-yet'), refused: said?.refused ? t('studio.live-bar.new-key') : t('common.check') }[tile.state];
+  // The service takes the pictures: whether viewers see them is the service's to say (S81).
+  const word = { off: t('common.off'), on: t('common.on'), live: t('studio.live-bar.sending'), retrying: t('studio.live-bar.retrying'), nokey: t('studio.live-bar.no-key-yet'), refused: said?.refused ? t('studio.live-bar.new-key') : t('common.check') }[tile.state];
   const name = `${d.name}, ${platformName(d.platform, platforms)}`;
   const label = tile.state === 'nokey' ? t('studio.live-bar.name-needs-key', { name }) : `${name}, ${word}`;
   const tone = tile.state === 'live' ? ' ok' : tile.state === 'retrying' || tile.state === 'refused' ? ' wn' : tile.state === 'on' ? ' b' : '';
@@ -153,7 +155,7 @@ function Group({ group, named, label, said, platforms, onToggleGroup, onToggle, 
  * @param {(size: number, fps: number) => number} [p.bitrateFor]  the bitrate of a picture of another size
  * @param {(o: { size: number, fps: number }) => void} [p.onSmaller]  the person took the smaller picture this computer can make
  */
-export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, onStreams = null, tryHere = true, bitrateFor = null, onSmaller = null }) {
+export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, onStreams = null, tryHere = true, bitrateFor = null, onSmaller = null, before = null }) {
   const [streams, setStreams] = useState([]);
   const [platforms, setPlatforms] = useState(null);
   const [onKept, setOnKept] = useState([]);
@@ -420,7 +422,9 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   // Go live counts down first, as Record does, so a click can still be taken back (S18 point 20).
   const goRef = useRef(goLive);
   goRef.current = goLive;
-  const press = () => { if (countdown > 0) setCount(countdown); else goLive(); };
+  // The window may ask something first (before-live.js), and goes on from there.
+  const go = () => { if (countdown > 0) setCount(countdown); else goRef.current(); };
+  const press = () => { if (!before?.(go)) go(); };
   useEffect(() => {
     if (count == null) return undefined;
     if (count <= 0) { setCount(null); goRef.current(); return undefined; }
@@ -475,6 +479,10 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   }
   const airWord = trying ? t('studio.trying-nobody-see') : { ready: t('common.ready'), live: `${t('studio.live')} ${elapsed}`, offline: `${t('studio.live-bar.offline')} ${elapsed}`, connecting: t('common.connecting') }[model.air];
 
+  const sendingSince = useRef(new Map());
+  const fresh = justSending(sendingSince.current, { tiles: model.tiles, open, now: Date.now() }).map((id) => streams.find((d) => d.id === id)).filter(Boolean);
+  const pages = [...new Set(fresh.map((d) => d.platform))].map((id) => livePage(id)).filter(Boolean);
+
   const names = says.line ? says.line.ids.map((id) => streams.find((d) => d.id === id)?.name).filter(Boolean).join(', ') : '';
   const words = [
     says.line?.how === 'stopped' && { of: 'line', text: t('studio.live-bar.nothing-reaching-names', { names }) },
@@ -482,12 +490,13 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     says.computer && { of: 'computer', text: t('studio.live-bar.computer-cannot-keep') },
     says.sound === 'none' && { of: 'sound', text: t('studio.live-bar.broadcast-no-sound') },
     says.sound === 'quiet' && { of: 'sound', text: t('studio.live-bar.nothing-heard-broadcast') },
+    fresh.length && { of: 'sending', text: t('studio.live-bar.sending-check-there', { names: fresh.map((d) => d.name).join(', ') }), pages },
   ].filter(Boolean);
 
   return (
     <>
     <div className="lv-bar" role="group" aria-label={t('studio.live-bar.where-it-goes')} data-air={trying ? 'trying' : model.air}>
-      <span className={`lv-air ${trying ? 'trying' : model.air}`} role={trying ? 'status' : undefined}>{model.air === 'live' ? <i /> : null}{airWord}</span>
+      <span className={`lv-air ${trying ? 'trying' : model.air}`} role={trying ? 'status' : undefined} title={model.air === 'live' ? t('studio.live-bar.office-is-sending') : undefined}>{model.air === 'live' ? <i /> : null}{airWord}</span>
       <div className="lv-bar-streams">
         <Group group={model.wide} named={model.tall.tiles.length > 0} label={t('studio.live-bar.wide-streams')} said={said} platforms={platforms} onToggleGroup={onToggleGroup} onToggle={onToggle} onAddKey={(id) => setDialog({ start: { id } })} />
         {model.wide.tiles.length && model.tall.tiles.length ? <span className="lv-sep" aria-hidden="true" /> : null}
@@ -550,7 +559,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
         </Dialog>
       ) : null}
     </div>
-    <div className="lv-says" role="status">{words.map((w) => <span key={w.of} data-of={w.of}><Icon name="info" size={14} />{w.text}</span>)}</div>
+    <div className="lv-says" role="status">{words.map((w) => <span key={w.of} data-of={w.of}><Icon name="info" size={14} />{w.text}{(w.pages || []).map((x) => <button key={x.url} type="button" onClick={() => shell.shell.openExternal({ url: x.url }).catch(() => {})}>{x.link}</button>)}</span>)}</div>
     </>
   );
 }
@@ -559,6 +568,8 @@ export const LIVE_BAR_CSS = `
 .lv-bar { flex: none; display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; background: var(--surface); }
 .lv-says { flex: none; display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 0 16px 8px; background: var(--surface); font-size: 13px; color: #8a4b05; }
 .lv-says:empty { padding: 0; }
+.lv-says [data-of="sending"] { color: var(--ink-2); }
+.lv-says button { border: 0; padding: 0 2px; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .lv-says span { display: inline-flex; align-items: center; gap: 6px; }
 .lv-air { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lv-air i { width: 9px; height: 9px; border-radius: 50%; background: #fff; display: block; }
