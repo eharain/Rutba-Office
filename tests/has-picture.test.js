@@ -101,7 +101,13 @@ test('Video\'s own recorded export is looked at before it is written, and says w
   const src = asEnglish(fs.readFileSync(new URL('../apps/desktop/renderer/apps/video/export.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const exp = src.slice(src.indexOf('export async function exportProject'));
   const recorded = exp.slice(exp.indexOf('// A recording plays through in real time'));
-  assert.ok(recorded.indexOf('const record = (opts) => pictureOrAbort(') >= 0 && recorded.indexOf('pictureOrAbort(') < recorded.indexOf('shell.fs.write('), 'looked at before the write, and cancelled there nothing is written');
+  assert.match(recorded, /const record = \(opts\) => onlyInFront\(front, options\.signal, \(signal\) => pictureOrAbort\(/, 'each recording is made through the look');
+  // One place keeps a recording, after the look, and the export itself writes nothing before or beside it.
+  const branch = recorded.slice(0, recorded.indexOf('\n}\n'));
+  assert.equal((branch.match(/keepRecording\(/g) || []).length, 1, 'one place keeps it');
+  assert.ok(branch.lastIndexOf('await record(') >= 0 && branch.lastIndexOf('await record(') < branch.indexOf('const at = await keepRecording(shell, target, out.blob);'), 'looked at before the write, and cancelled there nothing is written');
+  assert.doesNotMatch(branch, /shell\.fs\./, 'nothing else in the export writes');
+  assert.match(recorded, /async function keepRecording\(shell, target, blob\) \{\n  if \(!online\) \{\n    await shell\.fs\.write\(/);
   assert.match(recorded, /if \(again\) options\.onNoPicture\?\.\(\);/);
   assert.equal((recorded.match(/recordProject\(/g) || []).length, 1, 'every recording, fitted or not, goes through the look');
   assert.equal((recorded.match(/await record\(/g) || []).length, 2, 'the fitted and the plain export');
