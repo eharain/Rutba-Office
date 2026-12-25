@@ -337,6 +337,14 @@ browser's print. So does a document with a password.
   anything that is not a picture or a font is an attachment. A workbook laid out
   for printing is served in a sandbox: it has an origin of its own, which can read
   nothing, and only the one line that opens the print dialog can run.
+- **PDFs.** A PDF is often somebody else's file. No script in it runs, as it opens, as a
+  page shows or in a field; no program or file it names is started; and no address in it
+  is fetched. A web or mail address in it opens only when it is clicked, in a tab of its
+  own. The page draws it with pdf.js, with no script runner and with `eval` off,
+  and everything else is done in the person's shut-in engine.
+- **A password typed for a PDF** goes to the server over the same connection as the file,
+  and stays in the memory of the window and of that person's engine while the PDF is open.
+  It is in no log, no recovery copy, no address and no storage of the browser.
 - **Ids.** Windows, pictures, exports and recovery copies have random ids, and are
   also bound to the person. Knowing an id is not enough.
 - **Answers.** A thing that is somebody else's and a thing that does not exist get
@@ -377,7 +385,8 @@ These are the defaults. A host can change them.
 | Event streams, one person | 3 |
 | Open documents, one person | 30 |
 | Pictures held, one person | 256 MB |
-| Recovery copies of pictures being edited, one person | 512 MB |
+| PDFs held to work on, one person | 512 MB |
+| Recovery copies of pictures, video projects and PDFs being edited, one person | 512 MB |
 | One engine's memory | 1.5 GB |
 | Engines at once | 50 |
 | Wrong invitation links, one person | 20 in ten minutes |
@@ -811,12 +820,32 @@ data folder; put that folder where the next server for that person can read it.
   tells the browser to refuse all three. It has no preview on a second screen, no spoken
   words and no sounds or pictures from web addresses, and it does not look for a captions
   file beside a film.
+- PDF draws and finds in the page, and the engine does the work on the file: moving,
+  turning, taking out and adding pages, comments, forms, redaction, Reduce File Size and
+  saving. What works and what does not is listed under [PDF online](#pdf-online).
 - A picture in a document cannot be sent to Image and back. Reading the text in a
   picture needs the desktop program too.
 - Several files can be put in the drive at once. A folder cannot be downloaded as one
   file.
 - Text recognition, dictation, mail merge to e-mail, printers, add-ins that run on
   the computer, and opening a file in another program need the desktop program.
+
+### PDF online
+
+| What the desktop PDF app does | Online |
+| --- | --- |
+| Open a PDF | Yes: from My files, from the computer, or with a file token. One from the computer is put in My files once it has opened, and the one on the computer is left as it is. |
+| Read: pages, thumbnails, zoom, bookmarks, links, Find, Read Aloud | Yes. Read Aloud where the browser has a voice. |
+| Turn, move, delete, insert and merge pages, with undo | Yes. Files to insert or merge may come from My files or the computer. |
+| Extract, Split, Export as Pictures | Yes. The new files go to a folder of My files, because a page cannot write to a folder of the computer. |
+| Save, Save As, recovery copies | Yes. A file that somebody else changed meanwhile is not written over. A result over 100 MB, or one that My files has no room for, goes to the computer as a download, and stays unsaved in the window. |
+| Print | Yes, in the browser's own print window. |
+| Comments, forms, redaction, Reduce File Size | Yes. |
+| A PDF with a password, or with limits set by its owner | Yes. The password is asked for again when the PDF is next opened. |
+| Fill & Sign | Yes. The signature or initials are a picture placed on the page, as on the desktop. They are kept while the tab is open and are not remembered in the browser, which may be shared. |
+| Sign with a certificate | The app does not do this on the desktop either. |
+| Recognise Text, Find Fields | No. The reader of scans runs in the desktop program, so these commands are not shown. |
+| Show in folder, Locker | No. Both belong to the computer. |
 
 ## Adding an app
 
@@ -828,7 +857,7 @@ data folder; put that folder where the next server for that person can read it.
 3. Run its window. A call that is not in the table shows the desktop-only message,
    which is the list of what is left.
    A row with `only` is offered to that app and to no other: `fs.write` is for
-   Image and Video alone.
+   Image, Video and PDF alone.
    A row with `big` may carry a whole file, up to the size a file may have.
 4. `tests/online-contract.test.js` holds the table to the contract.
 
