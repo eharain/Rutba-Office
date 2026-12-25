@@ -429,6 +429,44 @@ export async function verifyTalk(h) {
     check('talk: a video call reaches the contact, connects straight between the two, shows each one the other\'s picture, and gives both the same safety code',
       rang && connected && picture && benSees && /^\d{4} \d{4} \d{4}$/.test(amiraCode) && amiraCode === benCode, JSON.stringify({ rang, connected, picture, benSees, amiraCode, benCode }));
 
+    // Share, and the window that would be shown is closed before it is given: said in words, and the call goes on (B251).
+    // Only with the stand-in screen: nothing of the desktop is asked for.
+    if (process.env.RUTBA_FAKE_MEDIA) {
+      const was = globalThis.__rutbaScreenStandIn;
+      globalThis.__rutbaScreenStandIn = true;
+      let shown = null;
+      try {
+        shown = await open('home');
+        await until(() => shown.webContents.executeJavaScript(`Boolean(document.querySelector('.home-record'))`), 'the window to share', 15000);
+        const id = shown.getMediaSourceId();
+        const listed = await ok(until(() => js(`window.rutbaOffice.capture.sources().then((l) => l[0]?.id === ${JSON.stringify(id)})`), 'the window in the list', 8000));
+        await js(`(() => {
+          const real = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+          window.__share = { asked: false, fault: null };
+          navigator.mediaDevices.getDisplayMedia = async (o) => {
+            window.__share.asked = true;
+            await new Promise((r) => { window.__share.go = r; });
+            try { return await real(o); } catch (err) { window.__share.fault = err.name; throw err; }
+          };
+          return 1;
+        })()`);
+        await win.webContents.executeJavaScript(`[...document.querySelectorAll('.tk-controls .tk-round:not(.end)')].at(-1)?.click(), 1`, true);
+        const asked = await ok(until(() => js(`window.__share.asked`), 'the screen asked for', 8000));
+        shown.destroy();
+        await wait(200);
+        await win.webContents.executeJavaScript(`window.__share.go?.(), 1`, true);
+        const said = await ok(until(() => js(`(window.__badToasts || []).some((x) => x.includes('There is no screen to share.'))`), 'the message', 8000));
+        const after = await js(`({ fault: window.__share.fault, toasts: (window.__badToasts || []).slice(), state: document.querySelector('.tk-callview')?.dataset.state })`);
+        // Expected, so not among the errors counted at the end: off the screen, then off the list. Any other stays.
+        await until(() => js(`![...document.querySelectorAll('.rw-toast.bad')].some((n) => n.textContent.includes('There is no screen to share.'))`), 'the message to go', 10000).catch(() => {});
+        await js(`(() => { window.__badToasts = (window.__badToasts || []).filter((x) => !x.includes('There is no screen to share.')); delete navigator.mediaDevices.getDisplayMedia; return 1; })()`);
+        check('talk: a screen that can no longer be shared is said in words, and the call goes on', listed && asked && said && after.state === 'connected', JSON.stringify({ listed, asked, said, ...after }));
+      } finally {
+        globalThis.__rutbaScreenStandIn = was;
+        try { shown?.destroy(); } catch { /* gone */ }
+      }
+    }
+
     // Mute, then hang up: Ben is told.
     await js(`document.querySelector('.tk-controls .tk-round')?.click(), 1`);
     const muted = await js(`document.querySelector('.tk-controls .tk-round')?.getAttribute('aria-pressed') === 'true'`);
