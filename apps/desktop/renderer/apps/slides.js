@@ -9,7 +9,7 @@
 // move it. Each change is an operation on the deck in the backend, which
 // rewrites one slide's XML and leaves every other part of the file alone.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { createReader } from '../read-aloud/reader.js';
 import { offsetOfSelected } from '../read-aloud/start.js';
 import { hasWords } from '@rutba/office-shell/speech-text';
@@ -883,14 +883,28 @@ export default function Slides({ app, shell, boot }) {
     await shell.store.set({ key: 'slides.seen', value: Object.fromEntries(kept) }).catch(() => {});
   }, [shell, toast]);
 
+  // The words of a box, a cell or the notes still being typed: a save takes them too, and the box
+  // stays open under the caret, as PowerPoint leaves it (B220).
+  const openWords = useRef(null);
+  const notesBox = useRef(null);
+  const [typingWords, setTypingWords] = useState(false);
+  const [typingNotes, setTypingNotes] = useState(false);
+  const exportRef = useRef(null);
   const save = useCallback(
     async (as = false, given = null, conformance = null) => {
       if (!doc) return false;
+      // Words the document would not take are not in the file: this is not a save.
+      if ((await openWords.current?.()) === false) return false;
       let target = given || doc.path;
       if (!given && (as || !target)) {
         target = await pickSave(shell, 'slides', doc.path || doc.name, doc.conformance);
         // A cancelled Save As is not a save; the caller must know.
         if (!target) return false;
+      }
+      // A PDF chosen in Save As is made as File, Export makes one, and is a copy: the work stays unsaved (B214).
+      if (/\.pdf$/i.test(target)) {
+        await exportRef.current('pdf', null, target);
+        return false;
       }
       try {
         // `conformance` is a Save As's choice of form; left out, the file keeps its own.
@@ -908,7 +922,8 @@ export default function Slides({ app, shell, boot }) {
         // The document has a password and the file just written holds none (B208).
         if (saved.noPassword) toast(t('common.format-cannot-hold-password', { format: saved.noPassword }), { ms: 6000 });
         // The question on closing shuts the window on true: after a copy alone the work is still unsaved (B211).
-        return Boolean(saved.id);
+        // Changed while it was being written, it asks once more (B228).
+        return saved.id ? (saved.dirty ? 'changed' : true) : false;
       } catch (err) {
         toast(err.message, { tone: 'bad' });
         return false;
@@ -919,7 +934,7 @@ export default function Slides({ app, shell, boot }) {
   saveRef.current = save;
 
   // Closing a window with unsaved work must ask, not discard.
-  useDirtyGuard({ shell, dirty: doc?.dirty, name: doc?.name, onSave: () => save(false) });
+  useDirtyGuard({ shell, dirty: doc?.dirty || (editing && typingWords) || typingNotes, name: doc?.name, onSave: () => save(false) });
   const openFile = useCallback(async () => {
     const file = await pickOpen(shell, 'slides');
     if (file) openInApp(shell, file, 'slides');
@@ -968,6 +983,19 @@ export default function Slides({ app, shell, boot }) {
     },
     [apply, index, model]
   );
+
+  openWords.current = async () => {
+    if ((await notesBox.current?.flush()) === null) return false;
+    const box = editing ? richEditor.current : null;
+    const words = box?.handOver();
+    if (!words) return true;
+    const paragraphs = words.map(({ plain, ...p }) => p);
+    const op = editing.row != null ? { op: 'setTableCell', slide: index, shape: editing.id, row: editing.row, col: editing.col, paragraphs } : { op: 'setText', slide: index, shape: editing.id, paragraphs };
+    if (!(await apply(op))) { box.handBack(); return false; }
+    // Words typed while it was taken are still only in the box.
+    setTypingWords(Boolean(richEditor.current?.changed));
+    return true;
+  };
 
   const rememberCaret = (el) => {
     if (!editing || !el) return;
@@ -1035,9 +1063,9 @@ export default function Slides({ app, shell, boot }) {
   }, [shell, doc, index, toast]);
 
   const exportAs = useCallback(
-    async (format, options = null) => {
+    async (format, options = null, given = null) => {
       if (!doc) return;
-      const target = await shell.dialog.save({
+      const target = given || await shell.dialog.save({
         title: t('common.export-as-format', { format: format.toUpperCase() }),
         defaultPath: (doc.path || doc.name).replace(/\.[^.]+$/, `.${format}`),
         filters: [{ name: format.toUpperCase(), extensions: [format] }],
@@ -1047,23 +1075,28 @@ export default function Slides({ app, shell, boot }) {
         // A PDF is a print job: the page setup decides where the pages fall,
         // and a workbook or a deck must be laid out before it is one.
         // With no choices handed on (File, Export), on the paper a print here starts on.
+        let made = null;
         if (format === 'pdf') await shell.print.pdf({ id: doc.id, path: target, options: options || { ...defaultPrintOptions('deck'), paper: await paperToStartOn(shell).catch(() => 'A4') } });
-        else await shell.doc.export({ id: doc.id, format, path: target });
+        else made = await shell.doc.export({ id: doc.id, format, path: target });
         toast(t('common.exported-name', { name: target.split(/[\\/]/).pop() }), { tone: 'good' });
+        // The document has a password and the copy holds none (B215).
+        const plain = format === 'pdf' ? doc.holdsPassword && 'PDF' : made?.noPassword;
+        if (plain) toast(t('common.format-cannot-hold-password', { format: plain }), { ms: 6000 });
       } catch (err) {
         toast(err.message, { tone: 'bad' });
       }
     },
     [doc, shell, toast]
   );
+  exportRef.current = exportAs;
 
   const commands = useMemo(
     () => ({
       'file.new': { label: t('common.new'), icon: 'new', key: 'Mod+N', run: () => shell.win.create({ app: 'slides' }) },
       'file.open': { label: t('common.open-2'), icon: 'open', key: 'Mod+O', run: openFile },
-      'file.save': { label: t('common.save'), icon: 'save', key: 'Mod+S', run: () => save(false) },
+      'file.save': { label: t('common.save'), icon: 'save', key: 'Mod+S', global: true, run: () => save(false) },
       // Save As, as Documents and Worksheets have it: a copy under a new name, Strict kept when the file is.
-      'file.saveAs': { label: t('common.save-as-4'), icon: 'save', key: 'Mod+Shift+S', run: () => save(true) },
+      'file.saveAs': { label: t('common.save-as-4'), icon: 'save', key: 'Mod+Shift+S', global: true, run: () => save(true) },
       'file.print': { label: t('common.print-2'), icon: 'print', key: 'Mod+P', global: true, when: () => !presentRef.current, run: () => setPrinting(true) },
       'edit.undo': { label: t('common.undo'), icon: 'undo', key: 'Mod+Z', run: () => actRef.current?.('undo') },
       'edit.redo': { label: t('common.redo'), icon: 'redo', key: 'Mod+Y', run: () => actRef.current?.('redo') },
@@ -3501,7 +3534,7 @@ export default function Slides({ app, shell, boot }) {
                           anchor={editing.row == null ? s?.text?.anchor || 'top' : cell?.anchor || 'top'}
                           // The words are typed where they stand: a turned shape's editor turns with it.
                           style={box ? { left: box.x, top: box.y, width: box.w, minHeight: box.h, transform: editing.row == null && s?.geometry?.rot ? `rotate(${s.geometry.rot}deg)` : undefined } : {}}
-                          onCaret={(c) => { lastCaret.current = { id: editing.id, row: editing.row ?? null, col: editing.col ?? null, slide: index, ...c }; }}
+                          onCaret={(c) => { lastCaret.current = { id: editing.id, row: editing.row ?? null, col: editing.col ?? null, slide: index, ...c }; setTypingWords(Boolean(richEditor.current?.changed)); }}
                           onFormat={setEditFormat}
                           onCancel={() => setEditing(null)}
                           onCommit={commit}
@@ -3543,15 +3576,27 @@ export default function Slides({ app, shell, boot }) {
             {slide && !masterPart && view.mode === 'notes' ? (
               <textarea
                 key={`notes-${index}`}
+                ref={(el) => {
+                  notesBox.current = el && { flush: async () => {
+                    const text = el.value;
+                    if (text === (slide.notes || '')) return undefined;
+                    const next = await apply({ op: 'setNotes', slide: index, text });
+                    if (next) setTypingNotes(el.value !== text);
+                    return next;
+                  } };
+                }}
                 className="sl-notespage"
                 style={view.notesHeight ? { height: view.notesHeight, minHeight: 0 } : undefined}
                 defaultValue={slide.notes || ''}
                 placeholder={t('slides.click-add-notes')}
-                onBlur={async (e) => { if (e.target.value !== (slide.notes || '')) await apply({ op: 'setNotes', slide: index, text: e.target.value }); }}
+                onChange={(e) => setTypingNotes(e.target.value !== (slide.notes || ''))}
+                onBlur={async (e) => { if (e.target.value !== (slide.notes || '')) await apply({ op: 'setNotes', slide: index, text: e.target.value }); setTypingNotes(false); }}
               />
             ) : slide && !masterPart && view.notes !== false ? (
               <NotesStrip
                 key={`strip-${index}`}
+                ref={notesBox}
+                onTyping={setTypingNotes}
                 index={index}
                 notes={slide.notes || ''}
                 style={view.notesHeight ? { height: view.notesHeight, maxHeight: 'none' } : undefined}
@@ -4887,7 +4932,7 @@ function PartNameDialog({ name: current, kind, onClose, onApply }) {
  * for the slide they were typed on; notes changed elsewhere (an undo, Notes
  * Page) show unless the box is being typed in. One per slide (keyed by it).
  */
-function NotesStrip({ index, notes, style, onSave }) {
+const NotesStrip = forwardRef(function NotesStrip({ index, notes, style, onSave, onTyping }, ref) {
   const [text, setText] = useState(notes);
   const typing = useRef(false);
   const timer = useRef(null);
@@ -4901,8 +4946,16 @@ function NotesStrip({ index, notes, style, onSave }) {
     clearTimeout(timer.current);
     const value = pending.current;
     pending.current = null;
-    if (value != null && value !== saved.current) keep.current(index, value);
+    // Nothing to keep answers undefined; notes the presentation would not take answer null.
+    if (value == null || value === saved.current) { onTyping?.(false); return undefined; }
+    return Promise.resolve(keep.current(index, value)).then((next) => {
+      if (next === null && pending.current == null) pending.current = value;
+      if (pending.current == null) onTyping?.(false);
+      return next;
+    });
   };
+  // A save takes what is typed here without waiting for the pause.
+  useImperativeHandle(ref, () => ({ flush: async () => flush() }));
   // A slide chosen before the pause is over: what was typed is kept all the same.
   useEffect(() => () => flush(), []);
   return (
@@ -4921,12 +4974,13 @@ function NotesStrip({ index, notes, style, onSave }) {
         const value = e.target.value;
         setText(value);
         pending.current = value;
+        onTyping?.(true);
         clearTimeout(timer.current);
         timer.current = setTimeout(flush, 800);
       }}
     />
   );
-}
+});
 
 /**
  * Insert → Shapes, drawn: over the slide while a shape waits to be drawn, a

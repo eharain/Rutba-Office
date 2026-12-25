@@ -338,6 +338,8 @@ export default function Sheets({ app, shell, boot }) {
   });
   // File → Save as Template, from the menu made before `save` is.
   const saveRef = useRef(null);
+  // An entry still open in a cell goes into the cell before any save (made below, where the entry is).
+  const enterFirst = useRef(null);
   const appMenu = useAppMenu({ shell, appKey: 'sheets', onNew: () => shell.win.create({ app: 'sheets' }), onOpen: () => openFileRef.current?.(), saveAs: doc ? [{ label: t('common.save-as-4'), icon: 'save', key: 'Ctrl+Shift+S', run: () => saveRef.current?.(true) }, { label: otherFormLabel('sheets', doc), icon: 'save', run: async () => { const picked = await pickSaveOtherForm(shell, 'sheets', doc); if (picked) saveRef.current?.(true, picked.target, picked.conformance); } }, { label: t('common.save-as-template'), icon: 'save', run: async () => { const target = await pickSaveTemplate(shell, 'sheets', doc?.name); if (target) saveRef.current?.(true, target); } }] : null, own: doc ? [protection.menuItem].filter(Boolean) : [] });
 
   /**
@@ -347,11 +349,18 @@ export default function Sheets({ app, shell, boot }) {
    * a value, Enter and the next value typed briskly met in the wrong cell.
    */
   const editTurn = useRef(0);
+  // Whether the document service has the entry being typed, for a recovery copy (S72): it lets it go itself when the editor closes.
+  const held = useRef(false);
+  const holdTimer = useRef(0);
+  const holdNow = useRef(null);
 
   const dispatch = useCallback(
     async (...ops) => {
       if (!doc) return null;
-      if (ops.some((o) => o.op === 'beginEdit' || o.op === 'commitEdit' || o.op === 'cancelEdit')) editTurn.current += 1;
+      if (ops.some((o) => o.op === 'beginEdit' || o.op === 'commitEdit' || o.op === 'cancelEdit')) {
+        editTurn.current += 1;
+        held.current = false;
+      }
       const turn = editTurn.current;
       // Record Actions: what this does, as script lines, against the selection it acts on.
       if (recordingRef.current) recordingRef.current.push(...recordLines(ops, modelRef.current));
@@ -570,9 +579,12 @@ export default function Sheets({ app, shell, boot }) {
     if (file) openInApp(shell, file, 'sheets');
   }, [shell]);
 
+  const exportRef = useRef(null);
   const save = useCallback(
     async (as = false, given = null, conformance = null) => {
       if (!doc) return false;
+      // As in Excel, and first of all: a file saved without the entry on the screen is not what was saved (B220).
+      if ((await enterFirst.current?.()) === false) return false;
       let target = given || doc.path;
       // An old file this cannot write back (WK1, XLS, DBF, MDB and the like):
       // Save asks where to keep it as a .xlsx, as Save as does, rather than
@@ -608,6 +620,11 @@ export default function Sheets({ app, shell, boot }) {
         toast(err.message, { tone: 'bad' });
         return false;
       }
+      // A PDF chosen in Save As is made as File, Export makes one, and is a copy: the work stays unsaved (B214).
+      if (/\.pdf$/i.test(target)) {
+        await exportRef.current('pdf', null, target);
+        return false;
+      }
       try {
         // `conformance` is a Save As's choice of form; left out, the file keeps its own.
         const saved = await shell.doc.save({ id: doc.id, path: target, ...(conformance ? { conformance } : {}) });
@@ -621,7 +638,8 @@ export default function Sheets({ app, shell, boot }) {
         // The workbook has a password and the file just written holds none (B208).
         if (saved.noPassword) toast(t('common.format-cannot-hold-password', { format: saved.noPassword }), { ms: 6000 });
         // The question on closing shuts the window on true: after a copy alone the work is still unsaved (B211).
-        return Boolean(saved.id);
+        // Changed while it was being written, it asks once more (B228).
+        return saved.id ? (saved.dirty ? 'changed' : true) : false;
       } catch (err) {
         toast(err.message, { tone: 'bad' });
         return false;
@@ -632,9 +650,9 @@ export default function Sheets({ app, shell, boot }) {
   saveRef.current = save;
 
   const exportAs = useCallback(
-    async (format, options = null) => {
+    async (format, options = null, given = null) => {
       if (!doc) return;
-      const target = await shell.dialog.save({
+      const target = given || await shell.dialog.save({
         title: t('common.export-as-format', { format: format.toUpperCase() }),
         defaultPath: (doc.path || doc.name).replace(/\.[^.]+$/, `.${format}`),
         filters: [{ name: format.toUpperCase(), extensions: [format] }],
@@ -646,13 +664,17 @@ export default function Sheets({ app, shell, boot }) {
         // and a workbook or a deck must be laid out before it is one.
         // With no choices handed on (File → Export) the paper is turned the way the workbook's own
         // file says, and the way the sheet's shape asks when the file names none.
+        let made = null;
         if (format === 'pdf') {
           const said = options ? null : await shell.doc.pageSetup({ id: doc.id }).catch(() => null);
           // On the paper the file names, and where it names none the paper a print here starts on.
           const paper = options ? null : said?.paperStated ? said.paper : await paperToStartOn(shell).catch(() => null);
           await shell.print.pdf({ id: doc.id, path: target, options: options || { ...defaultPrintOptions('sheet'), ...(paper ? { paper } : {}), ...(said?.orientationStated ? { orientation: said.orientation } : {}) } });
-        } else await shell.doc.export({ id: doc.id, format, path: target });
+        } else made = await shell.doc.export({ id: doc.id, format, path: target });
         toast(t('common.exported-name', { name: target.split(/[\\/]/).pop() }), { tone: 'good' });
+        // The document has a password and the copy holds none (B215).
+        const plain = format === 'pdf' ? doc.holdsPassword && 'PDF' : made?.noPassword;
+        if (plain) toast(t('common.format-cannot-hold-password', { format: plain }), { ms: 6000 });
       } catch (err) {
         toast(err.message, { tone: 'bad' });
         return false;
@@ -660,6 +682,7 @@ export default function Sheets({ app, shell, boot }) {
     },
     [doc, shell, toast]
   );
+  exportRef.current = exportAs;
 
   openFileRef.current = openFile;
 
@@ -791,8 +814,8 @@ export default function Sheets({ app, shell, boot }) {
     () => ({
       'file.new': { label: t('common.new'), icon: 'new', key: 'Mod+N', run: () => shell.win.create({ app: 'sheets' }) },
       'file.open': { label: t('common.open-2'), icon: 'open', key: 'Mod+O', run: openFile },
-      'file.save': { label: t('common.save'), icon: 'save', key: 'Mod+S', run: () => save(false) },
-      'file.saveAs': { label: t('common.save-as-4'), icon: 'save', key: 'Mod+Shift+S', run: () => save(true) },
+      'file.save': { label: t('common.save'), icon: 'save', key: 'Mod+S', global: true, run: () => save(false) },
+      'file.saveAs': { label: t('common.save-as-4'), icon: 'save', key: 'Mod+Shift+S', global: true, run: () => save(true) },
       'file.print': { label: t('common.print-2'), icon: 'print', key: 'Mod+P', global: true, run: () => setDialog('print') },
       'edit.undo': { label: t('common.undo'), icon: 'undo', key: 'Mod+Z', run: async () => { const n = await shell.doc.undo({ id: doc.id }); setDoc(n); setModel(n.model); } },
       'edit.redo': { label: t('common.redo'), icon: 'redo', key: 'Mod+Y', run: async () => { const n = await shell.doc.redo({ id: doc.id }); setDoc(n); setModel(n.model); } },
@@ -941,6 +964,7 @@ export default function Sheets({ app, shell, boot }) {
   const putDraft = useCallback((value) => {
     draftRef.current = typeof value === 'function' ? value(draftRef.current) : value;
     setDraft(draftRef.current);
+    if (!holdTimer.current) holdTimer.current = setTimeout(() => { holdTimer.current = 0; holdNow.current?.(); }, 200);
   }, []);
 
   rangeLockRef.current = (title, ops) => {
@@ -1001,30 +1025,59 @@ export default function Sheets({ app, shell, boot }) {
     [dispatch, closeEditor, sayRefusal]
   );
 
+  /**
+   * Whether an entry is open that says something other than its cell, in its
+   * words or only in their looks. Read when it is asked, not as the last
+   * render saw it: Ctrl+S comes a few milliseconds after the last letter. An
+   * entry just begun has a draft before the engine has opened its editor.
+   */
+  const entryChanged = () => {
+    const text = draftRef.current;
+    const open = modelRef.current?.editing;
+    if (text == null) return false;
+    if (!open) return startingRef.current;
+    if (text !== (open.startedFrom ?? '')) return true;
+    const looks = cellRich.current?.paragraphs ?? richStart?.paragraphs;
+    return Boolean(looks) && JSON.stringify(cellRuns(looks)) !== JSON.stringify(cellRuns(runsToParagraphs(open.runs || [{ text }])));
+  };
+
+  /**
+   * The open entry handed to the document service a moment after it is typed: the recovery copy it
+   * writes, and the one a Locker lock seals, have it in its cell (S72). The workbook does not change.
+   */
+  holdNow.current = () => {
+    const changed = entryChanged();
+    if (!changed && !held.current) return;
+    // Begun a moment ago: the engine has not opened its editor yet.
+    if (changed && !modelRef.current?.editing) {
+      if (!holdTimer.current) holdTimer.current = setTimeout(() => { holdTimer.current = 0; holdNow.current?.(); }, 200);
+      return;
+    }
+    held.current = changed;
+    const runs = changed && cellRich.current ? cellRuns(cellRich.current.paragraphs) : null;
+    const text = !changed ? null : runs ? runs.map((r) => r.text).join('') : draftRef.current;
+    shell.doc.apply({ id: doc.id, ops: [{ op: 'holdEntry', text, runs }] }).catch(() => {});
+  };
+
+  /**
+   * The open entry put in its cell, before a save. False when it did not go
+   * in: refused there, with the reason said, or its cell asks for a password.
+   */
+  enterFirst.current = async () => {
+    if (!entryChanged()) return true;
+    const next = await (cellRich.current ? commitRich(cellRich.current.paragraphs, 'none') : commitDraft('none'));
+    if (next === null) return false;
+    let said = null;
+    try { said = JSON.parse(next?.opResult || 'null')?.refusal ?? null; } catch { said = null; }
+    return said?.style !== 'stop';
+  };
+
   // Closing a window with unsaved work must ask, not discard. An entry still
-  // open counts when it says something other than its cell, in its words or
-  // only in their looks: it stays open while the person is in another window
-  // (B206), so the close must ask about it, and Save puts it in its cell
-  // before the file is written. One refused there leaves the window open,
-  // with the reason said.
-  const entryLooks = editing ? cellRich.current?.paragraphs ?? richStart?.paragraphs : null;
-  const entryChanged = Boolean(editing) && draft != null && (draft !== (editing.startedFrom ?? '')
-    || Boolean(entryLooks && JSON.stringify(cellRuns(entryLooks)) !== JSON.stringify(cellRuns(runsToParagraphs(editing.runs || [{ text: draft }])))));
-  useDirtyGuard({
-    shell,
-    dirty: doc?.dirty || entryChanged,
-    name: doc?.name,
-    onSave: async () => {
-      if (entryChanged) {
-        const next = await (cellRich.current ? commitRich(cellRich.current.paragraphs, 'none') : commitDraft('none'));
-        if (next === null) return false;
-        let said = null;
-        try { said = JSON.parse(next?.opResult || 'null')?.refusal ?? null; } catch { said = null; }
-        if (said?.style === 'stop') return false;
-      }
-      return save(false);
-    },
-  });
+  // open counts: it stays open while the person is in another window (B206),
+  // so the close must ask about it, and Save puts it in its cell before the
+  // file is written. One refused there leaves the window open, with the
+  // reason said.
+  useDirtyGuard({ shell, dirty: doc?.dirty || entryChanged(), name: doc?.name, onSave: () => save(false) });
 
   /** The ribbon's font buttons while a cell is typed in: to the words chosen there, when some are. */
   const FONT_KEYS = { bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strike', fontName: 'font', fontSize: 'size', fontColour: 'color' };

@@ -2506,6 +2506,28 @@ export class SheetView {
     this._stylesDirty = true;
   }
 
+  /**
+   * An entry still open in a cell, put in a COPY of the workbook made for recovery. Nothing is asked
+   * and nothing refused (a rule of the cell, its protection): the person has not entered it yet, and
+   * the copy is there so that no word of it is lost. A formula half typed goes in as its words.
+   */
+  putEntry({ sheet, row, col, text, runs = null }) {
+    const was = this.activeSheet;
+    this.activeSheet = sheet;
+    try {
+      const looks = Array.isArray(runs) && runs.length && !text.startsWith('=') && runs.map((r) => r.text).join('') === text ? runs : this._keptRuns(row, col, text);
+      try {
+        this._setCell(row, col, text, { typed: true });
+      } catch {
+        this._setCell(row, col, "'" + text);
+      }
+      if (looks) this.workbook.setCellRuns(sheet, row, col, looks);
+    } finally {
+      this.activeSheet = was;
+    }
+    return this;
+  }
+
   _setCell(row, col, input, { typed = false } = {}) {
     if (input !== '' && input !== null && input !== undefined) {
       const shown = this._shownStyleIndex(this.activeSheet, row, col);

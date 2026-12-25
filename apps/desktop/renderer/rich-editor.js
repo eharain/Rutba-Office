@@ -246,6 +246,18 @@ export const RichEditor = forwardRef(function RichEditor({ paragraphs: initial, 
   useImperativeHandle(ref, () => ({
     format,
     commit,
+    /** Whether the words differ from those the document holds. */
+    get changed() { return !done.current && JSON.stringify(model.current) !== opening.current; },
+    /** The words for the document while the box stays open, as a save takes them; null with nothing changed. From here on
+     *  they are what the box is compared with when it is left. */
+    handOver() {
+      const now = JSON.stringify(model.current);
+      if (done.current || now === opening.current) return null;
+      opening.current = now;
+      return model.current;
+    },
+    /** They were not taken: the box still holds words the document does not. */
+    handBack() { opening.current = null; },
     get paragraphs() { return model.current; },
     get selection() { return { ...sel.current }; },
     /** Words put in where the caret is (Insert Symbol), with the look there. */

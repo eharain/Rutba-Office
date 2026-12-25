@@ -7,7 +7,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Icon, Input, Select, Content, Empty, Dialog, Spinner, useToast, useMenu, t, tn } from '@rutba/office-ui';
-import { AppFrame, useAppMenu, pickOpen, useFileDrop } from '../shell.js';
+import { AppFrame, useAppMenu, useDirtyGuard, pickOpen, useFileDrop } from '../shell.js';
 import { BASE_CSS } from './base/css.js';
 import { QueryDesigner, SqlView, QUERY_CSS } from './base/queries.js';
 import { FormView, FORM_CSS } from './base/forms.js';
@@ -196,10 +196,28 @@ function Datasheet({ shell, db, table, onChanged, toast }) {
       pages.current = new Map();
       load(Math.floor(first / PAGE));
       redraw((n) => n + 1);
+      return true;
     } catch (e) {
       toast(e.message, { tone: 'bad', ms: 6000 });
+      return false;
     }
   };
+
+  // A cell still being typed in while the person is in another window is not in its record yet, so closing
+  // the window asks first. One the database refuses stays open, with what was typed.
+  useDirtyGuard({
+    shell,
+    dirty: Boolean(editing) && String(editing.value) !== String(editing.was),
+    name: db.name,
+    onSave: async () => {
+      if (!editing) return true;
+      const field = fields.find((f) => f.name === editing.field);
+      if (await save(editing.rowid, field, editing.value)) return true;
+      setEditing(editing);
+      return false;
+    },
+  });
+  useEffect(() => () => { shell.win.setDirty({ dirty: false, name: '' }).catch(() => {}); }, [shell]);
 
   const addRecord = async () => {
     try {
@@ -249,7 +267,9 @@ function Datasheet({ shell, db, table, onChanged, toast }) {
           value={editing.value}
           onChange={(e) => setEditing({ ...editing, value: e.target.value })}
           onKeyDown={(e) => { if (e.key === 'Enter') save(row._rowid, f, editing.value); if (e.key === 'Escape') setEditing(null); }}
-          onBlur={() => save(row._rowid, f, editing.value)}
+          // The window losing the keyboard is not the end of the typing: the field is still the page's own then,
+          // and half a value must not go in the record (B207), as in Worksheets.
+          onBlur={(e) => { if (document.activeElement !== e.currentTarget) save(row._rowid, f, editing.value); }}
         />
       );
     }
@@ -296,7 +316,7 @@ function Datasheet({ shell, db, table, onChanged, toast }) {
                     role="gridcell"
                     data-field={f.name}
                     data-readonly={fixed(f) || undefined}
-                    onDoubleClick={() => row && f.type !== 'autonumber' && f.type !== 'yesno' && !fixed(f) && setEditing({ rowid: row._rowid, field: f.name, value: row[f.name] ?? '' })}
+                    onDoubleClick={() => row && f.type !== 'autonumber' && f.type !== 'yesno' && !fixed(f) && setEditing({ rowid: row._rowid, field: f.name, value: row[f.name] ?? '', was: row[f.name] ?? '' })}
                     onContextMenu={(e) => { if (!row) return; e.preventDefault(); menu.open(e, selectionItems(grid, f.name, row[f.name])); }}
                   >
                     {row ? cell(row, f) : null}

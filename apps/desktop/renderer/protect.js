@@ -422,14 +422,15 @@ export function InfoDialog({ app, doc, size = null, items = [], notes = [], prop
 /**
  * Encrypt Document: the password, typed twice, and Office's caution that a
  * lost password cannot be recovered. On a document that has one already,
- * both boxes left empty take it off again.
+ * both boxes left empty take it off again: `held`, also where the file it
+ * stands on is in a format that holds none (B215).
  */
-export function EncryptDialog({ app, encrypted = false, onClose, onSet }) {
+export function EncryptDialog({ app, encrypted = false, held = encrypted, onClose, onSet }) {
   const noun = NOUN[app] || 'document';
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [busy, setBusy] = useState(false);
-  const clearing = encrypted && !password && !again;
+  const clearing = held && !password && !again;
   const mismatch = again !== '' && password !== again;
   const ok = !busy && (clearing || (password !== '' && password === again));
   const submit = async () => {
@@ -536,7 +537,7 @@ export function useProtection({ app, shell, doc, setDoc, toast, items = [], note
     view === 'info' ? (
       <InfoDialog app={app} doc={doc} size={size} items={menu} notes={notes} properties={properties} issues={issues.map((item) => ({ ...item, run: () => { setView(null); item.run(); } }))} onClose={() => setView(null)} />
     ) : view === 'encrypt' ? (
-      <EncryptDialog app={app} encrypted={Boolean(doc?.encrypted)} onClose={() => setView('info')} onSet={setPassword} />
+      <EncryptDialog app={app} encrypted={Boolean(doc?.encrypted)} held={Boolean(doc?.encrypted || doc?.holdsPassword)} onClose={() => setView('info')} onSet={setPassword} />
     ) : null;
   return { openInfo, node, menuItem: { label: t('protect.info'), icon: 'info', run: openInfo } };
 }

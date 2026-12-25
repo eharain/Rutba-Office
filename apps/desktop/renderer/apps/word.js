@@ -549,7 +549,8 @@ export default function Word({ app, shell, boot }) {
         // The document has a password and the file just written holds none (B208).
         if (saved.noPassword) toast(t('common.format-cannot-hold-password', { format: saved.noPassword }), { ms: 6000 });
         // The question on closing shuts the window on true: after a copy alone the work is still unsaved (B211).
-        return Boolean(saved.id);
+        // Changed while it was being written, it asks once more (B228).
+        return saved.id ? (saved.dirty ? 'changed' : true) : false;
       } catch (err) {
         toast(err.message, { tone: 'bad' });
         return false;
@@ -582,9 +583,13 @@ export default function Word({ app, shell, boot }) {
         // and a workbook or a deck must be laid out before it is one. The
         // same door for all three, so what is printed and what is exported
         // can never drift apart.
+        let made = null;
         if (format === 'pdf') await shell.print.pdf({ id: doc.id, path: target, options: options || defaultPrintOptions('doc') });
-        else await shell.doc.export({ id: doc.id, format, path: target });
+        else made = await shell.doc.export({ id: doc.id, format, path: target });
         toast(t('common.exported-name', { name: target.split(/[\\/]/).pop() }), { tone: 'good' });
+        // The document has a password and the copy holds none (B215).
+        const plain = format === 'pdf' ? doc.holdsPassword && 'PDF' : made?.noPassword;
+        if (plain) toast(t('common.format-cannot-hold-password', { format: plain }), { ms: 6000 });
       } catch (err) {
         toast(err.message, { tone: 'bad' });
         return false;

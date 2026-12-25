@@ -205,8 +205,11 @@ export function writeHtmlDocument(doc = {}) {
 
 /* ── plain text ────────────────────────────────────────────────────────── */
 
-/** The document's words: a blank line between paragraphs, a list item after its label, a table row's cells between tabs. */
-export function writePlainDocument(doc = {}) {
+/**
+ * The document's words: a blank line between paragraphs, a list item after its label, a table row's cells between tabs.
+ * `exact` leaves every space and empty line where it is and adds no line at the end, for a text file written back.
+ */
+export function writePlainDocument(doc = {}, { exact = false } = {}) {
   const labels = listLabels(doc);
   const lines = [];
   const visit = (blocks) => {
@@ -224,6 +227,7 @@ export function writePlainDocument(doc = {}) {
     }
   };
   visit(doc.blocks);
+  if (exact) return lines.slice(0, lines.length > 1 && lines[lines.length - 1] === '' ? -1 : undefined).join('\n');
   return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
 }
 

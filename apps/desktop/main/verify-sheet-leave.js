@@ -30,7 +30,7 @@ import { raise } from './verify-steady.js';
  * reach it, but all threads share Node's few workers for such work. Each is
  * given a read of a pipe that says nothing until it is let go.
  */
-async function slowDisk() {
+export async function slowDisk() {
   const workers = Number(process.env.UV_THREADPOOL_SIZE) || 4;
   const name = `\\\\.\\pipe\\rutba-office-slow-${process.pid}-${Date.now()}`;
   const ends = [];
@@ -379,8 +379,8 @@ export async function verifySheetLeave(h, { dir }) {
       if (!calmed.gone) await closeWith(book, DISCARD);
     } else check('sheets: once they are saved too, it closes and asks nothing', false, 'the window had closed already');
 
-    // A new workbook, an entry open in it, and Save given a PDF for its name. Worksheets offers PDF there and
-    // then says it cannot write one, so nothing is made: whatever it says, the work is not in a file yet.
+    // A new workbook, an entry open in it, and Save given a PDF for its name. The PDF is made, as Export makes
+    // one (verify-sheet-save-pdf.js), but it is a copy: the work is not in a workbook yet.
     const pdfFile = path.join(dir, 'sheet-leave-copy.pdf');
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: pdfFile });
     book = await workbook(null);
