@@ -743,6 +743,11 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   process.on('unhandledRejection', escaped('unhandled'));
   process.on('uncaughtException', escaped('uncaught'));
   const EXPECTED_CONSOLE = /scripts-worker\.js' violates the following Content Security Policy/;
+  // These parts hand the program markup with handlers in it, to see them taken out. Chromium 156 says that the
+  // policy refused each one as soon as the markup is read, before it is cleaned; the parts check that none ran.
+  const HANDS_HANDLERS = new Set(['mail#verifyMailDrafts', 'mail#verifyMailRichSignature', 'word#verifyPaste']);
+  const REFUSED_HANDLER = /^Executing inline event handler violates the following Content Security Policy/;
+  const expected = (text) => EXPECTED_CONSOLE.test(text) || (REFUSED_HANDLER.test(text) && HANDS_HANDLERS.has(currentPart));
 
   // A renderer lost, in any window, whoever opened it: the checks that used it fail with less to say.
   const ownConsole = new WeakSet();
@@ -755,7 +760,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     contents.on('console-message', (...args) => {
       if (ownConsole.has(contents)) return;
       const m = consoleMessage(args);
-      if (m.level >= 3 && !EXPECTED_CONSOLE.test(m.text)) consoleFaults.push(`another window: ${m.text.split('\n')[0].slice(0, 200)}`);
+      if (m.level >= 3 && !expected(m.text)) consoleFaults.push(`another window: ${m.text.split('\n')[0].slice(0, 200)}`);
     });
   };
   const { app: electronApp, webContents } = await import('electron');
@@ -915,7 +920,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
       const m = consoleMessage(args);
       if (m.level >= 2) console.log(`     [${app}] ${m.text.split('\n')[0].slice(0, 200)}`);
       // A check that opens a door to see it refused logs the refusal.
-      if (m.level >= 3 && !EXPECTED_CONSOLE.test(m.text)) consoleFaults.push(`${app}: ${m.text.split('\n')[0].slice(0, 200)}`);
+      if (m.level >= 3 && !expected(m.text)) consoleFaults.push(`${app}: ${m.text.split('\n')[0].slice(0, 200)}`);
     });
     // A window that goes away mid-run takes its checks with it and, once the
     // last one goes, the whole run — say which one went, and when.
