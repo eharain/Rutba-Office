@@ -11,6 +11,7 @@
     "./image": "./src/image.js",
     "./toolset": "./src/toolset.js",
     "./freeform": "./src/freeform.js",
+    "./shape-path": "./src/shape-path.js",
     "./resolve": "./src/resolve.js",
     "./doc": "./src/doc.js",
     "./project": "./src/project.js",

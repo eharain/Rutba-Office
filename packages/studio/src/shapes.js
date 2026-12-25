@@ -91,7 +91,7 @@ const TAU = Math.PI * 2;
  * rotation (which the frame wrapper applies about the layer's centre) needs no
  * per-shape correction, and a shape can be swapped for another without moving.
  */
-function buildPath(ctx, layer, w, h) {
+export function buildPath(ctx, layer, w, h) {
     const g = layer.geometry || 'rect';
     const hw = w / 2;
     const hh = h / 2;

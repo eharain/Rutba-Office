@@ -8,7 +8,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Icon, Select, t } from '@rutba/office-ui';
-import { layerRows, isGroup, BLEND_MODES } from '@rutba/studio/layers';
+import { layerRows, isGroup, isLocked, BLEND_MODES } from '@rutba/studio/layers';
+import { hasCorners } from '@rutba/studio/shape-path';
 import { ADJUST_PRESETS, WORDART_PRESETS, GEOMETRIES, ICON_NAMES, CHART_KINDS } from '@rutba/studio/host';
 import { dataToText, textToData } from '@rutba/studio/chart-data';
 import { nameOf, BLEND_NAMES, ADJUST_NAMES, WORDART_NAMES, SHAPE_NAMES, ICON_NAMES_SHOWN, CHART_NAMES } from './words.js';
@@ -42,7 +43,7 @@ function colourChange(p, c) {
   return { fill: { kind: 'solid', color: c } };
 }
 
-export function LayersPanel({ doc, selected, onSelect, onChange, onDrop, onStep, onGroup, onUngroup, onDuplicate, onRemove, assets, target = null, onTarget = null, onMask = null, hasSelection = false, canApplyMask = null, keepsSelection = null, onLoadSelection = null, scopedId = null }) {
+export function LayersPanel({ doc, selected, onSelect, onChange, onDrop, onStep, onGroup, onUngroup, onDuplicate, onRemove, assets, target = null, onTarget = null, onMask = null, hasSelection = false, canApplyMask = null, keepsSelection = null, onLoadSelection = null, scopedId = null, cornersOf = null, onCorners = null }) {
   const rows = layerRows(doc);
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [renaming, setRenaming] = useState(null);
@@ -194,7 +195,7 @@ export function LayersPanel({ doc, selected, onSelect, onChange, onDrop, onStep,
         <Button icon="duplicate" title={t('image.layers-panel.duplicate-the-layer')} disabled={!primary} onClick={() => onDuplicate(primary)} data-role="layer-duplicate" />
         <Button icon="trash" title={t('image.delete-the-layer')} disabled={!selected.length} onClick={() => onRemove(selected)} data-role="layer-delete" />
       </div>
-      {layer ? <LayerProperties layer={layer} onChange={onChange} onMask={onMask} canvasWidth={doc.size?.width || 1} hasSelection={hasSelection} canApplyMask={canApplyMask ? canApplyMask(layer) : false} keepsSelection={keepsSelection ? keepsSelection(layer) : false} selectionLoaded={hasSelection && scopedId === layer.id} onLoadSelection={onLoadSelection} /> : <div className="rw-hint im-layer-hint">{t('image.layers-panel.choose-layer-set')}</div>}
+      {layer ? <LayerProperties layer={layer} size={doc.size} cornersOn={cornersOf === layer.id} onCorners={onCorners && !isLocked(doc, layer.id) ? onCorners : null} onChange={onChange} onMask={onMask} canvasWidth={doc.size?.width || 1} hasSelection={hasSelection} canApplyMask={canApplyMask ? canApplyMask(layer) : false} keepsSelection={keepsSelection ? keepsSelection(layer) : false} selectionLoaded={hasSelection && scopedId === layer.id} onLoadSelection={onLoadSelection} /> : <div className="rw-hint im-layer-hint">{t('image.layers-panel.choose-layer-set')}</div>}
     </div>
   );
 }
@@ -292,7 +293,7 @@ function MaskProperties({ layer, onMask, canvasWidth, hasSelection, canApply }) 
 }
 
 /** The chosen layer's own settings. */
-function LayerProperties({ layer, onChange, onMask = null, canvasWidth = 1, hasSelection = false, canApplyMask = false, keepsSelection = false, selectionLoaded = false, onLoadSelection = null }) {
+function LayerProperties({ layer, onChange, onMask = null, canvasWidth = 1, hasSelection = false, canApplyMask = false, keepsSelection = false, selectionLoaded = false, onLoadSelection = null, size = null, cornersOn = false, onCorners = null }) {
   const id = layer.id;
   const group = isGroup(layer);
   const opacity = Math.round((layer.opacity == null ? 1 : layer.opacity) * 100);
@@ -364,6 +365,12 @@ function LayerProperties({ layer, onChange, onMask = null, canvasWidth = 1, hasS
               {GEOMETRIES.map((g) => <option key={g} value={g}>{SHAPE_NAMES[g] || g}</option>)}
             </Select>
           ), 'geometry')}
+          {size && hasCorners(layer, size) ? (
+            <>
+              <Button icon="polygon" label={t('image.corners.edit-corners')} pressed={cornersOn} disabled={!onCorners} data-role="edit-corners" onClick={() => onCorners?.(cornersOn ? null : id)} />
+              {cornersOn ? <div className="rw-hint" role="status">{t('image.corners.how')}</div> : null}
+            </>
+          ) : null}
           {row(t('common.fill'), colours, 'colour')}
           {(layer.geometry || 'rect') === 'rect' ? row(t('image.layers-panel.corners'), (
             <span className="im-prop-range">

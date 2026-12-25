@@ -160,6 +160,7 @@ import { verifyImageEdits } from './verify-image-edits.js';
 import { verifyImageLayers, verifyEditInImage } from './verify-image-layers.js';
 import { verifyImageTools } from './verify-image-tools.js';
 import { verifyImagePolygon } from './verify-image-polygon.js';
+import { verifyImageCorners } from './verify-image-corners.js';
 import { verifyImageSelectionSave } from './verify-image-selection-save.js';
 import { verifyImageMaskTransform } from './verify-image-mask-transform.js';
 import { verifyImageTextEdit } from './verify-image-text-edit.js';
@@ -5331,7 +5332,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     }
   };
 
-  // RUTBA_VERIFY_ONLY=pages,grips,panes,float,polish,shapes,fill,pics,ruler,columns,update,viewer,slideshow,links,home,home-sets,recent,freeze,errors,watch,sparklines,fit,sections,hidden,background,effects,bookmarks,xref,captions,providers,signature,deckfind,sendlater,ooo,arrange,deckfx,toc,track,outline,datatools,equations,transitions,animations,evaluate,comments,views,mailmerge,labels,themes,master,deckcomments,deckmath,protect,layoutviews,analysis,a11y,spelling,textbox,wordarrange,slicers,encrypted,sheetarrange,hyphen,citations,restrict,wordindex,figures,sheetthemes,cfdraw,deckdraw,zoom,image-edits,video-editor,sidebyside,recorder,image-layers,pwfast,intro-video,image-tools,image-polygon,pdf-app,templates,qrcode,mail-archive,ocr-pdf,ocr-picture,ocr-sheet,ribbon,soon,gallery-fold,video-split,panels,pdf-annot,pdf-forms,pdf-redact,pdf-outline,pdf-export,calendar-month,sheet-dark,pdf-find-mark,pdf-password,dark-pass,video-mp4,recorder-screen,recorder-tools,live-tools,app-menu,image-selection-save,image-mask-transform,image-text-edit,rotate-frame-deck,rotate-frame-word,rotate-frame-sheet,rotate-frame-image,video-stage,video-tracks,mail-links,mail-sync,keystore,ai-tools,ai-reach,profiles,exif-location,pictures-ratings,windows-codec,metafile-drawn,pictures-tiff,image-formats,pictures-formats,image-open,pictures-drawn,studio-setups,profile-switch: those blocks alone, for working on them.
+  // RUTBA_VERIFY_ONLY=pages,grips,panes,float,polish,shapes,fill,pics,ruler,columns,update,viewer,slideshow,links,home,home-sets,recent,freeze,errors,watch,sparklines,fit,sections,hidden,background,effects,bookmarks,xref,captions,providers,signature,deckfind,sendlater,ooo,arrange,deckfx,toc,track,outline,datatools,equations,transitions,animations,evaluate,comments,views,mailmerge,labels,themes,master,deckcomments,deckmath,protect,layoutviews,analysis,a11y,spelling,textbox,wordarrange,slicers,encrypted,sheetarrange,hyphen,citations,restrict,wordindex,figures,sheetthemes,cfdraw,deckdraw,zoom,image-edits,video-editor,sidebyside,recorder,image-layers,pwfast,intro-video,image-tools,image-polygon,image-corners,pdf-app,templates,qrcode,mail-archive,ocr-pdf,ocr-picture,ocr-sheet,ribbon,soon,gallery-fold,video-split,panels,pdf-annot,pdf-forms,pdf-redact,pdf-outline,pdf-export,calendar-month,sheet-dark,pdf-find-mark,pdf-password,dark-pass,video-mp4,recorder-screen,recorder-tools,live-tools,app-menu,image-selection-save,image-mask-transform,image-text-edit,rotate-frame-deck,rotate-frame-word,rotate-frame-sheet,rotate-frame-image,video-stage,video-tracks,mail-links,mail-sync,keystore,ai-tools,ai-reach,profiles,exif-location,pictures-ratings,windows-codec,metafile-drawn,pictures-tiff,image-formats,pictures-formats,image-open,pictures-drawn,studio-setups,profile-switch: those blocks alone, for working on them.
   // video-fit: Video's Compact and Small presets and Fit under a size, each file read back.
   // ai-video: the AI tools' video tools with the real render run: an export stopped, and one made to its end.
   if (only.length) {
@@ -5424,6 +5425,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('image-layers')) await verifyEditInImage({ open, check, until, wait, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('image-tools')) await verifyImageTools({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('image-polygon')) await verifyImagePolygon({ open, check, until, wait, errorsIn }, { dir });
+    if (only.includes('image-corners')) await verifyImageCorners({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('image-selection-save')) await verifyImageSelectionSave({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('image-mask-transform')) await verifyImageMaskTransform({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('image-text-edit')) await verifyImageTextEdit({ open, check, until, wait, errorsIn }, { dir });
@@ -5977,6 +5979,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('image', () => verifyEditInImage({ open, check, until, wait, errorsIn, doc, sessionFor }, { dir }));
   await part('image', () => verifyImageTools({ open, check, until, wait, errorsIn }, { dir }));
   await part('image', () => verifyImagePolygon({ open, check, until, wait, errorsIn }, { dir }));
+  await part('image', () => verifyImageCorners({ open, check, until, wait, errorsIn }, { dir }));
   await part('image', () => verifyImageSelectionSave({ open, check, until, wait, errorsIn }, { dir }));
   await part('image', () => verifyImageMaskTransform({ open, check, until, wait, errorsIn }, { dir }));
   await part('image', () => verifyImageTextEdit({ open, check, until, wait, errorsIn }, { dir }));

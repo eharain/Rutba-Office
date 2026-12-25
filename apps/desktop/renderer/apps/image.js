@@ -38,6 +38,8 @@ import { pixelsOff, toolOff } from '../imaging/work.js';
 import { ToolBar, OptionsBar, TOOLS, DEFAULT_OPTIONS, TOOLS_CSS } from './image/tools.js';
 import { ToolStage, TOOL_STAGE_CSS } from './image/tool-stage.js';
 import { PolygonStage, POLYGON_CSS } from './image/polygon.js';
+import { CornerStage, CORNER_CSS } from './image/corners.js';
+import { hasCorners } from '@rutba/studio/shape-path';
 import { Stroke, layOnce, colourPaint, restoreBits } from './image/painter.js';
 import { SelectionAnts, SELECTION_CSS } from './image/selection.js';
 import { makeCanvas, ctx2d, editable, touched, blankEntry, copyCanvas, alphaCanvas, selectionCanvas, rgbaBuffer } from './image/bitmaps.js';
@@ -207,6 +209,8 @@ export default function ImageTool({ app, shell, boot }) {
   const [selected, setSelected] = useState([]);
   // A layer just inserted, waiting for the press that places it (row S26: dragged out, or put where clicked).
   const [placing, setPlacing] = useState(null);
+  // The shape whose corners are being moved one by one (S91), while it stays the one layer chosen and Move the tool.
+  const [cornersOf, setCornersOf] = useState(null);
   const [side, setSide] = useState('adjust');
   const [assetsTick, setAssetsTick] = useState(0);
   const [layerPlan, setLayerPlan] = useState(null);
@@ -1138,6 +1142,22 @@ export default function ImageTool({ app, shell, boot }) {
   }, [editLayers]);
   const dragKey = useRef(null);
   const lockedNow = useCallback((id) => Boolean(layeredRef.current && isLocked(layeredRef.current, id)), []);
+
+  const cornerPatch = cornersOf && layered && !crop && !tool && ptool === 'move' && !typing && selected.length === 1 && selected[0] === cornersOf && !lockedNow(cornersOf)
+    ? layered.patches.find((p) => p.id === cornersOf && p.visible !== false && hasCorners(p, layered.size)) || null : null;
+  useEffect(() => { if (cornersOf && !cornerPatch) setCornersOf(null); }, [cornersOf, cornerPatch]);
+  /** Put the picture in (or take it out of) moving a shape's corners. */
+  const editCorners = (id) => {
+    if (!id) { setCornersOf(null); return; }
+    commitDraft();
+    stopTyping();
+    setCrop(null);
+    setTool(null);
+    setPlacing(null);
+    setPtool('move');
+    setSelected([id]);
+    setCornersOf(id);
+  };
 
   /** Start typing in a text layer on the canvas; `all` selects its words (a new Text's, to type over). */
   const startTyping = useCallback((id, { all = false } = {}) => {
@@ -2952,7 +2972,10 @@ export default function ImageTool({ app, shell, boot }) {
                     />
                   ) : null;
                 })() : null}
-                {layered && layerPlan && !crop && !tool && ptool === 'move' && !typing ? (
+                {cornerPatch ? (
+                  <CornerStage patch={cornerPatch} size={layered.size} onChange={(change, key) => editLayers((d) => setLayer(d, cornerPatch.id, change), key)} onDone={() => setCornersOf(null)} />
+                ) : null}
+                {layered && layerPlan && !crop && !tool && ptool === 'move' && !typing && !cornerPatch ? (
                   <LayerStage
                     plan={layerPlan}
                     cssPerPx={1 / (window.devicePixelRatio || 1)}
@@ -2968,6 +2991,8 @@ export default function ImageTool({ app, shell, boot }) {
                     onBegin={(kind) => { dragKey.current = `drag:${kind}:${Date.now()}`; }}
                     onLive={(id, change) => editLayers((d) => liveChange(d, id, change), dragKey.current)}
                     onOpenText={(id) => {
+                      // A drawn polygon opens at its corners.
+                      if (layered.patches.find((p) => p.id === id)?.type === 'shape') { editCorners(id); return; }
                       // Words in a box are typed where they are; word art and labels in the Layers panel.
                       if (layered.patches.find((p) => p.id === id)?.type === 'textblock') { startTyping(id); return; }
                       setSelected([id]); setSide('layers'); requestAnimationFrame(() => document.querySelector('[data-role="layer-text"]')?.focus());
@@ -3027,6 +3052,8 @@ export default function ImageTool({ app, shell, boot }) {
                   keepsSelection={(p) => bases.current.has(p.id)}
                   onLoadSelection={loadLayerSelection}
                   scopedId={scopedId}
+                  cornersOf={cornerPatch?.id || null}
+                  onCorners={editCorners}
                 />
               ) : (
                 <div className="im-layers-off">
@@ -3195,7 +3222,7 @@ export default function ImageTool({ app, shell, boot }) {
       ) : null}
       {pictureText.asking ? <OcrLanguagesDialog onClose={() => pictureText.setAsking(false)} /> : null}
       {canvasMenu.node}
-      <style>{CSS + LAYERS_CSS + STAGE_CSS + INSERT_CSS + CANVAS_CSS + TOOLS_CSS + TOOL_STAGE_CSS + POLYGON_CSS + SELECTION_CSS + OCR_CSS + TYPE_CSS}</style>
+      <style>{CSS + LAYERS_CSS + STAGE_CSS + INSERT_CSS + CANVAS_CSS + TOOLS_CSS + TOOL_STAGE_CSS + POLYGON_CSS + CORNER_CSS + SELECTION_CSS + OCR_CSS + TYPE_CSS}</style>
     </AppFrame>
   );
 }
