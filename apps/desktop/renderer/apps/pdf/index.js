@@ -59,6 +59,7 @@ import { AppFrame, useAppMenu, useDirtyGuard, useFileDrop } from '../../shell.js
 import { usePasswordGate } from '../../protect.js';
 import { openDocument, pageText } from '../../pdfjs.js';
 import { PrintDialog } from '../../print.js';
+import { online, worksHere } from '../../place.js';
 import {
   pagesOf, rotatePages, deletePages, insertPages, movePages, rangeKeys, rangeText, chosenKeys, shownSize, splitGroups,
 } from './pages.js';
@@ -108,6 +109,10 @@ const PDF_FILTER = () => [{ name: t('common.pdf-document-pdf'), extensions: ['pd
 
 const newCopyKey = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const stemOf = (p) => basename(p || '').replace(/\.pdf$/i, '');
+/** Where a file was written. Online a new file has its path only once it is there, and none when it went to the person's own computer. */
+const landed = (wrote, target) => (online ? wrote.path : target);
+/** The folder of a file, as a person reads it. */
+const folderName = (folder) => (online ? t('common.my-files') : basename(folder) || folder);
 const joinPath = (dir, name) => (dir ? `${dir}${dir.includes('\\') ? '\\' : '/'}${name}` : name);
 
 /** Split: files of so many pages, or a new file at each picked page. */
@@ -320,14 +325,20 @@ export default function PdfApp({ app, shell, boot }) {
       setCurrent(list[0]?.key || null);
       anchor.current = null;
       resetHistory();
-      const where = recovered ? recovered.path : file;
+      let where = recovered ? recovered.path : file;
+      const noted = !recovered && file ? shell.app.addRecent({ path: file, app: 'pdf' }).catch(() => null) : null;
+      if (online) {
+        // A PDF of the person's own is put into My files by being opened, and is that file from then on.
+        const at = await noted;
+        if (typeof at === 'string') where = at;
+        if (!String(where || '').startsWith('/f/')) where = null;
+      }
       setPath(where || null);
       setName(where ? basename(where) : (recovered?.name || source.name));
       confirmed.current = null;
       setDirty(Boolean(recovered));
       setLocked(Boolean(source.info.encrypted));
       setFit('auto');
-      if (!recovered && file) shell.app.addRecent({ path: file, app: 'pdf' }).catch(() => {});
       if (source.info.repaired) toast(t('pdf.name-damaged-read', { name: source.name }), { ms: 7000 });
     } catch (err) {
       setFailed(err.message);
@@ -628,10 +639,22 @@ export default function PdfApp({ app, shell, boot }) {
     writing.current = next.catch(() => null);
     return next;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Everything asked for is in the pages: the field being typed in is left, and the changes still being written are waited for. */
+  const settled = useCallback(async () => {
+    document.activeElement?.closest?.('.pdf-field')?.blur();
+    let last = null;
+    while (last !== writing.current) {
+      last = writing.current;
+      await last;
+    }
+  }, []);
   const writeChanges = async (list, { pick = false } = {}) => {
     // Check boxes made and redaction marks change the file; a value fills its form; the rest are comments.
     const redacting = list.some((x) => (x.changes?.add || []).some((a) => a.type === 'Redact'));
     if (guardLocked(list.some((x) => x.checkboxes) || redacting ? 'change' : list.some((x) => x.values) ? 'fill' : 'comment')) return null;
+    // Unsaved from the moment it is asked for: a window closed while it is being written asks first.
+    const asFound = pagesRef.current;
+    setDirty(true);
     const swap = {};
     let first = null;
     try {
@@ -654,6 +677,7 @@ export default function PdfApp({ app, shell, boot }) {
         if (!first && added?.length) first = added[0];
       }
     } catch (err) {
+      if (!dirty && pagesRef.current === asFound) setDirty(false);
       toast(list.some((x) => x.checkboxes) ? t('pdf.check-boxes-could', { reason: err.message }) : list.some((x) => x.values) ? t('pdf.form-could-not', { reason: err.message }) : t('pdf.comment-could-not', { reason: err.message }), { tone: 'bad', ms: 8000 });
       return null;
     }
@@ -885,10 +909,11 @@ export default function PdfApp({ app, shell, boot }) {
     }
     setBusy(t('pdf.redacting'));
     try {
-      const { removed } = await shell.pdf.redact({ pages: entriesOf(list), path: out, images });
+      const { removed, ...wrote } = await shell.pdf.redact({ pages: entriesOf(list), path: out, images });
+      const at = landed(wrote, out);
       setBusy(null);
-      let here = true;
-      if (dirty) {
+      let here = Boolean(at);
+      if (here && dirty) {
         const { response } = await shell.dialog.message({
           type: 'question',
           message: t('pdf.save-marks-name', { name: name || t('common.untitled') }),
@@ -900,11 +925,11 @@ export default function PdfApp({ app, shell, boot }) {
         if (response === 2) here = false;
         else if (response === 0 && !(await saveRef.current?.())) here = false;
       }
-      if (here) await openPdf(out, { password: Object.values(sourcesRef.current).find((s) => s.password)?.password || null });
-      else await shell.win.create({ app: 'pdf', file: out });
+      if (here) await openPdf(at, { password: Object.values(sourcesRef.current).find((s) => s.password)?.password || null });
+      else if (at) await shell.win.create({ app: 'pdf', file: at });
       const parts = [tn(removed.pages, 'pdf.redacted-count-page')];
       if (removed.images) parts.push(tn(removed.images, 'pdf.count-picture-under'));
-      parts.push(t('pdf.saved-as-name', { name: basename(out) }));
+      if (at) parts.push(t('pdf.saved-as-name', { name: basename(at) }));
       toast(parts.join(' '), { tone: 'good', ms: 7000 });
     } catch (err) {
       toast(t('pdf.redactions-could-not', { reason: err.message }), { tone: 'bad', ms: 8000 });
@@ -1014,22 +1039,30 @@ export default function PdfApp({ app, shell, boot }) {
     if (guardLocked('save')) return false;
     setBusy(t('common.saving'));
     try {
-      await writeTo(target, pagesRef.current);
-      setPath(target);
-      setName(basename(target));
-      confirmed.current = target;
-      setDirty(false);
-      shell.doc.dropCopy({ key: copyKey.current }).catch(() => {});
-      shell.app.addRecent({ path: target, app: 'pdf' }).catch(() => {});
-      toast(t('common.saved-name', { name: basename(target) }), { tone: 'good' });
-      return true;
+      await settled();
+      const list = pagesRef.current;
+      const at = landed(await writeTo(target, list), target);
+      // On the person's own computer, which the page has said: My files do not have it, so it is not saved there.
+      if (!at) return false;
+      setPath(at);
+      setName(basename(at));
+      confirmed.current = at;
+      // Online it goes over the connection, and what was changed meanwhile is not in it.
+      const all = !online || pagesRef.current === list;
+      if (all) {
+        setDirty(false);
+        shell.doc.dropCopy({ key: copyKey.current }).catch(() => {});
+      }
+      shell.app.addRecent({ path: at, app: 'pdf' }).catch(() => {});
+      toast(t('common.saved-name', { name: basename(at) }), { tone: 'good' });
+      return all;
     } catch (err) {
       toast(t('pdf.pdf-could-not', { reason: err.message }), { tone: 'bad', ms: 8000 });
       return false;
     } finally {
       setBusy(null);
     }
-  }, [guardLocked, writeTo, shell, toast]);
+  }, [guardLocked, writeTo, settled, shell, toast]);
 
   const saveAs = useCallback(async () => {
     if (!pagesRef.current.length || guardLocked('save')) return false;
@@ -1077,8 +1110,8 @@ export default function PdfApp({ app, shell, boot }) {
     setBusy(t('common.saving'));
     try {
       const out = /\.pdf$/i.test(target) ? target : `${target}.pdf`;
-      await writeTo(out, list);
-      toast(tn(list.length, 'pdf.count-page-extracted', { name: basename(out) }), { tone: 'good', ms: 4000 });
+      const at = landed(await writeTo(out, list), out);
+      if (at) toast(tn(list.length, 'pdf.count-page-extracted', { name: basename(at) }), { tone: 'good', ms: 4000 });
     } catch (err) {
       toast(t('pdf.pages-could-not-extracted', { reason: err.message }), { tone: 'bad', ms: 8000 });
     } finally {
@@ -1102,12 +1135,11 @@ export default function PdfApp({ app, shell, boot }) {
       for (let g = 0; g < groups.length; g++) {
         let target = joinPath(folder, `${stem}_Part${g + 1}.pdf`);
         for (let n = 2; await shell.fs.exists({ path: target }); n++) target = joinPath(folder, `${stem}_Part${g + 1} (${n}).pdf`);
-        await writeTo(target, groups[g].map((i) => list[i]));
-        written.push(target);
+        written.push(landed(await writeTo(target, groups[g].map((i) => list[i])), target) || target);
       }
       toast(tn(written.length, 'pdf.split-count-file', {
-        folder: basename(folder) || folder, first: basename(written[0]), last: basename(written[written.length - 1]),
-      }), { tone: 'good', ms: 12000, action: { label: t('common.show-in'), run: () => shell.shell.showInFolder({ path: written[0] }) } });
+        folder: folderName(folder), first: basename(written[0]), last: basename(written[written.length - 1]),
+      }), { tone: 'good', ms: 12000, action: online ? undefined : { label: t('common.show-in'), run: () => shell.shell.showInFolder({ path: written[0] }) } });
     } catch (err) {
       toast(t('pdf.pdf-could-not-split', { reason: err.message }), { tone: 'bad', ms: 8000 });
     } finally {
@@ -1136,7 +1168,7 @@ export default function PdfApp({ app, shell, boot }) {
         await shell.fs.write({ path: target, bytes });
         written += 1;
       }
-      toast(tn(written, 'pdf.count-page-exported', { folder: basename(folder) || folder }), { tone: 'good', ms: 5000 });
+      toast(tn(written, 'pdf.count-page-exported', { folder: folderName(folder) }), { tone: 'good', ms: 5000 });
     } catch (err) {
       toast(t('pdf.pages-could-not-exported', { reason: err.message }), { tone: 'bad', ms: 8000 });
     } finally {
@@ -1157,7 +1189,8 @@ export default function PdfApp({ app, shell, boot }) {
     try {
       const { token, plan } = await shell.pdf.compressPlan({ pages: entriesOf(pagesRef.current), dpi: quality.dpi });
       const images = await encodePlan(plan);
-      const { before, after, replaced } = await shell.pdf.compress({ token, dpi: quality.dpi, images, path: out });
+      const { before, after, replaced, ...wrote } = await shell.pdf.compress({ token, dpi: quality.dpi, images, path: out });
+      if (!landed(wrote, out)) return;
       if (!replaced) toast(t('pdf.pictures-already-small', { name: basename(out) }), { ms: 6000 });
       else toast(t('pdf.saved-name-before', { name: basename(out), before: formatBytes(before), after: formatBytes(after) }), { tone: 'good', ms: 7000 });
     } catch (err) {
@@ -1175,11 +1208,17 @@ export default function PdfApp({ app, shell, boot }) {
    */
   const print = useCallback(() => {
     if (!pagesRef.current.length) return;
-    setPrinting({
+    if (online) {
+      // The browser's own print window has the range, the copies and the printer.
+      setBusy(t('common.opening'));
+      settled().then(() => shell.pdf.printPages({ pages: entriesOf(pagesRef.current) })).catch((err) => toast(err.message, { tone: 'bad', ms: 8000 })).finally(() => setBusy(null));
+      return;
+    }
+    settled().then(() => setPrinting({
       name,
       pdf: () => shell.pdf.printPages({ pages: pagesRef.current.map((p) => ({ source: p.source, page: p.page, rotate: p.rotate })) }),
-    });
-  }, [name, shell]);
+    }));
+  }, [name, settled, shell, toast]);
 
   /* ── selection and the page in view ──────────────────────────────────── */
 
@@ -1484,6 +1523,11 @@ export default function PdfApp({ app, shell, boot }) {
       if (copied.current.pages === pagesRef.current) return;
       copied.current = { at: Date.now(), pages: pagesRef.current };
       try {
+        // Online the server has the PDFs, and puts the copy together itself.
+        if (online) {
+          await shell.doc.keepCopy({ key: copyKey.current, kind: 'pdf', name: name || t('common.untitled'), path, pages: entriesOf(pagesRef.current) });
+          return;
+        }
         const { bytes } = await shell.pdf.assemble({ pages: entriesOf(pagesRef.current) });
         await shell.doc.keepCopy({ key: copyKey.current, kind: 'pdf', name: name || t('common.untitled'), path, bytes });
       } catch {
@@ -1493,6 +1537,8 @@ export default function PdfApp({ app, shell, boot }) {
     return () => clearTimeout(timer);
   }, [pages, dirty, hasDoc, name, path, shell, lockedFile]);
   useEffect(() => {
+    // Online the page may be gone for any reason, and the server is told which: it keeps the copy of work not saved.
+    if (online) return undefined;
     const away = () => { shell.doc.dropCopy({ key: copyKey.current }).catch(() => {}); };
     window.addEventListener('pagehide', away);
     return () => window.removeEventListener('pagehide', away);
@@ -1501,12 +1547,14 @@ export default function PdfApp({ app, shell, boot }) {
   /* ── commands ───────────────────────────────────────────────────────── */
 
   const canEdit = hasDoc && !lockedFile;
+  // The reader of scans is in the desktop program alone, for now.
+  const reads = worksHere('ocr', 'recognize');
   const commands = useMemo(() => ({
     'file.new': { label: t('pdf.new-window'), icon: 'new', key: 'Mod+N', run: () => shell.win.create({ app: 'pdf' }) },
     'file.open': { label: t('common.open-2'), icon: 'open', key: 'Mod+O', run: openFile },
-    'file.save': { label: t('common.save'), icon: 'save', key: 'Mod+S', when: () => canEdit, run: save },
-    'file.saveAs': { label: t('common.save-as-3'), icon: 'save', key: 'Mod+Shift+S', when: () => canEdit, run: saveAs },
-    'file.print': { label: t('common.print-2'), icon: 'print', key: 'Mod+P', when: () => hasDoc, run: print },
+    'file.save': { label: t('common.save'), icon: 'save', key: 'Mod+S', global: true, when: () => canEdit, run: save },
+    'file.saveAs': { label: t('common.save-as-3'), icon: 'save', key: 'Mod+Shift+S', global: true, when: () => canEdit, run: saveAs },
+    'file.print': { label: t('common.print-2'), icon: 'print', key: 'Mod+P', global: true, when: () => hasDoc, run: print },
     'edit.undo': { label: t('common.undo'), icon: 'undo', key: 'Mod+Z', when: () => history.current.undo.length > 0, run: undo },
     'edit.redo': { label: t('common.redo'), icon: 'redo', key: 'Mod+Y', when: () => history.current.redo.length > 0, run: redo },
     'edit.find': { label: t('common.find'), icon: 'find', key: 'Mod+F', global: true, when: () => hasDoc, run: openFind },
@@ -1518,7 +1566,7 @@ export default function PdfApp({ app, shell, boot }) {
     'page.delete': { label: t('pdf.delete-pages'), icon: 'trash', when: () => canEdit, run: removePages },
     'page.extract': { label: t('pdf.extract-pages'), icon: 'export', when: () => canEdit, run: extract },
     'page.insert': { label: t('pdf.insert-from-file'), icon: 'import', when: () => canEdit, run: insertFromFile },
-    'page.recognise': { label: t('pdf.recognise-text-2'), icon: 'scanText', when: () => canEdit && !ocr, run: askRecognise },
+    ...(reads ? { 'page.recognise': { label: t('pdf.recognise-text-2'), icon: 'scanText', when: () => canEdit && !ocr, run: askRecognise } } : {}),
     'comment.cancel': { label: t('pdf.put-tool-down'), key: 'Escape', global: true, when: () => Boolean(tool) && !findOpen && !noteDraft, run: () => setTool(null) },
     'comment.unpick': { label: t('pdf.unpick-the-comment'), key: 'Escape', when: () => Boolean(picked) && !tool && !findOpen, run: () => setPicked(null) },
     'comment.delete': { label: t('pdf.delete-the-comment'), key: 'Delete', when: () => Boolean(picked) && canEdit, run: deletePicked },
@@ -1545,7 +1593,7 @@ export default function PdfApp({ app, shell, boot }) {
       '-',
       { label: t('pdf.extract-pages'), icon: 'export', run: extract },
       { label: t('pdf.insert-from-file'), icon: 'import', run: insertFromFile },
-      { label: t('pdf.recognise-text-2'), icon: 'scanText', run: askRecognise },
+      ...(worksHere('ocr', 'recognize') ? [{ label: t('pdf.recognise-text-2'), icon: 'scanText', run: askRecognise }] : []),
       '-',
       { label: t('pdf.delete-pages'), icon: 'trash', run: removePages },
     ]);
@@ -1603,10 +1651,10 @@ export default function PdfApp({ app, shell, boot }) {
           <Group label={t('word.ribbon.speech')}>
             <Button tall icon="volume" label={t('word.ribbon.read-aloud')} title={t('pdf.read-aloud-words')} pressed={readingAloud} disabled={!hasDoc} onClick={readAloud} />
           </Group>
-          <Group label={t('pdf.scans')}>
+          {reads ? <Group label={t('pdf.scans')}>
             <Button tall icon="scanText" label={t('pdf.recognise-text')} title={t('pdf.recognise-text-words')} disabled={!canEdit || Boolean(ocr)} onClick={askRecognise} data-role="recognise-text" />
             <Button tall icon="scanReceipt" label={t('common.fields')} title={t('pdf.fields-details-invoice')} pressed={fieldsOpen} disabled={!hasDoc} onClick={toggleFields} data-role="fields-toggle" />
-          </Group>
+          </Group> : null}
           <Group label={t('common.pages')}>
             <Rows>
               <Button icon="rotate" label={t('common.rotate-right')} title={t('pdf.rotate-right-selected')} disabled={!canEdit} onClick={() => rotate(90)} />
@@ -1625,10 +1673,10 @@ export default function PdfApp({ app, shell, boot }) {
             <Button tall icon="trash" label={t('common.delete')} title={t('pdf.delete-selected-pages')} disabled={!canEdit} onClick={removePages} data-role="delete-pages" />
             <Button tall icon="export" label={t('common.extract')} title={t('pdf.extract-selected-pages')} disabled={!canEdit} onClick={extract} data-role="extract-pages" />
           </Group>
-          <Group label={t('pdf.scans')}>
+          {reads ? <Group label={t('pdf.scans')}>
             <Button tall icon="scanText" label={t('pdf.recognise-text')} title={t('pdf.recognise-text-words')} disabled={!canEdit || Boolean(ocr)} onClick={askRecognise} />
             <Button tall icon="scanReceipt" label={t('common.fields')} title={t('pdf.fields-details-invoice')} pressed={fieldsOpen} disabled={!hasDoc} onClick={toggleFields} />
-          </Group>
+          </Group> : null}
           <Group label={t('common.insert')}>
             <Button tall icon="import" label={t('pdf.insert-from')} title={t('pdf.insert-file-pages')} disabled={!canEdit} onClick={insertFromFile} data-role="insert-file" />
           </Group>

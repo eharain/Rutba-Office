@@ -642,5 +642,5 @@ export async function upload(desk, name, bytes, { lent = false, folder = null } 
     return { path: desk.scratch.tokenOf(entry), name: entry.name };
   }
   const file = await desk.keepNew(name, bytes, folder);
-  return { path: fileToken(file.id, file.name), name: file.name, size: file.size, modified: file.modified };
+  return { path: fileToken(file.id, file.name), name: file.name, size: file.size, modified: file.modified, version: file.version };
 }

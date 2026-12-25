@@ -8,9 +8,10 @@
 import { t } from '@rutba/office-ui/messages';
 import { nameOf } from './dialogs.js';
 import { bar, h, unbar } from './dom.js';
-import { Line, ask, askJson, sendFile } from './line.js';
+import { Line, ask, askJson, fits, sendFile } from './line.js';
 import { holdLocal, isLocal, keptLocal, localFile } from './local.js';
 import { blobOf, pageCalls, showPrint } from './page.js';
+import { pdfPage } from './pdf.js';
 import { sweepScratch } from './scratch.js';
 
 const query = new URLSearchParams(window.location.search);
@@ -115,7 +116,9 @@ function open(made) {
     for (const [k, v] of Object.entries(out)) {
       if (!isLocal(v)) continue;
       const keeps = group === 'app' || name === 'open';
-      out[k] = (keeps ? await office.keep(v) : await keptLocal(v, (f) => sendFile(f, { window: made.id, lent: true, most: made.limits.file }))).path;
+      const there = keeps ? await office.keep(v) : await keptLocal(v, (f) => sendFile(f, { window: made.id, lent: true, most: made.limits.file }));
+      if (keeps) pdfs?.kept(there);
+      out[k] = there.path;
     }
     return out;
   };
@@ -132,13 +135,31 @@ function open(made) {
       bar('made', t('common.name-files', { name: nameOf(answer.path) }), [{ label: t('common.download'), href: `api/download?file=${encodeURIComponent(answer.path)}`, download: true }]);
     }
     if (group === 'doc' && name === 'save' && answer?.path?.startsWith('/f/')) nowAt(answer.path);
-    // Image reads and writes its files itself. Its project is what the window holds, and an export is another file.
-    if ((app === 'image' || (app === 'video' && /\.rvid$/i.test(answer))) && group === 'app' && name === 'addRecent' && String(answer).startsWith('/f/')) nowAt(answer);
+    // Image, Video and PDF read their files themselves. Its project is what the window holds, and an export is another file.
+    if ((['image', 'pdf'].includes(app) || (app === 'video' && /\.rvid$/i.test(answer))) && group === 'app' && name === 'addRecent' && String(answer).startsWith('/f/')) nowAt(answer);
     if (group === 'fs' && name === 'write' && !/\.(rimg|rvid)$/i.test(answer.path)) bar(app === 'video' && !/\.(mp4|webm)$/i.test(answer.path) ? 'made-beside' : 'made', t('common.name-files', { name: nameOf(answer.path) }), [{ label: t('common.download'), href: `api/download?file=${encodeURIComponent(answer.path)}`, download: true }]);
     return answer;
   };
 
   const here = pageCalls(office);
+  const readHere = here.fs.read;
+  /** A PDF window's own half: the bytes its PDFs are drawn from, and what the server is asked about them. */
+  const pdfs = app === 'pdf' ? pdfPage({
+    call: (group, name, payload) => line.call(group, name, payload),
+    // One of the person's own that is too large is not read into the page first.
+    readFile: async (at) => {
+      if (isLocal(at.path)) fits((await here.fs.stat(at)).size, made.limits.file);
+      return readHere(at);
+    },
+    print: showPrint,
+    toComputer: (file_, why) => office.toComputer(file_, why, () => {}),
+    made: (path) => bar('made', t('common.name-files', { name: nameOf(path) }), [{ label: t('common.download'), href: `api/download?file=${encodeURIComponent(path)}`, download: true }]),
+  }) : null;
+  if (pdfs) {
+    here.pdf = pdfs.pdf;
+    here.fs = { ...here.fs, read: pdfs.read };
+    here.doc = { ...here.doc, keepCopy: pdfs.keepCopy, readCopy: pdfs.readCopy };
+  }
   /** The path of a new file called `name`, in the folder another one is in. */
   const newBeside = async (beside, name) => {
     const within = /^\/new\/([^/]+)\/[^/]+$/.exec(beside)?.[1] || (/^\/f\//.test(beside) ? (await askJson(`api/files?beside=${encodeURIComponent(beside)}`)).folder.id : null);

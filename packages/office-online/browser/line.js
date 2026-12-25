@@ -77,9 +77,14 @@ export async function ask(at, { body = null, json = null, raw = null, headers = 
 
 export const askJson = async (at, how) => (await ask(at, how)).json();
 
+/** Refuses what is larger than the server takes. */
+export const fits = (size, most) => {
+  if (size > most) throw new LineError('too-large', `That is more than the ${Math.round(most / 1048576) || 1} MB the server takes at once.`);
+};
+
 /** A file sent up. Answers `{ path, name }`. One too large is refused here, before any of it is sent. */
 export const sendFile = async (file, { window: id = null, lent = false, folder = null, most = Infinity } = {}) => {
-  if (file.size > most) throw new LineError('too-large', `That is more than the ${Math.round(most / 1048576) || 1} MB the server takes at once.`);
+  fits(file.size, most);
   return askJson(`api/upload${lent ? '?lent=1' : folder ? `?folder=${encodeURIComponent(folder)}` : ''}`, { raw: file, window: id, headers: { 'X-Office-Name': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream' } });
 };
 

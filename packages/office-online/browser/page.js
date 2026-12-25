@@ -7,7 +7,7 @@ import { t } from '@rutba/office-ui/messages';
 import { DESKTOP_ONLY } from '../src/errors.js';
 import { aboutDialog, messageDialog, nameOf, openDialog, openTab, saveDialog } from './dialogs.js';
 import { bar } from './dom.js';
-import { ask } from './line.js';
+import { ask, askJson } from './line.js';
 import { holdLocal, isLocal, localFile } from './local.js';
 import { isScratch, scratchCalls, scratchFile, scratchThere } from './scratch.js';
 
@@ -123,6 +123,12 @@ async function printLaid({ html, pages = null }) {
 /** The picture held for the print window: one at a time, let go when the next is made. */
 let toPrint = null;
 
+/** Whether a folder of My files has a file of the name this path would give one. */
+async function isThere(path) {
+  const [, , folder, name] = path.split('/');
+  return Boolean((await askJson(`api/named?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`)).node);
+}
+
 /** `office`: what the bridge keeps about this window. */
 export function pageCalls(office) {
   const state = () => ({ maximized: false, fullscreen: Boolean(document.fullscreenElement), focused: document.hasFocus(), platform: 'web' });
@@ -223,7 +229,7 @@ export function pageCalls(office) {
         if (scratchThere(path)) return statOf(path, await scratchFile(path));
         return office.app === 'video' && /^\/f\//.test(path) ? statIn(path) : statOf(path);
       },
-      exists: async ({ path }) => (office.app === 'video' && /^\/f\//.test(path) ? Boolean(await statIn(path)) : Boolean(localFile(path)) || scratchThere(path)),
+      exists: async ({ path }) => (office.app === 'pdf' && /^\/new\/[^/]+\/./.test(path) ? isThere(path) : office.app === 'video' && /^\/f\//.test(path) ? Boolean(await statIn(path)) : Boolean(localFile(path)) || scratchThere(path)),
       ...scratchCalls,
       /**
        * A finished file goes to its place: into My files, or back to the window

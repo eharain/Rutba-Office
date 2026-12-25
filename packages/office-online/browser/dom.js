@@ -19,7 +19,7 @@ export function h(tag, props = {}, ...kids) {
 }
 
 /** A name with a letter for each kind of file, as the start page and the open dialog list them. */
-export const mark = (app) => h('span', { class: `on-mark ${app || 'other'}`, 'aria-hidden': 'true' }, { word: 'D', sheets: 'W', slides: 'P', image: 'I', video: 'V' }[app] || '');
+export const mark = (app) => h('span', { class: `on-mark ${app || 'other'}`, 'aria-hidden': 'true' }, { word: 'D', sheets: 'W', slides: 'P', image: 'I', video: 'V', pdf: 'F' }[app] || '');
 
 export const when = (at) => {
   const d = new Date(at);
