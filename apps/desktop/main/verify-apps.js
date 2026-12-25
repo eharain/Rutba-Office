@@ -85,6 +85,7 @@ import { verifyWebSource } from './verify-web-source.js';
 import { verifyWebCost } from './verify-web-cost.js';
 import { verifyBroadcastTall } from './verify-broadcast-tall.js';
 import { verifyBroadcastGuests } from './verify-broadcast-guests.js';
+import { verifyBroadcastComments } from './verify-broadcast-comments.js';
 import { verifyRecorderGuests } from './verify-recorder-guests.js';
 import { verifyStudioNetcam } from './verify-studio-netcam.js';
 import { verifyStudioKeep } from './verify-studio-keep.js';
@@ -5491,6 +5492,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('web-cost')) await verifyWebCost({ open, check, until, wait }, { dir });
     if (only.includes('broadcast-tall')) await verifyBroadcastTall({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('broadcast-guests')) await verifyBroadcastGuests({ open, check, until, wait, errorsIn }, { dir });
+    if (only.includes('broadcast-comments')) await verifyBroadcastComments({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('recorder-guests')) await verifyRecorderGuests({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('studio-netcam')) await verifyStudioNetcam({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('studio-keep')) await verifyStudioKeep({ open, check, until, wait, errorsIn }, { dir });
@@ -5753,6 +5755,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('broadcast', () => verifyWebSource({ open, check, until, wait, errorsIn }));
   await part('broadcast', () => verifyBroadcastTall({ open, check, until, wait, errorsIn }, { dir }));
   await part('broadcast', () => verifyBroadcastGuests({ open, check, until, wait, errorsIn }, { dir }));
+  await part('broadcast', () => verifyBroadcastComments({ open, check, until, wait, errorsIn }, { dir }));
   await part('recorder', () => verifyStudioNetcam({ open, check, until, wait, errorsIn }, { dir }));
   await part('recorder', () => verifyStudioKeep({ open, check, until, wait, errorsIn }, { dir }));
   await part('recorder', () => verifyRecorderGuests({ open, check, until, wait, errorsIn }, { dir }));

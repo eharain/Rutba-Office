@@ -245,6 +245,10 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
     /** () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, droppedSound, since, reconnects }], kbps, target, rates, sound?, trying? } */
     status: () => statusNow(),
 
+    /** The YouTube streams' ids, and a stream's key, for live-viewers.js. Not in the contract: no window can ask for them. */
+    youtubeIds: () => read().filter((d) => d.platform === 'youtube').map((d) => d.id),
+    keyOf: (id) => secrets.get(keyName(id)) || null,
+
     /**
      * The stream keys kept, for the AI tools to take out of anything they
      * answer (mcp/live-tools.js). Not in the contract: no window can ask for it.

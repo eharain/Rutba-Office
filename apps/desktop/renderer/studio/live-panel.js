@@ -69,6 +69,7 @@ function LiveRoom({ s }) {
     <div className="st-panel" data-panel="live">
       {s.savedBand}
       <LiveBarSlot host={s.liveBarHost} />
+      <div className="st-stage-row">
       <div ref={stage} className="st-stage" data-room={room.level} data-tight={room.tight ? '1' : undefined}>
         <div className={`st-share${holding ? ' duo' : ''}`}>
           {holding ? (
@@ -119,6 +120,8 @@ function LiveRoom({ s }) {
           </div>
           <PictureStrip s={s} />
         </div>
+      </div>
+      {s.comments}
       </div>
       <BottomBar s={s}>
         {s.noCopy ? <span className="st-no-copy" role="note">{noCopyText()}</span> : null}

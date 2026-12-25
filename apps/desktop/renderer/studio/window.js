@@ -1865,6 +1865,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     whereTo: isLive && !running && !whereLater && !setup?.tools && liveStreams?.count === 0
       ? { WhereToGo: liveKit.WhereToGo, platforms: liveStreams.platforms, pick: (platform) => liveControl.current?.add(platform), try: () => liveControl.current?.try(), later: () => setWhereLater(true) } : null,
     recent,
+    // What is written under the broadcast, beside the picture (B133).
+    comments: isLive ? <liveKit.LiveComments shell={shell} /> : null,
     // Only where the pointer is written down: a recording for another window that keeps its sources (begin, above).
     pointerRisk: into && into.into !== 'slide' ? pointerAtRisk(airStack) : null, useScreenFor, canUseScreen: (sources || []).some((x) => x.kind === 'screen'),
   };
