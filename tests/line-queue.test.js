@@ -109,6 +109,19 @@ test('a line slower than the picture never falls more than two seconds behind', 
   assert.ok(!look.stalled && look.held > 0.5 && look.carriedKbps > 2000 && look.carriedKbps < 2800, JSON.stringify(look));
 });
 
+test('on a line too slow for the picture the pictures make room, and the sound has no break and is never sent ahead (S82)', () => {
+  for (const bytesPerMs of [100, 200, 300]) { // 0.8, 1.6 and 2.4 Mb/s, for a picture of 4.5
+    const r = run({ seconds: 40, bytesPerMs: () => bytesPerMs });
+    assert.ok(r.q.dropped > 0, 'pictures let go');
+    assert.equal(r.q.droppedSound, 0, `no sound let go at ${bytesPerMs * 8} kb/s`);
+    const longest = Math.max(...r.sound.slice(1).map((x, i) => x.stamp - r.sound[i].stamp));
+    assert.ok(longest < SOUND_MS + 1, `no break: ${longest} ms`);
+    // As it was made, and so in the order of its time stamps, within one sound's length.
+    let latest = 0;
+    for (const x of r.got) { assert.ok(x.stamp > latest - SOUND_MS - 1, `${x.kind} ${x.stamp} after ${latest}`); latest = Math.max(latest, x.stamp); }
+  }
+});
+
 test('a program held up for some seconds is no stopped line, and what it then gives is not one burst', () => {
   const r = run({ seconds: 20, bytesPerMs: () => FAST, held: (t) => t >= 5000 && t < 10000 });
   assert.ok(r.looks.every((l) => !l.stalls), 'no stall');
