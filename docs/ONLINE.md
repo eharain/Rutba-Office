@@ -5,7 +5,7 @@ ones the desktop program draws, and the documents are read, edited and written b
 the same engine. What changes is what stands between them: on the desktop it is
 Electron, and here it is HTTP.
 
-Documents, Worksheets and Presentations work this way. The other apps are not
+Documents, Worksheets, Presentations and Image work this way. The other apps are not
 offered yet, and the start page does not show them.
 
 This page has two readers. The first half is the design, for people who work on
@@ -268,7 +268,7 @@ requests below.
 ```
 
 The app follows from the file: `word` for a document, `sheets` for a workbook, `slides`
-for a presentation. The answer is 303 to
+for a presentation, `image` for a picture. The answer is 303 to
 `<mount>/edit?app=word&file=/f/<id>/<name>&back=<address>`. The older
 addresses `<mount>/docs/<id>` and `<mount>/sheets/<id>` do the same, and neither says
 which app it is: the file does. Where those were at the top of a site and Office is
@@ -287,7 +287,7 @@ below a mount, the host's proxy sends them on.
 
 | Field | What it is |
 | --- | --- |
-| `app` | `word`, `sheets` or `slides` |
+| `app` | `word`, `sheets`, `slides` or `image` |
 | `name` | Its name, without a folder. The ending is put on when it is missing: `.docx` or `.xlsx` |
 | `folder` | The id of the folder it goes in. Without one, the person's own top folder |
 
@@ -376,6 +376,7 @@ These are the defaults. A host can change them.
 | Event streams, one person | 3 |
 | Open documents, one person | 30 |
 | Pictures held, one person | 256 MB |
+| Recovery copies of pictures being edited, one person | 512 MB |
 | One engine's memory | 1.5 GB |
 | Engines at once | 50 |
 | Wrong invitation links, one person | 20 in ten minutes |
@@ -540,7 +541,7 @@ http.createServer(async (req, res) => {
 may({ person, app })   -> true | { ok: false, message }
 ```
 
-`app` is `word`, `sheets` or `slides`. Asked when the start page is drawn, when a window is
+`app` is `word`, `sheets`, `slides` or `image`. Asked when the start page is drawn, when a window is
 made, when a document of that app is made or opened, and every five minutes for
 each open window. When the answer turns to no, an
 open window can still save what it has, and can open nothing else.
@@ -787,6 +788,12 @@ data folder; put that folder where the next server for that person can read it.
 - A slide show runs in the document's own tab, full screen. Presenter View needs the
   desktop program: it is one presentation in two windows, and here a document belongs
   to one. So do a photo album, a video made from the slides and a screen recording.
+- Image does its work in the page: it reads the file, decodes it, and sends back a whole
+  project or an export. A save says which version it follows, and one that somebody else
+  changed meanwhile is refused as a conflict. It prints through the browser's print
+  window. A picture opened from the computer is put in My files first.
+- A picture in a document cannot be sent to Image and back. Reading the text in a
+  picture needs the desktop program too.
 - Several files can be put in the drive at once. A folder cannot be downloaded as one
   file.
 - Text recognition, dictation, mail merge to e-mail, printers, add-ins that run on
@@ -801,6 +808,8 @@ data folder; put that folder where the next server for that person can read it.
    is given.
 3. Run its window. A call that is not in the table shows the desktop-only message,
    which is the list of what is left.
+   A row with `only` is offered to that app and to no other: `fs.write` is Image's alone.
+   A row with `big` may carry a whole file, up to the size a file may have.
 4. `tests/online-contract.test.js` holds the table to the contract.
 
 ## The licence
