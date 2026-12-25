@@ -441,6 +441,12 @@ export function createShell({
     quitting.value = true;
   });
 
+  // From Electron 45 a window nobody sees gives its page the lowest process
+  // priority, and on a busy computer such a page can stall. Printing, PDF
+  // export and the formula pictures are drawn in hidden windows, so every
+  // page keeps its ordinary priority (S79).
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+
   // A check run keeps its windows off the desktop (windows.js). Chromium's
   // native occlusion tracker would count a window on no screen as hidden and
   // stop painting it; told not to, the page renders and takes input as if

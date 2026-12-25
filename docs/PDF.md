@@ -172,7 +172,7 @@ with the pages left as they are.
 
 ## How pages are drawn
 
-**pdf.js** (Mozilla, Apache-2.0, which the AGPL accepts), version 6.2.108,
+**pdf.js** (Mozilla, Apache-2.0, which the AGPL accepts), version 6.5.438,
 vendored in `apps/desktop/vendor/pdfjs` by `tools/vendor-pdfjs.mjs` and copied
 beside the bundle by `build/bundle.js`. The window loads it from the app's
 own files the first time a PDF is shown; it parses and draws in a worker of

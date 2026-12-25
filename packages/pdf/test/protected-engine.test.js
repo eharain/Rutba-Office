@@ -49,7 +49,7 @@ async function pdfjsRead(lib, bytes, password) {
         annotations: (await page.getAnnotations()).map((a) => a.contentsObj?.str || ''),
       });
     }
-    return { pages, fields: await doc.getFieldObjects(), title: (await doc.getMetadata()).info.Title };
+    return { pages, fields: Object.fromEntries((await doc.getFieldObjects()) || []), title: (await doc.getMetadata()).info.Title };
   } finally {
     await task.destroy();
   }
