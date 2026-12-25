@@ -105,6 +105,9 @@ const until = async (what, ms = 8000) => {
   }
 };
 
+/** The id of a file that was put there. */
+const idIn = (sent) => sent.value.path.split('/')[2];
+
 const main = await start('main');
 
 // Each has a server and people of its own, but for the first four, which share one and so take turns.
@@ -732,5 +735,189 @@ describe('the online server', { concurrency: 4 }, () => {
     let over = false;
     short.live.on('close', () => { over = true; });
     await until(() => over);
+  });
+});
+
+const CALLER = 'https://sign.test';
+const json = (value) => ({ body: JSON.stringify(value) });
+const signingIn = (parts) => ({ identity: { ...parts.identity, signIn: async ({ req }) => `/auth/sign-in?${new URLSearchParams({ back: req.url })}` } });
+
+// A page of another program sends a person here, and asks for a blank document and a PDF.
+describe('for another program', { concurrency: 4 }, () => {
+  test('a file is opened by its id, by the app its name says, and not by somebody it is not for', async () => {
+    const at = await start('open', { callers: [CALLER], over: signingIn });
+    const letter = idIn(await put(at, 'Letter & more.docx', corpus('docx/letter.docx')));
+    const sums = idIn(await put(at, 'Sums.xlsx', corpus('xlsx/budget.xlsx')));
+    const back = `${CALLER}/request/7?step=2`;
+    const goes = async (where, more) => {
+      const got = await ask(at, 'GET', where, { from: null, ...more });
+      assert.equal(got.status, 303, where);
+      const to = new URL(got.headers.location, SITE);
+      return [to.origin + to.pathname, Object.fromEntries(to.searchParams)];
+    };
+    const word = { app: 'word', file: `/f/${letter}/Letter & more.docx` };
+    for (const by of ['open', 'docs', 'sheets']) {
+      assert.deepEqual(await goes(`/${by}/${letter}`), [`${SITE}/office/edit`, word]);
+      assert.deepEqual(await goes(`/${by}/${sums}?lang=ur`), [`${SITE}/office/edit`, { app: 'sheets', file: `/f/${sums}/Sums.xlsx`, lang: 'ur' }]);
+    }
+    assert.deepEqual(await goes(`/open/${letter}?back=${encodeURIComponent(back)}`), [`${SITE}/office/edit`, { ...word, back }]);
+    assert.deepEqual(await goes(`/open/${letter}?back=${encodeURIComponent('https://strange.test/')}`), [`${SITE}/office/edit`, word]);
+
+    // Signed out: to the sign-in, with the very address that was asked for.
+    for (const where of [`/open/${letter}?back=${encodeURIComponent(back)}`, `/docs/${letter}`, `/edit?${new URLSearchParams({ ...word, back })}`]) {
+      const [to, { back: again }] = await goes(where, { person: null });
+      assert.equal(to, `${SITE}/auth/sign-in`);
+      assert.equal(again, `/office${where}`);
+    }
+
+    const top = (await ask(at, 'GET', '/api/start')).value.top.id;
+    const notes = idIn(await put(at, 'Notes.docx', corpus('docx/letter.docx'), 'bob'));
+    const refused = [];
+    for (const id of [notes, 'nothing-here', top]) {
+      const got = await ask(at, 'GET', `/open/${id}?back=${encodeURIComponent(back)}`, { from: null });
+      assert.equal(got.status, 404);
+      assert.equal(got.headers.location, undefined);
+      refused.push(got.bytes.toString());
+    }
+    assert.equal(new Set(refused).size, 1, 'another person\'s file and no file are told apart');
+  });
+
+  test('the way back is in the page only when its site is on the list', async () => {
+    const at = await start('back', { callers: [CALLER, 'http://localhost:4114'] });
+    const said = async (back) => /<meta name="office-back" content="([^"]*)">/.exec((await ask(at, 'GET', `/edit?app=word&back=${encodeURIComponent(back)}`, { from: null })).bytes.toString())?.[1] ?? null;
+    assert.equal(await said(`${CALLER}/a?b=1`), `${CALLER}/a?b=1`);
+    assert.equal(await said('http://localhost:4114/x'), 'http://localhost:4114/x');
+    // What would end the attribute, or the page, is written out.
+    const sly = await said(`${CALLER}/?q="><script>x</script>&'`);
+    assert.ok(sly && !/[<>]/.test(sly), sly);
+    const bad = [
+      'https://strange.test/', 'http://sign.test/', 'https://sign.test:8443/', 'https://sign.test.strange.test/', 'https://sign.test@strange.test/', 'https://me:pw@sign.test/',
+      'https://strange.test/?https://sign.test/', '//sign.test/', '/request/7', 'javascript:alert(1)', 'data:text/html,x', 'blob:https://sign.test/1', 'https:\\\\strange.test\\sign.test', 'https://strange.test\\@sign.test/', '', 'null',
+      `${CALLER}/${'a'.repeat(1000)}`,
+    ];
+    for (const back of bad) assert.equal(await said(back), null, back);
+    assert.equal(/office-back/.test((await ask(await start('back-none'), 'GET', `/edit?app=word&back=${encodeURIComponent(CALLER)}`, { from: null })).bytes.toString()), false);
+  });
+
+  test('a list of sites with a mistake in it stops the server from starting', async () => {
+    let n = 0;
+    for (const callers of ['https://sign.test', ['https://sign.test/'], ['sign.test'], ['http://sign.test'], ['*'], ['https://*'], ['null'], [7], ['javascript:x']]) {
+      await assert.rejects(start(`mistake-${n += 1}`, { callers }), /callers/, JSON.stringify(callers));
+    }
+  });
+
+  test('a blank document and a blank workbook are made in the drive, and open at once', async () => {
+    const at = await start('blank', { limits: { documents: 1 } });
+    for (const [app, name, stored] of [['word', 'Contract', 'Contract.docx'], ['sheets', 'Costs.xlsx', 'Costs.xlsx'], ['word', 'Contract.docx', 'Contract (2).docx']]) {
+      const got = await ask(at, 'POST', '/api/blank', json({ app, name }));
+      assert.equal(got.status, 200, got.bytes.toString() + at.said.join('\n'));
+      const { id } = got.value;
+      assert.deepEqual(got.value, { id, name: stored, app, path: `/f/${id}/${stored}`, open: `${SITE}/office/open/${id}` });
+      const win = await windowFor(at, app);
+      const doc = await win.ok('doc.open', { path: got.value.path });
+      assert.equal(doc.kind, app === 'word' ? 'doc' : 'sheet');
+      await win.ok('doc.close', { id: doc.id });
+      win.live.destroy();
+    }
+    const top = (await ask(at, 'GET', '/api/start')).value.top.id;
+    const folder = (await ask(at, 'POST', '/api/folder', json({ folder: top, name: 'Deals' }))).value.id;
+    const inside = (await ask(at, 'POST', '/api/blank', json({ app: 'word', name: 'Offer', folder }))).value;
+    assert.deepEqual((await ask(at, 'GET', `/api/files?folder=${folder}`)).value.nodes.map((n) => n.id), [inside.id]);
+  });
+
+  test('a blank document is refused without a name, an app, a sign-in or the right to the folder', async () => {
+    const at = await start('blank-no', { callers: [CALLER], over: (parts) => ({ access: { may: async ({ person, app }) => person.name !== 'cat Example' || app === 'word' || 'Worksheets is not in your plan.' } }) });
+    const bobs = (await ask(at, 'GET', '/api/start', { person: 'bob' })).value.top.id;
+    const status = async (value, more) => (await ask(at, 'POST', '/api/blank', { ...json(value), ...more })).status;
+    assert.equal(await status({ app: 'word' }), 400);
+    assert.equal(await status({ app: 'toString', name: 'A' }), 400);
+    assert.equal(await status({ app: 'slides', name: 'A' }), 400);
+    assert.equal(await status({ app: 'word', name: 'A' }, { person: null }), 401);
+    assert.equal(await status({ app: 'word', name: 'A', folder: bobs }), 404);
+    assert.equal(await status({ app: 'sheets', name: 'A' }, { person: 'cat' }), 403);
+    assert.deepEqual((await ask(at, 'GET', '/api/files', { person: 'bob' })).value.nodes, []);
+    assert.deepEqual((await ask(at, 'GET', '/api/files')).value.nodes, []);
+  });
+
+  test('a PDF of a saved document is filed beside it, with its pages, and says when something is not saved', async () => {
+    const at = await start('pdf');
+    const top = (await ask(at, 'GET', '/api/start')).value.top.id;
+    const folder = (await ask(at, 'POST', '/api/folder', json({ folder: top, name: 'Deals' }))).value.id;
+    const letter = (await put(at, 'Letter.docx', corpus('docx/letter.docx'))).value.path;
+    const id = letter.split('/')[2];
+    await ask(at, 'POST', '/api/move', json({ id, folder }));
+    const pdf = async () => {
+      const got = await ask(at, 'POST', '/api/pdf', json({ id }));
+      assert.equal(got.status, 200, got.bytes.toString() + at.said.join('\n'));
+      return got.value;
+    };
+    const first = await pdf();
+    assert.deepEqual(first, { id: first.id, name: 'Letter.pdf', pages: first.pages, unsaved: false });
+    assert.ok(Number.isInteger(first.pages) && first.pages > 0);
+    assert.deepEqual((await ask(at, 'GET', `/api/files?folder=${folder}`)).value.nodes.map((n) => n.name).sort(), ['Letter.docx', 'Letter.pdf']);
+    const held = await ask(at, 'GET', `/api/download?file=${encodeURIComponent(`/f/${first.id}/Letter.pdf`)}`);
+    assert.equal(held.bytes.subarray(0, 5).toString(), '%PDF-');
+
+    // Open and not changed, then changed, then saved: the PDF is of the saved one, and the window keeps its work.
+    const win = await windowFor(at);
+    const doc = await win.ok('doc.open', { path: letter });
+    assert.equal((await pdf()).unsaved, false);
+    await win.ok('doc.apply', { id: doc.id, ops: [{ op: 'insertText', text: 'Hello ' }] });
+    assert.equal((await pdf()).unsaved, true);
+    assert.equal((await win.ok('doc.save', { id: doc.id })).path, letter);
+    assert.equal((await pdf()).unsaved, false);
+    win.live.destroy();
+  });
+
+  test('a PDF is refused to somebody who may not read the document, and of what has no pages here', async () => {
+    const at = await start('pdf-no');
+    const letter = idIn(await put(at, 'Letter.docx', corpus('docx/letter.docx')));
+    const sums = idIn(await put(at, 'Sums.xlsx', corpus('xlsx/budget.xlsx')));
+    const pdf = (id, more) => ask(at, 'POST', '/api/pdf', { ...json({ id }), ...more });
+    const none = await pdf('nothing-here', { person: 'bob' });
+    const other = await pdf(letter, { person: 'bob' });
+    assert.equal(other.status, 404);
+    assert.deepEqual(other.value, none.value);
+    assert.equal((await pdf(letter, { person: null })).status, 401);
+    assert.equal((await pdf('../x')).status, 404);
+    const book = await pdf(sums);
+    assert.equal(book.status, 400);
+    assert.match(book.value.error.message, /from a document only/);
+    assert.deepEqual((await ask(at, 'GET', '/api/files', { person: 'bob' })).value.nodes, []);
+    assert.equal((await ask(at, 'GET', '/api/files')).value.nodes.length, 2);
+  });
+
+  test('from a browser only the listed sites may ask, and only for these two', async () => {
+    const at = await start('callers', { callers: [CALLER] });
+    const site = (origin) => ({ from: null, headers: { origin, 'x-office-request': '1', 'sec-fetch-site': 'same-site' } });
+    const asks = (method, where, origin, body = null) => ask(at, method, where, { ...site(origin), body });
+    const made = await asks('POST', '/api/blank', CALLER, JSON.stringify({ app: 'word', name: 'Contract' }));
+    assert.equal(made.status, 200);
+    const lets = (got) => [got.headers['access-control-allow-origin'], got.headers['access-control-allow-credentials']];
+    assert.deepEqual(lets(made), [CALLER, 'true']);
+    assert.match(made.headers.vary, /origin/i);
+    const before = await asks('OPTIONS', '/api/pdf', CALLER);
+    assert.equal(before.status, 204);
+    assert.deepEqual(lets(before), [CALLER, 'true']);
+    // A refusal can be read as well, or the calling page could not say why.
+    const no = await asks('POST', '/api/pdf', CALLER, JSON.stringify({ id: 'nothing-here' }));
+    assert.equal(no.status, 404);
+    assert.deepEqual(lets(no), [CALLER, 'true']);
+    // The header is still asked for, so that a plain form cannot do it.
+    assert.equal((await ask(at, 'POST', '/api/blank', { from: null, headers: { origin: CALLER }, body: JSON.stringify({ app: 'word', name: 'B' }) })).status, 403);
+
+    for (const [method, where, origin] of [['POST', '/api/blank', 'https://strange.test'], ['POST', '/api/pdf', 'null'], ['POST', '/api/folder', CALLER], ['POST', '/api/trash', CALLER], ['POST', '/api/window', CALLER]]) {
+      const got = await asks(method, where, origin, '{}');
+      assert.equal(got.status, 403, `${where} from ${origin}`);
+      assert.deepEqual(lets(got), [undefined, undefined]);
+    }
+    for (const [where, origin] of [['/api/blank', 'https://strange.test'], ['/api/start', CALLER], ['/api/download', CALLER]]) {
+      const got = await asks('OPTIONS', where, origin);
+      assert.equal(got.status, 400);
+      assert.deepEqual(lets(got), [undefined, undefined]);
+    }
+    assert.deepEqual(lets(await asks('GET', '/api/start', CALLER)), [undefined, undefined]);
+    // A business app's own server, with the person's sign-in and no browser: no list is needed.
+    assert.equal((await ask(at, 'POST', '/api/blank', { from: null, headers: { 'x-office-request': '1' }, body: JSON.stringify({ app: 'sheets', name: 'C' }) })).status, 200);
   });
 });

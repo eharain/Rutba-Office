@@ -202,6 +202,7 @@ All addresses are below the place the host mounts the program.
 | --- | --- |
 | `GET /` | The start page |
 | `GET /edit?app=word&file=<token>` | A window. For an app that is not offered the page says so |
+| `GET /open/<id>?back=<address>` | On to the window of a stored file, whichever app it is for. Also at `/docs/<id>` and `/sheets/<id>`. See [Called from another program](#called-from-another-program) |
 | `GET /app.js`, `/chunks/...`, `/online/...` and the rest | The built program. The same for everybody |
 | `GET /api/start` | What the start page needs: the person's name, the apps, the largest file, the top folder, which of the storage's optional calls there are, and where to sign out |
 | `POST /api/window` | A new window |
@@ -219,6 +220,8 @@ All addresses are below the place the host mounts the program.
 | `POST /api/trash`, `/api/restore`, `/api/purge` | Into the trash, out of it, gone for good |
 | `POST /api/version` | An earlier version is made the newest one |
 | `POST /api/upload?folder=` | A file from this computer, its name in `X-Office-Name`. With `?lent=1` it is for one call and not kept |
+| `POST /api/blank` | A new document or workbook with nothing in it. See [Called from another program](#called-from-another-program) |
+| `POST /api/pdf` | A PDF of a stored document, filed beside it. The same section |
 | `POST /api/discard` | A recovery copy is thrown away |
 | `GET /api/sharing?id=` | Who has a file or folder of this person's, and its links that are open |
 | `POST /api/share`, `/api/unshare`, `/api/leave` | What somebody who has it may do; it ends for them; this person gives it up |
@@ -246,13 +249,82 @@ A call's body and its answer are a *parcel* (`src/wire.js`): a length, a JSON tr
 and the bytes it refers to, so that a picture is not turned into text on the way.
 Errors are JSON: `{ "error": { "code", "message" } }`.
 
+### Called from another program
+
+A program of the host's own can make a document, send a person to it and have a PDF of
+it, by the id the file has in the storage. All three work as the person who is signed
+in, and ask the storage each time what that person may do.
+
+**Which programs.** `callers` lists their origins, such as `https://desk.example.org`:
+exact ones, with `https://` unless it is this computer, and no pattern. The list is
+empty when it is left out. It decides two things and gives nobody any right to a file:
+where a way back may lead, and from which other origins a browser may call the two
+requests below.
+
+**Opening a file.** Send the person to
+
+```
+<mount>/open/<id>?back=<address>
+```
+
+The app follows from the file: `word` for a document, `sheets` for a workbook. The
+answer is 303 to `<mount>/edit?app=word&file=/f/<id>/<name>&back=<address>`. The older
+addresses `<mount>/docs/<id>` and `<mount>/sheets/<id>` do the same, and neither says
+which app it is: the file does. Where those were at the top of a site and Office is
+below a mount, the host's proxy sends them on.
+
+- `back` is a whole address, percent-encoded, of 1000 characters at most, at an origin
+  in `callers`. The window then has a bar with Back, which asks about unsaved work
+  first, and closing the window goes there too. A tab that a page opened is closed
+  instead, which leaves the person at that page. Any other `back` is left out, without
+  an error, and the window goes to the person's files as it always did.
+- Somebody who is not signed in goes to the sign-in, and from it to the same file with
+  the same way back. So does somebody whose session ended before the window opened.
+- A file that is not there and one that is not this person's get the same page, 404.
+
+**A new document.** `POST <mount>/api/blank` with JSON:
+
+| Field | What it is |
+| --- | --- |
+| `app` | `word` or `sheets` |
+| `name` | Its name, without a folder. The ending is put on when it is missing: `.docx` or `.xlsx` |
+| `folder` | The id of the folder it goes in. Without one, the person's own top folder |
+
+The answer is `{ id, name, app, path, open }`. `id` is the file's id. `name` is the name
+it got: when the folder has that one already, a number is added. `open` is its address
+on this server, to which `?back=` can be added.
+
+**A PDF.** `POST <mount>/api/pdf` with `{ id }`. The PDF is made of what is saved, and
+filed beside the document as a new file each time. Where the person may not add to
+that folder, it goes in their own top folder. The answer is
+`{ id, name, pages, unsaved }`: the PDF's id and name, how many pages it has, and
+whether there were changes that are not in it. `unsaved` is true when somebody has the
+document open on this server with changes not saved, or when this person has a
+recovery copy of it. It cannot know of another server's windows, and it does not tell
+one person of another's recovery copy. A workbook gets 400: its PDF needs the
+browser's print. So does a document with a password.
+
+**How to call them.** Both take `Content-Type: application/json` and the header
+`X-Office-Request: 1`, and need the person's sign-in. An error is
+`{ error: { code, message } }`, with a message written for the person.
+
+- From a page at an origin in `callers`: `fetch` with `credentials: 'include'`. The
+  browser asks first with `OPTIONS`, and gets its answer. The cookie of the sign-in
+  that comes with it is `SameSite=Lax`, so this works between addresses of one site,
+  such as `desk.example.org` and `office.example.org`, and not from another site.
+- From a server: with the person's own credential, whatever `identity.who` reads, and
+  no `Origin` header. This needs no entry in `callers`.
+
 ## Safety
 
 - **Cross-site requests.** A request that changes anything must carry the
   `X-Office-Window` or `X-Office-Request` header, which a form on another site
   cannot send. Where the browser names the site a request came from, in
-  `Origin` or `Sec-Fetch-Site`, it must be the server's own. No CORS header is
-  ever sent.
+  `Origin` or `Sec-Fetch-Site`, it must be the server's own. The exception is
+  `POST /api/blank` and `/api/pdf`, which also take the origins in `callers`: only
+  those two send a CORS header, and only to an origin in the list.
+- **The way back.** An address to go back to is followed only when its origin is in
+  `callers`, compared whole. It is checked by the server, not by the page.
 - **Host name.** The development server answers only to `127.0.0.1` and
   `localhost`, so another name pointed at this computer gets nothing.
 - **Content security policy.** Scripts come from the program alone, never inline.
@@ -330,6 +402,7 @@ const office = await createOnlineOffice({
   program: 'apps/desktop/build/out', // the built windows
   browser: 'apps/online/build/out',  // the built browser side
   source: 'https://example.org/office-source', // see The licence
+  callers: ['https://desk.example.org'], // see Called from another program
   limits: { engines: 100 },
   log: console.error,
 });
@@ -683,7 +756,7 @@ npm run online -- --host 0.0.0.0 --origin https://example.org --parts ./my-parts
 ```
 
 `my-parts.js` exports `identity`, `access`, `storage` and `leases`, and may export
-`settings`. The library
+`settings` and `callers`. The library
 makes the same refusal: `office.listen` will not open another address while
 `identity` is the development one.
 

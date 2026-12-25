@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import { DESKTOP_ONLY, NOT_THERE, refuse } from './errors.js';
-import { extOf, fileToken, randomId, readToken } from './names.js';
+import { cleanName, extOf, fileToken, randomId, readToken } from './names.js';
 import { APPS, appForKind, appForName } from './policy.js';
 
 const LONG = { long: true };
@@ -448,9 +448,58 @@ export const calls = {
   },
 };
 
+/** The app that opens a file of this name, or a refusal. */
+export const openerOf = (name) => appForName(name) || refuse('bad-request', `Documents and Worksheets cannot open ${extOf(name) ? `a .${extOf(name)} file` : 'a file of this kind'}.`);
+
+/** An empty document, kept as a new file and open nowhere: what a page of another program asks for. */
+export const makeBlank = (desk, app, name, folder = null) => desk.aside('blank', async () => {
+  await desk.mayUse(app);
+  desk.room();
+  const { kind, make } = APPS[app];
+  const entry = desk.scratch.add({ kind: 'new', folder, name: extOf(name) === extOf(make) ? name : cleanName(`${name}.${extOf(make)}`) });
+  entry.busy = true;
+  let id = null;
+  try {
+    ({ id } = await desk.ask('new', { kind }, null, LONG));
+    await desk.ask('saveAsync', { id, path: desk.scratch.pathOf(entry) }, null, LONG);
+    return { id: entry.id, name: entry.name };
+  } finally {
+    if (id) await desk.engine?.call('close', { id }, null).catch(() => {});
+    // Let go before the answer: the file may be opened in a window at once.
+    await desk.releaseLease(entry);
+    entry.busy = false;
+  }
+});
+
+/** A PDF of a document as it was last saved, kept as a new file in `folder`. The document is only read, and needs no lease. */
+export const makePdf = (desk, id, folder) => desk.aside('pdf', async () => {
+  const app = openerOf((await fileOf(desk, id)).name);
+  await desk.mayUse(app);
+  // A sheet's pages are broken by the browser that prints them: there is none here.
+  if (APPS[app].kind !== 'doc') refuse('bad-request', `A PDF can be made here from a document only. Open this file in ${APPS[app].name} and print it to a PDF.`);
+  desk.room();
+  // Asked before the file is read and again after, so that what is typed meanwhile is not passed over.
+  const before = await desk.office.unsaved(id, desk);
+  const entry = await fetchFile(desk, { id });
+  let doc = null;
+  try {
+    doc = await desk.ask('openAsync', { path: desk.scratch.pathOf(entry), kind: APPS[app].kind }, null, LONG);
+    if (!doc?.id) refuse('bad-request', 'This document has a password. Open it and make the PDF there.');
+    const unsaved = before || await desk.office.unsaved(id, desk);
+    await desk.ask('prepareMath', { id: doc.id }, null, LONG);
+    const source = await desk.ask('printSource', { id: doc.id, options: {} }, null, LONG);
+    const { pdf, pages } = await desk.engine.cut(source.pdf, null);
+    const made = await desk.keepNew(cleanName(`${entry.name.replace(/\.[^.]+$/, '')}.pdf`), pdf, folder);
+    return { id: made.id, name: made.name, pages, unsaved };
+  } finally {
+    if (doc?.id) await desk.engine?.call('close', { id: doc.id }, null).catch(() => {});
+    entry.busy = false;
+  }
+});
+
 /** Bytes from the person's own computer, kept as a file of theirs or, `lent`, as one that is only read. */
 export async function upload(desk, name, bytes, { lent = false, folder = null } = {}) {
-  if (!appForName(name)) refuse('bad-request', `Documents and Worksheets cannot open ${extOf(name) ? `a .${extOf(name)} file` : 'a file of this kind'}.`);
+  openerOf(name);
   if (lent) {
     const entry = desk.scratch.add({ kind: 't', id: randomId(), name });
     desk.place(entry, bytes);

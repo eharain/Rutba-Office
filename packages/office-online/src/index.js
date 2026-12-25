@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { callersFrom } from './callers.js';
 import { Desk } from './desk.js';
 import { OnlineError, isKnown, refuse } from './errors.js';
 import { httpFor, idOf, isLoopbackName, programFiles } from './http.js';
@@ -40,7 +41,7 @@ const WORDS = {
 };
 
 export async function createOnlineOffice({
-  data, mount = '', origin = null, identity, access, storage, leases, settings = null,
+  data, mount = '', origin = null, identity, access, storage, leases, settings = null, callers: listed = [],
   limits: given, source = SOURCE, program = path.join(ROOT, 'apps/desktop/build/out'), browser = path.join(ROOT, 'apps/online/build/out'),
   log = (line) => process.stderr.write(`${line}\n`), partMs = 60 * 1000,
 }) {
@@ -57,6 +58,7 @@ export async function createOnlineOffice({
   const shares = SHARING.every((call) => typeof storage[call] === 'function');
   if (!identity.development && !origin) throw new Error('origin must be given: it is the only site requests may come from.');
   if (!/^https?:\/\//.test(source)) throw new Error('source must be a web address.');
+  const callers = callersFrom(listed);
   fs.mkdirSync(data, { recursive: true, mode: 0o700 });
 
   const limits = limitsFrom(given);
@@ -86,7 +88,7 @@ export async function createOnlineOffice({
   }));
 
   const office = {
-    data, mount, origin, limits, source, log, identity,
+    data, mount, origin, callers, limits, source, log, identity,
     version: JSON.parse(fs.readFileSync(path.join(ROOT, 'apps/desktop/package.json'), 'utf8')).version,
     files: programFiles([{ folder: program, at: '' }, { folder: browser, at: 'online/' }]),
     closing: false,
@@ -106,6 +108,11 @@ export async function createOnlineOffice({
       if (!desk) desks.set(key, desk = new Desk({ person, office }));
       if (!desk.windows.size) desk.idleSince = Date.now();
       return desk;
+    },
+    /** Whether somebody at work here has changed a file and not saved it, or this person's desk keeps a copy of such work. */
+    async unsaved(id, own) {
+      const said = await Promise.all([...desks.values()].map((desk) => desk.unsaved(id, { kept: desk === own })));
+      return said.includes(true);
     },
     /** A window whose person is signed out hears nothing more until they are back. */
     hush(id) {
