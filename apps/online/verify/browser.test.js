@@ -393,6 +393,8 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     const page = await browser.page(`${main.at}/edit?app=image`);
     await page.until(READY);
     await page.press('Open');
+    // The list of My files comes after the window and moves its buttons.
+    await page.until("Boolean(document.querySelector('dialog [role=\"option\"]'))");
     await page.choose([own], () => page.press('From this computer', "document.querySelector('dialog')"));
     await page.until(STAGE);
     // It is in My files now, and the window's address is that file's.
