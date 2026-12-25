@@ -708,6 +708,8 @@ export function followMasks(prev, next, quadOf) {
         const q = before.get(p.id);
         if (!p.paintMask || !q?.paintMask || q === p) return p;
         if (!same(q.paintMask, p.paintMask)) return p;
+        // A corner moved gives a drawn shape a new box, but the rest of the shape stays where it was, and so does its mask (S91).
+        if (!same(q.rings, p.rings)) return p;
         if (GEOMETRY.every((k) => same(q[k], p[k]))) return p;
         const a = quadOf(prev, q);
         const b = quadOf(next, p);

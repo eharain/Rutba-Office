@@ -37,6 +37,9 @@ import { DASHES, HEADS, markHit, FREE_BOX_TYPES, boxFractions, zoomStep, viewSca
 import { pixelsOff, toolOff } from '../imaging/work.js';
 import { ToolBar, OptionsBar, TOOLS, DEFAULT_OPTIONS, TOOLS_CSS } from './image/tools.js';
 import { ToolStage, TOOL_STAGE_CSS } from './image/tool-stage.js';
+import { PolygonStage, POLYGON_CSS } from './image/polygon.js';
+import { CornerStage, CORNER_CSS } from './image/corners.js';
+import { hasCorners } from '@rutba/studio/shape-path';
 import { Stroke, layOnce, colourPaint, restoreBits } from './image/painter.js';
 import { SelectionAnts, SELECTION_CSS } from './image/selection.js';
 import { makeCanvas, ctx2d, editable, touched, blankEntry, copyCanvas, alphaCanvas, selectionCanvas, rgbaBuffer } from './image/bitmaps.js';
@@ -50,6 +53,8 @@ import { TextEditor, TypeBar, TYPE_CSS } from './image/type-editor.js';
 import { InsertGroups, INSERT_CSS } from './image/insert.js';
 import { CanvasSizeDialog, CANVAS_CSS } from './image/canvas-size.js';
 import { nameOf } from './image/words.js';
+import { svgShapes, shapesAt, withShapes, pictureOfShapes, placeIn, KeepShapes, SvgInsertDialog } from './image/svg-import.js';
+import { SVG_FORMAT, SVG_EXPORT_CSS, SvgExportDialog, svgAlone, svgOfLayers, svgOfPicture } from './image/svg-export.js';
 import { PrintDialog, pageWords, wayOfShape } from '../print.js';
 import { imagePrintHtml, IMAGE_PRINT_SIZES } from './image/print.js';
 import { PHOTO_SIZES_MM } from '../print-page.js';
@@ -189,6 +194,8 @@ export default function ImageTool({ app, shell, boot }) {
   const [paging, setPaging] = useState({ pages: 1, page: 0 });
   // An SVG being opened: the size it gives itself, and the answer the size dialog sends back.
   const [svgAsk, setSvgAsk] = useState(null);
+  const [svgPut, setSvgPut] = useState(null);
+  const [svgOut, setSvgOut] = useState(null);
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
   const baseRef = useRef(null);
@@ -206,6 +213,8 @@ export default function ImageTool({ app, shell, boot }) {
   const [selected, setSelected] = useState([]);
   // A layer just inserted, waiting for the press that places it (row S26: dragged out, or put where clicked).
   const [placing, setPlacing] = useState(null);
+  // The shape whose corners are being moved one by one (S91), while it stays the one layer chosen and Move the tool.
+  const [cornersOf, setCornersOf] = useState(null);
   const [side, setSide] = useState('adjust');
   const [assetsTick, setAssetsTick] = useState(0);
   const [layerPlan, setLayerPlan] = useState(null);
@@ -309,6 +318,21 @@ export default function ImageTool({ app, shell, boot }) {
     pendingBits.current = null;
     setPtool('move');
   }, []);
+  /** A new picture of layers, `doc`, with no file yet. */
+  const startLayers = useCallback((doc, name) => {
+    reset();
+    clearLayers();
+    setImage(null);
+    setStat(null);
+    setPath(null);
+    setFailed(null);
+    sourceRef.current = null;
+    setPastedName(name);
+    layeredRef.current = doc;
+    setLayered(doc);
+    setSide('layers');
+    setZoom(null);
+  }, [reset, clearLayers]);
   const openProjectRef = useRef(null);
   const addPictureRef = useRef(null);
 
@@ -343,9 +367,18 @@ export default function ImageTool({ app, shell, boot }) {
         let pages = 1;
         if (/\.svg$/i.test(target)) {
           // An SVG has no pixels of its own: it is drawn at the size the person chooses.
-          const own = svgSize(await (await fetch(fileUrl(target))).text());
-          const chosen = await new Promise((resolve) => setSvgAsk({ size: own, resolve }));
+          const text = await (await fetch(fileUrl(target))).text();
+          const own = svgSize(text);
+          // One made only of shapes can keep them, each a layer of its own.
+          const shapes = editFor ? null : svgShapes(text);
+          const chosen = await new Promise((resolve) => setSvgAsk({ size: own, shapes, keep: true, resolve }));
           if (!chosen) return;
+          const kept = chosen.keep ? shapesAt(shapes, chosen) : null;
+          if (kept) {
+            startLayers(pictureOfShapes(kept, chosen), basename(target).replace(/\.[^.]+$/, ''));
+            shell.app.addRecent({ path: target, app: 'image' }).catch(() => {});
+            return;
+          }
           bytes = await rasterSvg(await decode(fileUrl(target)), chosen.width, chosen.height);
           img = await decode(URL.createObjectURL(new Blob([bytes], { type: 'image/png' })));
         } else if (servedDecoded(target)) {
@@ -378,7 +411,7 @@ export default function ImageTool({ app, shell, boot }) {
         setBusy(false);
       }
     },
-    [shell, toast, decode, reset, clearLayers, editFor]
+    [shell, toast, decode, reset, clearLayers, startLayers, editFor]
   );
 
   /** A picture from the clipboard, opened as a new picture with no file yet. */
@@ -771,7 +804,10 @@ export default function ImageTool({ app, shell, boot }) {
       if (!hasResult) return false;
       commitDraft();
       const exported = workRef.current;
-      const info = FORMATS[fmt];
+      const info = FORMATS[fmt] || SVG_FORMAT;
+      // An SVG is made first, in a dialog that says what becomes of each layer.
+      const svg = fmt === 'svg' ? await new Promise((resolve) => setSvgOut({ resolve })) : null;
+      if (fmt === 'svg' && !svg) return false;
       // Never the original's own name, which one Enter and Windows' replace
       // prompt stand between the photo and its loss: "{name} edited" beside
       // it, as Photos offers. A picture out of a document (Edit in Image) is
@@ -795,6 +831,14 @@ export default function ImageTool({ app, shell, boot }) {
       if (!target) return false;
       setBusy(true);
       try {
+        if (svg) {
+          const bytes = new TextEncoder().encode(svg.text);
+          await shell.fs.write({ path: target, bytes });
+          toast(t('image.saved-name-width', { name: basename(target), width: svg.width, height: svg.height, size: formatBytes(bytes.length) }), { tone: 'good' });
+          // One shape of it is not the picture kept.
+          if (!svg.alone) setKept(exported);
+          return true;
+        }
         const long = Math.max(resultSize.width, resultSize.height);
         // A JPEG has no clear pixels: what is clear in a layered picture is white.
         const ground = fmt === 'jpeg' ? '#ffffff' : null;
@@ -1067,7 +1111,8 @@ export default function ImageTool({ app, shell, boot }) {
       setSide('layers');
       setTool(null);
       // A shape, an icon, a chart, word art or a text box is then dragged out to its place, or put where a click lands.
-      if (PLACED_TYPES.has(patch.type)) { setPtool('move'); setPlacing(id); }
+      // A polygon drawn corner by corner (S91) is where it was drawn already.
+      if (PLACED_TYPES.has(patch.type)) { setPtool('move'); if (!patch.rings) setPlacing(id); }
     }
     return id;
   }, [editLayers, commitDraft]);
@@ -1075,6 +1120,24 @@ export default function ImageTool({ app, shell, boot }) {
   /** A picture's bytes put on the picture as a layer of its own, centred, at most most of the canvas. */
   const addPictureBytes = useCallback(async (bytes, name) => {
     try {
+      if (/\.svg$/i.test(name || '')) {
+        // One made only of shapes can go in as shapes, where they would look the same.
+        const text = new TextDecoder().decode(bytes);
+        const read = svgShapes(text);
+        const size = layeredRef.current?.size || plan?.target || { width: 1200, height: 800 };
+        const shapes = shapesAt(read, size, read && placeIn(svgSize(text), size));
+        const keep = shapes ? await new Promise((resolve) => setSvgPut({ resolve })) : false;
+        if (keep === null) return;
+        if (keep) {
+          let put = null;
+          editLayers((d) => { put = withShapes(d, shapes); return put.doc; });
+          setSelected(put.ids);
+          setSide('layers');
+          setTool(null);
+          setPtool('move');
+          return;
+        }
+      }
       const bmp = await decodeBitmap(bytes, mimeOf(name), name);
       const base = layeredRef.current || enterLayers();
       const id = nextId(base, 'image');
@@ -1098,7 +1161,7 @@ export default function ImageTool({ app, shell, boot }) {
     } catch (err) {
       toast(t('common.name-could-not', { name: name || t('image.the-picture'), reason: err.message }), { tone: 'bad' });
     }
-  }, [enterLayers, editLayers, toast]);
+  }, [enterLayers, editLayers, toast, plan]);
 
   addPictureRef.current = addPictureBytes;
 
@@ -1116,26 +1179,30 @@ export default function ImageTool({ app, shell, boot }) {
 
   /** A new, empty, clear picture to put layers on. */
   const newPicture = useCallback(() => {
-    reset();
-    clearLayers();
-    setImage(null);
-    setStat(null);
-    setPath(null);
-    setFailed(null);
-    sourceRef.current = null;
-    setPastedName(t('image.new-picture'));
-    const doc = emptyImage({ width: 1200, height: 800 });
-    layeredRef.current = doc;
-    setLayered(doc);
-    setSide('layers');
-    setZoom(null);
-  }, [reset, clearLayers]);
+    startLayers(emptyImage({ width: 1200, height: 800 }), t('image.new-picture'));
+  }, [startLayers]);
 
   const onLayerChange = useCallback((id, change, _label, key) => {
     editLayers((d) => setLayer(d, id, change), key ? `prop:${id}:${key}` : null);
   }, [editLayers]);
   const dragKey = useRef(null);
   const lockedNow = useCallback((id) => Boolean(layeredRef.current && isLocked(layeredRef.current, id)), []);
+
+  const cornerPatch = cornersOf && layered && !crop && !tool && ptool === 'move' && !typing && selected.length === 1 && selected[0] === cornersOf && !lockedNow(cornersOf)
+    ? layered.patches.find((p) => p.id === cornersOf && p.visible !== false && hasCorners(p, layered.size)) || null : null;
+  useEffect(() => { if (cornersOf && !cornerPatch) setCornersOf(null); }, [cornersOf, cornerPatch]);
+  /** Put the picture in (or take it out of) moving a shape's corners. */
+  const editCorners = (id) => {
+    if (!id) { setCornersOf(null); return; }
+    commitDraft();
+    stopTyping();
+    setCrop(null);
+    setTool(null);
+    setPlacing(null);
+    setPtool('move');
+    setSelected([id]);
+    setCornersOf(id);
+  };
 
   /** Start typing in a text layer on the canvas; `all` selects its words (a new Text's, to type over). */
   const startTyping = useCallback((id, { all = false } = {}) => {
@@ -2275,6 +2342,7 @@ export default function ImageTool({ app, shell, boot }) {
   }, [placing, selected, tool, ptool, typing, crop]);
   const chosenId = selected[selected.length - 1] || null;
   const chosen = layered && chosenId ? layered.patches.find((p) => p.id === chosenId) || null : null;
+  const svgChosen = svgOut && chosen && svgAlone(layered, assetsNow(), chosen.id) ? { id: chosen.id, name: nameOf(chosen) } : null;
   // The one chosen layer's box on the canvas, in the canvas's own pixels, for the Width, Height and Angle boxes.
   const boxNow = useMemo(() => {
     if (!layered || !layerPlan || !chosenId || selected.length !== 1) return null;
@@ -2710,8 +2778,8 @@ export default function ImageTool({ app, shell, boot }) {
             <div className="im-rs-col">
               <label className="im-rs" data-slider="quality">
                 <span className="im-ps-label">{t('common.quality')}</span>
-                <input type="range" min={10} max={100} value={exportOpts.quality} disabled={!hasResult || !FORMATS[format].quality} data-role="quality" onChange={(e) => setExportOpts((o) => ({ ...o, quality: Number(e.target.value) }))} />
-                <span className="im-ps-value">{FORMATS[format].quality ? `${exportOpts.quality}%` : ''}</span>
+                <input type="range" min={10} max={100} value={exportOpts.quality} disabled={!hasResult || !FORMATS[format]?.quality} data-role="quality" onChange={(e) => setExportOpts((o) => ({ ...o, quality: Number(e.target.value) }))} />
+                <span className="im-ps-value">{FORMATS[format]?.quality ? `${exportOpts.quality}%` : ''}</span>
               </label>
               <div className="rw-hint im-format-hint">{formatHint(format, FORMATS[format])}</div>
             </div>
@@ -2720,13 +2788,13 @@ export default function ImageTool({ app, shell, boot }) {
             <Rows>
               <label className="im-pick">
                 <span>{t('common.longest-side')}</span>
-                <Select value={exportOpts.longSide} disabled={!hasResult} data-role="long-side" onChange={(e) => setExportOpts((o) => ({ ...o, longSide: Number(e.target.value) }))} style={{ width: 112 }}>
+                <Select value={exportOpts.longSide} disabled={!hasResult || format === 'svg'} data-role="long-side" onChange={(e) => setExportOpts((o) => ({ ...o, longSide: Number(e.target.value) }))} style={{ width: 112 }}>
                   {LONG_SIDES.map((v) => <option key={v} value={v}>{v ? t('image.size-px', { size: v }) : t('common.as-it-is')}</option>)}
                 </Select>
               </label>
               <label className="im-pick">
                 <span>{t('image.file-size')}</span>
-                <Select value={exportOpts.maxKB} disabled={!hasResult} data-role="max-size" onChange={(e) => setExportOpts((o) => ({ ...o, maxKB: Number(e.target.value) }))} style={{ width: 112 }}>
+                <Select value={exportOpts.maxKB} disabled={!hasResult || format === 'svg'} data-role="max-size" onChange={(e) => setExportOpts((o) => ({ ...o, maxKB: Number(e.target.value) }))} style={{ width: 112 }}>
                   {MAX_SIZES.map((v) => <option key={v} value={v}>{v ? t('image.at-most-size', { size: formatBytes(v * 1024) }) : t('common.no-limit')}</option>)}
                 </Select>
               </label>
@@ -2755,7 +2823,7 @@ export default function ImageTool({ app, shell, boot }) {
             />
           </Group>
           <Group label={t('common.save')}>
-            <Button tall primary icon="save" label={t('common.export-2')} disabled={!hasResult} onClick={() => exportPicture()} />
+            <Button tall primary icon="save" label={t('common.export-2')} disabled={!hasResult} onClick={() => exportPicture()} data-role="export-now" />
           </Group>
         </>
       )}
@@ -2913,7 +2981,8 @@ export default function ImageTool({ app, shell, boot }) {
                 {layered && selection ? (
                   <SelectionAnts selection={selection} size={layered.size} width={Math.round(layered.size.width * scale)} height={Math.round(layered.size.height * scale)} bounds={selectionBounds(selection)} />
                 ) : null}
-                {layered && !crop && !tool && ptool !== 'move' && ptool !== 'zoom' ? (
+                {layered && !crop && !tool && ptool === 'polygon' ? <PolygonStage size={layered.size} onDone={(shape) => addLayerPatch({ ...shape, fill: { kind: 'solid', color: toolOpts.colour } })} /> : null}
+                {layered && !crop && !tool && ptool !== 'move' && ptool !== 'zoom' && ptool !== 'polygon' ? (
                   <ToolStage
                     tool={ptool}
                     size={layered.size}
@@ -2949,7 +3018,10 @@ export default function ImageTool({ app, shell, boot }) {
                     />
                   ) : null;
                 })() : null}
-                {layered && layerPlan && !crop && !tool && ptool === 'move' && !typing ? (
+                {cornerPatch ? (
+                  <CornerStage patch={cornerPatch} size={layered.size} onChange={(change, key) => editLayers((d) => setLayer(d, cornerPatch.id, change), key)} onDone={() => setCornersOf(null)} />
+                ) : null}
+                {layered && layerPlan && !crop && !tool && ptool === 'move' && !typing && !cornerPatch ? (
                   <LayerStage
                     plan={layerPlan}
                     cssPerPx={1 / (window.devicePixelRatio || 1)}
@@ -2965,6 +3037,8 @@ export default function ImageTool({ app, shell, boot }) {
                     onBegin={(kind) => { dragKey.current = `drag:${kind}:${Date.now()}`; }}
                     onLive={(id, change) => editLayers((d) => liveChange(d, id, change), dragKey.current)}
                     onOpenText={(id) => {
+                      // A drawn polygon opens at its corners.
+                      if (layered.patches.find((p) => p.id === id)?.type === 'shape') { editCorners(id); return; }
                       // Words in a box are typed where they are; word art and labels in the Layers panel.
                       if (layered.patches.find((p) => p.id === id)?.type === 'textblock') { startTyping(id); return; }
                       setSelected([id]); setSide('layers'); requestAnimationFrame(() => document.querySelector('[data-role="layer-text"]')?.focus());
@@ -3024,6 +3098,8 @@ export default function ImageTool({ app, shell, boot }) {
                   keepsSelection={(p) => bases.current.has(p.id)}
                   onLoadSelection={loadLayerSelection}
                   scopedId={scopedId}
+                  cornersOf={cornerPatch?.id || null}
+                  onCorners={editCorners}
                 />
               ) : (
                 <div className="im-layers-off">
@@ -3169,6 +3245,14 @@ export default function ImageTool({ app, shell, boot }) {
         />
       ) : null}
       {sizing === 'image' && layered ? <ResizeDialog title={t('image.image-size')} size={layered.size} onApply={applyImageSize} onClose={() => setSizing(null)} /> : null}
+      {svgOut ? (
+        <SvgExportDialog
+          chosen={svgChosen}
+          make={async (only) => (layeredRef.current ? svgOfLayers(layeredRef.current, assetsNow(), only) : svgOfPicture(await renderFull(1)))}
+          onSave={(made) => { svgOut.resolve(made); setSvgOut(null); }}
+          onClose={() => { svgOut.resolve(null); setSvgOut(null); }}
+        />
+      ) : null}
       {svgAsk ? (
         <ResizeDialog
           title={t('image.open-svg-size')}
@@ -3177,9 +3261,11 @@ export default function ImageTool({ app, shell, boot }) {
           note={t('image.svg-drawn-not', { width: svgAsk.size.width, height: svgAsk.size.height })}
           size={svgAsk.size}
           onClose={() => { svgAsk.resolve(null); setSvgAsk(null); }}
-          onApply={(next) => { svgAsk.resolve(next); setSvgAsk(null); }}
+          onApply={(next) => { svgAsk.resolve({ ...next, keep: svgAsk.keep }); setSvgAsk(null); }}
+          extra={svgAsk.shapes ? (next) => <KeepShapes can={Boolean(shapesAt(svgAsk.shapes, next))} keep={svgAsk.keep} onKeep={(keep) => setSvgAsk((o) => ({ ...o, keep }))} /> : null}
         />
       ) : null}
+      {svgPut ? <SvgInsertDialog onDone={(keep) => { svgPut.resolve(keep); setSvgPut(null); }} /> : null}
       {resizing && plan ? (
         <ResizeDialog
           size={plan.target}
@@ -3192,13 +3278,13 @@ export default function ImageTool({ app, shell, boot }) {
       ) : null}
       {pictureText.asking ? <OcrLanguagesDialog onClose={() => pictureText.setAsking(false)} /> : null}
       {canvasMenu.node}
-      <style>{CSS + LAYERS_CSS + STAGE_CSS + INSERT_CSS + CANVAS_CSS + TOOLS_CSS + TOOL_STAGE_CSS + SELECTION_CSS + OCR_CSS + TYPE_CSS}</style>
+      <style>{CSS + LAYERS_CSS + STAGE_CSS + INSERT_CSS + CANVAS_CSS + TOOLS_CSS + TOOL_STAGE_CSS + POLYGON_CSS + CORNER_CSS + SVG_EXPORT_CSS + SELECTION_CSS + OCR_CSS + TYPE_CSS}</style>
     </AppFrame>
   );
 }
 
 /** Resize: by pixels or percent, the ratio kept unless it is let go, as Paint's dialog asks. */
-function ResizeDialog({ size, onApply, onClose, title = null, okLabel = null, by0 = 'percent', note = null }) {
+function ResizeDialog({ size, onApply, onClose, title = null, okLabel = null, by0 = 'percent', note = null, extra = null }) {
   const [by, setBy] = useState(by0);
   const [keep, setKeep] = useState(true);
   const [vals, setVals] = useState(by0 === 'percent' ? { width: 100, height: 100 } : { width: size.width, height: size.height });
@@ -3255,6 +3341,7 @@ function ResizeDialog({ size, onApply, onClose, title = null, okLabel = null, by
           <span>{t('image.keep-shape-aspect')}</span>
         </label>
         <div className="rw-hint">{t('image.now-width-height', { width: size.width, height: size.height, newWidth: next.width, newHeight: next.height })}</div>
+        {extra?.(next)}
       </div>
     </Dialog>
   );

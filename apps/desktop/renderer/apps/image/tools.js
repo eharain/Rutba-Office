@@ -24,6 +24,7 @@ export const TOOLS = [
   { id: 'eraser', icon: 'eraser', key: 'e', label: t('common.eraser'), tip: t('image.tools.eraser-e-rub') },
   { id: 'bucket', icon: 'bucket', key: 'g', label: t('common.fill'), tip: t('image.tools.fill-g-click') },
   { id: 'gradient', icon: 'gradient', label: t('common.gradient'), tip: t('image.tools.gradient-drag-blend') },
+  { id: 'polygon', icon: 'polygon', key: 'u', label: t('common.polygon'), tip: t('image.tools.polygon-u-draw') },
   '-',
   { id: 'clone', icon: 'cloneStamp', key: 's', label: t('image.tools.clone-stamp'), tip: t('image.tools.clone-stamp-s') },
   { id: 'heal', icon: 'heal', key: 'j', label: t('image.tools.healing-brush'), tip: t('image.tools.healing-brush-j') },
@@ -287,6 +288,8 @@ export function OptionsBar({ tool, options: o, onOptions: set, act, state }) {
         {where}
       </>
     );
+  } else if (tool === 'polygon') {
+    body = <span className="im-opt-note" data-role="polygon-note">{t('image.tools.polygon-how')}</span>;
   } else if (tool === 'transform') {
     body = state.canTransform ? (
       <>
