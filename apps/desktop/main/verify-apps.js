@@ -337,6 +337,8 @@ import { verifySheetPointing } from './verify-sheet-pointing.js';
 import { verifySheet228 } from './verify-sheet-228.js';
 import { verifySheet228Features } from './verify-sheet-228-features.js';
 import { verifySheetLeave } from './verify-sheet-leave.js';
+import { verifySheetSaveEntry } from './verify-sheet-save-entry.js';
+import { verifyDeckSaveWords } from './verify-deck-save-words.js';
 import { verifySheetRtl } from './verify-sheet-rtl.js';
 import { verifyWordMailMerge } from './verify-word-mailmerge.js';
 import { verifyWordMailMergeDatabase } from './verify-word-mailmerge-database.js';
@@ -5576,6 +5578,8 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('sheet228')) await verifySheet228({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('sheet228b')) await verifySheet228Features({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('sheet-leave')) await verifySheetLeave({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('sheet-save-entry')) await verifySheetSaveEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('deck-save-words')) await verifyDeckSaveWords({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('sheetrtl')) await verifySheetRtl({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('wordindex')) await verifyWordIndex({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir });
     if (only.includes('figures')) await verifyWordFigures({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir });
@@ -6050,6 +6054,8 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('sheets', () => verifySheet228({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
   await part('sheets', () => verifySheet228Features({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
   await part('sheets', () => verifySheetLeave({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('sheets', () => verifySheetSaveEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('slides', () => verifyDeckSaveWords({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('sheets', () => verifySheetRtl({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
   await part('word', () => verifyWordIndex({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir }));
   await part('word', () => verifyWordFigures({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir }));
