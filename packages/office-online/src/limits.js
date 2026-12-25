@@ -7,7 +7,7 @@ const MB = 1024 * 1024;
 export const LIMITS = Object.freeze({
   /** A file sent up, stored or opened. */
   file: 100 * MB,
-  /** The body of any other call, but one that saves a picture or its recovery copy, which may be as large as a file: the pictures put into a document come with their call. */
+  /** The body of any other call, but one that saves a picture, a film or a recovery copy of its own page, which may be as large as a file: the pictures put into a document come with their call. */
   call: 16 * MB,
   /** What one file may unpack to: in all, in one part, and how many parts. */
   unpack: Object.freeze({ total: 512 * MB, part: 256 * MB, parts: 20000 }),
@@ -24,7 +24,7 @@ export const LIMITS = Object.freeze({
   documents: 30,
   /** The pictures held for one person's windows. */
   pictures: 256 * MB,
-  /** The recovery copies of one person's pictures. */
+  /** The recovery copies of one person's pictures and video projects. */
   copies: 512 * MB,
   /** The memory of one person's engine. */
   engineMemory: 1536 * MB,

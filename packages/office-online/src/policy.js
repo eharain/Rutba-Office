@@ -25,13 +25,14 @@
 //
 // `long` marks a call that opens, saves or lays out a file, and has the longer time.
 // `big` marks a call that carries a whole file, and may be as large as one.
-// `only` names the one app whose windows are offered the call.
+// `only` names the app, or the apps, whose windows are offered the call.
 
 import { METHODS, EVENTS } from '@rutba/office-shell/contract';
 
 /**
  * The apps served, by the names the desktop has for them: the kind of document each opens and the endings of its files.
  * One with nothing to `make` keeps its document in its own page: the engine never opens its files.
+ * `beside`: the endings of what such an app also writes, next to what it makes, and that are not its own to open.
  */
 export const APPS = {
   word: {
@@ -61,6 +62,14 @@ export const APPS = {
       'pbm', 'pgm', 'ppm', 'pnm', 'pam', 'tga', 'pcx', 'hdr', 'psd', 'psb',
     ],
   },
+  video: {
+    name: 'Video',
+    kind: 'video',
+    make: null,
+    extensions: ['rvid', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'ogv', 'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus'],
+    // A film's captions, its chapters, its figures and its cover, and the pictures of a project.
+    beside: ['srt', 'vtt', 'txt', 'json', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'],
+  },
 };
 
 const page = { by: 'page' };
@@ -69,6 +78,9 @@ const engine = (args = {}, more = {}) => ({ by: 'engine', args, ...more });
 const long = { long: true };
 const image = { only: 'image' };
 const imagePage = { ...page, ...image };
+// The apps that keep their document in their own page.
+const own = { only: ['image', 'video'] };
+const videoPage = { ...page, only: 'video' };
 const id = 'doc';
 
 export const TABLE = {
@@ -97,7 +109,14 @@ export const TABLE = {
     stat: page,
     exists: page,
     // `base` is the version the page had read, which the page side adds: a file changed since is not written over.
-    write: server({ path: 'make', bytes: 'bytes', base: 'text' }, { long: true, big: true, ...image }),
+    write: server({ path: 'make', bytes: 'bytes', base: 'text' }, { long: true, big: true, ...own }),
+    // A film is written a piece at a time to a scratch file the browser keeps for the page, and only then goes to its place.
+    temp: videoPage,
+    append: videoPage,
+    patch: videoPage,
+    cut: videoPage,
+    keepTemp: videoPage,
+    dropTemp: videoPage,
   },
   dialog: { open: page, save: page, message: page, error: page },
   shell: { openExternal: page },
@@ -162,9 +181,9 @@ export const TABLE = {
     shapeClip: engine({ id, slide: 'any', shape: 'any' }),
     deckReview: server({ id, action: 'text', path: 'file', ids: 'list' }, long),
     // The recovery copy of a window that keeps its own document: one a window.
-    keepCopy: server({ name: 'text', path: 'save', bytes: 'bytes', base: 'text' }, { big: true, ...image }),
-    dropCopy: server({}, image),
-    readCopy: server({ file: 'kept' }, { long: true, ...image }),
+    keepCopy: server({ name: 'text', path: 'save', bytes: 'bytes', base: 'text' }, { big: true, ...own }),
+    dropCopy: server({}, own),
+    readCopy: server({ file: 'kept' }, { long: true, ...own }),
   },
 };
 
@@ -175,7 +194,7 @@ export const HEARD = ['win:state', 'app:command', 'theme:changed'];
 export function rowFor(group, name, app = null) {
   if (!Object.hasOwn(TABLE, group) || !Object.hasOwn(TABLE[group], name)) return null;
   const row = TABLE[group][name];
-  return !row.only || row.only === app ? row : null;
+  return !row.only || [row.only].flat().includes(app) ? row : null;
 }
 
 /** The calls of a window of `app` that may be as large as a file. */
@@ -206,6 +225,13 @@ export function counts() {
 export function appForName(name) {
   const ext = /\.([^.]+)$/.exec(String(name || ''))?.[1]?.toLowerCase();
   return Object.keys(APPS).find((a) => APPS[a].extensions.includes(ext)) || null;
+}
+
+/** Whether a window of `app` writes files of this name itself. */
+export function writesName(app, name) {
+  if (appForName(name) === app) return true;
+  const ext = /\.([^.]+)$/.exec(String(name || ''))?.[1]?.toLowerCase();
+  return Boolean(Object.hasOwn(APPS, app || '') && APPS[app].beside?.includes(ext));
 }
 
 /** The app that owns a kind of document, by the kind's name or the app's own. */

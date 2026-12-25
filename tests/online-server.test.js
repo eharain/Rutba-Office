@@ -532,7 +532,7 @@ describe('the online server', { concurrency: 4 }, () => {
     let barred = false;
     let broken = false;
     const at = await start('host', { limits: { accessMs: 50 }, access: { may: async ({ app }) => (barred || app === 'sheets' ? { ok: false, message: 'Ask your administrator for this app.' } : true) } });
-    assert.deepEqual((await ask(at, 'GET', '/api/start')).value.apps.map((a) => [a.id, a.may, a.message]), [['word', true, undefined], ['sheets', false, 'Ask your administrator for this app.'], ['slides', true, undefined], ['image', true, undefined]]);
+    assert.deepEqual((await ask(at, 'GET', '/api/start')).value.apps.map((a) => [a.id, a.may, a.message]), [['word', true, undefined], ['sheets', false, 'Ask your administrator for this app.'], ['slides', true, undefined], ['image', true, undefined], ['video', true, undefined]]);
     assert.equal((await ask(at, 'POST', '/api/window', { body: '{"app":"sheets"}' })).status, 403);
     assert.equal((await ask(at, 'POST', '/api/window', { body: '{"app":"mail"}' })).status, 400);
     const win = await windowFor(at);

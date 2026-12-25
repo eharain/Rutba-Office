@@ -11,7 +11,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { wayBack } from './callers.js';
-import { calls, makeBlank, makeNewest, makePdf, openerOf, recentFiles, throwAway, upload } from './calls.js';
+import { calls, fileOf, makeBlank, makeNewest, makePdf, openerOf, recentFiles, throwAway, upload } from './calls.js';
 import { DESKTOP_ONLY, NOT_THERE, OnlineError, STATUS, isKnown, refuse } from './errors.js';
 import { cleanName, extOf, fileToken, isId, readToken, versionToken } from './names.js';
 import { HELD_CSP, PAGE_CSP, WORKER_CSP, editPage, messagePage, printCsp, printPage, sourcePage, startPage } from './pages.js';
@@ -46,7 +46,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 export const isLoopbackName = (host) => ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(String(host).toLowerCase());
 
-const own = { 'cross-origin-opener-policy': 'same-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' };
+const own = { 'cross-origin-opener-policy': 'same-origin', 'permissions-policy': 'camera=(), microphone=(), display-capture=(), geolocation=(), payment=(), usb=()' };
 
 /** A person's id: who vouches for them and what that issuer calls them, and nothing they could change. */
 export const idOf = ({ issuer, subject }) => createHash('sha256').update(JSON.stringify([issuer, subject])).digest('hex');
@@ -309,6 +309,14 @@ export function httpFor(office) {
       const folder = given ? idIn(given) : (await drive().root({ person })).id;
       const there = await drive().named({ person, folder, name: nameIn(query.get('name')) });
       json(res, { node: there ? row(there) : null });
+    },
+    // Whether a file is still there, and how large it is: what a page that reads files itself asks before it fetches one.
+    '/api/stat': async (req, res, desk, query) => {
+      const said = readToken(query.get('file'), ['f']);
+      const file = await fileOf(desk, said.id);
+      // The page made this name from another one, a film's captions from the film: that file is not there.
+      if (extOf(said.name) !== extOf(file.name)) refuse('not-found', NOT_THERE);
+      return json(res, row(file));
     },
     '/api/space': async (req, res, desk) => {
       const { used, total } = await has('quota')({ person: desk.person });
