@@ -8,13 +8,16 @@
 // stay native and inset, since replacing those is a fight nobody wins.
 //
 // Window position and size are remembered per app, not per document: reopening
-// a spreadsheet should land where your spreadsheets live.
+// a spreadsheet should land where your spreadsheets live. A window opened
+// beside another (Mail's message and draft windows) takes its place from that
+// one, and leaves what is remembered alone (beside.js).
 
 import { app, BrowserWindow, screen, nativeTheme } from 'electron';
 import path from 'node:path';
 import { SCHEME, encodePath, releaseBlobsOf } from './protocol.js';
 import { grantPlace } from './grants.js';
 import { taskbarTile } from './taskbar-tile.js';
+import { besidePlace } from './beside.js';
 
 const isMac = process.platform === 'darwin';
 
@@ -61,7 +64,7 @@ export function createWindowManager({ stores, preloadPath, iconPath, appIcons = 
   }
 
   function rememberBounds(win, appKey) {
-    if (!win || win.isDestroyed() || win.isMinimized()) return;
+    if (!win || win.isDestroyed() || win.isMinimized() || meta.get(win.id)?.beside) return;
     const b = win.getBounds();
     stores.settings.set(`window.${appKey}`, { ...b, maximized: win.isMaximized() });
   }
@@ -111,7 +114,20 @@ export function createWindowManager({ stores, preloadPath, iconPath, appIcons = 
     return { x: p.x + 100, y: p.y - height - 100 };
   }
 
-  function create({ app: asked = 'home', file = null, query: askedQuery = null, parentId = null } = {}) {
+  /** The place for a window opened from `opener`: a step off it, at its own size, or the size it goes back to when it fills the screen. */
+  function placeBeside(opener, geo) {
+    const filled = opener.isMaximized() || opener.isFullScreen();
+    const at = opener.getBounds();
+    return besidePlace({
+      from: at,
+      size: filled ? opener.getNormalBounds() : at,
+      least: { width: geo.minWidth, height: geo.minHeight },
+      area: workAreaFor(opener),
+      taken: BrowserWindow.getAllWindows().filter((w) => isOwnWindow(w) && w !== opener).map((w) => w.getNormalBounds()),
+    });
+  }
+
+  function create({ app: asked = 'home', file = null, query: askedQuery = null, parentId = null, besideId = null } = {}) {
     // A window is never made for an app that is not installed (docs/APP-PACKS.md):
     // the host says which installed app opens the file instead, or the launcher, told which app to add.
     const resolved = resolveApp ? resolveApp({ app: asked, file, query: askedQuery }) : null;
@@ -142,14 +158,19 @@ export function createWindowManager({ stores, preloadPath, iconPath, appIcons = 
       ? { width: Math.min(wanted.width, away.workArea.width), height: Math.min(wanted.height, away.workArea.height) }
       : wanted;
 
-    const win = new BrowserWindow({
-      width: size.width,
-      height: size.height,
-      x: hidden ? hidden.x : away ? away.workArea.x + Math.floor((away.workArea.width - size.width) / 2) : saved?.x,
-      y: hidden ? hidden.y : away ? away.workArea.y + Math.floor((away.workArea.height - size.height) / 2) : saved?.y,
+    // A step off the window it is opened from. A capture's window keeps the size and the spot asked for it.
+    const opener = besideId ? BrowserWindow.fromId(besideId) : null;
+    const beside = Boolean(opener && !opener.isDestroyed());
+    const place = beside && !forced && process.env.RUTBA_WINDOW_DISPLAY !== 'above' ? placeBeside(opener, geo) : null;
 
-      minWidth: geo.minWidth,
-      minHeight: geo.minHeight,
+    const win = new BrowserWindow({
+      width: place ? place.width : size.width,
+      height: place ? place.height : size.height,
+      x: place ? place.x : hidden ? hidden.x : away ? away.workArea.x + Math.floor((away.workArea.width - size.width) / 2) : saved?.x,
+      y: place ? place.y : hidden ? hidden.y : away ? away.workArea.y + Math.floor((away.workArea.height - size.height) / 2) : saved?.y,
+
+      minWidth: place ? Math.min(geo.minWidth, place.width) : geo.minWidth,
+      minHeight: place ? Math.min(geo.minHeight, place.height) : geo.minHeight,
       show: false,
       skipTaskbar: Boolean(hidden),
       backgroundColor: dark ? '#161719' : '#f3f3f5',
@@ -173,14 +194,15 @@ export function createWindowManager({ stores, preloadPath, iconPath, appIcons = 
     });
 
     // A presenter window is marked, so a show going full screen can keep off its screen.
-    meta.set(win.id, { app: appKey, file, dirty: false, name: '', closing: false, presenter: query?.presenter != null, usedAt: 0 });
+    meta.set(win.id, { app: appKey, file, dirty: false, name: '', closing: false, presenter: query?.presenter != null, beside, usedAt: 0 });
     tellOpenApps();
     // When it was last in front, so Side by Side can pair a window with the one used before it.
     win.on('focus', () => { const m = meta.get(win.id); if (m) m.usedAt = ++focusTick; });
     // A window a check run keeps off the desktop is never maximised: Windows
     // maximises a window onto the nearest display, which pulled the run's
-    // windows onto the screen of whoever was working at it.
-    if (!away && !hidden && saved?.maximized) win.maximize();
+    // windows onto the screen of whoever was working at it. Nor is one opened
+    // beside another: filling the screen, it would look like that one.
+    if (!away && !hidden && !beside && saved?.maximized) win.maximize();
 
 
 
@@ -339,7 +361,7 @@ export function createWindowManager({ stores, preloadPath, iconPath, appIcons = 
     return best?.w || null;
   }
 
-  function open({ app: appKey, file, query }) {
+  function open({ app: appKey, file, query, besideId = null }) {
     if (file) {
       // One spelling of a path, whatever the separators it came with.
       file = path.normalize(file);
@@ -352,7 +374,7 @@ export function createWindowManager({ stores, preloadPath, iconPath, appIcons = 
         return existing;
       }
     }
-    return create({ app: appKey, file, query });
+    return create({ app: appKey, file, query, besideId });
   }
 
   function setFile(win, file) {

@@ -36,7 +36,7 @@ export const METHODS = {
     'relaunch',     // () -> void
   ],
   win: [
-    'create',       // ({ app, file, query, reuse? }) -> { id }   reuse: the app's window already open is brought forward and told the query ('app:link'), as a link does
+    'create',       // ({ app, file, query, reuse?, beside? }) -> { id }   reuse: the app's window already open is brought forward and told the query ('app:link'), as a link does; beside: a step off the window that asks, never maximised, and its place not remembered
     'close',        // ({ force }) -> void   force answers the save prompt
     'minimize',     // () -> void
     'toggleMaximize',// () -> { maximized }

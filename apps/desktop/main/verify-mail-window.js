@@ -4,7 +4,9 @@
 // editable (owner, 2026-12-22): the same ribbon, frame and place for it, no
 // second Close inside, and the first window is there when it is closed (B258,
 // owner, 2026-12-25). Closing the first window leaves a draft's window and the
-// words typed in it alone.
+// words typed in it alone. Neither lies on the first window: each opens a step
+// down and across from it, and moved or closed leaves the place Mail remembers
+// as it was.
 //
 // A message arrives and is double-clicked in the list, with a real mouse. A
 // second Mail window opens on that message alone: its subject in the title,
@@ -188,6 +190,21 @@ export async function verifyMailWindow(h) {
         && frames.message.status && frames.draft.status && frames.draft.inBody && !frames.draft.laidOver && frames.draft.closes === 0 && frames.message.closes === 0 && (frames.draft.title.includes(draftSubject) || draftWin.getTitle().includes(draftSubject)),
       JSON.stringify(frames));
 
+    // Neither lies on the first window, which it was then taken for: each a step down and across from the last.
+    // Moved, made smaller and (below) closed, the draft's window leaves the place Mail opens at as it was.
+    const remembered = () => js(`(async () => JSON.stringify(await window.rutbaOffice.store.get({ key: 'window.mail' })))()`);
+    await wait(600);
+    const keptBefore = await remembered();
+    const spots = alone && draftWin ? [win, alone, draftWin].map((w) => w.getBounds()) : [];
+    const stepsOn = (a, b) => b.x - a.x >= 16 && b.x - a.x <= 100 && b.y - a.y >= 16 && b.y - a.y <= 100;
+    check('mail: a message\'s own window opens a step down and across from the Mail window it came from, and a draft\'s a step on from that, neither maximised (B258)',
+      spots.length === 3 && stepsOn(spots[0], spots[1]) && stepsOn(spots[1], spots[2]) && !alone.isMaximized() && !draftWin.isMaximized(), JSON.stringify(spots));
+    if (draftWin) {
+      draftWin.setBounds({ x: spots[2].x + 60, y: spots[2].y + 40, width: spots[2].width - 120, height: spots[2].height - 80 });
+      await wait(900);
+    }
+    const keptMoved = await remembered();
+
     // The arrows there move through no list either: nothing else is opened in the draft's place, or marked read.
     if (draftWin) {
       await draftWin.webContents.executeJavaScript(`document.activeElement?.blur(), 1`);
@@ -205,6 +222,10 @@ export async function verifyMailWindow(h) {
     const firstLeft = win.isDestroyed() ? null : await js(`({ list: document.querySelectorAll('.ml-list .ml-row').length, form: Boolean(document.querySelector('.ml-compose')) })`);
     check('mail: a draft\'s own window closed leaves the first Mail window open with its list', draftShut && Boolean(firstLeft) && firstLeft.list > 0 && !firstLeft.form, JSON.stringify({ draftShut, firstLeft }));
     if (draftWin && !draftWin.isDestroyed()) draftWin.destroy();
+    const keptClosed = await remembered();
+    const firstSpot = win.getBounds();
+    check('mail: a draft\'s own window moved, made smaller and closed leaves the place Mail remembers, and the first window, as they were (B258)',
+      draftShut && keptMoved === keptBefore && keptClosed === keptBefore && JSON.stringify(firstSpot) === JSON.stringify(spots[0]), JSON.stringify({ keptBefore, keptMoved, keptClosed, firstSpot }));
 
     // And the other way about: the Mail window the draft was opened from is closed, and the draft's window
     // stays with the words typed in it, which its Save then keeps in the same draft.

@@ -202,7 +202,7 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
         sendEvent(open, 'app:link', p.query || {});
         return { id: open.id };
       }
-      const created = windows.open({ app: p.app, file: p.file, query: p.query, parentId: p.modal ? win?.id : null });
+      const created = windows.open({ app: p.app, file: p.file, query: p.query, parentId: p.modal ? win?.id : null, besideId: p.beside ? win?.id : null });
       if (p.query?.editFor && win) returnTo.set(created.id, win.id);
       return { id: created.id };
     },
