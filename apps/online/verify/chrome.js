@@ -22,7 +22,7 @@ export function findBrowser() {
 /** How long a page is given for one thing: a computer that is busy with other work takes ten times what a quiet one does. */
 const LONGEST = 45_000;
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
-const KEYS = { ArrowDown: ['ArrowDown', 40], ArrowRight: ['ArrowRight', 39], Enter: ['Enter', 13, '\r'], Escape: ['Escape', 27], Backspace: ['Backspace', 8], Delete: ['Delete', 46], End: ['End', 35], Home: ['Home', 36], Tab: ['Tab', 9] };
+const KEYS = { F5: ['F5', 116], ArrowDown: ['ArrowDown', 40], ArrowRight: ['ArrowRight', 39], Enter: ['Enter', 13, '\r'], Escape: ['Escape', 27], Backspace: ['Backspace', 8], Delete: ['Delete', 46], End: ['End', 35], Home: ['Home', 36], Tab: ['Tab', 9] };
 
 export async function hiddenBrowser(exe) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'rutba-online-browser-'));
@@ -180,8 +180,8 @@ export async function hiddenBrowser(exe) {
       if (child.exitCode === null) child.kill();
       await gone;
       socket.close();
-      // Its helpers end a moment after it, with files of the profile still open.
-      await removeTreeAsync(profile, { retries: 20, delayMs: 100 });
+      // Its helpers end a moment after it, with files of the profile still open: some seconds on a busy computer.
+      await removeTreeAsync(profile, { retries: 100, delayMs: 100 });
     },
   };
 }
