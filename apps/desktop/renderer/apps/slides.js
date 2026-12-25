@@ -889,6 +889,15 @@ export default function Slides({ app, shell, boot }) {
   const notesBox = useRef(null);
   const [typingWords, setTypingWords] = useState(false);
   const [typingNotes, setTypingNotes] = useState(false);
+  // The same words handed to the document service a moment after they are typed, for the recovery copy (B246).
+  const held = useRef(false);
+  const holdTimer = useRef(0);
+  const holdNow = useRef(null);
+  const holdSoon = useCallback(() => {
+    if (!holdTimer.current) holdTimer.current = setTimeout(() => { holdTimer.current = 0; holdNow.current?.(); }, 200);
+  }, []);
+  // A box closed, or another one opened: its words are in the presentation, or given up.
+  useEffect(() => holdSoon(), [editing, holdSoon]);
   const exportRef = useRef(null);
   const save = useCallback(
     async (as = false, given = null, conformance = null) => {
@@ -984,16 +993,32 @@ export default function Slides({ app, shell, boot }) {
     [apply, index, model]
   );
 
+  /** The operation that puts the open box's words, or the open table cell's, in the presentation. */
+  const boxOp = (words) => {
+    const paragraphs = words.map(({ plain, ...p }) => p);
+    return editing.row != null ? { op: 'setTableCell', slide: index, shape: editing.id, row: editing.row, col: editing.col, paragraphs } : { op: 'setText', slide: index, shape: editing.id, paragraphs };
+  };
+
+  holdNow.current = () => {
+    if (!doc) return;
+    const box = editing ? richEditor.current : null;
+    const words = box?.changed ? boxOp(box.paragraphs) : notesBox.current?.typed?.() ?? null;
+    if (!words && !held.current) return;
+    held.current = Boolean(words);
+    // In the Slide Master view the box is on the master or layout on the stage.
+    const slide = masterRef.current || index;
+    shell.doc.apply({ id: doc.id, ops: [{ op: 'holdEntry', words: words && { ...words, slide } }] }).catch(() => {});
+  };
+
   openWords.current = async () => {
     if ((await notesBox.current?.flush()) === null) return false;
     const box = editing ? richEditor.current : null;
     const words = box?.handOver();
     if (!words) return true;
-    const paragraphs = words.map(({ plain, ...p }) => p);
-    const op = editing.row != null ? { op: 'setTableCell', slide: index, shape: editing.id, row: editing.row, col: editing.col, paragraphs } : { op: 'setText', slide: index, shape: editing.id, paragraphs };
-    if (!(await apply(op))) { box.handBack(); return false; }
+    if (!(await apply(boxOp(words)))) { box.handBack(); return false; }
     // Words typed while it was taken are still only in the box.
     setTypingWords(Boolean(richEditor.current?.changed));
+    holdNow.current?.();
     return true;
   };
 
@@ -3534,7 +3559,7 @@ export default function Slides({ app, shell, boot }) {
                           anchor={editing.row == null ? s?.text?.anchor || 'top' : cell?.anchor || 'top'}
                           // The words are typed where they stand: a turned shape's editor turns with it.
                           style={box ? { left: box.x, top: box.y, width: box.w, minHeight: box.h, transform: editing.row == null && s?.geometry?.rot ? `rotate(${s.geometry.rot}deg)` : undefined } : {}}
-                          onCaret={(c) => { lastCaret.current = { id: editing.id, row: editing.row ?? null, col: editing.col ?? null, slide: index, ...c }; setTypingWords(Boolean(richEditor.current?.changed)); }}
+                          onCaret={(c) => { lastCaret.current = { id: editing.id, row: editing.row ?? null, col: editing.col ?? null, slide: index, ...c }; setTypingWords(Boolean(richEditor.current?.changed)); holdSoon(); }}
                           onFormat={setEditFormat}
                           onCancel={() => setEditing(null)}
                           onCommit={commit}
@@ -3582,15 +3607,16 @@ export default function Slides({ app, shell, boot }) {
                     if (text === (slide.notes || '')) return undefined;
                     const next = await apply({ op: 'setNotes', slide: index, text });
                     if (next) setTypingNotes(el.value !== text);
+                    holdSoon();
                     return next;
-                  } };
+                  }, typed: () => (el.value !== (slide.notes || '') ? { op: 'setNotes', text: el.value } : null) };
                 }}
                 className="sl-notespage"
                 style={view.notesHeight ? { height: view.notesHeight, minHeight: 0 } : undefined}
                 defaultValue={slide.notes || ''}
                 placeholder={t('slides.click-add-notes')}
-                onChange={(e) => setTypingNotes(e.target.value !== (slide.notes || ''))}
-                onBlur={async (e) => { if (e.target.value !== (slide.notes || '')) await apply({ op: 'setNotes', slide: index, text: e.target.value }); setTypingNotes(false); }}
+                onChange={(e) => { setTypingNotes(e.target.value !== (slide.notes || '')); holdSoon(); }}
+                onBlur={async (e) => { if (e.target.value !== (slide.notes || '')) await apply({ op: 'setNotes', slide: index, text: e.target.value }); setTypingNotes(false); holdSoon(); }}
               />
             ) : slide && !masterPart && view.notes !== false ? (
               <NotesStrip

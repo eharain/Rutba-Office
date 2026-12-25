@@ -834,6 +834,21 @@ function labelledFor(bytes, ext, name) {
   return Buffer.from(pkg.write());
 }
 
+/** What words still open in a presentation can be: a box's, a table cell's, the notes'. */
+const DECK_WORDS = {
+  setText: (d, slide, a) => d.setText(slide, a.shape, a.paragraphs),
+  setTableCell: (d, slide, a) => d.setTableCell(slide, a.shape, a.row, a.col, a.paragraphs),
+  setNotes: (d, slide, a) => d.setNotes(slide, a.text ?? ''),
+};
+
+/** A presentation's bytes with the open words in it. By the slide's own part: slides may have moved since the words were typed. */
+function deckWithWords(plain, { part, words }) {
+  const deck = Deck.open(plain);
+  const at = deck.slideParts.findIndex((s) => s.part === part);
+  DECK_WORDS[words.op](deck, at < 0 ? part : at, words);
+  return deck.save();
+}
+
 class Session {
   constructor({ id, kind, filePath, engine, source, converted, delimited, plain, ownEnding }) {
     this.delimited = delimited || null;
@@ -862,14 +877,16 @@ class Session {
     this.keyCache = null;
     // The file a save has already said holds no password (B208).
     this.toldPlain = null;
-    // An entry still open in a cell, as its window last handed it over, for a recovery copy alone (S72).
-    // It is no change to the workbook, so it counts beside `version`, and only ever upwards.
+    // An entry still open in a cell (S72), or words still open in a presentation's box (B246), as the window
+    // last handed them over, for a recovery copy alone. No change to the file, so they count beside
+    // `version`, and only ever upwards.
     this.entry = null;
     this.entryStep = 0;
   }
 
-  /** The entry still open in a cell, or null once its editor has closed. */
+  /** The entry still open in a cell, or null once its editor has closed. A presentation's window says itself when its box has. */
   get openEntry() {
+    if (this.kind === 'deck') return this.entry;
     return this.entry && this.entry.of === this.engine?.editing ? this.entry : null;
   }
 
@@ -879,14 +896,15 @@ class Session {
   }
 
   /**
-   * The bytes of a recovery copy, with the open entry in its cell. It goes into a workbook opened from
-   * those bytes, never into the one on the screen, which is as it was whatever happens here.
+   * The bytes of a recovery copy, with the open entry in its cell, or the open words in their box. They go
+   * into a file opened from those bytes, never into the one on the screen, which is as it was whatever
+   * happens here.
    */
   withEntry(plain) {
     const entry = this.openEntry;
     if (!entry) return plain;
     try {
-      const out = Buffer.from(SheetView.open(plain, { viewportWidth: 1100, viewportHeight: 620 }).putEntry(entry).save());
+      const out = Buffer.from(this.kind === 'deck' ? deckWithWords(plain, entry) : SheetView.open(plain, { viewportWidth: 1100, viewportHeight: 620 }).putEntry(entry).save());
       plain.fill(0);
       return out;
     } catch {
@@ -1433,8 +1451,16 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     session.recoveredAt = 0;
   }
 
-  /** An entry open in a cell, as it is typed (null: it says what its cell says). Kept for a recovery copy, and no change to the workbook. */
-  function holdEntry(session, { text = null, runs = null }) {
+  /** An entry open in a cell, or words open in a presentation (`words`: the operation that would put them in), as typed.
+   *  null: they say what the file says. Kept for a recovery copy, and no change to the file. */
+  function holdEntry(session, { text = null, runs = null, words = null }) {
+    if (session.kind === 'deck') {
+      const part = typeof words?.slide === 'string' ? words.slide : session.engine.slideParts[words?.slide]?.part;
+      if (!part || !Object.hasOwn(DECK_WORDS, words.op)) return letEntryGo(session);
+      session.entry = { part, words };
+      session.entryStep += 1;
+      return;
+    }
     const of = session.engine.editing;
     if (text === null || !of) return letEntryGo(session);
     session.entry = { of, sheet: session.engine.activeSheet, row: of.row, col: of.col, text: String(text), runs };
@@ -3755,7 +3781,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
 
   function applyNow({ id, ops, width, slide, master = null, delta = true }) {
     const session = get(id);
-    if (session.kind === 'sheet' && ops?.length === 1 && ops[0].op === 'holdEntry') {
+    if ((session.kind === 'sheet' || session.kind === 'deck') && ops?.length === 1 && ops[0].op === 'holdEntry') {
       holdEntry(session, ops[0]);
       return { id };
     }
