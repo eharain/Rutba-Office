@@ -2219,10 +2219,10 @@ export class SheetView {
   _refusePartOfArray(cells, input) {
     for (const s of this.calc.spills?.values() ?? []) {
       if (s.sheet !== this.activeSheet || s.blocked || s.h * s.w <= 1) continue;
-      const inside = cells.filter(({ row, col }) => row >= s.top && row < s.top + s.h && col >= s.left && col < s.left + s.w);
-      if (!inside.length) continue;
       const anchor = this.calc.cell(s.sheet, s.top, s.left);
       if (!anchor?.fixed && !anchor?.foreign) continue;
+      const inside = cells.filter(({ row, col }) => row >= s.top && row < s.top + s.h && col >= s.left && col < s.left + s.w);
+      if (!inside.length) continue;
       // Over the formula itself the whole array goes, and its cells are free;
       // typing over a fixed one is refused all the same.
       const whole = inside.some(({ row, col }) => row === s.top && col === s.left);
@@ -3394,7 +3394,7 @@ export class SheetView {
       this.selection.collapseTo(anchor.row, anchor.col);
       this.selection.extendTo(anchor.row + height - 1, anchor.col + width - 1);
       return this;
-    });
+    }, { looksOnly: what === 'formats' });
   }
 
   _pasteText(text, row, col, lines) {

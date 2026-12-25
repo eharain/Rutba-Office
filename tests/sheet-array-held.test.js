@@ -185,3 +185,17 @@ test('a fill over all of its cells takes its place, for good, and undo brings it
   assert.equal(col(view), '10,20,30');
   assert.equal(col(open(view.save())), '10,20,30');
 });
+
+test('looks alone, pasted on part of it with Paste Special, are not a change to the array', () => {
+  for (const dynamic of [true, false]) {
+    const view = open(book({ dynamic }));
+    view.selection.collapseTo(4, 0);
+    view.setFormat({ bold: true });
+    view.markClipboard();
+    view.selection.collapseTo(1, 1);
+    view.pasteSpecial({ what: 'formats' });
+    assert.equal(view.styleFor(1, 1).font.bold, true);
+    assert.throws(() => view.pasteSpecial({ what: 'values' }), REFUSED);
+    assert.equal(col(open(view.save())), '10,20,30');
+  }
+});
