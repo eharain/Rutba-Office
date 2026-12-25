@@ -209,13 +209,16 @@ export class Spreadsheet {
    * Set a cell. A leading `=` makes it a formula; anything else is a literal.
    * Parse errors are stored as the cell's value so the user sees the problem in
    * the cell rather than losing what they typed.
+   *
+   * `cached` and `block` are what the file last stored for a formula: its own
+   * result, and `{ h, w, values }` for the cells an array formula fills.
    */
-  setCell(sheetName, row, col, input, { cached, plain = false, fixed = null } = {}) {
+  setCell(sheetName, row, col, input, { cached, plain = false, fixed = null, block = null } = {}) {
     this.addSheet(sheetName);
     const cells = this._sheet(sheetName);
     const k = key(sheetName, row, col);
     const was = cells.get(k);
-    if (was?.held !== undefined) this.heldBefore.set(k, { input: was.input, held: was.held });
+    if (was?.held !== undefined) this.heldBefore.set(k, { input: was.input, held: was.held, block: was.heldBlock, fixed: was.fixed, foreign: Boolean(was.foreign) });
 
     if (isBlank(input)) {
       // On a lazy sheet a cleared cell is a tombstone, or the file's own
@@ -241,12 +244,19 @@ export class Spreadsheet {
       input = singleAsAt(input);
       cell.input = input;
       cell.formula = input;
-      if (fixed) cell.fixed = fixed;
       // An undo that brings the file's own words back brings what the file stored for them.
-      if (cached === undefined && this.heldBefore.get(k)?.input === input) cached = this.heldBefore.get(k).held;
+      const before = cached === undefined ? this.heldBefore.get(k) : null;
+      if (before?.input === input) {
+        cached = before.held;
+        block = before.block ?? null;
+        // A block that cannot be worked out here is the one the file gave it.
+        if (block && before.foreign) fixed = before.fixed;
+      }
+      if (fixed) cell.fixed = fixed;
       // What the file last stored, for a formula that cannot be worked out here.
       if (cached !== undefined) {
         cell.held = cached;
+        if (block) cell.heldBlock = block;
         cell.external = EXTERNAL_BOOK.test(input.replace(/"(?:[^"]|"")*"/g, '""'));
       }
       try {
@@ -283,6 +293,8 @@ export class Spreadsheet {
     this.spills.delete(k);
     this._touch();
     this._invalidate(sheetName, row, col);
+    // One that cannot even be read is never worked out: its stored answers show from here.
+    if (cell.foreign) this._holdBlock(cell, k, this.dirty);
     return this;
   }
 
@@ -1049,12 +1061,25 @@ export class Spreadsheet {
     return null;
   }
 
+  /** The answers the file stored, in every cell of the array they were stored for. */
+  _holdBlock(cell, k, spillTouched) {
+    const block = cell.heldBlock;
+    if (block && this.spills.get(k)?.values === block.values) return;
+    if (this.spills.has(k)) this._dropSpill(k, spillTouched);
+    if (!block) return;
+    this.spills.set(k, { sheet: cell.sheet, top: cell.row, left: cell.col, h: block.h, w: block.w, values: block.values, blocked: false });
+    this._touch();
+    for (let r = 0; r < block.h; r++) {
+      for (let c = r ? 0 : 1; c < block.w; c++) spillTouched.add(key(cell.sheet, cell.row + r, cell.col + c));
+    }
+  }
+
   _settle(cell, k, raw, spillTouched) {
     if (typeof raw === 'number' && !Number.isFinite(raw)) raw = ERR.NUM();
     cell.arrayAnswer = Array.isArray(raw);
     cell.foreign = this._heldReason(cell, raw);
     if (cell.foreign) {
-      if (this.spills.has(k)) this._dropSpill(k, spillTouched);
+      this._holdBlock(cell, k, spillTouched);
       cell.value = cell.held;
       cell.error = isError(cell.held) ? cell.held : null;
       return;

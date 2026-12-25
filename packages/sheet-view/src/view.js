@@ -18,7 +18,7 @@
  * typing fast and keeps the preserving write path on one well-tested road.
  */
 import { Workbook, OoxmlPackage, toFileFormula, fromFileFormula } from '@rutba/ooxml';
-import { toSpreadsheet, writeCachedValue, updateFilledCells, parseDefinedNameRange, parseDefinedName, loadDefinedNames } from '@rutba/ooxml/recalc';
+import { toSpreadsheet, writeCachedValue, writeFilledCell, updateFilledCells, parseDefinedNameRange, parseDefinedName, loadDefinedNames } from '@rutba/ooxml/recalc';
 import {
 
   readPivots, computePivot, updatePivotLocation, dataFieldLabel, areaRef,
@@ -379,7 +379,7 @@ export class SheetView {
    * `cells` is the range the edit will touch, captured before it runs.
    */
   _edit(label, group, cells, fn, {
-    styles = false, parts = null, structural = false, tracksNewParts = false, sheetGate = true, others = null,
+    styles = false, parts = null, structural = false, tracksNewParts = false, sheetGate = true, others = null, looksOnly = styles,
   } = {}) {
     const outermost = this._editDepth === 0;
     // What is read once per state of the workbook (the slicers' panels) is
@@ -418,6 +418,8 @@ export class SheetView {
         }
       }
     }
+    // Every way of putting something in a cell comes through here: a paste, a fill, a clear.
+    if (outermost && cells.length && !looksOnly) this._refusePartOfArray(cells);
     // An edit that CREATES parts — adding a pivot table — has to be able to
     // take them away again, or undo leaves a ghost feature behind with a
     // relationship still pointing at it. The names are diffed after the
@@ -2208,20 +2210,30 @@ export class SheetView {
     return this;
   }
 
-  /** An array over a fixed block is changed whole or not at all, as in Excel. */
-  _refusePartOfArray(row, col, input) {
+  /**
+   * An array over a fixed block is changed whole or not at all, as in Excel,
+   * and so is one whose formula cannot be worked out here: its cells show
+   * what the file stored, and words put in one would be gone when the
+   * workbook is opened again.
+   */
+  _refusePartOfArray(cells, input) {
     for (const s of this.calc.spills?.values() ?? []) {
-      if (s.sheet !== this.activeSheet || s.h * s.w <= 1) continue;
-      if (row < s.top || row >= s.top + s.h || col < s.left || col >= s.left + s.w) continue;
-      if (!this.calc.cell(s.sheet, s.top, s.left)?.fixed) continue;
-      if (row === s.top && col === s.left && input === '') return;
+      if (s.sheet !== this.activeSheet || s.blocked || s.h * s.w <= 1) continue;
+      const inside = cells.filter(({ row, col }) => row >= s.top && row < s.top + s.h && col >= s.left && col < s.left + s.w);
+      if (!inside.length) continue;
+      const anchor = this.calc.cell(s.sheet, s.top, s.left);
+      if (!anchor?.fixed && !anchor?.foreign) continue;
+      // Over the formula itself the whole array goes, and its cells are free;
+      // typing over a fixed one is refused all the same.
+      const whole = inside.some(({ row, col }) => row === s.top && col === s.left);
+      if (whole && (input === undefined || input === '' || !anchor.fixed)) continue;
       throw new Error('You cannot change part of an array (' + ref(s.top, s.left) + ':' + ref(s.top + s.h - 1, s.left + s.w - 1) + ').');
     }
   }
 
   /** Direct set, for paste and programmatic edits. */
   setCell(row, col, input) {
-    this._refusePartOfArray(row, col, input);
+    this._refusePartOfArray([{ row, col }], input);
     // A formula entered in a table's data column FILLS the column — Excel's
     // calculated-column behaviour — when doing so overwrites nothing: every
     // other data cell must be empty or already hold this formula shifted to
@@ -2919,15 +2931,37 @@ export class SheetView {
 
   /** One edited cell into its part: a formula in the form a file reads back the same. */
   _writeEdit(sheetName, cellRef, input) {
+    const [row, col] = parseRefPair(cellRef);
     if (typeof input !== 'string' || !input.startsWith('=')) {
       this.workbook.setCell(sheetName, cellRef, input === '' ? null : fileValue(input));
       return;
     }
-    const cell = this.calc.cell(sheetName, ...parseRefPair(cellRef));
+    const cell = this.calc.cell(sheetName, row, col);
     if (!cell?.formula) { this.workbook.setCell(sheetName, cellRef, fileValue(input)); return; }
     const shape = this.calc.fileShape(cell);
     this.workbook.setCell(sheetName, cellRef, shape.text);
-    if (!shape.plain) writeCachedValue(this.workbook, sheetName, cellRef, shape.text, cell.value, { arrayRef: cellRef });
+    const block = cell.foreign ? cell.heldBlock : null;
+    if (block) writeCachedValue(this.workbook, sheetName, cellRef, shape.text, cell.value, { arrayRef: cellRef + ':' + ref(row + block.h - 1, col + block.w - 1), fixed: Boolean(cell.fixed) });
+    else if (!shape.plain) writeCachedValue(this.workbook, sheetName, cellRef, shape.text, cell.value, { arrayRef: cellRef });
+  }
+
+  /**
+   * An array that cannot be worked out here, brought back by an undo: its
+   * cells hold no words of their own, so the undo writes them as empty, and
+   * the file's answers go back in them once every edit is written.
+   */
+  _writeHeldBlocks() {
+    if (!this.dirtyCells.size) return;
+    for (const s of this.calc.spills.values()) {
+      const cell = this.calc.cell(s.sheet, s.top, s.left);
+      if (!cell?.foreign || cell.heldBlock?.values !== s.values) continue;
+      const written = (r, c) => this.dirtyCells.has(s.sheet + '!' + ref(r, c));
+      const all = written(s.top, s.left);
+      s.values.forEach((line, r) => line.forEach((value, c) => {
+        const [row, col] = [s.top + r, s.left + c];
+        if ((r || c) && (all || written(row, col)) && !this.calc.cell(s.sheet, row, col)) writeFilledCell(this.workbook, s.sheet, ref(row, col), value);
+      }));
+    }
   }
 
   /**
@@ -2974,6 +3008,7 @@ export class SheetView {
       if (this._partKeepsLooks(sheetName, cellRef, input)) continue;
       this._writeEdit(sheetName, cellRef, input);
     }
+    this._writeHeldBlocks();
     for (const key of this.styledCells) {
       const [sheetName, cellRef] = splitCellKey(key);
       const [row, col] = parseRefPair(cellRef);
@@ -4271,7 +4306,7 @@ export class SheetView {
       this.selection.collapseTo(t.top, t.left);
       this.selection.extendTo(t.bottom, t.right);
       return this;
-    }, merges.length ? { parts: [this.workbook.partNameFor(this.activeSheet)] } : undefined);
+    }, { ...(merges.length ? { parts: [this.workbook.partNameFor(this.activeSheet)] } : {}), looksOnly: mode === 'formats' });
   }
 
   /**
@@ -4442,7 +4477,7 @@ export class SheetView {
         }
       }
       return this;
-    });
+    }, { looksOnly: true });
   }
 
   // ---- what-if -----------------------------------------------------------
@@ -9744,6 +9779,7 @@ export class SheetView {
       if (this._partKeepsLooks(sheetName, cellRef, input)) continue;
       this._writeEdit(sheetName, cellRef, input);
     }
+    this._writeHeldBlocks();
 
     /*
      * Re-cache EVERY formula, not only the ones the user touched.
@@ -9766,7 +9802,7 @@ export class SheetView {
     // it, and so does one that cannot be worked out here.
     const spillAnchors = new Map();
     for (const s of (this.calc.spills ?? new Map()).values()) {
-      if (s.blocked || (s.h <= 1 && s.w <= 1)) continue;
+      if (s.blocked || (s.h <= 1 && s.w <= 1) || this.calc.cell(s.sheet, s.top, s.left)?.foreign) continue;
       spillAnchors.set(s.sheet + '|' + s.top + '|' + s.left,
         ref(s.top, s.left) + ':' + ref(s.top + s.h - 1, s.left + s.w - 1));
     }
