@@ -1212,6 +1212,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       const c = await shell.capture.controls({ on: true, paused: false, minimise: settingsRef.current.minimise }).catch(() => null);
       setKeys(c);
     } catch (err) {
+      copyProgram.current?.detach();
+      copyProgram.current = null;
       setPhase('setup');
       toast(err?.message || String(err), { tone: 'bad', ms: 6000 });
     }
@@ -1299,8 +1301,6 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       pointerOn.current = false;
       const done = await recorderNow().stop();
       const cues = spokenRef.current.takeCues(done.seconds);
-      copyProgram.current?.detach();
-      copyProgram.current = null;
       if (done.failed && into) toast(t('studio.window.writing-stopped-reason', { reason: done.failed }), { tone: 'bad', ms: 10000 });
       if (into && await handOver(done, pointer, cues)) return;
       // Kept apart with no file of the whole: the first take stands for it on the card.
@@ -1311,6 +1311,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     } catch (err) {
       toast(err?.message || String(err), { tone: 'bad', ms: 8000 });
     } finally {
+      // Kept or not, the tall copy is over: the next recording is not made from it.
+      copyProgram.current?.detach();
+      copyProgram.current = null;
       setPhase('setup');
       setPaused(false);
       setElapsed(0);

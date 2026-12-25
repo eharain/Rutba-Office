@@ -520,6 +520,8 @@ export class Program {
       if (p === r.main) written = done.written;
       else takes.push({ ...takeOut(p.take), duration: seconds, written: done.written });
     }
+    // A recorder that stopped as it should and gave nothing: the file is empty, and is never said to be saved.
+    if (!failed && !(r.main ? written : anything)) failed = new Error(r.soundOnly || anything ? t('studio.program.recorder-did-not') : t('slides.export-video.video-encoder-gave'));
     const heard = this.heardIn(r);
     this.recording = null;
     // What reached the disk before it stopped taking more is a recording, up to there.

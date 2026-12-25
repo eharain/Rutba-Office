@@ -76,6 +76,25 @@ test('takes kept on their own: each keeps its own count, one that failed and one
   assert.equal(r.failed, 'gone', 'and the failure is said');
 });
 
+test('a recorder that stopped as it should and gave nothing is an error, never a recording said to be saved', async () => {
+  const { Program } = await loadProgram();
+  await assert.rejects(stopped(Program, { main: partOf({ written: 0, failed: null }) }), /could not be kept: the video encoder gave no data/);
+  await assert.rejects(stopped(Program, { side: [partOf({ written: 0, failed: null }, takeOf('camera')), partOf({ written: 0, failed: null }, takeOf('screen'))] }), /could not be kept/);
+});
+
+test('the whole came out empty and a take beside it did not: the take is kept and the empty one is said', async () => {
+  const { Program } = await loadProgram();
+  const r = await stopped(Program, { main: partOf({ written: 0, failed: null }), side: [partOf({ written: 4200, failed: null }, takeOf('camera'))] });
+  assert.deepEqual(r.takes.map((k) => [k.role, k.written]), [['camera', 4200]]);
+  assert.equal(r.failed, 'the recorder did not answer in time');
+});
+
+test('one take that gave nothing beside one that did is not a failure of the recording', async () => {
+  const { Program } = await loadProgram();
+  const r = await stopped(Program, { side: [partOf({ written: 0, failed: null }, takeOf('camera')), partOf({ written: 4200, failed: null }, takeOf('screen'))] });
+  assert.equal(r.failed, null);
+});
+
 /** A recorder that is told to stop and never says it has; `gives` is what it hands over later. */
 const silentPart = (written, take = null) => {
   const pushed = [];
