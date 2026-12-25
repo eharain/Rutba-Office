@@ -462,7 +462,7 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     await names('Letters', 'spare.docx');
     await choose('Letters', 'Move to trash');
     await names('spare.docx');
-    await start.press('Trash');
+    await start.press('Trash can');
     await names('Letters');
     await start.press('Restore');
     await start.until("document.body.innerText.includes('The trash is empty.')");
@@ -470,7 +470,7 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     await names('Letters', 'spare.docx');
     await choose('spare.docx', 'Move to trash');
     await names('Letters');
-    await start.press('Trash');
+    await start.press('Trash can');
     await names('spare.docx');
     await start.press('Delete for good');
     await start.until("Boolean(document.querySelector('dialog'))");
