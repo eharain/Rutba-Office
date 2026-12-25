@@ -431,13 +431,14 @@ export function createPrintService({ docs, holdBlob = null, electron: given = nu
      * makes are (B13). Mail asks only when the reading pane already shows them. The print window is then
      * handed the held copies and reaches nothing on the web, so laying the message out to count it, to
      * draw page one and to print it is one fetch of each picture, not one for every layout: a sender's
-     * tracker sees one open, not several. Only https addresses, with no cookies and no referrer, only
-     * pictures, each no larger than WEB_PICTURE_LIMIT, at most WEB_PICTURES_MOST of them. An address
-     * that fails is left out of `held`, and the page says that some pictures could not be fetched.
+     * tracker sees one open, not several. Only http and https addresses, the ones the pane itself
+     * shows, with no cookies and no referrer, only pictures, each no larger than WEB_PICTURE_LIMIT, at
+     * most WEB_PICTURES_MOST of them. An address that fails is left out of `held`, and the page says
+     * that some pictures could not be fetched.
      */
     webPictures: async ({ urls = [] } = {}) => {
       if (!holdBlob) throw new Error('This build holds no pictures for the printer.');
-      const wanted = [...new Set((Array.isArray(urls) ? urls : []).map(String))].filter((u) => /^https:\/\//i.test(u)).slice(0, WEB_PICTURES_MOST);
+      const wanted = [...new Set((Array.isArray(urls) ? urls : []).map(String))].filter((u) => /^https?:\/\//i.test(u)).slice(0, WEB_PICTURES_MOST);
       if (!wanted.length) return { held: {} };
       const fetchOne = webFetch || (async (url, init) => (await load()).net.fetch(url, init));
       const held = {};
