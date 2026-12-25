@@ -30,7 +30,7 @@ import { raise } from './verify-steady.js';
  * reach it, but all threads share Node's few workers for such work. Each is
  * given a read of a pipe that says nothing until it is let go.
  */
-async function slowDisk() {
+export async function slowDisk() {
   const workers = Number(process.env.UV_THREADPOOL_SIZE) || 4;
   const name = `\\\\.\\pipe\\rutba-office-slow-${process.pid}-${Date.now()}`;
   const ends = [];

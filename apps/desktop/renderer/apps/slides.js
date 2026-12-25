@@ -916,7 +916,8 @@ export default function Slides({ app, shell, boot }) {
         // The document has a password and the file just written holds none (B208).
         if (saved.noPassword) toast(t('common.format-cannot-hold-password', { format: saved.noPassword }), { ms: 6000 });
         // The question on closing shuts the window on true: after a copy alone the work is still unsaved (B211).
-        return Boolean(saved.id);
+        // Changed while it was being written, it asks once more (B228).
+        return saved.id ? (saved.dirty ? 'changed' : true) : false;
       } catch (err) {
         toast(err.message, { tone: 'bad' });
         return false;

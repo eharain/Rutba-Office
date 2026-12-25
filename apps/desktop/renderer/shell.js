@@ -325,10 +325,36 @@ export function useDirtyGuard({ shell, dirty, name, onSave }) {
     if (!shell?.on) return undefined;
     return shell.on('app:command', async ({ command }) => {
       if (command !== 'file.saveAndClose') return;
-      const saved = await save.current?.();
-      if (saved !== false) shell.win.close({ force: true });
+      const takeAgain = takeNoTyping();
+      let closing = false;
+      try {
+        const saved = await save.current?.();
+        closing = saved !== false && saved !== 'changed';
+        if (closing) shell.win.close({ force: true });
+        // Changed all the same while it was being written: the file has not got that, and the window is still marked
+        // unsaved, so this close asks again.
+        else if (saved === 'changed') shell.win.close();
+      } finally {
+        if (!closing) takeAgain();
+      }
     });
   }, [shell]);
+}
+
+/**
+ * The window takes no typing while it is saved to close: a word typed then would come after what is being
+ * written, and go with the window (B228). A question the save itself asks in the window is still answered.
+ * Returns what lets the typing in again, for a window that stays.
+ */
+function takeNoTyping() {
+  const kinds = ['keydown', 'keypress', 'beforeinput', 'paste', 'cut', 'drop', 'pointerdown', 'mousedown', 'click', 'dblclick', 'contextmenu'];
+  const stop = (e) => {
+    if (e.target?.closest?.('.rw-scrim, [role="dialog"]')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  for (const kind of kinds) window.addEventListener(kind, stop, true);
+  return () => { for (const kind of kinds) window.removeEventListener(kind, stop, true); };
 }
 
 /** Ask before losing work. Used by every editor's close path. */
