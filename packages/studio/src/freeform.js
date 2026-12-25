@@ -131,3 +131,37 @@ export function boxRings(rings, { width: W, height: H }, { at = [0, 0], layer = 
         rings: rings.map((ring) => ring.map(([x, y]) => [round6((x - cx) / w + 0.5), round6((y - cy) / h + 0.5)])),
     };
 }
+
+/** `to`, turned about `from` to the nearest 45 degrees: how Shift keeps a side straight while a polygon is drawn. */
+export function keptTo45(from, to) {
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  const far = Math.hypot(dx, dy);
+  if (!far) return [to[0], to[1]];
+  const step = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
+  const a = step * (Math.PI / 4);
+  // As far along the kept line as the pointer is, so the corner stays beside it.
+  const along = dx * Math.cos(a) + dy * Math.sin(a);
+  return [from[0] + along * Math.cos(a), from[1] + along * Math.sin(a)];
+}
+
+/** Whether every corner lies on one line (to half a pixel): there would be nothing to see. */
+function onOneLine(ring) {
+  const [a] = ring;
+  const far = ring.reduce((b, p) => (Math.hypot(p[0] - a[0], p[1] - a[1]) > Math.hypot(b[0] - a[0], b[1] - a[1]) ? p : b), a);
+  const long = Math.hypot(far[0] - a[0], far[1] - a[1]);
+  return !long || ring.every((p) => 0.5 > Math.abs((p[0] - a[0]) * (far[1] - a[1]) - (p[1] - a[1]) * (far[0] - a[0])) / long);
+}
+
+/**
+ * The shape layer of a polygon drawn corner by corner, from the corners in
+ * canvas pixels; null when they are fewer than three different ones, or all on
+ * one line, which would show nothing.
+ */
+export function drawnPolygon(points, size) {
+  const ring = points.filter((p, i) => !i || Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) > 1e-6);
+  while (ring.length > 1 && Math.hypot(ring[0][0] - ring[ring.length - 1][0], ring[0][1] - ring[ring.length - 1][1]) <= 1e-6) ring.pop();
+  if (ring.length < 3 || ring.length > MOST_CORNERS || onOneLine(ring)) return null;
+  const box = boxRings([ring], size);
+  return box ? { type: 'shape', geometry: FREEFORM, ...box } : null;
+}

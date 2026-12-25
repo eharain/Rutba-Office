@@ -360,6 +360,7 @@ function LayerProperties({ layer, onChange, onMask = null, canvasWidth = 1, hasS
         <>
           {row(t('common.shape'), (
             <Select value={layer.geometry || 'rect'} data-role="geometry" onChange={(e) => onChange(id, { geometry: e.target.value }, t('common.shape'))}>
+              {layer.rings ? <option value="freeform">{SHAPE_NAMES.freeform}</option> : null}
               {GEOMETRIES.map((g) => <option key={g} value={g}>{SHAPE_NAMES[g] || g}</option>)}
             </Select>
           ), 'geometry')}

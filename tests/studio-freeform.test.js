@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyLayerPatches, paintFrame, layerBounds, hitTestLayers } from '../packages/studio/src/index.js';
 import { GEOMETRIES } from '../packages/studio/src/toolset.js';
-import { FREEFORM, MOST_CORNERS, cleanRings, boxRings, canvasRings, localRings, layerMatrix, applyMatrix, undoMatrix } from '../packages/studio/src/freeform.js';
+import { FREEFORM, MOST_CORNERS, cleanRings, boxRings, canvasRings, localRings, layerMatrix, applyMatrix, undoMatrix, keptTo45, drawnPolygon } from '../packages/studio/src/freeform.js';
 import { emptyImage, normaliseImage } from '../packages/studio/src/layers.js';
 import { writeRimg, readRimg } from '../packages/studio/src/rimg.js';
 import { emptyProject, normaliseProject, addGraphic, planPatches } from '../packages/studio/src/project.js';
@@ -129,4 +129,30 @@ test('S91: Video keeps the corners through its own project and draws the same pa
   const [clip] = planPatches(doc).filter((p) => p.type === 'shape');
   assert.deepEqual(clip.rings, patch.rings);
   assert.deepEqual(painted({ ...clip, id: 's', timing: null, enter: undefined, exit: undefined }).paths[0].path, painted(patch).paths[0].path);
+});
+
+test('S91: Shift keeps a side to the nearest 45 degrees, as long as the pointer reaches', () => {
+  const near = (p, q) => p.forEach((v, i) => assert.ok(Math.abs(v - q[i]) < 1e-9, `${p} is not ${q}`));
+  near(keptTo45([100, 100], [200, 110]), [200, 100]);
+  near(keptTo45([100, 100], [95, 20]), [100, 20]);
+  near(keptTo45([100, 100], [190, 210]), [200, 200]);
+  near(keptTo45([100, 100], [20, 170]), [25, 175]);
+  assert.deepEqual(keptTo45([5, 5], [5, 5]), [5, 5]);
+});
+
+test('S91: a polygon drawn by hand becomes a shape layer with its corners where they were clicked', () => {
+  const shape = drawnPolygon(HOUSE, SIZE);
+  assert.equal(shape.type, 'shape');
+  assert.deepEqual(painted(shape).paths[0].path, [['M', 100, 200], ['L', 200, 100], ['L', 300, 200], ['L', 300, 400], ['L', 100, 400], ['Z']]);
+  assert.equal(drawnPolygon([...HOUSE, HOUSE[4], HOUSE[0]], SIZE).rings[0].length, 5, 'a corner clicked twice, or the first one again, counts once');
+});
+
+test('S91: fewer than three corners, or corners all on one line, make nothing', () => {
+  assert.equal(drawnPolygon([], SIZE), null);
+  assert.equal(drawnPolygon([[10, 10], [90, 90]], SIZE), null);
+  assert.equal(drawnPolygon([[10, 10], [90, 90], [90, 90], [10, 10]], SIZE), null);
+  assert.equal(drawnPolygon([[10, 10], [50, 50], [90, 90]], SIZE), null);
+  // A bow tie covers as much one way round as the other, but there is plenty to see.
+  assert.ok(drawnPolygon([[0, 0], [100, 100], [100, 0], [0, 100]], SIZE));
+  assert.equal(drawnPolygon(Array.from({ length: MOST_CORNERS + 1 }, (_, i) => [i % 900, (i * 7) % 400]), SIZE), null);
 });

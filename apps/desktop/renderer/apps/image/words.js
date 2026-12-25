@@ -18,6 +18,8 @@ export const SHAPE_NAMES = {
   plus: t('common.cross'), bolt: t('common.lightning'), arrow: t('common.arrow'), doubleArrow: t('common.double-arrow'),
   line: t('common.rule'), wave: t('common.wave'), banner: t('common.banner'), chevron: t('common.chevron'), bubble: t('common.speech-bubble'),
   tag: t('common.price-tag'), bookmark: t('common.bookmark'), shield: t('common.shield'),
+  // Corners of its own (S91): drawn by hand or read from a drawing, so it is not in the list of ready-made shapes.
+  freeform: t('image.words.drawn-polygon'),
 };
 
 export const WORDART_NAMES = {

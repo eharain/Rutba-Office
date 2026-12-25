@@ -37,6 +37,7 @@ import { DASHES, HEADS, markHit, FREE_BOX_TYPES, boxFractions, zoomStep, viewSca
 import { pixelsOff, toolOff } from '../imaging/work.js';
 import { ToolBar, OptionsBar, TOOLS, DEFAULT_OPTIONS, TOOLS_CSS } from './image/tools.js';
 import { ToolStage, TOOL_STAGE_CSS } from './image/tool-stage.js';
+import { PolygonStage, POLYGON_CSS } from './image/polygon.js';
 import { Stroke, layOnce, colourPaint, restoreBits } from './image/painter.js';
 import { SelectionAnts, SELECTION_CSS } from './image/selection.js';
 import { makeCanvas, ctx2d, editable, touched, blankEntry, copyCanvas, alphaCanvas, selectionCanvas, rgbaBuffer } from './image/bitmaps.js';
@@ -1067,7 +1068,8 @@ export default function ImageTool({ app, shell, boot }) {
       setSide('layers');
       setTool(null);
       // A shape, an icon, a chart, word art or a text box is then dragged out to its place, or put where a click lands.
-      if (PLACED_TYPES.has(patch.type)) { setPtool('move'); setPlacing(id); }
+      // A polygon drawn corner by corner (S91) is where it was drawn already.
+      if (PLACED_TYPES.has(patch.type)) { setPtool('move'); if (!patch.rings) setPlacing(id); }
     }
     return id;
   }, [editLayers, commitDraft]);
@@ -2913,7 +2915,8 @@ export default function ImageTool({ app, shell, boot }) {
                 {layered && selection ? (
                   <SelectionAnts selection={selection} size={layered.size} width={Math.round(layered.size.width * scale)} height={Math.round(layered.size.height * scale)} bounds={selectionBounds(selection)} />
                 ) : null}
-                {layered && !crop && !tool && ptool !== 'move' && ptool !== 'zoom' ? (
+                {layered && !crop && !tool && ptool === 'polygon' ? <PolygonStage size={layered.size} onDone={(shape) => addLayerPatch({ ...shape, fill: { kind: 'solid', color: toolOpts.colour } })} /> : null}
+                {layered && !crop && !tool && ptool !== 'move' && ptool !== 'zoom' && ptool !== 'polygon' ? (
                   <ToolStage
                     tool={ptool}
                     size={layered.size}
@@ -3192,7 +3195,7 @@ export default function ImageTool({ app, shell, boot }) {
       ) : null}
       {pictureText.asking ? <OcrLanguagesDialog onClose={() => pictureText.setAsking(false)} /> : null}
       {canvasMenu.node}
-      <style>{CSS + LAYERS_CSS + STAGE_CSS + INSERT_CSS + CANVAS_CSS + TOOLS_CSS + TOOL_STAGE_CSS + SELECTION_CSS + OCR_CSS + TYPE_CSS}</style>
+      <style>{CSS + LAYERS_CSS + STAGE_CSS + INSERT_CSS + CANVAS_CSS + TOOLS_CSS + TOOL_STAGE_CSS + POLYGON_CSS + SELECTION_CSS + OCR_CSS + TYPE_CSS}</style>
     </AppFrame>
   );
 }
