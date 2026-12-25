@@ -79,6 +79,20 @@ export const PROVIDERS = {
     appPasswords: 'account.microsoft.com/security',
     extra: {},
   },
+  // Live Broadcast's (B133): how many watch and what they write, read and
+  // never written. Its own client, so Mail's sign-in and its review at Google
+  // are not touched by it, and no address is ever a mailbox of it.
+  youtube: {
+    id: 'youtube',
+    label: 'YouTube',
+    matches: /(?!)/,
+    authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
+    token: 'https://oauth2.googleapis.com/token',
+    // YouTube's developer policies: signing out here withdraws the permission there, at once.
+    revoke: 'https://oauth2.googleapis.com/revoke',
+    scope: 'https://www.googleapis.com/auth/youtube.readonly openid email',
+    extra: { access_type: 'offline', prompt: 'consent' },
+  },
 };
 
 /** Which provider an address belongs to, or none. */
@@ -144,7 +158,7 @@ export function createOAuthService({ stores, broadcast, built = builtInClients()
       throw new Error(`${provider.label} answered with something that is not a token: ${text.slice(0, 120)}`);
     }
     if (!response.ok) {
-      throw new Error(payload.error_description || payload.error || `${provider.label} refused the sign-in.`);
+      throw Object.assign(new Error(payload.error_description || payload.error || `${provider.label} refused the sign-in.`), { code: payload.error });
     }
     return payload;
   }
@@ -191,7 +205,7 @@ export function createOAuthService({ stores, broadcast, built = builtInClients()
       const clientId = clientIdFor(provider.id);
       if (!clientId) {
         throw new Error(
-          `${provider.label} sign-in is not set up in this build yet. Add the account with an app password instead: turn on 2-Step Verification, create one at ${provider.appPasswords}, and choose App password.`
+          `${provider.label} sign-in is not set up in this build yet.${provider.appPasswords ? ` Add the account with an app password instead: turn on 2-Step Verification, create one at ${provider.appPasswords}, and choose App password.` : ''}`
         );
       }
 
@@ -278,7 +292,10 @@ export function createOAuthService({ stores, broadcast, built = builtInClients()
     /** Forget the account's token. The provider still lists the app; say so. */
     signOut: ({ email, provider: providerId }) => {
       const provider = PROVIDERS[providerId] || providerFor(email);
+      const refresh = provider?.revoke ? stores.secrets.get(key(email, provider.id)) : null;
       if (provider) stores.secrets.delete(key(email, provider.id));
+      // Out of reach, it stays listed at the provider, where the person can remove it.
+      if (refresh) fetch(provider.revoke, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: refresh }) }).catch(() => {});
       return {
         removed: true,
         note: provider

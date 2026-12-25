@@ -68,6 +68,15 @@ electron-builder puts that in the resources as `oauth/clients.json`, which
 and Mail offers an app password instead. From the source, `RUTBA_OAUTH_CLIENTS`
 names a `clients.json` of the same shape.
 
+**Live Broadcast's YouTube sign-in** is a client of its own, from a Google
+Cloud project of its own with the YouTube Data API v3 turned on: a Desktop app
+client, whose download `RUTBA_YOUTUBE_CLIENT_FILE` names at build time. It asks
+for `youtube.readonly` alone, and reads how many are watching and the comments
+while a broadcast is on. Without the variable nothing about it is shown. Before
+people outside the test list can use it, Google has to verify the project, and
+YouTube's allowance (10,000 units a day for all users together) has to be
+raised through its audit: an hour live takes about 1,900.
+
 **On one computer**, an id set there wins over the build's, with its own secret
 if it has one (`oauth.<provider>.clientSecret`), and never with the build's.
 Either from the running application, once:

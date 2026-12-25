@@ -9,6 +9,10 @@
 // main/oauth.js to read. The file is made at build time and never committed:
 // the id and its "secret" belong to whoever ships the build. With no file
 // given, the table is empty and Mail offers an app password, as before.
+//
+// RUTBA_YOUTUBE_CLIENT_FILE is the same download from the project that reads a
+// live broadcast's viewers and comments (B133). With none, Live Broadcast
+// offers no YouTube sign-in and is otherwise the same.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,10 +33,10 @@ export function googleClient(text) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const table = {};
-  const file = process.env.RUTBA_GOOGLE_CLIENT_FILE;
-  if (file) {
+  for (const [name, file] of [['google', process.env.RUTBA_GOOGLE_CLIENT_FILE], ['youtube', process.env.RUTBA_YOUTUBE_CLIENT_FILE]]) {
+    if (!file) continue;
     try {
-      table.google = googleClient(fs.readFileSync(file, 'utf8'));
+      table[name] = googleClient(fs.readFileSync(file, 'utf8'));
     } catch (err) {
       console.error(`make-oauth-clients: ${file}: ${err.message}`);
       process.exit(1);
@@ -43,4 +47,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   console.log(table.google
     ? `make-oauth-clients: Google sign-in client ${table.google.clientId.split('-')[0]}-… in the build`
     : 'make-oauth-clients: no RUTBA_GOOGLE_CLIENT_FILE, so this build has no Google sign-in (Mail offers an app password)');
+  console.log(table.youtube
+    ? `make-oauth-clients: YouTube sign-in client ${table.youtube.clientId.split('-')[0]}-… in the build`
+    : 'make-oauth-clients: no RUTBA_YOUTUBE_CLIENT_FILE, so Live Broadcast has no viewers and comments');
 }

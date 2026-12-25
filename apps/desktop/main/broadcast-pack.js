@@ -3,9 +3,9 @@
 // The studio's picture and recording the screen are the core's (the capture namespace), shared with the Recorder.
 
 import { sendEvent } from '@rutba/office-shell/electron/main';
-import { createLiveService } from './live.js';
 import { createLiveNotes } from './live-notes.js';
+import { createWatchedLive } from './live-viewers.js';
 
-export function register({ stores }) {
-  return { live: createLiveService({ stores, send: sendEvent, write: createLiveNotes({ dir: stores.dir }) }) };
+export function register({ stores, oauth }) {
+  return { live: createWatchedLive({ stores, oauth, send: sendEvent, write: createLiveNotes({ dir: stores.dir }) }) };
 }
