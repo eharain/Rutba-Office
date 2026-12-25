@@ -341,6 +341,7 @@ import { verifySheetSaveEntry } from './verify-sheet-save-entry.js';
 import { verifyDeckSaveWords } from './verify-deck-save-words.js';
 import { verifyClosingTyped } from './verify-closing-typed.js';
 import { verifySheetRecoveryEntry } from './verify-sheet-recovery-entry.js';
+import { verifySheetSaveUndo } from './verify-sheet-save-undo.js';
 import { verifyBaseAway } from './verify-base-away.js';
 import { verifySheetSavePdf } from './verify-sheet-save-pdf.js';
 import { verifyDeckSavePdf } from './verify-deck-save-pdf.js';
@@ -5588,6 +5589,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('deck-save-words')) await verifyDeckSaveWords({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('closing-typed')) await verifyClosingTyped({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('sheet-recovery-entry')) await verifySheetRecoveryEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('sheet-save-undo')) await verifySheetSaveUndo({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('base-away')) await verifyBaseAway({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('sheet-save-pdf')) await verifySheetSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('deck-save-pdf')) await verifyDeckSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
@@ -6070,6 +6072,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('slides', () => verifyDeckSaveWords({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('shell', () => verifyClosingTyped({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('sheets', () => verifySheetRecoveryEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('sheets', () => verifySheetSaveUndo({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('base', () => verifyBaseAway({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('sheets', () => verifySheetSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('slides', () => verifyDeckSavePdf({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));

@@ -291,6 +291,13 @@ export class SheetView {
     this.viewportHeight = viewportHeight;
     this.editing = null;
     this.dirtyCells = new Set();
+    // Which writing of the waiting cells the parts hold, and how many times
+    // the work was saved: an undo step taken past either finds parts that
+    // hold the value it takes away. See `_waitingAfter`.
+    this._partsAt = 0;
+    this._partsWrites = 0;
+    this._saves = 0;
+    this._looksWritten = new Map();
     this.history = new History();
     this._editDepth = 0;
     /**
@@ -450,6 +457,8 @@ export class SheetView {
           // travels for a format edit.
           parts: parts ? this.workbook.snapshotParts(parts) : null,
           structuralDirty: this._structuralDirty,
+          partsAt: this._partsAt,
+          saves: this._saves,
           // Restoring the dirty set matters: after undoing the only edit, the
           // document is no longer unsaved, and the Save button must say so.
           dirty: [...this.dirtyCells],
@@ -558,20 +567,16 @@ export class SheetView {
         ? Object.fromEntries(Object.entries(previous.state.addedParts)
           .map(([n, text]) => [n, this.pkg.has(n) ? (/\.(xml|rels|vml)$/i.test(n) ? this.pkg.text(n) : this.pkg.read(n)) : text]))
         : null,
-      // The same coordinates, read in the state being left. In a post-edit
-      // state the flushed parts already hold these values, so re-applying them
-      // is a no-op; in a pre-edit state they are exactly the pending edits.
-      pending: previous.state.structural
-        ? (previous.state.pending ?? []).map((p) => ({
-          ...p,
-          input: this.calc.getInput(p.sheet, p.row, p.col),
-          styleIndex: this._styleIndexAt(p.sheet, p.row, p.col),
-        }))
-        : null,
+      // Everything the parts do not hold in the state being left. Not only
+      // the coordinates the step came with: an undo past a save leaves cells
+      // waiting that the step knew nothing of.
+      pending: previous.state.structural ? this._capturePending() : null,
       others: previous.state.others
         ? previous.state.others.map((p) => ({ ...p, input: this.calc.getInput(p.sheet, p.row, p.col), index: this._styleIndexAt(p.sheet, p.row, p.col) }))
         : null,
       structuralDirty: this._structuralDirty,
+      partsAt: this._partsAt,
+      saves: this._saves,
       dirty: [...this.dirtyCells],
       styled: [...this.styledCells],
     };
@@ -601,14 +606,19 @@ export class SheetView {
       this.activeSheet = entry.state.sheet;
       this.workbook.restoreParts(entry.state.parts ?? {});
       this._rebuildDerivedState();
-      for (const p of entry.state.pending ?? []) {
+      // A sheet whose part the step did not carry keeps what is waiting on it.
+      const back = new Set(Object.keys(entry.state.parts ?? {}));
+      if (direction === 'redo') for (const name of Object.keys(entry.state.addedParts ?? {})) back.add(name);
+      const left = new Set(this.workbook.sheets().filter((s) => !back.has(s.part)).map((s) => s.name));
+      const carried = entry.state.partsAt === this._partsAt ? [] : current.pending.filter((p) => left.has(p.sheet));
+      for (const p of [...carried, ...(entry.state.pending ?? [])]) {
         this.calc.setCell(p.sheet, p.row, p.col, p.input ?? '');
         this._setStyleIndex(p.sheet, p.row, p.col, p.styleIndex ?? null);
       }
       this.calc.recalculate();
-      if (entry.state.structuralDirty !== undefined) this._structuralDirty = entry.state.structuralDirty;
-      this.dirtyCells = new Set(entry.state.dirty);
-      this.styledCells = new Set(entry.state.styled ?? []);
+      this._waitingAfter(entry.state, carried.map((p) => p.sheet + '!' + ref(p.row, p.col)));
+      // Every sheet is back as it was, so the parts hold what they held then.
+      if (!left.size) this._partsAt = entry.state.partsAt;
       if (entry.meta?.selection) this.selection = entry.meta.selection;
       this.editing = null;
       this.ensureVisible();
@@ -671,14 +681,87 @@ export class SheetView {
       }
       this._afterPartsRestored(Object.keys(entry.state.parts));
     }
-    if (entry.state.structuralDirty !== undefined) this._structuralDirty = entry.state.structuralDirty;
-    this.dirtyCells = new Set(entry.state.dirty);
-    this.styledCells = new Set(entry.state.styled ?? []);
+    // The cells whose words the step changed; one it only formatted is the
+    // styled set's to say, and would end a live data table from here.
+    const changed = [];
+    entry.state.cells.forEach((c, i) => {
+      if ((c.input ?? '') !== (current.cells[i].input ?? '')) changed.push({ ...c, sheet: entry.state.sheet });
+    });
+    (entry.state.others ?? []).forEach((c, i) => {
+      if ((c.input ?? '') !== (current.others[i].input ?? '')) changed.push(c);
+    });
+    if (entry.state.partsAt !== this._partsAt) this._putLooksBack(changed);
+    this._waitingAfter(entry.state, [...current.dirty, ...changed.map((c) => c.sheet + '!' + ref(c.row, c.col))]);
     if (entry.meta?.selection) this.selection = entry.meta.selection;
     this.editing = null;
     this.ensureVisible();
     return true;
   }
+
+  /**
+   * What waits to be written once a step is done. While the parts are as the
+   * step knew them it is the step's own list, so undoing the only change
+   * reads as saved again. Once they were written since, by a save, a copy
+   * for recovery or a structural edit, they hold the value the step took
+   * away: the cells it changed wait too, or the next save leaves that value
+   * in the file.
+   */
+  _waitingAfter(state, changed) {
+    if (state.partsAt === this._partsAt) {
+      this.dirtyCells = new Set(state.dirty);
+      this.styledCells = new Set(state.styled ?? []);
+    } else {
+      this.dirtyCells = new Set([...state.dirty, ...changed]);
+      // `_setStyleIndex` has marked the step's own cells. Only those the parts
+      // show another way are written, or an empty cell is made for each.
+      this.styledCells = new Set([...this.styledCells, ...(state.styled ?? [])].filter((key) => {
+        const [sheetName, cellRef] = splitCellKey(key);
+        const [row, col] = parseRefPair(cellRef);
+        const style = this.workbook._sheetPart(sheetName).part.getCell(row, col)?.style;
+        const inPart = style === null || style === undefined || style === '' ? null : Number(style);
+        return inPart !== (this._styleIndexAt(sheetName, row, col) ?? null);
+      }));
+    }
+    // Past a save the document is not the one on disk, whatever waits.
+    this._structuralDirty = state.saves !== this._saves || Boolean(state.structuralDirty);
+  }
+
+  /**
+   * Whether a cell's part already holds these words with looks of their own,
+   * and so is left as it is. If not, the looks about to be written over are
+   * remembered, for an undo that brings the words back.
+   */
+  _partKeepsLooks(sheetName, cellRef, input) {
+    const runs = this._cellRuns(sheetName, ...parseRefPair(cellRef));
+    const words = typeof input === 'string' && input !== '' && !input.startsWith('=') ? wordsOf(input) : null;
+    const held = runs ? runs.map((r) => r.text).join('') : null;
+    if (runs && held === words) return true;
+    const key = sheetName + '!' + cellRef;
+    const before = this._looksWritten.get(key);
+    if (runs) this._looksWritten.set(key, [...(before ?? []), { words: held, runs }]);
+    else if (before) {
+      const plain = String(this.workbook.getCell(sheetName, cellRef) ?? '');
+      if (plain !== words) before.push({ words: plain, runs: null });
+    }
+    return false;
+  }
+
+  /** Words an undo brings back get the looks a save wrote over. */
+  _putLooksBack(cells) {
+    let wrote = false;
+    for (const { sheet, row, col, input } of cells) {
+      if (typeof input !== 'string' || input === '' || input.startsWith('=')) continue;
+      const words = wordsOf(input);
+      const last = this._looksWritten.get(sheet + '!' + ref(row, col))?.filter((l) => l.words === words).at(-1);
+      if (!last?.runs || this._cellRuns(sheet, row, col)?.map((r) => r.text).join('') === words) continue;
+      this.workbook.setCellRuns(sheet, row, col, last.runs);
+      wrote = true;
+    }
+    if (wrote) this._partsWritten();
+  }
+
+  /** The waiting cells have gone into the parts: undo steps from before know other parts. */
+  _partsWritten() { this._partsAt = ++this._partsWrites; }
 
   /**
    * What is derived from parts other than a sheet's, read again once an undo
@@ -2854,11 +2937,11 @@ export class SheetView {
 
   /** Write pending calc-level edits into the workbook parts, as save() would. */
   _flushPendingEdits() {
+    if (this.dirtyCells.size || this.styledCells.size) this._partsWritten();
     for (const key of this.dirtyCells) {
       const [sheetName, cellRef] = splitCellKey(key);
       const input = this.calc.getInput(sheetName, ...parseRefPair(cellRef));
-      const runs = typeof input === 'string' && input !== '' && !input.startsWith('=') ? this._cellRuns(sheetName, ...parseRefPair(cellRef)) : null;
-      if (runs && runs.map((r) => r.text).join('') === wordsOf(input)) continue;
+      if (this._partKeepsLooks(sheetName, cellRef, input)) continue;
       this._writeEdit(sheetName, cellRef, input);
     }
     for (const key of this.styledCells) {
@@ -6553,6 +6636,7 @@ export class SheetView {
 
   /** Style indexes set inside a structural edit, written into the sheet parts before they are read again. */
   _flushStyledCells() {
+    if (this.styledCells.size) this._partsWritten();
     for (const key of this.styledCells) {
       const [sheetName, cellRef] = splitCellKey(key);
       const [row, col] = parseRefPair(cellRef);
@@ -9620,12 +9704,13 @@ export class SheetView {
     if (recalc && this.calc.calculationPending) this.calc.recalculate({ force: true });
     this._writeDataTables();
     const edited = this.isDirty;
+    if (this.dirtyCells.size || this.styledCells.size) this._partsWritten();
+    if (edited) this._saves += 1;
     for (const key of this.dirtyCells) {
       const [sheetName, cellRef] = splitCellKey(key);
       const input = this.calc.getInput(sheetName, ...parseRefPair(cellRef));
       // Words the part already holds as runs, with their looks, stay as it has them.
-      const runs = typeof input === 'string' && input !== '' && !input.startsWith('=') ? this._cellRuns(sheetName, ...parseRefPair(cellRef)) : null;
-      if (runs && runs.map((r) => r.text).join('') === wordsOf(input)) continue;
+      if (this._partKeepsLooks(sheetName, cellRef, input)) continue;
       this._writeEdit(sheetName, cellRef, input);
     }
 
@@ -9711,7 +9796,9 @@ export class SheetView {
     const dirty = [...this.dirtyCells];
     const styled = [...this.styledCells];
     const structural = this._structuralDirty;
+    const saves = this._saves;
     const out = this.save({ recalc: false });
+    this._saves = saves;
     for (const key of dirty) this.dirtyCells.add(key);
     for (const key of styled) this.styledCells.add(key);
     this._structuralDirty = structural;
