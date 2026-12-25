@@ -171,6 +171,17 @@ export function withDeadline(work, ms, what, { setTimer = setTimeout, clearTimer
  */
 export const PART_SECONDS = 10;
 
+/**
+ * How far apart a finished film's whole pictures (key frames) stand, in
+ * seconds. Each costs many times a frame made from the one before it: five
+ * seconds between them and not two made a 1080p film of small text 11%
+ * smaller and a still slide 32% to 50% smaller, its likeness to what was
+ * drawn at worst 1 dB lower (S93). Divides PART_SECONDS, so parts stay ten seconds.
+ * A longer gap makes every seek decode more frames, so it stops here, and a
+ * working copy scrubbed on the timeline keeps encodeMovie's two seconds.
+ */
+export const FILM_KEY_SECONDS = 5;
+
 /** A part made before that this encoder cannot go on from: a different encoder writes a different stream. */
 export function notSameError(why) {
   const err = new Error(`the part made before cannot be gone on from: ${why}`);
