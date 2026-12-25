@@ -18,7 +18,7 @@ import { OUTPUT_SIZES, coverCrop, containRect } from '@rutba/studio/compositor';
 import { drawOrder } from '@rutba/studio/stack';
 import { wrapForBand, TYPED_LINE, lettersTyped, rowsTyped } from '@rutba/studio/spoken';
 import { createClock, createChunkWriter, videoBitrate, AUDIO_BITRATE } from '@rutba/studio/recorder';
-import { voiceType, openProgramRecorder } from '../recording/session.js';
+import { voiceType, openProgramRecorder, keyFrames } from '../recording/session.js';
 import { t } from '@rutba/office-ui';
 
 /** A take as it is told to the window that asked: everything but its recorder. */
@@ -441,7 +441,7 @@ export class Program {
         // In the type asked for, or the next of its container this machine makes (a slide's MP4: avc3, then avc1).
         // An MP4 none of whose types is taken fails the recording in plain words, never WebM in the slide's .mp4.
         try {
-          ({ rec, type } = openProgramRecorder(made.stream, type, { videoBitsPerSecond: bits, audioBitsPerSecond: AUDIO_BITRATE }));
+          ({ rec, type } = openProgramRecorder(made.stream, type, { videoBitsPerSecond: bits, audioBitsPerSecond: AUDIO_BITRATE, ...keyFrames(this.fps) }));
         } catch (err) {
           throw new Error(t('video.export.system-cannot-record'), { cause: err });
         }

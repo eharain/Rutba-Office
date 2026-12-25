@@ -19,6 +19,16 @@ const recorderClass = () => (typeof MediaRecorder !== 'undefined' ? MediaRecorde
  */
 export const RECORDING_TYPES = ['video/mp4;codecs=avc3', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
 
+/**
+ * How far apart a recording's whole pictures (key frames) stand: five seconds
+ * of frames, never fewer than the 100 a recorder left to itself uses. A whole
+ * picture costs many times a changed one: slides and small text are up to a
+ * fifth smaller for it, with the same picture (S93). Counted in frames, never
+ * in seconds: a window that seldom changes gives few frames, and a gap in
+ * seconds would put more whole pictures in its file, not fewer.
+ */
+export const keyFrames = (fps = 30) => ({ videoKeyFrameIntervalCount: Math.max(100, Math.round((Number(fps) || 30) * 5)) });
+
 /** The types of `list` that `R` (MediaRecorder) says it can make, in order. */
 export function supportedTypes(list, R = recorderClass()) {
   return list.filter((k) => {

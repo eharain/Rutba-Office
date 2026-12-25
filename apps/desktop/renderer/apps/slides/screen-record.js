@@ -5,4 +5,4 @@
 // slide's recording is made in, which the cameo and the video export use too,
 // and the opening of a recorder in it.
 
-export { recordingType, openRecorder } from '../../recording/session.js';
+export { recordingType, openRecorder, keyFrames } from '../../recording/session.js';

@@ -4093,6 +4093,8 @@ export async function renderVideo({ canvas, plan, audio, onProgress, signal }) {
     const rec = new MediaRecorder(stream, {
         mimeType,
         videoBitsPerSecond: plan.bitrate,
+        // Five seconds of frames between whole pictures, never fewer than a recorder's own 100: a smaller file, the same picture (S93).
+        videoKeyFrameIntervalCount: Math.max(100, Math.round(plan.fps * 5)),
         ...(withAudio ? { audioBitsPerSecond: Number(plan.opts?.audioBitrate) > 0 ? Math.round(Number(plan.opts.audioBitrate)) : 128000 } : {}),
     });
     const chunks = [];
