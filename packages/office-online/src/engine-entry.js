@@ -47,6 +47,18 @@ process.on('message', async (m) => {
     process.send({ t: 'reply', seq: m.seq, ok: false, error: { message: err?.message || String(err), name: err?.name, code: err?.code } });
   }
 });
+// The PDF app's files, read here for the same reason (engine-pdf.js). Loaded by the first call: most people have none open.
+let pdf = null;
+process.on('message', async (m) => {
+  if (m?.t !== 'pdf') return;
+  pdf ||= Promise.all([import('../../../apps/desktop/main/pdf.js'), import('./engine-pdf.js')])
+    .then(([{ createPdfService }, { pdfCalls }]) => pdfCalls(createPdfService({ memoryFiles: () => null, online: true }), { most: m.most }));
+  try {
+    process.send({ t: 'reply', seq: m.seq, ok: true, value: await (await pdf)(m.name, m.args, m.win) });
+  } catch (err) {
+    process.send({ t: 'reply', seq: m.seq, ok: false, error: { message: err?.message || String(err), name: err?.name, code: err?.code } });
+  }
+});
 // Whoever started this has gone: nobody is left to answer.
 process.on('disconnect', () => process.exit(0));
 

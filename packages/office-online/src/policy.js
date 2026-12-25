@@ -11,6 +11,7 @@
 // Who answers (`by`):
 //   engine   the person's document engine, under `call` (the contract's name when not given)
 //   server   a function of that name in calls.js
+//   pdf      the PDF service in the person's engine, for the files this window has open there (engine-pdf.js)
 //   page     the page itself; the server never sees it
 //
 // What a field may be:
@@ -70,6 +71,14 @@ export const APPS = {
     // A film's captions, its chapters, its figures and its cover, and the pictures of a project.
     beside: ['srt', 'vtt', 'txt', 'json', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'],
   },
+  pdf: {
+    name: 'PDF',
+    kind: 'pdf',
+    make: null,
+    extensions: ['pdf'],
+    // Its pages as pictures.
+    beside: ['png', 'jpg'],
+  },
 };
 
 const page = { by: 'page' };
@@ -79,8 +88,10 @@ const long = { long: true };
 const image = { only: 'image' };
 const imagePage = { ...page, ...image };
 // The apps that keep their document in their own page.
-const own = { only: ['image', 'video'] };
+const own = { only: ['image', 'video', 'pdf'] };
 const videoPage = { ...page, only: 'video' };
+const pdf = (args, more = {}) => ({ by: 'pdf', args, only: 'pdf', ...more });
+const pdfHere = (args, more = {}) => ({ ...server(args, more), only: 'pdf' });
 const id = 'doc';
 
 export const TABLE = {
@@ -181,9 +192,32 @@ export const TABLE = {
     shapeClip: engine({ id, slide: 'any', shape: 'any' }),
     deckReview: server({ id, action: 'text', path: 'file', ids: 'list' }, long),
     // The recovery copy of a window that keeps its own document: one a window.
-    keepCopy: server({ name: 'text', path: 'save', bytes: 'bytes', base: 'text' }, { big: true, ...own }),
+    // A PDF's is made here from its pages, so that it is not sent down to come up again.
+    keepCopy: server({ name: 'text', path: 'save', bytes: 'bytes', base: 'text', pages: 'list', title: 'text' }, { big: true, ...own }),
     dropCopy: server({}, own),
     readCopy: server({ file: 'kept' }, { long: true, ...own }),
+  },
+
+  // The page draws a PDF from bytes of its own. What is written is written here, by the desktop's service, and what
+  // has a `path` is kept without going back to the page. Not here: `text` and `inspect`, which no window asks for,
+  // and `addText` and `addCheckboxes`, which are Recognise Text's.
+  pdf: {
+    open: pdfHere({ path: 'file', version: 'text', bytes: 'bytes', name: 'text' }, { long: true, big: true }),
+    unlock: pdf({ id: 'text', password: 'text' }, long),
+    close: pdf({ id: 'text' }),
+    assemble: pdfHere({ pages: 'list', path: 'make', title: 'text', base: 'text' }, long),
+    printPages: pdfHere({ pages: 'list', title: 'text' }, long),
+    annotations: pdf({ id: 'text' }, long),
+    annotate: pdfHere({ id: 'text', changes: 'object' }, long),
+    fields: pdf({ id: 'text' }, long),
+    fill: pdf({ id: 'text', values: 'object' }, long),
+    navigation: pdf({ id: 'text' }, long),
+    compressPlan: pdf({ pages: 'list', dpi: 'number' }, long),
+    compress: pdfHere({ token: 'text', dpi: 'number', images: 'object', path: 'make', base: 'text' }, { long: true, big: true }),
+    matchQuads: pdf({ source: 'text', page: 'number', query: 'text' }),
+    redactPlan: pdf({ sources: 'list' }, long),
+    redact: pdfHere({ pages: 'list', path: 'make', images: 'object', title: 'text', base: 'text' }, { long: true, big: true }),
+    redactPreview: pdf({ pages: 'list', images: 'object', title: 'text' }, { long: true, big: true }),
   },
 };
 

@@ -18,6 +18,7 @@ export const STATUS = {
   full: 507,
   unavailable: 503,
   'window-gone': 410,
+  'pdf-gone': 410,
   'desktop-only': 501,
   'read-only': 403,
   'bad-request': 400,

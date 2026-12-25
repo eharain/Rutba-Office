@@ -24,7 +24,9 @@ export const LIMITS = Object.freeze({
   documents: 30,
   /** The pictures held for one person's windows. */
   pictures: 256 * MB,
-  /** The recovery copies of one person's pictures and video projects. */
+  /** The PDFs one person's engine holds to work on. Past it the one not asked for longest goes, and its page sends it again. */
+  pdfs: 512 * MB,
+  /** The recovery copies of one person's pictures, video projects and PDFs. */
   copies: 512 * MB,
   /** The memory of one person's engine. */
   engineMemory: 1536 * MB,

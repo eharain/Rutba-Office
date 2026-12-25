@@ -15,7 +15,7 @@ test('every call offered is one the contract names, and says who answers it', ()
   for (const [group, rows] of Object.entries(TABLE)) {
     for (const [name, row] of Object.entries(rows)) {
       assert.ok(METHODS[group]?.includes(name), `${group}.${name} is not in the contract`);
-      assert.match(row.by, /^(page|server|engine)$/);
+      assert.match(row.by, /^(page|server|engine|pdf)$/);
     }
   }
   const offered = contractFor();
@@ -30,6 +30,9 @@ test('every call offered is one the contract names, and says who answers it', ()
     assert.equal(rowFor('fs', 'write', app), null);
     assert.ok(!contractFor(app).methods.fs.includes('write'));
   }
+  // The PDF calls are for a PDF window alone, and what needs the text reader is offered to nobody.
+  assert.ok(rowFor('pdf', 'open', 'pdf') && !rowFor('pdf', 'open', 'word') && !rowFor('pdf', 'open', 'image'));
+  for (const name of ['text', 'inspect', 'addText', 'addCheckboxes']) assert.equal(rowFor('pdf', name, 'pdf'), null, name);
   assert.ok(counts());
 });
 

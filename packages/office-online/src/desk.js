@@ -100,6 +100,16 @@ export class Desk {
     return engine;
   }
 
+  /** A call about a PDF of this window. The engine knows which window has each open, and says of any other that it is not there. */
+  async pdf(name, args, win, how = {}) {
+    if (win.barred && name === 'open') refuse('forbidden', win.barred);
+    const engine = await this.working();
+    // The window may have gone while the engine started: nobody would let go of what it opens now.
+    if (win.ending) refuse('window-gone', 'This window was closed.');
+    win.pdfs = true;
+    return engine.pdf(name, args, win.n, how);
+  }
+
   async ask(name, args, win = null, how = {}) {
     return (await this.working()).call(name, args, win?.n ?? null, how);
   }
@@ -288,6 +298,8 @@ export class Desk {
         if (!isKnown(err)) this.office.log(`closing a window: ${err.message}`);
       }
     }
+    // The PDFs it had open are only copies: their going needs no waiting for, and an engine that has ended has none.
+    if (win.pdfs && this.engine && !this.engine.ended) this.engine.pdf('leave', {}, win.n).catch(() => {});
     for (const doc of mine) this.forget(doc);
     for (const [id, b] of this.blobs) if (b.owner === win.n) this.letGo(id);
     this.sweep();
@@ -524,9 +536,9 @@ export class Desk {
     try {
       const args = this.#fields(row, payload, win);
       if (name === 'apply' && args.ops?.some(readsAPath)) refuse('desktop-only', DESKTOP_ONLY);
-      const value = row.by === 'engine'
-        ? await this.ask(row.call || name, args, win, row)
-        : await calls[group][name]({ desk: this, win, row, after }, args);
+      const value = row.by === 'engine' ? await this.ask(row.call || name, args, win, row)
+        : row.by === 'pdf' ? await this.pdf(name, args, win, row)
+          : await calls[group][name]({ desk: this, win, row, after }, args);
       return this.parcel(value);
     } catch (err) {
       throw this.said(err, `${group}.${name}`);

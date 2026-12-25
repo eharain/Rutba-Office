@@ -336,8 +336,9 @@ export const calls = {
       return true;
     },
 
-    keepCopy: async ({ desk, win }, { name, path: token = null, bytes, base = null }) => {
+    keepCopy: async ({ desk, win }, { name, path: token = null, bytes: sent, base = null, pages, title }) => {
       await desk.mayUse(win.app);
+      const bytes = win.app === 'pdf' && pages ? (await desk.pdf('assemble', { pages, title }, win, LONG)).bytes : sent;
       if (!bytes?.byteLength) refuse('bad-request', 'There is nothing to keep.');
       const said = token ? readToken(token, ['f', 'new']) : null;
       if (bytes.byteLength > desk.limits.file) tooLarge(desk.limits);
@@ -451,6 +452,43 @@ export const calls = {
     },
   },
 
+  pdf: {
+    /** From the person's files by its token, or from the page's own bytes: a file of their computer, a recovery copy, a source let go. */
+    open: async ({ desk, win, after }, { path: token = null, version = null, bytes = null, name = '' }) => {
+      await desk.mayUse('pdf');
+      if (bytes) {
+        if (bytes.byteLength > desk.limits.file) tooLarge(desk.limits);
+        return desk.pdf('open', { bytes, name: cleanName(name, 'PDF') }, win, LONG);
+      }
+      if (!token) refuse('bad-request', 'There is nothing to open.');
+      const entry = await lend(desk, token);
+      after.push(() => desk.sweep());
+      try {
+        // The name in a token is only what the page was shown; the stored name decides.
+        if (appForName(entry.name) !== 'pdf') refuse('bad-request', 'That file is not a PDF.');
+        if (version && entry.version !== version) refuse('conflict', 'This file was saved again after it was read.');
+        return await desk.pdf('open', { path: desk.scratch.pathOf(entry), name: entry.name }, win, LONG);
+      } finally {
+        entry.busy = false;
+      }
+    },
+
+    assemble: (at, args) => written(at, 'assemble', args),
+    redact: (at, args) => written(at, 'redact', args),
+    compress: (at, args) => written(at, 'compress', args),
+
+    /** Signed by the person who is signed in, whatever the page says. */
+    annotate: ({ desk, win }, args) => desk.pdf('annotate', { ...args, author: desk.person.name || 'Rutba Office' }, win, LONG),
+
+    /** The pages for the browser's own print window. One at a time a window: the last one is not asked for again. */
+    printPages: async ({ desk, win }, { pages, title }) => {
+      const { bytes } = await desk.pdf('printPages', { pages, title }, win, LONG);
+      if (win.printed) desk.prints.delete(win.printed);
+      win.printed = desk.holdPrint({ type: 'application/pdf', body: Buffer.from(bytes), name: cleanName(title, 'PDF').replace(/\.pdf$/i, '') });
+      return { print: win.printed, as: 'pdf' };
+    },
+  },
+
   print: {
     summary: async ({ desk, win }, { id, options = {} }) => {
       await desk.ask('prepareMath', { id }, win, LONG);
@@ -532,6 +570,19 @@ async function keepMade(desk, app, token, bytes, base = null) {
   }
 }
 
+/**
+ * A PDF the engine made from a window's pages: kept where the person chose, or handed to the page when no place was
+ * named. One larger than the online version keeps goes to the page as well, marked `large`, for the person's computer.
+ */
+async function written({ desk, win }, name, { path: token = null, base = null, ...args }) {
+  if (token && appForName(readToken(token, ['new', 'f']).name) !== 'pdf') refuse('bad-request', 'A PDF is saved under a name that ends in .pdf.');
+  await desk.mayUse('pdf');
+  const { bytes, ...said } = await desk.pdf(name, args, win, LONG);
+  if (!token) return { ...said, bytes };
+  if (bytes.byteLength > desk.limits.file) return { ...said, bytes, large: true };
+  return { ...said, ...(await keepMade(desk, 'pdf', token, bytes, base)) };
+}
+
 /** The app that opens a file of this name, or a refusal. */
 export const openerOf = (name) => appForName(name) || refuse('bad-request', `Rutba Office online cannot open ${extOf(name) ? `a .${extOf(name)} file` : 'a file of this kind'}.`);
 
@@ -559,6 +610,7 @@ export const makeBlank = (desk, app, name, folder = null) => desk.aside('blank',
 export const makePdf = (desk, id, folder) => desk.aside('pdf', async () => {
   const app = openerOf((await fileOf(desk, id)).name);
   await desk.mayUse(app);
+  if (app === 'pdf') refuse('bad-request', 'This file is a PDF already.');
   // A sheet's pages are broken by the browser that prints them: there is none here.
   if (APPS[app].kind !== 'doc') refuse('bad-request', `A PDF can be made here from a document only. Open this file in ${APPS[app].name} and print it to a PDF.`);
   desk.room();

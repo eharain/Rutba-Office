@@ -154,8 +154,12 @@ function redactWindowWith(get, pages, images = {}, title) {
   return { bytes, removed, elsewhere: scrub.counts, words: scrub.shown, unpainted };
 }
 
-/** @param {{ memoryFiles?: () => object|null }} [core]   the core's in-memory table, as its getter */
-export function createPdfService({ memoryFiles: table } = {}) {
+/**
+ * @param {{ memoryFiles?: () => object|null, online?: boolean }} [core]   the core's in-memory table, as its getter.
+ *   `online`: the window is a browser's, over a connection. A file changed goes back to it as what was added to the
+ *   bytes it has, and a print copy goes to the browser's own reader, so it carries nothing that acts.
+ */
+export function createPdfService({ memoryFiles: table, online = false } = {}) {
   if (table) memoryFiles = table;
   let next = 1;
   /** id -> { file, path, name, owner, password } */
@@ -176,7 +180,7 @@ export function createPdfService({ memoryFiles: table } = {}) {
 
   const get = (id) => {
     const entry = open.get(id);
-    if (!entry) throw new Error('That PDF is no longer open.');
+    if (!entry) throw Object.assign(new Error('That PDF is no longer open.'), { code: 'pdf-gone' });
     return entry;
   };
   const redactWindow = (pages, images, title) => redactWindowWith(get, pages, images, title);
@@ -246,6 +250,12 @@ export function createPdfService({ memoryFiles: table } = {}) {
     passwordNeeded.set(file, needed);
     return needed;
   };
+  /** A file written from an open one, for the window: whole, or online the end of it that is new. */
+  const handed = (entry, bytes) => {
+    const { buf } = entry.file;
+    if (online && bytes.length > buf.length && buf.equals(bytes.subarray(0, buf.length))) return { tail: new Uint8Array(bytes.subarray(buf.length)) };
+    return { bytes: new Uint8Array(bytes) };
+  };
   /** The password of the protected file the pages named come from, to read again what is made of them. */
   const passwordOf = (pages) => (pages || []).map((p) => open.get(p.source)).find((e) => e?.file.security)?.password || '';
 
@@ -286,7 +296,7 @@ export function createPdfService({ memoryFiles: table } = {}) {
       return describe(id, entry);
     },
 
-    close: ({ id }) => ({ closed: open.delete(id) }),
+    close: ({ id }) => ({ closed: open.delete(id) || compressing.delete(id) }),
 
     /**
      * The pages as they stand, as one PDF for Office's print dialog (B9): the file's own pages, not
@@ -304,8 +314,8 @@ export function createPdfService({ memoryFiles: table } = {}) {
       if (!items.length) throw new Error('There is nothing to print.');
       // Asked once for each file the pages come from, not once a page.
       const passwordProtected = [...new Set(items.map((item) => item.file))].some(needsPassword);
-      const own = !passwordProtected && open.get(pages[0].source)?.updated && wholeSource(items);
-      const bytes = own ? items[0].file.buf : assemble(items, passwordProtected ? { title, security: null } : { title });
+      const own = !online && !passwordProtected && open.get(pages[0].source)?.updated && wholeSource(items);
+      const bytes = own ? items[0].file.buf : assemble(items, { title, still: online, ...(passwordProtected ? { security: null } : {}) });
       return { bytes: new Uint8Array(bytes), locked: lockedSources(pages).length > 0, passwordProtected };
     },
 
@@ -359,7 +369,7 @@ export function createPdfService({ memoryFiles: table } = {}) {
       const newId = `p${next++}`;
       const added = { file, path: entry.path, name: entry.name, owner: entry.owner ?? win?.id ?? null, updated: true, password: entry.password };
       open.set(newId, added);
-      return { ...describe(newId, added), added: made, annotations: readAnnotations(file), fields: readFields(file), bytes: new Uint8Array(bytes) };
+      return { ...describe(newId, added), added: made, annotations: readAnnotations(file), fields: readFields(file), ...handed(entry, bytes) };
     },
 
     /**
@@ -385,11 +395,12 @@ export function createPdfService({ memoryFiles: table } = {}) {
     /**
      * Apply the redaction marks: each source's marked pages rewritten with
      * what the marks covered removed, and the window's pages written whole
-     * to `path` as a new file. `images`: { [source]: { [key]: { width, height, data } } }.
+     * to `path` as a new file, or handed back without one. `images`: { [source]: { [key]: { width, height, data } } }.
      */
-    redact: async ({ pages, path: target, images = {}, title }) => {
+    redact: async ({ pages, path: target = null, images = {}, title }) => {
       staysInLocker(pages, target);
       const { bytes, ...summary } = redactWindow(pages, images, title);
+      if (!target) return { bytes: new Uint8Array(bytes), size: bytes.length, ...summary };
       await writeOut(target, bytes);
       return { path: target, size: bytes.length, ...summary };
     },
@@ -420,14 +431,15 @@ export function createPdfService({ memoryFiles: table } = {}) {
       return { token, size: whole.buf.length, plan: compressPlan(whole, { dpi }).map((p) => ({ ...p, data: new Uint8Array(p.data) })) };
     },
 
-    /** Reduce File Size, second step: the pictures handed back, the file written whole to `path`. */
-    compress: async ({ token, dpi, images = {}, path: target }) => {
+    /** Reduce File Size, second step: the pictures handed back, the file written whole to `path`, or handed back without one. */
+    compress: async ({ token, dpi, images = {}, path: target = null }) => {
       const whole = compressing.get(token);
-      if (!whole) throw new Error('That PDF is no longer open.');
+      if (!whole) throw Object.assign(new Error('That PDF is no longer open.'), { code: 'pdf-gone' });
       compressing.delete(token);
       if (whole.lockedPages) staysInLocker(whole.lockedPages, target);
       const given = Object.fromEntries(Object.entries(images).map(([k, v]) => [k, { ...v, data: Buffer.from(v.data) }]));
       const { bytes, replaced, before } = compressPdf(whole, { dpi, images: given });
+      if (!target) return { bytes: new Uint8Array(bytes), before, after: bytes.length, replaced };
       await writeOut(target, bytes);
       return { path: target, before, after: bytes.length, replaced };
     },
@@ -454,7 +466,7 @@ export function createPdfService({ memoryFiles: table } = {}) {
       const newId = `p${next++}`;
       const added = { file, path: entry.path, name: entry.name, owner: entry.owner ?? win?.id ?? null, updated: true, password: entry.password };
       open.set(newId, added);
-      return { ...describe(newId, added), changed, annotations: readAnnotations(file), fields: readFields(file), bytes: new Uint8Array(bytes) };
+      return { ...describe(newId, added), changed, annotations: readAnnotations(file), fields: readFields(file), ...handed(entry, bytes) };
     },
 
     /**
