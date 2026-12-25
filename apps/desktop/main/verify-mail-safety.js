@@ -262,7 +262,7 @@ export async function verifyMailSafety(h, { dir }) {
     await read('Safety: forged');
     const forged = { on: await onNow(), note: await noteNow() };
     check('mail safety: a safe sender the server vouches for opens with Safety off; one it recorded no check for, one whose checks nobody can yet say the server made, or one that failed, opens with it on and a line says why',
-      trusted.on === false && trusted.note === '' && held.on === true && held.note === 'none' && early.on === true && early.note === 'none' && forged.on === true && forged.note === 'failed',
+      trusted.on === false && trusted.note === '' && held.on === true && held.note === 'none' && early.on === true && early.note === 'learning' && forged.on === true && forged.note === 'failed',
       JSON.stringify({ trusted, held, early, forged }));
 
     // Turned on for the vouched one: Stop trusting, answered as a person would.

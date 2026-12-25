@@ -8,7 +8,7 @@ import path from 'node:path';
 import { OoxmlPackage } from '@rutba/ooxml/package';
 import { Document } from '@rutba/ooxml/document';
 import { isEncryptedPackage } from '@rutba/office-formats/crypt';
-import { resolveIn } from './access.js';
+import { resolveIn, writeOnce } from './access.js';
 import { changeDocument, WORD_CHANGES } from './change-word.js';
 import { changeWorkbook, SHEET_CHANGES } from './change-sheet.js';
 import { changePresentation, SLIDE_CHANGES } from './change-slides.js';
@@ -94,26 +94,6 @@ export function readToChange(file, kind) {
   if (markedFinal(pkg)) throw new Error(`${name} is marked as final, so it is not changed here.`);
   if (locked(pkg, bytes)) throw new Error(`${name} is locked for editing, so it is not changed here.`);
   return bytes;
-}
-
-/** A new file written once: one that appeared since it was looked for is left as it is. */
-export function writeOnce(file, bytes) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  let handle;
-  try {
-    handle = fs.openSync(file, 'wx');
-  } catch (err) {
-    if (err.code === 'EEXIST') throw new Error(`${path.basename(file)} appeared meanwhile, and the AI tools never overwrite a file. Nothing was written. Choose another name.`);
-    throw err;
-  }
-  try {
-    fs.writeFileSync(handle, bytes);
-  } catch (err) {
-    fs.closeSync(handle);
-    fs.rmSync(file, { force: true });
-    throw err;
-  }
-  fs.closeSync(handle);
 }
 
 const PLACES = { replace_words: 'place', fill_field: 'place', add_paragraphs: 'paragraph', add_list_items: 'item', add_table_rows: 'row', set_cell: 'cell', add_rows: 'row', add_sheet: 'sheet' };

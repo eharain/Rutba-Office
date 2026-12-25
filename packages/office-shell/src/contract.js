@@ -126,6 +126,7 @@ export const METHODS = {
     'export',       // ({ id, format, path, options }) -> { path }
     'search',       // ({ id, query, options }) -> [hit]
     'asset',        // ({ id, ref }) -> { url, type, name }
+    'takeCopy',     // ({ id, token, version, anchor, focus }) -> whether what is selected is held for a paste in Documents
     'pageSetup',    // ({ id, sheet }) -> the page setup the workbook carries
     'shapeClip',    // ({ id, slide, shape }) -> { xml, tag, rels } — a slide's shape as something to paste
     'deckFind',     // ({ id, query, options }) -> [hit] — every occurrence across a deck, for the find pane

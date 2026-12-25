@@ -119,7 +119,7 @@ test('a safe sender on a new account, a learnt one, and after the server changes
   const early = bank('mx.example.com');
   await mail.sync({ accountId });
   assert.deepEqual(names(), []);
-  assert.deepEqual([safety(early).off, safety(early).held], [false, 'none']);
+  assert.deepEqual([safety(early).off, safety(early).held], [false, 'learning']);
 
   others(30, 'mx.example.com');
   const honest = bank('mx.example.com');

@@ -74,6 +74,7 @@ import { writeOdtDocument } from '@rutba/office-formats/odt-write';
 import { writeHtmlDocument, writePlainDocument, writeRtfDocument } from '@rutba/office-formats/doc-export';
 import { readHtmlDocument } from '@rutba/office-formats/html-read';
 import { pasteHtml } from '@rutba/office-formats/html-paste';
+import { takeCopy, pasteCopy } from '@rutba/office-formats/own-copy';
 import { readRtfDocument } from '@rutba/office-formats/rtf-read';
 import { writeOds, validationToOdf, namedRangeToOdf, writeOdp } from '@rutba/office-formats/odf-write';
 import { readDelimited, writeDelimited, readMarkdown, readPlain, writeMarkdown, decodeText, readText, encodeText } from '@rutba/office-formats/text';
@@ -1213,6 +1214,14 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     view.setMathMeasures(new Map([...inDoc].filter((k) => mathMeasures.has(k)).map((k) => [k, mathMeasures.get(k)])));
     return want.size;
   }
+
+  /**
+   * The last copy made in Documents, whole: { token, copy }. The clipboard's
+   * page carries the token, so a paste of anything newer is never this. One
+   * is held, for every window, until the next copy or until Office is closed.
+   */
+  let ownCopy = null;
+  const copyFor = (token) => (token && ownCopy?.token === token ? ownCopy.copy : null);
 
   const get = (id) => {
     const s = sessions.get(id);
@@ -3250,14 +3259,16 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     pasteText: (v, a) => v.pasteText(a.text),
     // What another program copied, with its formatting: { html, text }.
     pasteHtml: (v, a) => pasteHtml(v, a),
+    // A copy made in Documents, by its token; the words alone once it is no longer held.
+    pasteOwn: (v, a) => pasteCopy(v, { copy: copyFor(a.token), text: a.text }),
     // Insert → Equation: the editor sends the linear form (or, from the
     // gallery and a paste, the OMML itself); it is built up here into the
     // OMML Word writes. A mistake in the linear form is a sentence, not a
     // crash — the editor shows it before OK is pressed.
     insertEquation: (v, a) => v.insertEquation({ xml: equationXml(a) }),
     replaceEquation: (v, a) => v.replaceEquation({ block: a.block, offset: a.offset, xml: equationXml(a) }),
-    // A paste from within the suite that carries equations, as themselves.
-    pasteRuns: (v, a) => v.pasteRuns(a.lines),
+    // A paste from within the suite that carries equations, as themselves; whole, while the copy is held.
+    pasteRuns: (v, a) => pasteCopy(v, { copy: copyFor(a.token), instead: () => v.pasteRuns(a.lines) }),
     // Developer → Controls and Legacy Tools: a form field at the caret,
     // filled, given its properties; a picture control's picture.
     insertControl: (v, a) => v.insertControl({ kind: a.kind, props: a.props || {}, legacy: Boolean(a.legacy) }),
@@ -3628,7 +3639,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
    */
   const PROTECTION_OPS = new Set(['setProtection', 'stopProtection', 'setPermission']);
   /** Operations that change the words at the selection. */
-  const TEXT_OPS = new Set(['insertText', 'deleteBackward', 'deleteForward', 'deleteSelection', 'splitParagraph', 'pasteText', 'pasteHtml', 'pasteRuns', 'insertBuildingBlock', 'tabCell', 'insertEquation', 'replaceEquation', 'insertImage', 'removeImage', 'setImageLayout', 'setImageSize', 'insertPageBreak', 'insertMergeField', 'insertNote', 'setNoteText', 'insertTable', 'insertChart', 'insertShape', 'insertCaption', 'insertCrossReference', 'tableOp', 'setTableColumnWidths', 'setTableRowHeight', 'textToTable', 'updateTableFormulas', 'drawTable']);
+  const TEXT_OPS = new Set(['insertText', 'deleteBackward', 'deleteForward', 'deleteSelection', 'splitParagraph', 'pasteText', 'pasteHtml', 'pasteOwn', 'pasteRuns', 'insertBuildingBlock', 'tabCell', 'insertEquation', 'replaceEquation', 'insertImage', 'removeImage', 'setImageLayout', 'setImageSize', 'insertPageBreak', 'insertMergeField', 'insertNote', 'setNoteText', 'insertTable', 'insertChart', 'insertShape', 'insertCaption', 'insertCrossReference', 'tableOp', 'setTableColumnWidths', 'setTableRowHeight', 'textToTable', 'updateTableFormulas', 'drawTable']);
   /** Operations that fill in a form field: all that Filling in forms allows. */
   const FORM_OPS = new Set(['setControlValue', 'setControlPicture']);
   /** Operations that format the selection directly. */
@@ -4670,6 +4681,18 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
         return hits;
       }
       return [];
+    },
+
+    // Copy in Documents: what is selected, kept with its formatting for a
+    // paste of the same token. `version` is the document the window has
+    // drawn: places in an older one would be the wrong words.
+    takeCopy: ({ id, token, version, anchor, focus }) => {
+      const session = get(id);
+      ownCopy = null;
+      if (session.kind !== 'doc' || !token || version !== session.version) return false;
+      const copy = takeCopy(session.engine, { from: anchor || focus, to: focus });
+      if (copy) ownCopy = { token, copy };
+      return Boolean(copy);
     },
 
     asset: ({ id, ref }) => {

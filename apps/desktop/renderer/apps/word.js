@@ -108,8 +108,9 @@ function offsetIn(blockEl, node, offset) {
   return Number.isFinite(length) ? Math.min(at, length) : at;
 }
 
-/** On the page a copy made in Documents puts beside its words, so that a paste here knows it. */
-const OWN_COPY = '<!--rutba-documents-->';
+/** On the page a copy made in Documents puts beside its words, so that a paste here knows it and which copy it was. */
+const ownMark = (token) => `<!--rutba-documents:${token}-->`;
+const OWN_COPY = /<!--rutba-documents(?::([\w-]+))?-->/;
 
 /**
  * What the page draws that is not the document's words: the soft hyphens
@@ -740,14 +741,17 @@ export default function Word({ app, shell, boot }) {
   //
   // What another program copied as a page keeps its formatting: the page goes
   // to the engine as text, is read there, and is never drawn or run here. A
-  // copy made in Documents comes back as its words, and so does any paste
-  // asked for as words only.
+  // copy made in Documents is the engine's own to put back: it holds the last
+  // one whole, and the page here says only which that was. A paste asked for
+  // as words only brings the words.
   const pasteFromClipboard = useCallback(async (ahead, { plain = false, pictures = true } = {}) => {
     const { text, html } = plain ? { text: await shell.clipboard.readText() } : await shell.clipboard.read();
-    const page = html && !html.includes(OWN_COPY) ? html : '';
+    const own = OWN_COPY.exec(html || '');
+    const page = own ? '' : html;
     // A picture copied by itself comes with a page that only gives its address, and at most a blank line of words.
     const picture = !pictures || text?.trim() ? null : await shell.clipboard.readImage?.();
     if (!picture) {
+      if (own?.[1]) return apply(...ahead, { op: 'pasteOwn', token: own[1], text: text || '' });
       if (page) return apply(...ahead, { op: 'pasteHtml', html: page, text: text || '' });
       return text ? apply(...ahead, { op: 'pasteText', text }) : null;
     }
@@ -946,6 +950,18 @@ export default function Word({ app, shell, boot }) {
   }, [model]);
 
   /**
+   * Have the engine keep what is selected, whole, for a paste in Documents.
+   * Answers the token that paste asks for it by. Asked for beside `apply`,
+   * which would put the selection back as if it had been edited.
+   */
+  const keepOwn = () => {
+    const pos = previewRef.current ? null : currentPosition();
+    const token = crypto.randomUUID();
+    const kept = pos ? shell.doc.takeCopy({ id: doc.id, token, version: doc.version, anchor: pos.anchor, focus: pos.focus }).catch(() => false) : Promise.resolve(false);
+    return { token, kept };
+  };
+
+  /**
    * Copy (or cut) what is selected on the page, through the copy service. A
    * cut takes the words out only once the clipboard has them, and by way of
    * the engine, as the browser's own cut would have asked it to.
@@ -956,7 +972,11 @@ export default function Word({ app, shell, boot }) {
     const held = selectionNow(document);
     if (!held) return;
     e.preventDefault();
-    const made = await copyAndSay(toast, () => shell.clipboard.write(held.html ? { text: held.text, html: held.html + OWN_COPY } : { text: held.text }));
+    const { token, kept } = keepOwn();
+    const made = await copyAndSay(toast, async () => {
+      await kept;
+      await shell.clipboard.write(held.html ? { text: held.text, html: held.html + ownMark(token) } : { text: held.text });
+    });
     if (made && cut && held.editable && held.same()) pageRef.current?.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteByCut', cancelable: true }));
   };
 
@@ -977,7 +997,7 @@ export default function Word({ app, shell, boot }) {
     if (!clip.hasMath) return void copyWords(e, cut);
     e.preventDefault();
     e.clipboardData.setData('text/plain', clip.text);
-    e.clipboardData.setData(CLIP_TYPE, JSON.stringify({ lines: clip.lines }));
+    e.clipboardData.setData(CLIP_TYPE, JSON.stringify({ lines: clip.lines, token: keepOwn().token }));
     if (cut) apply({ op: 'setSelection', anchor: from, focus: to }, { op: 'deleteSelection' });
   };
 
@@ -2972,10 +2992,11 @@ export default function Word({ app, shell, boot }) {
                 const data = e.clipboardData?.getData(CLIP_TYPE);
                 if (!data) return;
                 let lines = null;
-                try { lines = JSON.parse(data).lines; } catch { lines = null; }
+                let token = null;
+                try { ({ lines, token } = JSON.parse(data)); } catch { lines = null; }
                 if (!Array.isArray(lines)) return;
                 e.preventDefault();
-                apply(...caretAhead(), { op: 'pasteRuns', lines });
+                apply(...caretAhead(), { op: 'pasteRuns', lines, token });
               }}
               onContextMenu={async (e) => {
                 e.preventDefault();

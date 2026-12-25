@@ -180,6 +180,17 @@ function sections(offered, known = [], { online = true } = {}) {
   ].filter((s) => s.rows.length);
 }
 
+/** What is said of the list itself: none for this version, none read, or the one that came with Office. */
+export function listNotes(list) {
+  if (!list?.dir) return [];
+  if (list.noList) return [t('voices-dialog.no-list-voices')];
+  return [
+    list.feed ? null : t('voices-dialog.list-voices-languages'),
+    list.feed?.from === 'bundled' ? t('voices-dialog.offline-list-came') : null,
+    list.feed?.from === 'network' ? null : t('voices-dialog.no-network-voice'),
+  ].filter(Boolean);
+}
+
 /** The Voices and languages window. */
 export function VoicesDialog({ shell, onClose }) {
   const [list, setList] = useState(null);
@@ -355,11 +366,9 @@ export function VoicesDialog({ shell, onClose }) {
       {errors.restart ? <p className="voices-error" role="alert">{t(errors.restart)}</p> : null}
       {errors.file ? <p className="voices-error" role="alert">{t(errors.file)}</p> : null}
       {list && !list.dir ? <p className="voices-lead">{t('voices-dialog.copy-rutba-office')}</p> : null}
-      {list && list.dir && !list.feed ? <p className="voices-lead">{t('voices-dialog.list-voices-languages')}</p> : null}
-      {list?.feed?.from === 'bundled' ? <p className="voices-lead">{t('voices-dialog.offline-list-came')}</p> : null}
-      {list?.dir && list.feed?.from !== 'network' ? <p className="voices-lead">{t('voices-dialog.no-network-voice')}</p> : null}
+      {listNotes(list).map((line) => <p key={line} className="voices-lead">{line}</p>)}
 
-      {sections(list?.offered || [], list?.languages || [], { online: Boolean(list?.feed) }).map((s) => (
+      {sections(list?.offered || [], list?.languages || [], { online: Boolean(list?.feed || list?.noList) }).map((s) => (
         <section key={s.id} className="voices-section" aria-label={s.title}>
           <h3>{s.title}</h3>
           {s.lead ? <p className="voices-lead small">{s.lead}</p> : null}

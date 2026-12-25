@@ -283,7 +283,7 @@ export function GuestsDialog({ how, talk, holding, people, onAir, busy, told = {
                   <div key={p.id} className="st-guests-row" data-person={p.id} data-where={p.where}>
                     <span><strong>{p.name || t('common.someone')}</strong><small className={p.where === 'on-air' ? 'air' : ''}>{whereText(p.where)}{p.reconnecting ? ` · ${t('talk.reconnecting')}` : ''}{p.muted ? ` · ${t('talk.meet-lines.muted')}` : ''}{p.cut ? ` · ${t('studio.guests.sound-cut')}` : ''}</small></span>
                     <Button ghost label={t('studio.guests.ask-to-mute')} title={t('studio.guests.asks-turn-microphone')} className="st-guests-mute" disabled={p.muted || !p.connected} onClick={() => onMute(p)} />
-                    {onCut ? <Button ghost label={p.cut ? t('studio.guests.let-heard') : t('studio.guests.cut-their-sound')} title={t('studio.guests.keeps-sound-out')} className="st-guests-cut" aria-pressed={p.cut} onClick={() => onCut(p, !p.cut)} /> : null}
+                    {onCut ? <Button ghost label={p.cut ? t('studio.guests.let-heard') : t('studio.guests.cut-their-sound')} title={t('studio.guests.keeps-sound-out')} className="st-guests-cut" onClick={() => onCut(p, !p.cut)} /> : null}
                     <Button ghost label={t('talk.groups.take-out')} className="st-guests-out" onClick={() => onTakeOut(p)} />
                   </div>
                 ))}

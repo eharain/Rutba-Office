@@ -194,9 +194,35 @@ test("Recorder's first screen: what to record, the picture, the sound and camera
   assert.ok(words.length + 2 <= 14, `${words.length + 2} controls`);
   const recording = draw(RecordPanel, { s: studioState({ phase: 'recording', recording: true, elapsed: 1000 }) });
   assert.match(textOf(recording), /Pause/);
+  // The button's words are what a press does, so a pressed state beside them would say it twice (B217).
+  for (const paused of [false, true]) {
+    const pause = draw(RecordPanel, { s: studioState({ phase: 'recording', recording: true, paused, elapsed: 1000 }) }).match(/<button[^>]*st-pause[^>]*>/)[0];
+    assert.doesNotMatch(pause, /aria-pressed/);
+  }
+  assert.match(textOf(draw(RecordPanel, { s: studioState({ phase: 'recording', recording: true, paused: true, elapsed: 1000 }) })), /Resume/);
+  // Stop says Stop, and Microphone, Computer sound and Camera say On or Off (B243).
+  assert.doesNotMatch(recording.match(/<button[^>]*st-record[^>]*>/)[0], /aria-pressed/);
+  const { BottomBar } = await screens();
+  for (const muted of [false, true]) {
+    const sounds = [{ id: 'm', kind: 'mic', live: true, muted }, { id: 'c', kind: 'system', live: true, muted }];
+    const bar = draw(BottomBar, { s: studioState({ named: { sounds, items: [{ id: 'k', kind: 'camera' }], cameraOff: muted } }) });
+    assert.equal(textOf(bar).match(muted ? /: Off/g : /: On/g).length, 3);
+    assert.doesNotMatch(bar, /aria-pressed/);
+  }
+  // Everywhere else in the two apps: a pressed button's name is the same pressed or not.
+  for (const file of fs.readdirSync(path.join(root, 'apps/desktop/renderer/studio')).filter((f) => f.endsWith('.js'))) {
+    for (const [button] of studio(file).matchAll(/<(?:button|Button|Row)\b[^\n]*aria-pressed=[^\n]*/g)) {
+      assert.doesNotMatch(button, /\b(?:aria-label|label|name)=\{[^}]*\?/, `${file}: a name that changes`);
+      if (!/\b(?:aria-label|label|name)=/.test(button)) assert.doesNotMatch(button, /\btitle=\{[^}]*\?/, `${file}: a title that changes is the name of a button without words`);
+    }
+  }
+  // A stream's tile says On, Off or Live in its label.
+  const tile = studio('live-bar.js').match(/<button[^\n]*lv-tile-go[^\n]*/)[0];
+  assert.match(tile, /aria-label=\{label\}/);
+  assert.doesNotMatch(tile, /aria-pressed/);
 });
 
-test('Show control: Next, Take, Cut and Fade, and Auto are on the Live screen when it is on, and not when it is off', async () => {
+test('Show control: Next, Take, Straight cut and Fade between, and Auto are on the Live screen when it is on, and not when it is off', async () => {
   const { LivePanel } = await screens();
   const live = (more) => draw(LivePanel, { s: studioState({ isLive: true, stack: { follow: {}, rotate: { keys: [], every: 20 }, auto: 'off', transition: 'cut' }, ...more }) });
   const off = live({ showControl: false });

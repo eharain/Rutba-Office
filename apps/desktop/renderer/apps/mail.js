@@ -905,6 +905,7 @@ function MailWindow({ app, shell, opened = null }) {
   /** Called safe, its sender not: the person is told only this message is, and why. */
   const sayOnlyThis = useCallback((held, sender) => {
     const why = held === 'none' ? t('mail.only-message-marked-safe', { sender })
+      : held === 'learning' ? t('mail.only-message-marked-safe-mail-still', { sender })
       : held === 'failed' ? t('mail.only-message-marked', { sender })
       : held === 'other' ? t('mail.only-message-marked-safe-mail', { sender })
       : null;
@@ -2343,6 +2344,7 @@ function MailWindow({ app, shell, opened = null }) {
   const heldSender = safety && insight?.safety?.held ? { why: insight.safety.held, sender: insight.safety.sender } : null;
   const safetyNote = !heldSender ? null
     : heldSender.why === 'none' ? t('mail.sender-safe-sender', { sender: heldSender.sender })
+    : heldSender.why === 'learning' ? t('mail.sender-safe-sender-mail-still', { sender: heldSender.sender })
     : heldSender.why === 'failed' ? t('mail.sender-safe-sender-message', { sender: heldSender.sender })
     : t('mail.sender-safe-sender-mail', { sender: heldSender.sender });
   const safetyFirst = useCallback(() => toast(t('mail.safety-message-turn'), { ms: 4500 }), [toast]);

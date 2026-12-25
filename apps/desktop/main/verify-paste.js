@@ -1,8 +1,9 @@
 // Pasting into Documents with its formatting: a page another program copied
 // keeps its bold, links, lists, table and held picture, one Undo takes all of
 // it away, and Paste Text Only (Ctrl+Shift+V and the right-click) brings the
-// words alone. A copy made in Documents comes back as its words. Nothing in
-// the page runs, and nothing it names is asked for.
+// words alone. A copy made in Documents comes back with its formatting, its
+// table and its picture. Nothing in the page runs, and nothing it names is
+// asked for.
 // Run alone with RUTBA_VERIFY_ONLY=paste.
 //
 // Every paste here is read from a stand-in for the clipboard. The browser's
@@ -140,7 +141,7 @@ export async function verifyPaste({ open, check, until, wait, errorsIn }, { dir,
     await press(wc, 'Escape');
     await wait(400);
 
-    // A copy made here comes back as its words, as it always has.
+    // A copy made here comes back as it was: a word with its look, then all of it.
     await writeParts({ text: WORDS, html: page(picture) });
     await put();
     await button('Paste');
@@ -157,8 +158,46 @@ export async function verifyPaste({ open, check, until, wait, errorsIn }, { dir,
     const back = await ok(until(async () => (await seen()).lines.some((l) => l.includes('zzheavy')), 'the word pasted', 6000));
     await wait(300);
     const own = await seen();
+    // The same copy, as words alone.
+    const boldUndone = await undone();
+    await put();
+    await press(wc, 'V', { modifiers: ['control', 'shift'] });
+    const plainBack = await ok(until(async () => (await seen()).lines.some((l) => l.includes('zzheavy')), 'the word alone', 6000));
+    await wait(300);
+    const aloneNow = await seen();
     const ownUndone = await undone();
-    check('paste: words copied in Documents paste as they did, taking the look of where they go', copied && back && !own.bold && ownUndone, JSON.stringify({ copied, back, bold: own.bold, ownUndone }));
+    check('paste: a word copied in Documents keeps its bold, and Paste Text Only brings the word alone',
+      copied && back && own.bold && boldUndone && plainBack && !aloneNow.bold && ownUndone, JSON.stringify({ copied, back, bold: own.bold, boldUndone, plainBack, plain: aloneNow.bold, ownUndone }));
+
+    await writeParts({ text: WORDS, html: page(picture) });
+    await put();
+    await button('Paste');
+    await until(async () => (await seen()).lines.some((l) => l.includes('zzcell')), 'the page pasted a third time', 8000).catch(() => {});
+    await wait(500);
+    await js(`(() => {
+      const blocks = [...document.querySelectorAll('.wd-block[data-block]')];
+      const first = blocks.find((b) => b.textContent.includes('zzheading'));
+      const last = blocks.findLast((b) => b.textContent.includes('zzcat') || b.querySelector('img.wd-image'));
+      const r = document.createRange();
+      r.setStart(first, 0);
+      r.setEnd(last, last.childNodes.length);
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      return true;
+    })()`);
+    await wait(250);
+    await writeParts({ text: 'before' });
+    await button('Copy');
+    const allCopied = await ok(until(async () => /zzheading[^]*zzcell/.test(await clipboard().readText()), 'all of it copied', 5000));
+    await undone();
+    await put();
+    await button('Paste');
+    const allBack = await ok(until(async () => (await seen()).lines.some((l) => l.includes('zzcell')), 'all of it pasted', 8000));
+    await wait(500);
+    const same = await seen();
+    const allUndone = await undone();
+    check('paste: a heading, a list, a table and its picture copied in Documents come back as they were, and one Undo takes them away',
+      allCopied && allBack && same.bold && same.slanted && same.larger && same.cells === start.cells + 2 && same.pictures === start.pictures + 1 && allUndone,
+      JSON.stringify({ allCopied, allBack, bold: same.bold, slanted: same.slanted, larger: same.larger, cells: [start.cells, same.cells], pictures: [start.pictures, same.pictures], allUndone }));
 
     // A picture copied by itself comes with a page that only names it: the picture is what is pasted.
     const both = nativeImage.createFromBuffer(fs.readFileSync(files.png));
@@ -173,6 +212,25 @@ export async function verifyPaste({ open, check, until, wait, errorsIn }, { dir,
     const named = (await seen()).lines.some((l) => l.includes('zzalone'));
     const aloneUndone = await undone();
     check('paste: a picture copied by itself is pasted as the picture, not as its address', alone && !named && aloneUndone, JSON.stringify({ alone, named, aloneUndone }));
+
+    // The caret in a table cell: the picture lands in that cell, no wider than it, and the words stay.
+    await writeParts({ text: 'cell', html: '<table><tr><td>zzleft</td><td>zzright</td></tr></table>' });
+    await put();
+    await button('Paste');
+    const celled = await ok(until(async () => (await seen()).cells === start.cells + 2, 'a table to paste into', 8000));
+    await wait(400);
+    await js(`(() => { const n = [...document.querySelectorAll('td .wd-block[data-block] *')].find((s) => !s.children.length && s.textContent.includes('zzright')); const r = document.createRange(); r.selectNodeContents(n); r.collapse(false); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); return true; })()`);
+    await wait(250);
+    await writeImage(nativeImage.createFromBuffer(fs.readFileSync(files.png)).resize({ width: 900, height: 300 }));
+    await button('Paste');
+    const inCell = `(() => { const img = [...document.querySelectorAll('td')].find((c) => c.textContent.includes('zzright'))?.querySelector('img.wd-image'); if (!img) return null; const i = img.getBoundingClientRect(); const c = img.closest('td').getBoundingClientRect(); return { inside: i.left >= c.left - 1 && i.right <= c.right + 1, shape: Math.round((i.width / i.height) * 10) / 10 }; })()`;
+    const landed = await ok(until(async () => Boolean(await js(inCell)), 'the picture in the cell', 8000));
+    await wait(400);
+    const where = await js(inCell);
+    await press(wc, 'Z', { modifiers: ['control'] });
+    const cellUndone = (await ok(until(async () => { const s = await seen(); return s.pictures === start.pictures && s.cells === start.cells + 2; }, 'the picture undone', 6000))) && await undone();
+    check('paste: a picture pasted in a table cell lands in that cell, no wider than it, and one Undo takes it out',
+      celled && landed && where?.inside && where.shape === 3 && cellUndone, JSON.stringify({ celled, landed, where, cellUndone }));
 
     // Two hundred pages: the window answers while the engine works.
     const long = `<p>${'Made up words that fill a line of the page and say nothing. '.repeat(6)}</p>`.repeat(16);

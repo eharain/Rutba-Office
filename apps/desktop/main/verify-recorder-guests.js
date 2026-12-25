@@ -136,7 +136,7 @@ export async function verifyRecorderGuests(h, { dir }) {
     const notYet = await benIs('off-air');
     await closeGuests();
     await click('.st-record');
-    const recording = await ok(until(() => js(`(() => { const b = ${q('.st-record')}; return Boolean(b) && !b.disabled && b.classList.contains('on') && b.getAttribute('aria-pressed') === 'true'; })()`), 'the recording to start', 15000));
+    const recording = await ok(until(() => js(`(() => { const b = ${q('.st-record')}; return Boolean(b) && !b.disabled && b.classList.contains('on') && document.querySelector('.st-pause')?.disabled === false; })()`), 'the recording to start', 15000));
     const grew = await ok(until(() => files().some((f) => f.size > 5000) || null, 'the recording on disk', 10000));
     await openGuests();
     const inIt = await benIs('on-air');

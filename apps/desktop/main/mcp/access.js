@@ -456,3 +456,40 @@ export function readLog(dir, limit = 100) {
     return [];
   }
 }
+
+/** Make a folder for new files, answering how to take away what was made if nothing comes to be in it. */
+export function folderFor(dir) {
+  const first = fs.mkdirSync(dir, { recursive: true });
+  return () => {
+    if (!first) return;
+    for (let d = dir; ; d = path.dirname(d)) {
+      try {
+        fs.rmdirSync(d);
+      } catch {
+        return;
+      }
+      if (d === first || path.dirname(d) === d) return;
+    }
+  };
+}
+
+/** A new file written once: one that appeared since it was looked for is left as it is, and one that could not be written whole is taken away with any folder made for it. */
+export function writeOnce(file, bytes) {
+  const undo = folderFor(path.dirname(file));
+  let handle;
+  try {
+    handle = fs.openSync(file, 'wx');
+  } catch (err) {
+    if (err.code === 'EEXIST') throw new Error(`${path.basename(file)} appeared meanwhile, and the AI tools never overwrite a file. Nothing was written. Choose another name.`);
+    throw err;
+  }
+  try {
+    fs.writeFileSync(handle, bytes);
+  } catch (err) {
+    fs.closeSync(handle);
+    fs.rmSync(file, { force: true });
+    undo();
+    throw err;
+  }
+  fs.closeSync(handle);
+}

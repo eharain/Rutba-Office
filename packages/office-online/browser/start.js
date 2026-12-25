@@ -121,7 +121,7 @@ function page(start) {
   const tabs = h('nav', { class: 'on-tabs', 'aria-label': t('common.my-files') },
     tab('mine', t('common.my-files'), {}), tab('recent', t('common.recent'), { in: 'recent' }),
     drive.shared ? tab('shared', t('common.shared-with-me'), { in: 'shared' }) : null,
-    drive.trash ? tab('trash', t('common.trash'), { in: 'trash' }) : null);
+    drive.trash ? tab('trash', t('common.trash-can'), { in: 'trash' }) : null);
   // The place already in the address: a search is left, and the list read again.
   tabs.addEventListener('click', (e) => { if (e.target.hash !== undefined && e.target.href === window.location.href) view.go(placeNow()); });
   window.addEventListener('hashchange', () => view.go(placeNow()));

@@ -13,6 +13,7 @@ import { parseChartXml, parseShapeXml, buildChart, buildShape, svgDataUri, scene
 import { ommlToMathml, ommlToLinear, ommlInfo, asciiLinear } from '@rutba/ooxml/math';
 import { mergeToDocument, mergeMessages } from '@rutba/ooxml/mailmerge-run';
 import { DocView } from '../view.js';
+import { sliceRuns } from '../positions.js';
 import { readControl, withControlValue, withControlProps, withControlPicture } from '@rutba/ooxml/forms';
 import { portableParagraph, fitParagraph } from '@rutba/ooxml/blocks';
 
@@ -137,12 +138,14 @@ export class OoxmlBackend {
     return this.doc.insertParagraphsXml(index, xmls.map((x) => fitParagraph(x, { styles, charStyles, numIds })), options);
   }
   // ---- a paste with its formatting: office-formats/html-paste.js -------------
-  addPicture(bytes, contentType) { return this.doc.addPicture(bytes, contentType); }
+  addPicture(bytes, contentType, ext) { return this.doc.addPicture(bytes, contentType, ext); }
   addLinks(urls) { return this.doc.addLinks(urls); }
   addNumbering(write) { this.doc.addNumbering(write); return this; }
   headingStyleId(n, fallback) { return this.doc.headingStyleId(n, fallback); }
   nextDrawingId() { return this.doc._nextDrawingId(); }
   textRoom() { return this.doc.textRoom(); }
+  /** The part of a paragraph's runs from one text offset to another, for a copy: office-formats/own-copy.js. */
+  sliceRuns(runs, from, to) { return sliceRuns(runs, from, to); }
   insertBlocksXml(index, xml, options) { return this.doc.insertBlocksXml(index, xml, options); }
   /** A paragraph for each of `lines`, like `xml` with the line for its word `mark`, or `blank` where the line is empty. */
   linesLike(xml, mark, lines, blank) {

@@ -272,6 +272,30 @@ test('the feed is fetched, verified and taken once per sequence; a bad signature
   assert.equal((await other.feed()).feed, null);
 });
 
+test('no list for this version is told apart from a computer that is offline (B238)', async () => {
+  const none = await service({ dir: fresh(), srv: server() }).feed();
+  assert.equal(none.feed, null);
+  assert.equal(none.noList, true, 'the releases answered 404');
+  const offline = { fetchImpl: async () => { throw new TypeError('fetch failed'); } };
+  assert.equal((await service({ dir: fresh(), srv: offline }).feed()).noList, false);
+  const broken = { fetchImpl: async () => new Response('no', { status: 503 }) };
+  assert.equal((await service({ dir: fresh(), srv: broken }).feed()).noList, false, 'nor a server in trouble');
+
+  // Online, then offline, then with a list published since.
+  const srv = server();
+  const answers = srv.fetchImpl;
+  const svc = service({ dir: fresh(), srv: { fetchImpl: (...a) => srv.fetchImpl(...a) } });
+  assert.equal((await svc.feed()).noList, true);
+  srv.fetchImpl = offline.fetchImpl;
+  assert.equal((await svc.feed()).noList, false);
+  srv.fetchImpl = answers;
+  assert.equal((await svc.feed()).noList, true);
+  for (const [url, bytes] of release({ version: OFFICE, packs: [{ manifest: M.lang }] }).assets) srv.set(url, bytes);
+  const later = await svc.feed();
+  assert.equal(later.noList, false);
+  assert.ok(later.feed);
+});
+
 test('the same feed is taken again at the next start; another with the same sequence is not', async () => {
   const dir = fresh();
   const rel = release({ version: OFFICE, packs: [{ manifest: M.lang }], sequence: 3 });
