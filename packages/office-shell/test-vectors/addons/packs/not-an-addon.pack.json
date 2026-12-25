@@ -4,7 +4,7 @@
     "id": "lang-xx",
     "name": "Test language",
     "kind": "language",
-    "version": "2.30.0",
+    "version": "2.31.0",
     "revision": 1,
     "format": 2,
     "provides": [
@@ -17,5 +17,5 @@
       }
     }
   },
-  "signature": "wPA/zyY6ehZubKbGIymzax+HU3Jk/6oeAAgLSBGX9J51HX5/7oSDxwPt6j4mrTOjhvxWwiPpRdyavSKIcKhdCQ=="
+  "signature": "GdWY1BOYzfLF74478/wLr9fIgSvSEjIzo6BIQR4hOmL828NBKYR8u5IXlarNXlRdJzq8cAoVKPTDAwxETDNBBQ=="
 }

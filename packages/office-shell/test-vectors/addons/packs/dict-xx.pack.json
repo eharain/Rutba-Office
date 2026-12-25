@@ -1,11 +1,11 @@
 {
   "format": "rutba-office-pack",
-  "keyId": "06ad70f1ff8f83e4",
+  "keyId": "2894dbda817748b0",
   "manifest": {
     "id": "dict-xx",
     "name": "Test dictionary",
     "kind": "dictionary",
-    "version": "2.30.0",
+    "version": "2.31.0",
     "revision": 1,
     "format": 1,
     "requires": [
@@ -18,5 +18,5 @@
       }
     }
   },
-  "signature": "Rsi7sE6zE0sqi5yTIw/a93VK/IOyFJgWh6eRIJU6JyJCVOLBhF0mYdC5jLdYLP2AR3urN6hNVIgSzsl1jF5GAA=="
+  "signature": "g/x0xPnFS92D8KEaz33gf1XGom5oYs46upBx5NTangiILolditz6BH1C2PLohUtC1V/9RNLD7eRPw8wRnBSPDg=="
 }
