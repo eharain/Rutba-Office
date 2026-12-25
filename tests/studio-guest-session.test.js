@@ -481,3 +481,30 @@ test('whether a meeting fits the window is looked at before going in, so nobody 
   blind.shell.talk.meetPeek = async () => { throw new Error('offline'); };
   assert.deepEqual((await blind.session.hold(ID)).meeting, meetingOf(), 'not looked at: checked once in, as before');
 });
+
+test('the picture sent to the guests keeps to its limit, for who is here, who comes later and a connection made again', async () => {
+  const it = studioOf();
+  await it.session.hold(ID);
+  await it.comes(BEN);
+  const mesh = () => it.session.room.mesh;
+  const kept = (who) => mesh().peers.get(who.id).pc.getTransceivers().map((tr) => [tr.receiver.track.kind, tr.sender.parameters.encodings[0].maxBitrate ?? null]);
+  /** One look at each line, as the meeting takes one every second. */
+  const look = async () => { for (const p of mesh().peers.values()) { p.pc.connectionState = 'connected'; p.pc.onconnectionstatechange?.(); p.pc.figures = []; } await mesh().tick(); };
+  await look();
+  assert.deepEqual(kept(BEN).filter(([, most]) => most !== null), []);
+  // At once, with nobody coming or going to bring it along.
+  it.session.fit(100);
+  assert.equal(mesh().limit, 100);
+  await it.comes(CARA);
+  await look();
+  for (const who of [BEN, CARA]) assert.deepEqual(kept(who).filter(([, most]) => most !== null), [['video', 100000]], who.name);
+  it.session.fit(null);
+  await look();
+  for (const who of [BEN, CARA]) assert.deepEqual(kept(who).filter(([, most]) => most !== null), [], who.name);
+  // A meeting come into while a broadcast is already on air.
+  it.session.leave();
+  await it.settle();
+  it.session.fit(100);
+  await it.session.hold(ID);
+  assert.equal(mesh().limit, 100);
+});

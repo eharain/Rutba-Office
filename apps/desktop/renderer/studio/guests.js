@@ -25,6 +25,7 @@ import { Button, Dialog, Icon, Spinner, t } from '@rutba/office-ui';
 import { normaliseStack } from '@rutba/studio/stack';
 import { GUEST_SCENES, SEATS } from '@rutba/studio/guests';
 import { GuestSession } from './guest-session.js';
+import { feedLimit } from './guest-feed.js';
 import { meetRefusal, goneText, meetingCode, liveNotice, recordedNotice } from '../talk-words.js';
 import { ConfirmDialog } from './parts.js';
 import { copyAndSay } from '../copy-out.js';
@@ -148,6 +149,14 @@ export function useGuests({ shell, how, enabled, loaded, media, canvas, stack, a
 
   // What the introducer says of the meeting, as every window hears it.
   useEffect(() => (enabled ? shell.on('talk:event', (msg) => session.handle(msg)) : undefined), [shell, session, enabled]);
+
+  // The broadcast and the picture to the guests share one line: that picture is
+  // kept modest while a broadcast is on air. The Recorder sends nothing out.
+  useEffect(() => {
+    if (!enabled || how !== 'live') return undefined;
+    const off = shell.on('live:status', (status) => session.fit(feedLimit(status)));
+    return () => { off?.(); session.fit(null); };
+  }, [shell, session, enabled, how]);
 
   // The frames as they are: who sits where, whose sound goes out, what everyone in the meeting is told.
   useEffect(() => { if (enabled) session.sync({ stack, airStack, onAir, copy: keepCopy, taping }); }, [session, enabled, stack, airStack, onAir, keepCopy, taping]);

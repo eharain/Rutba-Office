@@ -116,6 +116,8 @@ export class Mesh {
     this.closed = false;
     /** Whether this seat's sound and picture were given to it (provide) rather than taken from a microphone and a camera. */
     this.given = false;
+    /** The most the picture to each of the others may take, in kb/s, or null for no limit (fit). */
+    this.limit = null;
     /** What this person was told: whether the call is on air or recorded, and whether they are in the picture. */
     this.air = OFF_AIR;
     this.airFrom = null;
@@ -198,6 +200,9 @@ export class Mesh {
     this.tellAll();
   }
 
+  /** The picture to each of the others kept to this many kb/s from the next look on, or null: as much as the line takes. */
+  fit(limit = null) { this.limit = limit; }
+
   async openCamera() {
     this.cameraFault = null;
     try {
@@ -232,6 +237,7 @@ export class Mesh {
       if (lost) { this.rejoin(peer, lost.next(at, { failed: !peer.connected })); continue; }
       if (!peer.watch || !peer.connected) continue;
       const held = peer.watch.held;
+      peer.watch.limit = this.limit;
       if (!(await peer.watch.look(at)) || this.peers.get(peer.id) !== peer) continue;
       // Their screen shows this person's face, not the last picture that got through.
       if (peer.watch.held !== held) this.tell(peer);
