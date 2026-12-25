@@ -10,8 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import esbuild from 'esbuild';
-import { CLEAN_TREE, ENGINE_ONLY, kindOf, passKept, carry, carryOver, carriedNote, packsKey, isWindowsOwn } from '../tools/gate-carry.js';
+import { CLEAN_TREE, ENGINE_ONLY, kindOf, passKept, carry, carryOver, carriedNote, changedSince, mapNeeded, packsKey, isWindowsOwn } from '../tools/gate-carry.js';
 import { VERIFY_APPS, appsForPath, treeKey, gateSection, FUZZERS } from '../tools/gate.js';
+import { SHELL_ALONE } from '../tools/gate-map.js';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const A = 'a'.repeat(40);
@@ -55,6 +56,18 @@ test('what a changed file is to the passes', () => {
   for (const f of ['apps/desktop/renderer/apps/slides/ink.js', 'apps/desktop/renderer/index.js', 'apps/desktop/main/verify-deck-ink.js', 'apps\\desktop\\main\\verify-apps.js']) assert.equal(kindOf(f), 'windows', f);
   // Everything else is code some pass runs: the engines, the main process, the tests, the tools, what is installed, the build.
   for (const f of ['packages/ooxml/src/index.js', 'apps/desktop/main/documents.js', 'apps/desktop/main/index.js', 'tests/ooxml.test.js', 'tests/perf-budget.perf.js', 'tools/fuzz-pdf.js', 'tools/corpus.js', 'package.json', 'package-lock.json', 'packages/templates', 'apps/desktop/build/bundle.js', 'apps/desktop/resources/installer.nsh', '.github/workflows/release.yml', 'docs.js', 'notes/README.md']) assert.equal(kindOf(f), 'code', f);
+});
+
+test('a change only the Shell chunk runs voids the Shell and the machine lane, and no other app', () => {
+  const only = (answer) => carry(full(), { head: B, files: ['apps/desktop/main/verify-apps.js'], appsForPath: () => answer, apps: VERIFY_APPS });
+  const alone = only([SHELL_ALONE]);
+  assert.equal(alone.state.apps.shell, undefined);
+  assert.deepEqual(sorted(Object.keys(alone.state.apps)), sorted(VERIFY_APPS.filter((a) => a !== 'shell')));
+  assert.equal(alone.state.machine, null);
+  assert.deepEqual(only(['shell']).state.apps, {}, "'shell' is every app");
+  const word = only(['word']);
+  assert.ok(word.state.apps.shell);
+  assert.equal(word.state.apps.word, undefined);
 });
 
 test('the engine tests never keep their pass over a change, and no pass keeps it over code', () => {
@@ -174,6 +187,25 @@ test('nothing is carried on a doubt, and each reason is said', () => {
   assert.equal(ok.state.apps.mail, undefined);
   assert.match(ok.lines[0], /^Carried from the run on aaaaaaaa \(1 file changed since, none of them run by these\): /);
   assert.match(ok.lines[1], /^Passed there and run again here, since a file they run changed: .*\bmail\b/);
+});
+
+test('the map of the code, a minute to make, is asked for only when a window pass may be carried', () => {
+  const git = { isAncestor: () => true, changed: () => ['apps/desktop/renderer/lib/keys.js'] };
+  const needed = (old, o = {}) => mapNeeded(old, changedSince(old, { head: B, tree: CLEAN_TREE, git, ...o }));
+  assert.equal(needed(full()), true);
+  assert.equal(needed({ ...full(), apps: {} }), true, 'the machine lane is a window pass too');
+  assert.equal(needed({ ...full(), machine: null }), true);
+  // One pass that opens no window; a tree with changes; a commit that does not follow; nothing changed; no run before.
+  assert.equal(needed({ ...full(), apps: {}, machine: null }), false);
+  assert.equal(needed({ ...full(), apps: { word: { ok: false } }, machine: { ok: false } }), false);
+  assert.equal(needed(full(), { tree: 'edited' }), false);
+  assert.equal(needed(full(), { git: { ...git, isAncestor: () => false } }), false);
+  assert.equal(needed(full(), { git: { ...git, changed: () => null } }), false);
+  assert.equal(needed(full(), { git: { ...git, changed: () => [] } }), false);
+  for (const none of [null, {}]) assert.equal(needed(none), false);
+  // The gate asks this before it makes the map.
+  const main = fs.readFileSync(path.join(ROOT, 'tools', 'gate.js'), 'utf8');
+  assert.match(main, /const map = mapNeeded\(old, since\) \? await codeMap\(say\) : null;/);
 });
 
 test('the record says which parts were not run on the commit checked', () => {

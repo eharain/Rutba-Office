@@ -128,7 +128,8 @@ import { readRegistry, writeRegistry, assign as assignIds } from '../apps/deskto
 import { readSeconds, writeSeconds, noteSeconds, planChunks, mergePieces, sourceIds } from './gate-plan.js';
 import { timeLost, timeLostLines } from './gate-time-lost.js';
 import { GATE_PACKS_ENV, GATE_LANGUAGE_PACKS, GATE_SPEECH_PACKS, packsRefusal, speechRefusal, speechReleaseKeys, partsNeedingSpeech } from '../apps/desktop/main/gate-packs.js';
-import { carryOver, carriedNote, packsKey } from './gate-carry.js';
+import { carryOver, carriedNote, changedSince, mapNeeded, packsKey } from './gate-carry.js';
+import { loadMap, SHELL_ALONE } from './gate-map.js';
 import { keepAwake, memoryNeeded, startRefusal } from './gate-start.js';
 import { FUZZERS, vmConfig, vmCommand, engineFiles, engineGlobs, readHosts, splitEngine, osReach, vmFault, snapshotOf, worktreeHash, readRun, testArgs, engineFindings, mergeFindings, engineParts, isEngineId, hostsSentence } from './gate-hosts.js';
 
@@ -143,8 +144,18 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
  */
 export const VERIFY_APPS = ['shell', 'ribbon', 'look', 'theme', 'access', 'languages', 'word', 'sheets', 'slides', 'pictures', 'image', 'video', 'recorder', 'broadcast', 'talk', 'base', 'pdf', 'mail', 'calendar', 'contacts', 'locker'];
 
-/** The apps a changed file touches; 'shell' means every app. */
-export function appsForPath(file) {
+/**
+ * The apps a changed file touches; 'shell' means every app. With the map of
+ * the code (tools/gate-map.js) the answer is what the code proves, where it
+ * proves one; otherwise, and with no map, it is by the file's name.
+ * @param {{ appsFor: Function }|null} [map] @param {string} [since] the commit compared with
+ */
+export function appsForPath(file, map = null, since = '') {
+  const named = appsByName(file);
+  return map?.appsFor(file, since, named) || named;
+}
+
+function appsByName(file) {
   const f = String(file).replace(/\\/g, '/');
   // What makes or publishes the shipped build touches every app.
   if (/^tools\/(?:make-|sbom|check-packs|publish-release)|^\.github\/workflows\/release\.yml$/.test(f)) return ['shell'];
@@ -174,9 +185,9 @@ export function appsForPath(file) {
 }
 
 /** The apps to check for these changed files: every app when the shared part changed. */
-export function appsForChanges(files) {
-  const set = new Set(files.flatMap(appsForPath));
-  return set.has('shell') ? VERIFY_APPS.slice() : VERIFY_APPS.filter((a) => set.has(a));
+export function appsForChanges(files, map = null, since = '') {
+  const set = new Set(files.flatMap((f) => appsForPath(f, map, since)));
+  return set.has('shell') ? VERIFY_APPS.slice() : VERIFY_APPS.filter((a) => set.has(a === 'shell' ? SHELL_ALONE : a));
 }
 
 const git = (...args) => { try { return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 2 ** 30 }).trim(); } catch { return ''; } };
@@ -209,8 +220,16 @@ export function treeKey(cwd = ROOT) {
 }
 
 /** The apps a --changed run checks. With no tag to compare with, nothing can be said to be unchanged: all of them. */
-export function wantedForChanged(since, files) {
-  return since ? appsForChanges(files) : VERIFY_APPS.slice();
+export function wantedForChanged(since, files, map = null) {
+  return since ? appsForChanges(files, map, since) : VERIFY_APPS.slice();
+}
+
+/** The map of the code as it stands (tools/gate-map.js), or null, said, when it cannot be made: then every file is known by its name alone. */
+async function codeMap(say) {
+  try { return await loadMap(ROOT, VERIFY_APPS); } catch (err) {
+    say(`The map of the code could not be made (${String(err?.message || err).split('\n')[0]}): a changed shared file runs every app.`);
+    return null;
+  }
 }
 
 /** Whether a machine lane that ran is good for these apps: it ran for each of them, and not as part of a --serial run. */
@@ -1251,7 +1270,7 @@ async function main() {
     // The tag before this commit: one already on HEAD would make every change look like none.
     const since = git('describe', '--tags', '--abbrev=0', 'HEAD^');
     const files = [...git('diff', '--name-only', `${since}..HEAD`).split('\n'), ...git('diff', '--name-only').split('\n')].filter(Boolean);
-    wanted = wantedForChanged(since, files);
+    wanted = wantedForChanged(since, files, await codeMap(say));
     say(since ? `Changed since ${since}: ${files.length} files; the window checks of ${wanted.join(', ') || 'no app'}.` : 'No tag to compare with: the window checks of every app.');
   }
   const partial = wanted.length < VERIFY_APPS.length || only.length > 0 || askedIds.length > 0;
@@ -1306,7 +1325,10 @@ async function main() {
   let state = (resume && readState(head, tree)) || null;
   if (resume && !state) {
     // A run on an earlier commit: each part keeps its pass only while no file it runs has changed since.
-    const moved = carryOver(readStateFile(), { head, tree, git: carryGit, appsForPath, apps: VERIFY_APPS });
+    const old = readStateFile();
+    const since = changedSince(old, { head, tree, git: carryGit });
+    const map = mapNeeded(old, since) ? await codeMap(say) : null;
+    const moved = carryOver(old, { since, head, tree, git: carryGit, appsForPath: (f) => appsForPath(f, map, old.head), apps: VERIFY_APPS });
     for (const line of moved.lines) say(line);
     state = moved.state;
   }

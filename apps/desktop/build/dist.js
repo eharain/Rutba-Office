@@ -1,11 +1,12 @@
 // The release builds, after the renderer's bundle (npm run dist):
 //
-//   node build/dist.js [--win|--mac|--linux]
+//   node build/dist.js [--win|--mac|--linux] [--earlier-english]
 //
 // First the add-ons contract's keys are checked (tools/check-contract-keys.mjs):
 // a release trusts the packages public key, and only public keys. Then the
-// English copy (tools/check-english-copy.mjs): there, signed, and at this
-// Office's version the same labels as the code.
+// English copy (tools/check-english-copy.mjs): there, signed, at this Office's
+// version and with the same labels as the code. --earlier-english, for a test
+// build and never a release, lets the last release's copy stand in.
 //
 // Then the packs are made (build/make-app-packs.js, signed with the key it is
 // given), since an app that carries its code in its pack leaves that code out
@@ -56,7 +57,7 @@ if (!fs.existsSync(path.join(APP, 'build', 'meta', 'THIRD-PARTY-NOTICES.txt'))) 
 }
 
 step([path.join(APP, '..', '..', 'tools', 'check-contract-keys.mjs')]);
-step([path.join(APP, '..', '..', 'tools', 'check-english-copy.mjs')]);
+step([path.join(APP, '..', '..', 'tools', 'check-english-copy.mjs'), ...process.argv.slice(2).filter((a) => a === '--earlier-english')]);
 step([path.join(APP, 'build', 'make-app-packs.js'), '--release', 'release']);
 // The sign-in clients, from RUTBA_GOOGLE_CLIENT_FILE (docs/OAUTH.md).
 step([path.join(APP, 'build', 'make-oauth-clients.js')]);

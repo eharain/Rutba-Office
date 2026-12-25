@@ -13,6 +13,7 @@
 
 import { clipboard } from '@rutba/office-shell/electron/clipboard';
 import { raise } from './verify-steady.js';
+import { standInPaste } from './paste-stand-in.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -315,6 +316,7 @@ export async function verifyEditing({ windows, doc }) {
       return 'selected';
     })()`);
     await settle(() => doc.model({ id: sessionFor('doc').id })?.selection?.collapsed === false, 'the range to paste over in the engine');
+    await standInPaste(word.webContents, clipboard());
     word.webContents.paste();
     // The menu's paste reaches a page only while it truly holds the desktop's
     // focus — and with the focus emulation above it does not reach it at

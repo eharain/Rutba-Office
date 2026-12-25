@@ -42,7 +42,8 @@ jobs:
           sudo apt-get install -y xvfb
       - run: npm ci
       - name: Build the AppImage and the .deb
-        run: npm run dist:linux
+        # A test build, tried between releases too: the last release's English may stand in (tools/check-english-copy.mjs).
+        run: npm run dist:linux --workspace=@rutba/office-desktop -- --earlier-english
       - name: What was built
         run: ls -la apps/desktop/release apps/desktop/release/linux-unpacked
       - name: Start the unpacked build, which reports and quits

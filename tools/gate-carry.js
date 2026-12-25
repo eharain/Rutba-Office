@@ -12,8 +12,10 @@
 //
 //   the window checks of an app   by appsForPath (tools/gate.js), the map
 //                                 --changed uses, held to what each app
-//                                 really imports by tests/gate-apps.test.js;
-//                                 a file every app shares voids them all
+//                                 really imports by tests/gate-apps.test.js,
+//                                 and for a shared file by who imports it
+//                                 (tools/gate-map.js); one whose users are
+//                                 not proved voids them all
 //   the machine lane              only when no app's files changed
 //   the engine tests              never: they read the whole checkout
 //   every other pass              past a change to words alone (docs, notes,
@@ -38,6 +40,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { SHELL_ALONE } from './gate-map.js';
 
 /** treeKey (tools/gate.js) of a checkout that holds nothing beyond its commit. */
 export const CLEAN_TREE = crypto.createHash('sha256').update('').digest('hex');
@@ -101,7 +104,7 @@ export function carry(old, { head, files, appsForPath, apps }) {
     if (!entry?.ok) continue;
     // A pass that counted no check is no pass (B125: a hung app once read "ok 0/0").
     if (!(entry.of > 0)) { again.push(app); continue; }
-    if (!everyApp && !touched.has(app)) { state.apps[app] = { ...entry, at: ranOn(entry) }; kept.push(app); } else again.push(app);
+    if (!everyApp && !touched.has(app === 'shell' ? SHELL_ALONE : app)) { state.apps[app] = { ...entry, at: ranOn(entry) }; kept.push(app); } else again.push(app);
   }
   // The machine lane ran the apps together: it stands only while no app's files changed.
   if (old.machine?.ok && !old.machine.serial) {
@@ -111,21 +114,34 @@ export function carry(old, { head, files, appsForPath, apps }) {
 }
 
 /**
+ * What changed between an earlier run's commit and this one, as { files }, or
+ * { why } nothing of that run can be carried here.
+ */
+export function changedSince(old, { head, tree, git }) {
+  if (!old?.head || typeof old.head !== 'string') return { why: 'no run before' };
+  if (old.head === head) return { why: 'it was on this commit with other changes in the tree' };
+  if (old.tree !== CLEAN_TREE) return { why: 'it ran on a tree with changes beyond its commit' };
+  if (tree !== CLEAN_TREE) return { why: 'this tree has changes beyond its commit' };
+  if (!git.isAncestor(old.head, head)) return { why: 'this commit does not come after it' };
+  const files = git.changed(old.head, head);
+  return files ? { files } : { why: 'git could not list what changed since' };
+}
+
+/** Whether a window pass is there to be carried: only then does the gate need the map of the code, which takes a minute to make. */
+export const mapNeeded = (old, since) => Boolean(since.files?.length && (old.machine?.ok || Object.values(old.apps || {}).some((e) => e?.ok)));
+
+/**
  * The whole step, with git asked through `git`: why nothing is carried, in a
  * few words, or the state and what to say of it.
  * @param {object} old the state file as it is
  * @param {{ head: string, tree: string, git: { isAncestor: (a: string, b: string) => boolean, changed: (a: string, b: string) => string[]|null }, appsForPath: Function, apps: string[] }} o
  * @returns {{ state: object|null, why?: string, lines: string[] }}
  */
-export function carryOver(old, { head, tree, git, appsForPath, apps }) {
+export function carryOver(old, { head, tree, git, appsForPath, apps, since = changedSince(old, { head, tree, git }) }) {
   const none = (why) => ({ state: null, why, lines: [`Nothing is carried from the run on ${short(old?.head)}: ${why}.`] });
-  if (!old?.head || typeof old.head !== 'string') return { state: null, why: 'no run before', lines: [] };
-  if (old.head === head) return none('it was on this commit with other changes in the tree');
-  if (old.tree !== CLEAN_TREE) return none('it ran on a tree with changes beyond its commit');
-  if (tree !== CLEAN_TREE) return none('this tree has changes beyond its commit');
-  if (!git.isAncestor(old.head, head)) return none('this commit does not come after it');
-  const files = git.changed(old.head, head);
-  if (!files) return none('git could not list what changed since');
+  if (!old?.head || typeof old.head !== 'string') return { state: null, why: since.why, lines: [] };
+  if (!since.files) return none(since.why);
+  const { files } = since;
   const r = carry(old, { head, files, appsForPath, apps });
   if (!r.state) return none(`${files.length === 1 ? 'the file' : `the ${files.length} files`} changed since ${files.length === 1 ? 'is' : 'are'} run by every part that had passed`);
   const lines = [`Carried from the run on ${short(old.head)} (${files.length} ${files.length === 1 ? 'file' : 'files'} changed since, none of them run by these): ${r.kept.join(', ')}.`];
