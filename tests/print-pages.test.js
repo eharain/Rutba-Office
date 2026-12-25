@@ -42,7 +42,7 @@ test('the frame writes the paper and margins as @page, and a policy that fetches
   const html = pageHtml({ title: 'A <page>', options: { paper: 'A4' }, body: '<p>Body</p>', css: '.x { color: red; }' });
   assert.match(html, /@page \{ size: 210mm 297mm; margin: 12\.7mm 12\.7mm 12\.7mm 12\.7mm; \}/);
   assert.match(html, /<title>A &lt;page&gt;<\/title>/);
-  assert.ok(html.includes("default-src 'none'; img-src data: rutba:; style-src 'unsafe-inline'; font-src data:"));
+  assert.ok(html.includes("default-src 'none'; img-src data: rutba: blob:; style-src 'unsafe-inline'; font-src data:"));
   assert.ok(!html.includes('https:'), 'nothing comes from the web unless the app says the reader let it');
   assert.ok(html.includes('<p>Body</p>') && html.includes('.x { color: red; }'));
   assert.match(html, /<html lang="en" dir="ltr">/);
@@ -52,7 +52,7 @@ test('the frame writes the paper and margins as @page, and a policy that fetches
 test('the frame turns the paper, takes the reader\'s language and direction, and lets remote pictures in only when told', () => {
   const html = pageHtml({ options: { paper: 'Letter', orientation: 'landscape', margins: { top: 10, right: 20, bottom: 30, left: 40 } }, remote: true, lang: 'ur', dir: 'rtl' });
   assert.match(html, /@page \{ size: 279\.4mm 215\.9mm; margin: 10mm 20mm 30mm 40mm; \}/);
-  assert.ok(html.includes('img-src data: rutba: http: https:;'));
+  assert.ok(html.includes('img-src data: rutba: blob: http: https:;'));
   assert.match(html, /<html lang="ur" dir="rtl">/);
   assert.match(pageHtml({ lang: '"><x', dir: 'up' }), /<html lang="&quot;&gt;&lt;x" dir="ltr">/);
   for (const paper of Object.keys(PAPER_MM)) assert.ok(pageHtml({ options: { paper } }).includes(`size: ${PAPER_MM[paper].width}mm ${PAPER_MM[paper].height}mm`), paper);
@@ -193,8 +193,8 @@ test('a message draws the pictures it carries and no file on this computer, what
     assert.match(policy, /img-src data: rutba:\/\/blob( http: https:)?;/, 'held pictures only');
     assert.ok(!/rutba:[ ;]/.test(policy), 'never the whole of Office\'s own addresses');
   }
-  // The pages an app writes itself still draw files: Image and Pictures print them.
-  assert.ok(pageHtml({}).includes('img-src data: rutba:;'));
+  // The pages an app writes itself still draw files, and pictures the page holds: Image and Pictures print them.
+  assert.ok(pageHtml({}).includes('img-src data: rutba: blob:;'));
   assert.ok(pageHtml({ files: false, remote: true }).includes('img-src data: rutba://blob http: https:;'));
 });
 
