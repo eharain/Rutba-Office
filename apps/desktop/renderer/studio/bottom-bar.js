@@ -37,7 +37,7 @@ export function BottomBar({ s, children }) {
     <div className="st-dock" role="group" aria-label={t('studio.bottom-bar.sound-and-camera')}>
       {mic ? (
         <span className="st-bb-split">
-          <button type="button" className={`st-bb st-mic-mute${micOn ? ' on' : ''}${mic.muted ? ' off' : ''}`} aria-pressed={micOn} data-tip={micOn ? t('studio.bottom-bar.mute-the') : t('studio.bottom-bar.unmute-the')} onClick={() => s.act.sound(mic.id, soundTurned(mic))}>
+          <button type="button" className={`st-bb st-mic-mute${micOn ? ' on' : ''}${mic.muted ? ' off' : ''}`} data-tip={micOn ? t('studio.bottom-bar.mute-the') : t('studio.bottom-bar.unmute-the')} onClick={() => s.act.sound(mic.id, soundTurned(mic))}>
             <Icon name={mic.muted ? 'micOff' : 'mic'} size={16} /><span>{t('common.microphone')}: {onOff(micOn)}</span>
             <Meter media={media} id={mic.id} live={micLive} />
           </button>
@@ -47,13 +47,13 @@ export function BottomBar({ s, children }) {
         </span>
       ) : null}
       {system ? (
-        <button type="button" className={`st-bb st-system${systemOn ? ' on' : ''}`} aria-pressed={systemOn} data-tip={t('studio.bottom-bar.record-sound-computer')} onClick={() => s.act.sound(system.id, soundTurned(system))}>
+        <button type="button" className={`st-bb st-system${systemOn ? ' on' : ''}`} data-tip={t('studio.bottom-bar.record-sound-computer')} onClick={() => s.act.sound(system.id, soundTurned(system))}>
           <Icon name="speaker" size={16} />{systemOn ? t('studio.bottom-bar.computer-sound-on') : t('studio.bottom-bar.computer-sound-off')}
         </button>
       ) : null}
       {camera ? (
         <span className="st-bb-split">
-          <button type="button" className={`st-bb st-camera-toggle${cameraOn ? ' on' : ''}`} aria-pressed={cameraOn} data-tip={t('studio.bottom-bar.turn-camera-off')} onClick={s.toggleCamera}>
+          <button type="button" className={`st-bb st-camera-toggle${cameraOn ? ' on' : ''}`} data-tip={t('studio.bottom-bar.turn-camera-off')} onClick={s.toggleCamera}>
             <Icon name="camera" size={16} /><span>{t('common.camera')}: {onOff(cameraOn)}</span>
           </button>
           <button type="button" className="st-bb st-camera-pick" aria-haspopup="menu" data-tip={t('studio.bottom-bar.choose-the-camera')} onClick={(e) => open(e, cameraItems())}>

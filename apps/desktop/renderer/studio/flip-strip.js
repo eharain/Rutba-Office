@@ -88,7 +88,7 @@ function Strip({ item, web, primary }) {
       <button type="button" className="st-flip-btn st-flip-next" disabled={!offer.canNext} title={t('common.next')} onClick={() => flip('next')}>
         {t('common.next')} <kbd>PgDn</kbd> {/* words-ok: a key's name */}<Icon name="chevronRight" size={14} />
       </button>
-      <button type="button" className="st-flip-sound" aria-pressed={Boolean(sound)} title={sound ? t('studio.flip-strip.turn-pages-sound') : t('studio.flip-strip.turn-pages')} onClick={() => web.sound(item, !sound)}>
+      <button type="button" className={`st-flip-sound${sound ? ' on' : ''}`} title={sound ? t('studio.flip-strip.turn-pages-sound') : t('studio.flip-strip.turn-pages')} onClick={() => web.sound(item, !sound)}>
         <Icon name="speaker" size={16} />
       </button>
     </div>
@@ -161,7 +161,7 @@ export const FLIP_CSS = `
 .st-flip-pic:disabled { opacity: 0.45; cursor: default; }
 .st-flip-now b.wn { color: #8a4b05; }
 .st-flip-sound { width: 36px; height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-3); display: grid; place-items: center; cursor: pointer; }
-.st-flip-sound[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.st-flip-sound.on { color: var(--accent); border-color: var(--accent); }
 .st-flip-note { font-size: 12px; color: var(--ink-3); }
 .st-web-dialog { width: min(480px, 92vw); }
 .st-web-url { height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; box-sizing: border-box; width: 100%; font: inherit; background: var(--surface); color: var(--ink); }
