@@ -17,6 +17,8 @@
 export const CAN = ['groups', 'notices', 'meetings', 'carried'];
 /** How a group's conversation is named among the conversations: never a person's id. */
 export const groupKey = (groupId) => `group:${groupId}`;
+/** Whether a call is one already made being carried again after a line was lost: the same rule as the window's own (renderer/apps/talk/call.js). */
+export const carriedAgain = (callId) => /-again-\d+$/.test(String(callId || ''));
 const CALLS_CAP = 200;
 /** The most one line or one entry says were missed. */
 const MISSED_MOST = 999;
@@ -307,7 +309,7 @@ export function createConversations({ me, contacts = null, readHistory, writeHis
           const ids = [];
           for (const n of msg.notices || []) {
             ids.push(n.id);
-            if (n.kind === 'missed-call') missed({ callId: n.callId, from: n.from, video: n.video, why: n.why, at: n.at, count: n.count, note: n.id });
+            if (n.kind === 'missed-call') { if (!carriedAgain(n.callId)) missed({ callId: n.callId, from: n.from, video: n.video, why: n.why, at: n.at, count: n.count, note: n.id }); }
             else if (n.kind === 'delivered' && n.group) {
               // The introducer says so once, when everyone it was sent to has it: never who, or when.
               if (n.all) for (const id of n.ids || []) { mark(groupKey(n.group), id, () => ({ state: 'arrived' })); settle(id); }
@@ -319,7 +321,8 @@ export function createConversations({ me, contacts = null, readHistory, writeHis
           return true;
         }
         case 'call.incoming':
-          if (!msg.callId || ringing.has(msg.callId)) return false;
+          // One already made, being carried again after a line was lost (talk/call.js): the window holding it takes it, and nothing rings.
+          if (!msg.callId || ringing.has(msg.callId) || carriedAgain(msg.callId)) return false;
           ringing.set(msg.callId, { from: msg.from, video: Boolean(msg.video), msg });
           notify({ kind: 'call', id: msg.callId, from: msg.from, video: Boolean(msg.video) });
           return false;

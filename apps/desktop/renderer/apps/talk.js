@@ -13,7 +13,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Icon, Input, Select, Panel, Content, Empty, Dialog, Spinner, useToast, useMenu, formatWhen, t, tn } from '@rutba/office-ui';
 import { AppFrame, useAppMenu } from '../shell.js';
-import { Call } from './talk/call.js';
+import { Call, carriedAgain } from './talk/call.js';
 import { TALK_CSS } from './talk/css.js';
 import { signInFault } from './talk/signin-faults.js';
 import { AddContact, InviteLinks, OpenInvitation, Invitation, toldText, errorText, againLetter } from './talk/invite.js';
@@ -315,18 +315,29 @@ function Conversation({ shell, contact, group, me, history, text, setText, fromA
 
 /* ── a call ───────────────────────────────────────────────────────── */
 
-function CallView({ shell, call, onShare }) {
+/** What a call's screen says about the line, or null while it is good. */
+const lineText = (line, name) => ({
+  again: () => t('talk.connection-lost-joining'),
+  held: () => t('talk.connection-poor-only'),
+  mine: () => t('talk.connection-poor'),
+  theirs: () => t('talk.connection-name-poor', { name }),
+})[line]?.() ?? null;
+
+export function CallView({ shell, call, onShare }) {
   const [, setTick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(timer);
   }, []);
-  const remoteVideo = call.remote.getVideoTracks().length > 0;
+  // A picture the other side holds back for its line: their face in its place, not the last of it that came.
+  const remoteVideo = call.remote.getVideoTracks().length > 0 && !call.theirsHeld;
   const local = useMemo(() => new MediaStream(), []);
   for (const tr of local.getTracks()) if (tr !== (call.screen || call.camera)) local.removeTrack(tr);
   const shown = call.screen || call.camera;
   if (shown && !local.getTracks().includes(shown)) local.addTrack(shown);
   const secs = call.startedAt ? Math.floor((Date.now() - call.startedAt) / 1000) : 0;
+  const line = call.lineNow();
+  const poor = lineText(line, call.peer.name);
   const words = { calling: t('talk.calling'), ringing: t('talk.ringing'), connecting: t('common.connecting'), connected: `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, ended: t('talk.call-ended') };
   return (
     <div className="tk-callview" data-state={call.state}>
@@ -338,6 +349,7 @@ function CallView({ shell, call, onShare }) {
         {!remoteVideo ? <Screen stream={call.remote} className="tk-hidden" /> : null}
         {shown ? <Screen stream={local} muted className="tk-self" /> : null}
         <span className="tk-status">{words[call.state] || call.state}</span>
+        {poor ? <span className="tk-line" role="status" data-line={line}>{line === 'again' ? <Spinner /> : null}<span>{poor}</span></span> : null}
       </div>
       <div className="tk-controls">
         <button type="button" className={`tk-round${call.muted ? ' off' : ''}`} aria-pressed={call.muted} title={call.muted ? t('common.unmute') : t('common.mute')} onClick={() => call.setMuted(!call.muted)}><Icon name={call.muted ? 'micOff' : 'mic'} size={20} /></button>
@@ -568,12 +580,16 @@ export default function Talk({ app, shell }) {
   useEffect(() => shell.on('talk:event', async (msg) => {
     const c = callRef.current;
     if (msg.type === 'welcome' || msg.type.startsWith('meet.')) roomRef.current?.handle(msg);
+    // The connection to the introducer was made again, and it carries no call over from the one before.
+    if (msg.type === 'welcome') c?.letGoOf();
     // Anything that changes what a conversation holds: a message, its marks, a missed call, a change in a group.
     if (HOLDS.has(msg.type) || (msg.type === 'error' && /\.send$/.test(msg.for || ''))) {
       if (currentRef.current) loadHistory(currentRef.current);
       if (!msg.type.startsWith('call.')) return;
     }
     if (msg.type === 'call.incoming') {
+      // The call this window holds, carried again after a line was lost: taken as it is. In any other window it is nobody's.
+      if (carriedAgain(msg.callId)) { c?.resume(msg); return; }
       // On air in Live Broadcast: turned away as busy, and the person told who called (a missed call kept).
       const onAir = await onAirNow(shell);
       // Read again after that question: another call may ring by now, or this one be over.
@@ -594,7 +610,10 @@ export default function Talk({ app, shell }) {
       setRinging((r) => (r?.callId === msg.callId ? null : r));
     }
     if (!c || msg.callId !== c.callId) return;
+    // The introducer lost one of the two, or cannot carry the call again just now: the call itself goes on.
+    if ((msg.type === 'call.ended' && (msg.reason === 'gone' || (msg.reason === 'failed' && carriedAgain(msg.callId)))) || msg.type === 'error' || (carriedAgain(msg.callId) && ['call.unavailable', 'call.declined'].includes(msg.type))) { if (c.letGoOf()) return; }
     if (msg.type === 'call.answered') await c.answered(msg.sdp);
+    else if (msg.type === 'call.update') await c.update(msg);
     else if (msg.type === 'call.candidate') await c.candidate(msg.candidate);
     else if (msg.type === 'call.declined') { toast(msg.reason === 'busy' ? t('talk.name-another-call', { name: c.peer.name }) : t('talk.name-did-not', { name: c.peer.name }), { ms: 4000 }); c.end('declined', { tell: false }); }
     else if (msg.type === 'call.unavailable') { toast(t('talk.name-not-available', { name: c.peer.name }), { ms: 4000 }); c.end('unavailable', { tell: false }); }
@@ -602,8 +621,16 @@ export default function Talk({ app, shell }) {
     else if (msg.type === 'error' && msg.callId === c.callId) { toast(t('talk.call-could-not'), { tone: 'bad', ms: 5000 }); c.end('failed', { tell: false }); }
   }), [shell, toast, loadHistory, ringing]);
 
+  // Whether the introducer could bring a person a call at this moment, by what it last said of them.
+  const stateRef = useRef(null);
+  stateRef.current = state;
+  const there = useCallback((id) => {
+    const s = stateRef.current;
+    return s?.phase === 'online' && ['online', 'away'].includes(s.contacts.find((x) => x.id === id)?.presence);
+  }, []);
+
   const startCall = useCallback(async (contact, video) => {
-    const c = new Call({ shell, callId: callId(), peer: contact, video, outgoing: true, onChange: track });
+    const c = new Call({ shell, callId: callId(), peer: contact, video, outgoing: true, onChange: track, there: () => there(contact.id) });
     track(c);
     try {
       await c.place();

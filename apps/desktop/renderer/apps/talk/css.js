@@ -85,6 +85,7 @@ export const TALK_CSS = `
 .tk-round.off { background: #fff; color: #111; }
 .tk-round.on { background: var(--accent-fill); }
 .tk-round.end { background: #e5484d; transform: rotate(135deg); }
+.tk-line { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; max-width: 60%; font-size: 13px; padding: 5px 12px; border-radius: 12px; background: rgba(0,0,0,0.65); }
 .tk-code { margin: 0 0 14px; text-align: center; font-size: 12px; opacity: 0.75; font-variant-numeric: tabular-nums; }
 
 .tk-ring { position: fixed; right: 20px; bottom: 44px; z-index: 70; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgba(0,0,0,0.3); border: 1px solid var(--line-soft); min-width: 360px; }

@@ -24,6 +24,8 @@
 // air or being recorded, and each of them whether they are in the picture.
 
 import { deviceFault } from './devices.js';
+import { Rejoin, whoseLine } from './line.js';
+import { LineWatch } from './line-watch.js';
 
 /** A call carried between the computers themselves holds this many (D-2026-10-20-11). */
 export const MESH_MOST = 4;
@@ -63,6 +65,11 @@ const browserRtc = () => ({
   getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
 });
 
+/** A connection to one of several is made anew altogether, so a gap is given longer to close by itself than in a call between two. */
+const RELINK = { wait: 6000, every: 12000, most: 60000 };
+/** Asked for this lately, a connection is not made anew once more because the other side asks as well. */
+const JUST_ASKED = 5000;
+
 export class Mesh {
   /**
    * @param {object} o
@@ -79,8 +86,11 @@ export class Mesh {
   constructor({ me, setup, signal, onChange = null, onSay = null, mayMute = () => false, onMuted = null, mayAir = () => false, rtc = null }) {
     Object.assign(this, { me, setup, signal, onChange, onSay, mayMute, onMuted, mayAir });
     this.rtc = rtc || browserRtc();
-    /** id -> { id, name, pc, channel, stream, state, connected, failed, pending } */
+    /** id -> { id, name, pc, channel, stream, state, connected, failed, pending, watch } */
     this.peers = new Map();
+    /** Connections that were up and were lost, being joined again: id -> Rejoin. */
+    this.lost = new Map();
+    this.clock = null;
     /** People known to be in the call who have not offered yet: id -> name. */
     this.names = new Map();
     this.mic = null;
@@ -191,7 +201,41 @@ export class Mesh {
   mine() { return { muted: this.muted || !this.mic, camera: Boolean(this.camera), sharing: Boolean(this.screen), hand: this.hand }; }
 
   /** The others, as a screen lists them. */
-  people() { return [...this.peers.values()].map((p) => ({ id: p.id, name: p.name, stream: p.stream, connected: p.connected, failed: p.failed, ...p.state })); }
+  people() {
+    const { theirs } = this.whose();
+    return [...this.peers.values()].map((p) => ({ id: p.id, name: p.name, stream: p.stream, connected: p.connected, failed: p.failed, line: this.lost.has(p.id) && !p.connected ? 'again' : theirs.has(p.id) ? 'poor' : '', ...p.state }));
+  }
+
+  /** Whose line is poor, as far as this seat can tell (line.js). */
+  whose() { return whoseLine([...this.peers.values()].filter((p) => p.connected && p.watch).map((p) => ({ id: p.id, mine: p.watch.mine, theirs: p.watch.theirs }))); }
+  /** Whether this person's own line is poor. */
+  get poor() { return this.whose().mine; }
+
+  /** Once a second: each line looked at, and the lost ones joined again. */
+  async tick(at = Date.now()) {
+    for (const peer of [...this.peers.values()]) {
+      if (this.closed) return;
+      const lost = this.lost.get(peer.id);
+      if (lost) { this.rejoin(peer, lost.next(at, { failed: !peer.connected })); continue; }
+      if (!peer.watch || !peer.connected) continue;
+      const held = peer.watch.held;
+      if (!(await peer.watch.look(at)) || this.peers.get(peer.id) !== peer) continue;
+      // Their screen shows this person's face, not the last picture that got through.
+      if (peer.watch.held !== held) this.tell(peer);
+      this.changed();
+    }
+  }
+
+  /** One step of joining a lost connection again. Of the two, the one whose id sorts first offers, as in redial. */
+  rejoin(peer, step) {
+    if (step === 'over') { this.lost.delete(peer.id); peer.connected = false; peer.failed = true; this.changed(); return; }
+    if (step !== 'ask') return;
+    peer.connected = false;
+    peer.failed = false;
+    this.changed();
+    if (this.me < peer.id) this.call({ id: peer.id, name: peer.name });
+    else this.signal(peer.id, { kind: 'again' });
+  }
 
   /** The two lines of a pair, given this side's tracks. */
   attach(peer) {
@@ -204,10 +248,12 @@ export class Mesh {
 
   /** The connection to one person, made new. */
   async link(person, extraRelay = null) {
+    // Made anew, it is still the same person: their name and how they were stay on the screen until they say otherwise.
+    const before = this.peers.get(person.id);
     this.unlink(person.id);
     const setup = await this.setup();
     const pc = new this.rtc.PeerConnection({ iceServers: [...(setup.iceServers || []), ...(extraRelay?.urls?.length ? [extraRelay] : [])] });
-    const peer = { id: person.id, name: person.name || this.names.get(person.id) || '', pc, channel: null, stream: new this.rtc.MediaStream(), state: { muted: false, camera: false, sharing: false, hand: false }, connected: false, failed: false, pending: [] };
+    const peer = { id: person.id, name: person.name || this.names.get(person.id) || before?.name || '', pc, channel: null, stream: new this.rtc.MediaStream(), state: before?.state || { muted: false, camera: false, sharing: false, hand: false }, connected: false, failed: false, pending: [] };
     this.names.delete(person.id);
     this.peers.set(peer.id, peer);
     pc.onicecandidate = (e) => { if (this.peers.get(peer.id) === peer) this.signal(peer.id, { kind: 'candidate', candidate: e.candidate ? (e.candidate.toJSON?.() ?? e.candidate) : null }); };
@@ -217,9 +263,26 @@ export class Mesh {
     };
     pc.onconnectionstatechange = () => {
       if (this.peers.get(peer.id) !== peer) return;
-      if (pc.connectionState === 'connected') { peer.connected = true; peer.failed = false; } else if (pc.connectionState === 'failed') { peer.connected = false; peer.failed = true; } else return;
+      if (pc.connectionState === 'connected') {
+        peer.connected = true;
+        peer.failed = false;
+        // Back by itself after a gap: what went missing in it is not held against the line now.
+        if (peer.watch) peer.watch.again();
+        else peer.watch = new LineWatch(pc);
+        this.lost.delete(peer.id);
+      } else if (pc.connectionState === 'failed') {
+        // One that was up is joined again by itself; one that never was says so, and is tried again by hand.
+        if (peer.connected && !this.lost.has(peer.id)) this.lost.set(peer.id, new Rejoin(Date.now(), RELINK));
+        peer.connected = false;
+        peer.failed = !this.lost.has(peer.id);
+        if (!peer.failed) this.rejoin(peer, this.lost.get(peer.id).next(Date.now(), { failed: true }));
+      } else {
+        if (pc.connectionState === 'disconnected' && peer.connected && !this.lost.has(peer.id)) this.lost.set(peer.id, new Rejoin(Date.now(), RELINK));
+        return;
+      }
       this.changed();
     };
+    if (!this.clock) { this.clock = setInterval(() => this.tick(), 1000); this.clock.unref?.(); }
     pc.ondatachannel = (e) => this.wire(peer, e.channel);
     return { peer, offerRelay: setup.offerRelay || null };
   }
@@ -246,7 +309,8 @@ export class Mesh {
     try { peer.channel.send(JSON.stringify(m)); return true; } catch { return false; }
   }
   tell(peer) {
-    this.to(peer, { t: 'state', ...this.mine() });
+    // A picture held back for their line is not sent to them, whatever the others get.
+    this.to(peer, { t: 'state', ...this.mine(), ...(peer.watch?.held ? { camera: false, sharing: false } : {}) });
     if (this.airing) this.to(peer, { t: 'air', on: this.airing.on, you: this.airing.on && this.airing.shown.has(peer.id), how: this.airing.how });
   }
   tellAll() { for (const p of this.peers.values()) this.tell(p); this.changed(); }
@@ -277,6 +341,7 @@ export class Mesh {
   redial(id, { wait = 20000 } = {}) {
     const peer = this.peers.get(id);
     if (!peer || peer.connected) return false;
+    this.lost.delete(id);
     peer.failed = false;
     this.changed();
     if (this.me < id) { this.call({ id, name: peer.name }); return true; }
@@ -312,7 +377,11 @@ export class Mesh {
       if (!peer) return;
       if (data.kind === 'again') {
         // They could not reach this computer and ask for the connection to be made anew. Not awaited: it takes its turn after this.
-        if (!peer.connected && this.me < from) this.call({ id: from, name: peer.name });
+        if (this.me > from || (peer.connected && (!peer.pc || peer.pc.connectionState === 'connected'))) return;
+        const lost = this.lost.get(from);
+        if (lost?.askedAt && Date.now() - lost.askedAt < JUST_ASKED) return;
+        if (lost) lost.askedAt = Date.now();
+        this.call({ id: from, name: peer.name });
         return;
       }
       if (data.kind === 'answer' && typeof data.sdp === 'string') {
@@ -345,6 +414,7 @@ export class Mesh {
   drop(id) {
     return this.later(() => {
       const known = this.names.delete(id);
+      this.lost.delete(id);
       if (this.unlink(id) || known) this.changed();
     });
   }
@@ -408,6 +478,8 @@ export class Mesh {
   close() {
     if (this.closed) return;
     this.closed = true;
+    clearInterval(this.clock);
+    this.lost.clear();
     for (const id of [...this.peers.keys()]) this.unlink(id);
     this.names.clear();
     this.air = OFF_AIR;
