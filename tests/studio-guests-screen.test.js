@@ -21,7 +21,7 @@ function screens() {
   loaded ||= (async () => {
     const out = await esbuild.build({
       stdin: {
-        contents: "export { GuestsDialog, whereText, guestRefusal, sessionName, noCopyText } from './apps/desktop/renderer/studio/guests.js'; export { liveNotice, recordedNotice } from './apps/desktop/renderer/apps/talk/meet-lines.js';",
+        contents: "export { GuestsDialog, guestText, linesText, whereText, guestRefusal, sessionName, noCopyText } from './apps/desktop/renderer/studio/guests.js'; export { liveNotice, recordedNotice } from './apps/desktop/renderer/apps/talk/meet-lines.js';",
         resolveDir: path.join(here, '..'),
         loader: 'js',
       },
@@ -112,6 +112,26 @@ test('who is here, each on air or off it, and only the others left to ask', asyn
 
   const two = await draw({ holding: true, people: [here1(BEN, 'off-air'), here1(CARA, 'off-air')] });
   assert.deepEqual([...two.matchAll(/data-contact="([^"]+)"/g)].map((m) => m[1]), ['u-dan', 'u-eve'], 'those here are not offered again');
+});
+
+test('the host sees whose line is poor and who is joining again, on the list and beside the button', async () => {
+  const { guestText, linesText } = await screens();
+  const people = [here1(BEN, 'on-air', { line: 'poor' }), here1(CARA, 'connecting', { line: 'again', reconnecting: true }), here1(DAN, 'off-air', { line: '' })];
+  const html = await draw({ holding: true, onAir: true, people });
+  const text = textOf(html);
+  assert.match(text, /Ben Ortiz On air · Poor connection/);
+  assert.match(text, /Cara Lund Reconnecting…/);
+  assert.match(text, /Dan Moyo Off air (?!·)/);
+  assert.equal(count(html, '<small class="bad">'), 2);
+  assert.ok(!text.includes('Your connection is poor.'));
+  assert.match(textOf(await draw({ holding: true, people, ownPoor: true })), /Here now Your connection is poor\./);
+  // The last picture came a moment ago and the connection still counts as up.
+  assert.equal(guestText({ where: 'on-air', reconnecting: true }), 'On air · Reconnecting…');
+  assert.equal(guestText({ where: 'failed', reconnecting: true }), 'Could not connect');
+  assert.equal(linesText(people), 'Cara Lund · Reconnecting…');
+  assert.equal(linesText([people[0], people[2]]), 'The connection to Ben Ortiz is poor.');
+  assert.equal(linesText(people, true), 'Your connection is poor.');
+  assert.equal(linesText([people[2]]), '');
 });
 
 test('back to Talk as a meeting only while nothing is on air; the link and ending it are there once a meeting is', async () => {

@@ -63,7 +63,9 @@ async function readWithPdfjs(bytes) {
       const annotations = await page.getAnnotations();
       pages.push({ text: tc.items.map((it) => it.str).join(' '), annotations });
     }
-    const fields = await doc.getFieldObjects();
+    // A Map since pdf.js 6.5, a plain object before it.
+    const found = await doc.getFieldObjects();
+    const fields = found instanceof Map ? Object.fromEntries(found) : found;
     const outline = await doc.getOutline();
     const labels = await doc.getPageLabels();
     const meta = await doc.getMetadata();

@@ -36,7 +36,7 @@ function indexMaySpread(node, names) {
 
 function offsetSpreads(node, names) {
   if (node.args[0] && several(node.args[0], names)) return true;
-  return [node.args[3], node.args[4]].some((a) => a && !(a.type === 'literal' && a.value === 1));
+  return [node.args[3], node.args[4]].some((a) => a && a.type !== 'empty' && !(a.type === 'literal' && a.value === 1));
 }
 
 function callGivesSeveral(node, names) {

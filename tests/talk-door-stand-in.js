@@ -23,7 +23,13 @@ const oid = (dotted) => {
   }
   return tlv(0x06, Buffer.from(out));
 };
-const int = (buf) => tlv(0x02, buf[0] & 0x80 ? Buffer.concat([Buffer.from([0]), buf]) : buf);
+// A whole number as DER has it: no spare zeros in front (a random one starts with one now and then), and one only to keep it from reading as negative.
+export const int = (buf) => {
+  let at = 0;
+  while (at < buf.length - 1 && buf[at] === 0) at += 1;
+  const b = buf.subarray(at);
+  return tlv(0x02, b[0] & 0x80 ? Buffer.concat([Buffer.from([0]), b]) : b);
+};
 const time = (d) => tlv(0x17, Buffer.from(`${d.toISOString().replace(/[-:T]/g, '').slice(2, 14)}Z`));
 const ipBytes = (ip) => {
   if (ip.includes('.')) return Buffer.from(ip.split('.').map(Number));

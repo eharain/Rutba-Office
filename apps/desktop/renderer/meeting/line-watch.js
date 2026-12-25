@@ -19,6 +19,9 @@ export class LineWatch {
     /** Whether this side's picture is held back because the line cannot carry it. */
     this.held = false;
     this.joinedAt = null;
+    /** The most the picture may take, in kb/s, or null for no limit; and what it keeps to now. */
+    this.limit = null;
+    this.kept = null;
   }
 
   /** The line was lost and is back: what went missing meanwhile says nothing about how it is now. */
@@ -48,10 +51,25 @@ export class LineWatch {
     // With no picture to send the line's room is not measured, and nothing is there to hold.
     if (sender?.track) await this.hold(sender, !this.rule.next(read, at));
     else if (this.held) { this.rule = new PictureRule(); await this.hold(sender, false); }
+    if (sender?.track) await this.fit(sender);
     const narrow = Boolean(sender?.track) && !this.held && read.room !== null && read.room < BOTH;
     this.out.next(narrow || read.lost >= LOST, at);
     this.in.next(read.heard >= LOST, at);
     return was !== `${this.mine}${this.theirs}${this.held}`;
+  }
+
+  /** The picture kept to the limit given, or let go of it. */
+  async fit(sender) {
+    if (this.limit === this.kept) return;
+    const limit = this.limit;
+    try {
+      const p = sender.getParameters();
+      if (!p.encodings?.length) return;
+      const [e] = p.encodings;
+      if (limit) e.maxBitrate = limit * 1000; else delete e.maxBitrate;
+      await sender.setParameters(p);
+      this.kept = limit;
+    } catch { /* tried again at the next look */ }
   }
 
   /** The picture stopped or sent on, with nothing set up anew: the line for it stays, empty. */

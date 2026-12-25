@@ -159,6 +159,10 @@ import { verifyPictureRotate } from './verify-picture-rotate.js';
 import { verifyImageEdits } from './verify-image-edits.js';
 import { verifyImageLayers, verifyEditInImage } from './verify-image-layers.js';
 import { verifyImageTools } from './verify-image-tools.js';
+import { verifyImagePolygon } from './verify-image-polygon.js';
+import { verifyImageCorners } from './verify-image-corners.js';
+import { verifyImageSvg } from './verify-image-svg.js';
+import { verifyImageSvgIn } from './verify-image-svg-in.js';
 import { verifyImageSelectionSave } from './verify-image-selection-save.js';
 import { verifyImageMaskTransform } from './verify-image-mask-transform.js';
 import { verifyImageTextEdit } from './verify-image-text-edit.js';
@@ -3977,6 +3981,34 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
       } catch (err) {
         check('frame: the steps in What\'s new were read', false, err.message);
       }
+      // Right to left, as Urdu, Arabic and Hebrew windows are: Previous lies to the right there, and so does its arrow key.
+      // A window of its own, turned right to left without a language pack, and real key presses.
+      let turned = null;
+      try {
+        turned = await open('home', null, { whatsnew: 1 });
+        const tjs = (code) => turned.webContents.executeJavaScript(code);
+        const title = () => tjs(`document.querySelector('.rw-whatsnew .rw-dialog-head')?.textContent || ''`);
+        const at = (version) => until(async () => (await title()).includes(version), `the notes of ${version}, right to left`, 8000).then(() => true).catch(() => false);
+        const strike = (keyCode) => { for (const type of ['keyDown', 'keyUp']) turned.webContents.sendInputEvent({ type, keyCode }); };
+        const [before, latest] = [bundled.versions.at(-2), bundled.version];
+        const opened = await at(latest);
+        await tjs(`document.documentElement.dir = 'rtl', 1`);
+        const lies = await tjs(`(() => { const x = (c) => document.querySelector('.rw-whatsnew-' + c).getBoundingClientRect().left; return { dir: getComputedStyle(document.querySelector('.rw-whatsnew')).direction, previousOnTheRight: x('previous') > x('next') }; })()`);
+        await tjs(`document.querySelector('.rw-whatsnew-previous').focus(), 1`);
+        strike('Left');
+        await wait(600);
+        const stays = (await title()).includes(latest);
+        strike('Right');
+        const older = await at(before);
+        if (process.env.RUTBA_VERIFY_CAPTURE) fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, 'frame-whatsnew-rtl.png'), (await turned.webContents.capturePage()).toPNG());
+        strike('Left');
+        const newer = await at(latest);
+        check('frame: right to left, the arrow keys in What\'s new go the way its buttons lie', opened && lies.dir === 'rtl' && lies.previousOnTheRight && stays && older && newer, JSON.stringify({ opened, ...lies, stays, older, newer }));
+      } catch (err) {
+        check('frame: the arrow keys in What\'s new were tried right to left', false, err.message);
+      } finally {
+        try { turned?.destroy(); } catch { /* gone */ }
+      }
       await js(`(() => { document.querySelector('.rw-whatsnew-close')?.click(); return 1; })()`);
       const seenNow = update ? await until(() => { const a = update.state().arrived; return a == null || a.seen === true; }, 'the arrival marked seen', 4000).catch(() => false) : 'no service';
       const cardGone = await until(() => js(`!document.querySelector('.rw-update') && !document.querySelector('.rw-whatsnew')`), 'the card to go', 4000).catch(() => false);
@@ -5302,7 +5334,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     }
   };
 
-  // RUTBA_VERIFY_ONLY=pages,grips,panes,float,polish,shapes,fill,pics,ruler,columns,update,viewer,slideshow,links,home,home-sets,recent,freeze,errors,watch,sparklines,fit,sections,hidden,background,effects,bookmarks,xref,captions,providers,signature,deckfind,sendlater,ooo,arrange,deckfx,toc,track,outline,datatools,equations,transitions,animations,evaluate,comments,views,mailmerge,labels,themes,master,deckcomments,deckmath,protect,layoutviews,analysis,a11y,spelling,textbox,wordarrange,slicers,encrypted,sheetarrange,hyphen,citations,restrict,wordindex,figures,sheetthemes,cfdraw,deckdraw,zoom,image-edits,video-editor,sidebyside,recorder,image-layers,pwfast,intro-video,image-tools,pdf-app,templates,qrcode,mail-archive,ocr-pdf,ocr-picture,ocr-sheet,ribbon,soon,gallery-fold,video-split,panels,pdf-annot,pdf-forms,pdf-redact,pdf-outline,pdf-export,calendar-month,sheet-dark,pdf-find-mark,pdf-password,dark-pass,video-mp4,recorder-screen,recorder-tools,live-tools,app-menu,image-selection-save,image-mask-transform,image-text-edit,rotate-frame-deck,rotate-frame-word,rotate-frame-sheet,rotate-frame-image,video-stage,video-tracks,mail-links,mail-sync,keystore,ai-tools,ai-reach,profiles,exif-location,pictures-ratings,windows-codec,metafile-drawn,pictures-tiff,image-formats,pictures-formats,image-open,pictures-drawn,studio-setups,profile-switch: those blocks alone, for working on them.
+  // RUTBA_VERIFY_ONLY=pages,grips,panes,float,polish,shapes,fill,pics,ruler,columns,update,viewer,slideshow,links,home,home-sets,recent,freeze,errors,watch,sparklines,fit,sections,hidden,background,effects,bookmarks,xref,captions,providers,signature,deckfind,sendlater,ooo,arrange,deckfx,toc,track,outline,datatools,equations,transitions,animations,evaluate,comments,views,mailmerge,labels,themes,master,deckcomments,deckmath,protect,layoutviews,analysis,a11y,spelling,textbox,wordarrange,slicers,encrypted,sheetarrange,hyphen,citations,restrict,wordindex,figures,sheetthemes,cfdraw,deckdraw,zoom,image-edits,video-editor,sidebyside,recorder,image-layers,pwfast,intro-video,image-tools,image-polygon,image-corners,image-svg,image-svg-in,pdf-app,templates,qrcode,mail-archive,ocr-pdf,ocr-picture,ocr-sheet,ribbon,soon,gallery-fold,video-split,panels,pdf-annot,pdf-forms,pdf-redact,pdf-outline,pdf-export,calendar-month,sheet-dark,pdf-find-mark,pdf-password,dark-pass,video-mp4,recorder-screen,recorder-tools,live-tools,app-menu,image-selection-save,image-mask-transform,image-text-edit,rotate-frame-deck,rotate-frame-word,rotate-frame-sheet,rotate-frame-image,video-stage,video-tracks,mail-links,mail-sync,keystore,ai-tools,ai-reach,profiles,exif-location,pictures-ratings,windows-codec,metafile-drawn,pictures-tiff,image-formats,pictures-formats,image-open,pictures-drawn,studio-setups,profile-switch: those blocks alone, for working on them.
   // video-fit: Video's Compact and Small presets and Fit under a size, each file read back.
   // ai-video: the AI tools' video tools with the real render run: an export stopped, and one made to its end.
   if (only.length) {
@@ -5394,6 +5426,10 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('image-layers')) await verifyImageLayers({ open, check, until, wait, errorsIn, doc }, { dir });
     if (only.includes('image-layers')) await verifyEditInImage({ open, check, until, wait, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('image-tools')) await verifyImageTools({ open, check, until, wait, errorsIn }, { dir });
+    if (only.includes('image-polygon')) await verifyImagePolygon({ open, check, until, wait, errorsIn }, { dir });
+    if (only.includes('image-corners')) await verifyImageCorners({ open, check, until, wait, errorsIn }, { dir });
+    if (only.includes('image-svg')) await verifyImageSvg({ open, check, until, wait, errorsIn }, { dir });
+    if (only.includes('image-svg-in')) await verifyImageSvgIn({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('image-selection-save')) await verifyImageSelectionSave({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('image-mask-transform')) await verifyImageMaskTransform({ open, check, until, wait, errorsIn }, { dir });
     if (only.includes('image-text-edit')) await verifyImageTextEdit({ open, check, until, wait, errorsIn }, { dir });
@@ -5946,6 +5982,10 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('image', () => verifyImageLayers({ open, check, until, wait, errorsIn, doc }, { dir }));
   await part('image', () => verifyEditInImage({ open, check, until, wait, errorsIn, doc, sessionFor }, { dir }));
   await part('image', () => verifyImageTools({ open, check, until, wait, errorsIn }, { dir }));
+  await part('image', () => verifyImagePolygon({ open, check, until, wait, errorsIn }, { dir }));
+  await part('image', () => verifyImageCorners({ open, check, until, wait, errorsIn }, { dir }));
+  await part('image', () => verifyImageSvg({ open, check, until, wait, errorsIn }, { dir }));
+  await part('image', () => verifyImageSvgIn({ open, check, until, wait, errorsIn }, { dir }));
   await part('image', () => verifyImageSelectionSave({ open, check, until, wait, errorsIn }, { dir }));
   await part('image', () => verifyImageMaskTransform({ open, check, until, wait, errorsIn }, { dir }));
   await part('image', () => verifyImageTextEdit({ open, check, until, wait, errorsIn }, { dir }));

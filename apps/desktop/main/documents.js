@@ -900,8 +900,7 @@ class Session {
    * into a file opened from those bytes, never into the one on the screen, which is as it was whatever
    * happens here.
    */
-  withEntry(plain) {
-    const entry = this.openEntry;
+  withEntry(plain, entry = this.openEntry) {
     if (!entry) return plain;
     try {
       const out = Buffer.from(this.kind === 'deck' ? deckWithWords(plain, entry) : SheetView.open(plain, { viewportWidth: 1100, viewportHeight: 620 }).putEntry(entry).save());
@@ -1022,12 +1021,14 @@ class Session {
    * workbook's sheets are deflated.
    */
   async fileBytesAsync(ext = null, { entry = false } = {}) {
+    // The entry as it stands with these parts: it may be entered, or given up, while they are compressed.
+    const open = entry ? this.openEntry : null;
     const parts = entry ? this.partsWithEntry() : null;
     const pkg = parts ?? this.pkg;
     let plain = typeof pkg?.saveAsync === 'function'
       ? Buffer.from(await pkg.saveAsync(() => { if (!parts) this.engine.save(); }))
       : Buffer.from(this.engine.save());
-    if (entry && !parts) plain = this.withEntry(plain);
+    if (open && !parts) plain = this.withEntry(plain, open);
     if (ext) plain = labelledFor(plain, ext, this.name);
     if (this.password) await this.warmKey();
     return this.password ? encryptPackage(plain, this.password, { cache: this.keyCache }) : plain;
@@ -1455,8 +1456,9 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     },
   };
 
-  /** Forget a document's recovery copy: it has been saved, or let go of. */
+  /** Forget a document's recovery copy: it has been saved, or let go of. One still being packed is not written. */
   function forgetRecovery(session) {
+    dropPacking(session);
     if (!recoveryDir || !session?.recoveryFile) return;
     const list = recovery.index().filter((e) => e.file !== session.recoveryFile);
     try {
@@ -1467,6 +1469,140 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     recovery.write(list);
     session.recoveryFile = null;
     session.recoveredAt = 0;
+  }
+
+  /** The copy being packed for this document is out of date: it is not to take the place of anything. */
+  function dropPacking(session) {
+    if (session?.packing) session.packing.dropped = true;
+  }
+
+  /** Whether a pass is to copy this document now. `now` does not wait for its interval; `only` is one window. */
+  function copyDue(session, { now, only }) {
+    if (!(session.dirty || session.openEntry) || !RECOVERY_EXT[session.kind]) return false;
+    if (only !== null && session.windowId !== only) return false;
+    // Only what has changed since the last copy: a workbook of eighteen
+    // million cells must not be rewritten every half minute because it is
+    // open.
+    if (session.recoveredAt === session.copyVersion) return false;
+    // A copy costs what serialising the document costs, and that is not
+    // the same number for every document: a 46 MB workbook of eighteen
+    // million values takes twenty seconds to write, and the main process
+    // is not answering its windows while it does. So the interval follows
+    // the cost: twenty times what the last copy took, at least the half
+    // minute everything else gets. A big workbook is copied every few
+    // minutes instead of never being copied at all, and a small document
+    // is copied every time it changes.
+    const due = (session.autosaveAt || 0) + Math.max(30000, (session.autosaveCost || 0) * 20);
+    if (!now && session.autosaveAt && Date.now() < due) return false;
+    // A password set a moment ago has its key still spinning on the password threads. The copy waits for
+    // it: written now, it would spin the 100,000 rounds itself, here, holding every window for half a second.
+    if (!session.keyReady()) {
+      session.warmKey();
+      return false;
+    }
+    return true;
+  }
+
+  /** What the list says of a copy, as the document stands. */
+  const copyEntry = (session) => ({
+    file: session.recoveryFile || `${session.id}-${Date.now().toString(36)}${RECOVERY_EXT[session.kind]}`,
+    kind: session.kind,
+    name: session.name,
+    path: session.path,
+    at: Date.now(),
+    version: session.version,
+    encrypted: Boolean(session.password),
+  });
+
+  /** A copy is in its place: noted on the session, and in the list. */
+  function copyWritten(session, entry, { version, cost, list }) {
+    session.autosaveCost = cost;
+    session.autosaveAt = Date.now();
+    session.recoveryFile = entry.file;
+    session.recoveredAt = version;
+    const at = list.findIndex((e) => e.file === entry.file);
+    if (at < 0) list.push(entry);
+    else list[at] = entry;
+  }
+
+  // A document opened in memory: its recovery copy is sealed by the Locker (`recover`), never written here
+  // in the clear, and its name stays out of the plain index. With no Locker to seal it, there is none.
+  function sealCopy(session) {
+    const held = memoryFiles().entry(session.path);
+    session.autosaveAt = Date.now();
+    if (held?.recover && !session.recovering) {
+      // Made as a window's Save makes them (compressed off the main thread), and timed as the plain
+      // copy is, so a big workbook is copied every few minutes and does not hold the windows every 30 s.
+      const version = session.copyVersion;
+      const started = Date.now();
+      // The saves the file had when its bytes were taken, and the document's version: a save of this or
+      // later by the time it is sealed makes the copy stale.
+      const saves = held.info?.saves ?? null;
+      const how = versionOf(session);
+      session.recovering = (async () => {
+        const bytes = Buffer.from(await session.fileBytesAsync(null, { entry: true }));
+        session.autosaveCost = Date.now() - started;
+        try {
+          // Copied only when the Locker took it: one it refused (stale, or a lock already under way) is tried again.
+          if (await held.recover(bytes, { kind: session.kind, saves, ...how })) session.recoveredAt = version;
+        } finally {
+          bytes.fill(0);
+        }
+      })().catch(() => { /* the next pass tries again */ }).finally(() => { session.recovering = null; });
+    }
+  }
+
+  /**
+   * One document's copy on this disk, its parts compressed and the file written off this thread (B252): at
+   * 500,000 cells a copy made at once held the windows for one to two seconds and more. It is written under
+   * a name of its own and takes the last copy's place only when it is whole, and only if nothing has made it
+   * out of date meanwhile: a save, a close, a newer copy (`dropPacking`) or another password. Until then, and
+   * when it fails, the last good copy stays and the next pass tries again.
+   */
+  async function packCopy(session) {
+    const packing = { dropped: false };
+    session.packing = packing;
+    const { copyVersion: version, password } = session;
+    const wanted = () => !packing.dropped && session.password === password;
+    const entry = copyEntry(session);
+    const target = path.join(recoveryDir, entry.file);
+    const temp = `${target}.${process.pid}.packing`;
+    const started = Date.now();
+    try {
+      const making = session.fileBytesAsync(null, { entry: true });
+      // What the document's next interval follows is the time this thread was held, not the time it all took.
+      const cost = Date.now() - started;
+      const bytes = await making;
+      if (!wanted()) return null;
+      await fs.promises.mkdir(recoveryDir, { recursive: true });
+      await writeSyncedAsync(temp, bytes);
+      if (!wanted()) return null;
+      fs.renameSync(temp, target);
+      const list = recovery.index();
+      copyWritten(session, { ...entry, at: Date.now() }, { version, cost, list });
+      recovery.write(list);
+      return entry;
+    } catch {
+      return null;
+    } finally {
+      if (session.packing === packing) session.packing = null;
+      await fs.promises.rm(temp, { force: true }).catch(() => {});
+    }
+  }
+
+  /** What a copy being packed left when Office stopped in the middle of it: half a file, that no list names. */
+  let swept = false;
+  function sweepPacking() {
+    if (swept) return;
+    swept = true;
+    try {
+      for (const name of fs.readdirSync(recoveryDir)) {
+        const pid = /\.(\d+)\.packing$/.exec(name)?.[1];
+        if (pid && Number(pid) !== process.pid) fs.rmSync(path.join(recoveryDir, name), { force: true });
+      }
+    } catch {
+      /* no folder yet, or a file still held: the next start looks again */
+    }
   }
 
   /** An entry open in a cell, or words open in a presentation (`words`: the operation that would put them in), as typed.
@@ -4070,86 +4206,49 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       const written = [];
       const list = recovery.index();
       for (const session of sessions.values()) {
-        if (!(session.dirty || session.openEntry) || !RECOVERY_EXT[session.kind]) continue;
-        if (only !== null && session.windowId !== only) continue;
-        // Only what has changed since the last copy: a workbook of eighteen
-        // million cells must not be rewritten every half minute because it is
-        // open.
-        if (session.recoveredAt === session.copyVersion) continue;
-        // A copy costs what serialising the document costs, and that is not
-        // the same number for every document: a 46 MB workbook of eighteen
-        // million values takes twenty seconds to write, and the main process
-        // is not answering its windows while it does. So the interval follows
-        // the cost — twenty times what the last copy took, at least the half
-        // minute everything else gets. A big workbook is copied every few
-        // minutes instead of never being copied at all, and a small document
-        // is copied every time it changes.
-        const due = (session.autosaveAt || 0) + Math.max(30000, (session.autosaveCost || 0) * 20);
-        if (!now && session.autosaveAt && Date.now() < due) continue;
-        // A password set a moment ago has its key still spinning on the password threads. The copy waits for
-        // it: written now, it would spin the 100,000 rounds itself, here, holding every window for half a second.
-        if (!session.keyReady()) {
-          session.warmKey();
-          continue;
-        }
-
-        // A document opened in memory: its recovery copy is sealed by the Locker (`recover`), never written here
-        // in the clear, and its name stays out of the plain index. With no Locker to seal it, there is none.
+        if (!copyDue(session, { now, only })) continue;
         if (inMemory(session.path)) {
-          const held = memoryFiles().entry(session.path);
-          session.autosaveAt = Date.now();
-          if (held?.recover && !session.recovering) {
-            // Made as a window's Save makes them (compressed off the main thread), and timed as the plain
-            // copy is, so a big workbook is copied every few minutes and does not hold the windows every 30 s.
-            const version = session.copyVersion;
-            const started = Date.now();
-            // The saves the file had when its bytes were taken, and the document's version: a save of this or
-            // later by the time it is sealed makes the copy stale.
-            const saves = held.info?.saves ?? null;
-            const how = versionOf(session);
-            session.recovering = (async () => {
-              const bytes = Buffer.from(await session.fileBytesAsync(null, { entry: true }));
-              session.autosaveCost = Date.now() - started;
-              try {
-                // Copied only when the Locker took it: one it refused (stale, or a lock already under way) is tried again.
-                if (await held.recover(bytes, { kind: session.kind, saves, ...how })) session.recoveredAt = version;
-              } finally {
-                bytes.fill(0);
-              }
-            })().catch(() => { /* the next pass tries again */ }).finally(() => { session.recovering = null; });
-          }
+          sealCopy(session);
           continue;
         }
-        const name = session.recoveryFile || `${session.id}-${Date.now().toString(36)}${RECOVERY_EXT[session.kind]}`;
+        const entry = copyEntry(session);
         const started = Date.now();
         try {
           fs.mkdirSync(recoveryDir, { recursive: true });
           // A document with a password is copied encrypted with the same
           // password, as Save would write it: the copy on disk is never the
           // document in the clear, and recovering it asks for the password.
-          writeThenRename(path.join(recoveryDir, name), session.fileBytes(null, { entry: true }));
+          writeThenRename(path.join(recoveryDir, entry.file), session.fileBytes(null, { entry: true }));
         } catch {
+          // One still being packed may yet be written: it is newer than what is there.
           continue;
         }
-        session.autosaveCost = Date.now() - started;
-        session.autosaveAt = Date.now();
-        session.recoveryFile = name;
-        session.recoveredAt = session.copyVersion;
-        const entry = {
-          file: name,
-          kind: session.kind,
-          name: session.name,
-          path: session.path,
-          at: Date.now(),
-          version: session.version,
-          encrypted: Boolean(session.password),
-        };
-        const at = list.findIndex((e) => e.file === name);
-        if (at < 0) list.push(entry);
-        else list[at] = entry;
+        dropPacking(session);
+        copyWritten(session, entry, { version: session.copyVersion, cost: Date.now() - started, list });
         written.push(entry);
       }
       if (written.length) recovery.write(list);
+      return written;
+    },
+
+    /**
+     * `autosave` for the half minute's timer (main.js), each copy packed off this thread, one document
+     * after another. A document whose copy is still being packed is left to it. A window that is lost
+     * (`leaveWindow`) has its copies made at once, by the one above.
+     */
+    autosaveAsync: async ({ now = false, window: only = null } = {}) => {
+      if (!recoveryDir) return [];
+      sweepPacking();
+      const written = [];
+      for (const session of sessions.values()) {
+        if (session.packing || !copyDue(session, { now, only })) continue;
+        if (inMemory(session.path)) {
+          sealCopy(session);
+          continue;
+        }
+        const entry = await packCopy(session);
+        if (entry) written.push(entry);
+      }
       return written;
     },
 

@@ -22,6 +22,7 @@
  */
 
 import { registerLayerType } from './index.js';
+import { FREEFORM, cleanRings } from './freeform.js';
 
 /**
  * Geometries a shape layer can take.
@@ -44,6 +45,13 @@ export const GEOMETRIES = [
     // labels
     'bubble', 'tag', 'bookmark', 'shield',
 ];
+
+/**
+ * What `compileShape` keeps as it is: the palette's geometries, and the drawn
+ * polygon, which is not in the palette because it is nothing without the
+ * corners somebody gave it.
+ */
+const isGeometry = (patch) => (patch.geometry === FREEFORM ? cleanRings(patch.rings) !== null : GEOMETRIES.includes(patch.geometry));
 
 /**
  * The palette's headings. Grouping is presentation, so it lives beside the
@@ -83,7 +91,7 @@ const TAU = Math.PI * 2;
  * rotation (which the frame wrapper applies about the layer's centre) needs no
  * per-shape correction, and a shape can be swapped for another without moving.
  */
-function buildPath(ctx, layer, w, h) {
+export function buildPath(ctx, layer, w, h) {
     const g = layer.geometry || 'rect';
     const hw = w / 2;
     const hh = h / 2;
@@ -94,6 +102,18 @@ function buildPath(ctx, layer, w, h) {
     if (g === 'ellipse') {
         ctx.ellipse(0, 0, hw, hh, 0, 0, TAU);
         return;
+    }
+
+    if (g === FREEFORM) {
+        for (const ring of layer.rings || []) {
+            ring.forEach(([u, v], i) => {
+                const x = (u - 0.5) * w;
+                const y = (v - 0.5) * h;
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            });
+            if (!layer.open) ctx.closePath();
+        }
+        return layer.rule === 'evenodd' ? 'evenodd' : undefined;
     }
 
     if (g === 'triangle') {
@@ -513,7 +533,11 @@ function paintShape(ctx, plan, layer) {
         ctx.shadowBlur = 0;
         ctx.strokeStyle = layer.stroke.color || '#000000';
         ctx.lineWidth = Math.max(1, num(layer.stroke.width, 0.006) * plan.W);
-        ctx.lineJoin = 'round';
+        // Round corners and flat ends, unless the outline says its own (one read from an SVG does).
+        const { join, miter, cap } = layer.stroke;
+        ctx.lineJoin = join === 'miter' || join === 'bevel' ? join : 'round';
+        if (join === 'miter') ctx.miterLimit = Math.max(1, num(miter, 4));
+        if (cap === 'round' || cap === 'square') ctx.lineCap = cap;
         if (Array.isArray(layer.stroke.dash) && layer.stroke.dash.length) {
             ctx.setLineDash(layer.stroke.dash.map((d) => Math.max(1, num(d, 4) * plan.W)));
         }
@@ -545,7 +569,7 @@ function compileShape(patch, cx) {
 
     return {
         name: patch.name || 'Shape',
-        geometry: GEOMETRIES.includes(patch.geometry) ? patch.geometry : 'rect',
+        geometry: isGeometry(patch) ? patch.geometry : 'rect',
         visible: patch.visible !== false,
         timing: patch.timing || null,
         enter: patch.enter || env.enter,
@@ -574,6 +598,8 @@ function compileShape(patch, cx) {
         tailAt: patch.tailAt,
         tailWidth: patch.tailWidth,
         tailHeight: patch.tailHeight,
+        // A drawn polygon's corners, whether its outline is left open, and how it fills.
+        ...(patch.geometry === FREEFORM ? { rings: cleanRings(patch.rings), open: !!patch.open, rule: patch.rule === 'evenodd' ? 'evenodd' : null } : {}),
         rot: patch.rot || 0,
         opacity: patch.opacity == null ? 1 : patch.opacity,
         blend: patch.blend || null,

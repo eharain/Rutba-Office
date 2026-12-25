@@ -26,6 +26,7 @@ import { TalkSettings } from './talk/settings.js';
 import { createRinger, soundFor, incomingCall, onAirNow, ringOptions } from './talk/ring.js';
 import { MeetingRoom } from '../meeting/meet-room.js';
 import { MeetSetup, MeetJoin, MeetCard, MeetingView, AirChip } from './talk/meeting.js';
+import { screenToShare } from './talk/screen-share.js';
 import { airMarks, meetingCode, meetingLine, meetRefusal, goneText, serverFaultText, withholdOf } from './talk/meet-lines.js';
 import { groupKey, groupIdOf, countText, titleWithCount, waitingIn, groupTitle, groupPeopleLine, senderName, eventText, missedText, markOf, leaveGroupText, refusalText } from './talk/lines.js';
 import { copyAndSay } from '../copy-out.js';
@@ -711,16 +712,11 @@ export default function Talk({ app, shell }) {
     setRinging(null);
   }, [ringing, shell]);
 
-  /** Share: the first screen, chosen the way the recorder chooses one. */
+  /** Share: the first screen, or why there is none (talk/screen-share.js). */
   const share = useCallback(async (c) => {
     if (c.screen) { c.share(null); return; }
     try {
-      const sources = (await shell.capture.sources()) || [];
-      const screen = sources.find((s) => s.kind === 'screen') || sources[0];
-      if (!screen) throw new Error(t('talk.no-screen-share'));
-      await shell.capture.choose({ id: screen.id, audio: false });
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false });
-      c.share(stream);
+      c.share(await screenToShare(shell.capture, (o) => navigator.mediaDevices.getDisplayMedia(o)));
     } catch (err) {
       toast(err?.message || String(err), { tone: 'bad', ms: 5000 });
     }

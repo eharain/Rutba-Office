@@ -8,10 +8,13 @@
 // exactly these files and nothing of the package's Node side (its optional
 // native canvas module is never wanted here). What is copied:
 //   build/pdf.min.mjs, build/pdf.worker.min.mjs   the library and its worker
-//   standard_fonts/                               the fonts a PDF names without embedding
+//   standard_fonts/Foxit*                         the fonts a PDF names without embedding
 //   wasm/ (openjpeg, jbig2, qcms)                 JPEG 2000 and JBIG2 scans, colour profiles
 //   iccs/                                         the CMYK profile
 //   LICENSE and each part's own licence
+// Kept as they are here: the four LiberationSans files and their licence.
+// pdf.js carries version 1.07.4, under the GPL with font exceptions; these are
+// 2.1.5 from the Liberation project, under the SIL Open Font License 1.1.
 // Not copied: cmaps/ (169 files, for CJK text in fonts a PDF does not
 // embed), the scripting sandbox, the viewer. docs/PDF.md says so.
 //
@@ -30,11 +33,19 @@ const to = path.resolve(here, '..', 'apps', 'desktop', 'vendor', 'pdfjs');
 const pkg = JSON.parse(fs.readFileSync(path.join(from, 'package.json'), 'utf8'));
 if (pkg.name !== 'pdfjs-dist') throw new Error(`${from} is not pdfjs-dist`);
 
+/** The files this folder has from the Liberation project, not from pdf.js. */
+const isLiberation = (f) => /liberation/i.test(f);
+const KEPT = ['LiberationSans-Regular.ttf', 'LiberationSans-Bold.ttf', 'LiberationSans-Italic.ttf', 'LiberationSans-BoldItalic.ttf', 'LICENSE_LIBERATION'];
+const kept = KEPT.map((f) => [`standard_fonts/${f}`, fs.readFileSync(path.join(to, 'standard_fonts', f))]);
+if (!kept.at(-1)[1].includes('SIL OPEN FONT LICENSE Version 1.1')) throw new Error('LICENSE_LIBERATION here is not the SIL Open Font License: put back the Liberation 2 fonts first');
+const unknown = fs.readdirSync(path.join(from, 'standard_fonts')).filter((f) => isLiberation(f) && !KEPT.includes(f));
+if (unknown.length) throw new Error(`pdf.js has Liberation files this folder has not: ${unknown.join(', ')}`);
+
 const files = [
   'LICENSE',
   'build/pdf.min.mjs',
   'build/pdf.worker.min.mjs',
-  ...fs.readdirSync(path.join(from, 'standard_fonts')).map((f) => `standard_fonts/${f}`),
+  ...fs.readdirSync(path.join(from, 'standard_fonts')).filter((f) => !isLiberation(f)).map((f) => `standard_fonts/${f}`),
   ...['openjpeg.wasm', 'jbig2.wasm', 'qcms_bg.wasm', 'LICENSE_OPENJPEG', 'LICENSE_PDFJS_OPENJPEG', 'LICENSE_JBIG2', 'LICENSE_PDFJS_JBIG2', 'LICENSE_QCMS', 'LICENSE_PDFJS_QCMS'].map((f) => `wasm/${f}`),
   ...fs.readdirSync(path.join(from, 'iccs')).map((f) => `iccs/${f}`),
 ];
@@ -51,5 +62,6 @@ for (const rel of files) {
     fs.copyFileSync(src, dest);
   }
 }
+for (const [rel, bytes] of kept) fs.writeFileSync(path.join(to, rel), bytes);
 fs.writeFileSync(path.join(to, 'VERSION'), `pdfjs-dist ${pkg.version}\n`);
-console.log(`pdf.js ${pkg.version}: ${files.length} files into ${path.relative(process.cwd(), to)}`);
+console.log(`pdf.js ${pkg.version}: ${files.length} files into ${path.relative(process.cwd(), to)}, ${kept.length} kept (Liberation Sans)`);

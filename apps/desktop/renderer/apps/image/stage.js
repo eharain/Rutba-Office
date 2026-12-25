@@ -295,7 +295,7 @@ export function LayerStage({ plan, cssPerPx, doc, selected, onSelect, isLocked, 
       if (!selected.includes(layer.id)) onSelect([layer.id]);
       mode = 'move';
     }
-    if (e.detail === 2 && mode === 'move' && /^(text|textblock|wordart)$/.test(layer.type)) {
+    if (e.detail === 2 && mode === 'move' && (/^(text|textblock|wordart)$/.test(layer.type) || layer.rings)) {
       onOpenText?.(layer.id);
       return;
     }

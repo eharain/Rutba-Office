@@ -226,6 +226,31 @@ window.ben.tell = (change) => { Object.assign(mine, change); tellAll(); return o
 window.ben.say = (id, text) => { for (const p of open()) p.channel.send(JSON.stringify({ t: 'say', id, text })); return open().length; };
 </script></body>`;
 
+/**
+ * A guest's connection going and coming back, in a studio window with its
+ * Guests dialog open and Ben on air (or in the recording). First the
+ * introducer says he left while his sound and picture still reach the
+ * window, then his end closes as well with no goodbye, then he comes in
+ * again. { reached, lost, back }: on air, in his seat and counted each time.
+ */
+export async function seatWhileJoiningAgain({ js, bjs, until, wait, id }) {
+  const ok = (p) => p.then(() => true).catch(() => false);
+  const ROW = '.st-guests-here .st-guests-row[data-person="u-ben"]';
+  const row = () => js(`(() => { const r = document.querySelector(${JSON.stringify(ROW)}); return { where: r?.dataset.where || '', bad: Boolean(r?.querySelector('small.bad')), says: r?.querySelector('small')?.textContent || '', count: document.querySelector('.st-guests-btn')?.dataset.guests || '', line: document.querySelector('.st-guests-btn')?.dataset.line || '' }; })()`);
+  const seated = (r) => r.where === 'on-air' && r.count === '1';
+  await bjs(`window.ben.send({ type: 'meet.leave', id: ${JSON.stringify(id)}, ref: 'g-lost' }), 1`);
+  await ok(until(() => bjs(`window.ben.log.some((m) => m.type === 'meet.left' && m.id === ${JSON.stringify(id)})`), 'the introducer without Ben', 8000));
+  await wait(1500);
+  const reached = await row();
+  let lost = null;
+  await bjs(`(drop('u-amira'), 1)`);
+  await ok(until(async () => { lost = await row(); return lost.bad; }, 'Ben said to be joining again', 4500));
+  await bjs(`window.ben.send({ type: 'meet.join', id: ${JSON.stringify(id)}, ref: 'g-again' }), 1`);
+  let back = null;
+  await ok(until(async () => { back = await row(); return back.where === 'on-air' && !back.bad && await bjs('window.ben.connected === true'); }, 'Ben in again', 20000));
+  return { ok: seated(reached) && !reached.bad && lost?.where === 'connecting' && lost.says === 'Reconnecting…' && lost.count === '1' && lost.bad && lost.line === 'poor' && seated(back) && !back.bad && back.line === '', reached, lost, back };
+}
+
 export async function verifyTalkMeet(h) {
   const { open, check, until, wait, errorsIn } = h;
   const ok = (p) => p.then(() => true).catch(() => false);

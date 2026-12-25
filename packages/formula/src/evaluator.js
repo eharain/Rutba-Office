@@ -17,6 +17,7 @@ import {
   toNumber, toText, toBoolean, compareValues, raised,
 } from './values.js';
 import { FUNCTIONS } from './functions.js';
+import { gapNotKnown, gapValue } from './empty-arguments.js';
 import { parse, indexToCol, shapedLike, SHAPED_LIKE_FIRST } from './parser.js';
 import { oneInLine } from './intersect.js';
 
@@ -261,10 +262,15 @@ export function evaluate(ast, resolver, context = {}) {
 
       // LAMBDA(x, x+1)(5): the callee worked out, then called.
       case 'invoke': {
+        if (node.args.some((a) => a.type === 'empty')) return notKnown();
         const fn = evalNode(node.callee);
         if (isError(fn)) return fn;
         return invoke(fn, node.args.map((a) => evalNode(a)));
       }
+
+      // An argument left empty: 0, empty text or FALSE, as what reads it asks.
+      case 'empty':
+        return null;
 
       default:
         return ERR.VALUE('cannot evaluate node type ' + node.type);
@@ -420,7 +426,14 @@ export function evaluate(ast, resolver, context = {}) {
     return op === '-' ? -n : n;
   }
 
+  /** An argument left empty where its meaning is not known: said so, and the file's own answer kept. */
+  function notKnown() {
+    if (ctx.notes) ctx.notes.unknown = 'it leaves an argument empty whose meaning is not known here';
+    return ERR.NAME('an argument is left empty whose meaning is not known here');
+  }
+
   function call(node) {
+    if (node.args.some((a) => a.type === 'empty') && gapNotKnown(node, Object.hasOwn(FUNCTIONS, node.name))) return notKnown();
     /**
      * LET names a value and then uses it, which needs the calculation held
      * back while the names are bound: an ordinary function has its arguments
@@ -524,12 +537,13 @@ export function evaluate(ast, resolver, context = {}) {
       const left = (anchor.type === 'cell' ? anchor.col : Math.min(anchor.start.col, anchor.end.col)) + Math.trunc(dc);
       let height = anchor.type === 'cell' ? 1 : Math.abs(anchor.end.row - anchor.start.row) + 1;
       let width = anchor.type === 'cell' ? 1 : Math.abs(anchor.end.col - anchor.start.col) + 1;
-      if (node.args[3] !== undefined) {
+      // Left empty, either is the size of the reference itself.
+      if (node.args[3] !== undefined && node.args[3].type !== 'empty') {
         const h = toNumber(scalar(evalNode(node.args[3])));
         if (isError(h)) return h;
         height = Math.trunc(h);
       }
-      if (node.args[4] !== undefined) {
+      if (node.args[4] !== undefined && node.args[4].type !== 'empty') {
         const w = toNumber(scalar(evalNode(node.args[4])));
         if (isError(w)) return w;
         width = Math.trunc(w);
@@ -586,10 +600,12 @@ export function evaluate(ast, resolver, context = {}) {
     // branch its condition picked.
     if (node.name === 'IF' && node.args.length >= 2 && node.args.length <= 3) {
       const cond = evalNode(node.args[0]);
+      // A branch left empty answers 0; one not written at all, FALSE.
+      const branch = (a) => (a.type === 'empty' ? 0 : evalNode(a));
       if (Array.isArray(cond)) {
         const C = to2d(cond);
-        const T = to2d(evalNode(node.args[1]));
-        const F = to2d(node.args[2] ? evalNode(node.args[2]) : [[false]]);
+        const T = to2d(branch(node.args[1]));
+        const F = to2d(node.args[2] ? branch(node.args[2]) : [[false]]);
         const rows = Math.max(C.length, T.length, F.length);
         const cols = Math.max(C[0]?.length ?? 0, T[0]?.length ?? 0, F[0]?.length ?? 0);
         const out = [];
@@ -606,8 +622,8 @@ export function evaluate(ast, resolver, context = {}) {
       }
       const b = toBoolean(scalar(cond));
       if (isError(b)) return b;
-      if (b) return evalNode(node.args[1]);
-      return node.args[2] ? evalNode(node.args[2]) : false;
+      if (b) return branch(node.args[1]);
+      return node.args[2] ? branch(node.args[2]) : false;
     }
 
     // SUBTOTAL leaves out every cell in its ranges that holds a SUBTOTAL
@@ -671,7 +687,7 @@ export function evaluate(ast, resolver, context = {}) {
 
     if (entry.lazy) {
       // Thunks, so a branch that is not taken is never evaluated.
-      const thunks = node.args.map((a) => () => scalarOrArray(evalNode(a)));
+      const thunks = node.args.map((a) => () => (a.type === 'empty' ? 0 : scalarOrArray(evalNode(a))));
       try {
         return entry.fn(...thunks);
       } catch (e) {
@@ -683,6 +699,7 @@ export function evaluate(ast, resolver, context = {}) {
     // in a range, though typed straight into the formula they are.
     const shaped = SHAPED_LIKE_FIRST.has(node.name) && node.args.length === 3;
     const args = node.args.map((a, i) => {
+      if (a.type === 'empty') return gapValue(node.name, i);
       const v = scalarOrArray(evalNode(shaped && i === 2 ? shapedLike(a, node.args[0]) : a));
       return entry.refsAsRanges && answersWithCell(a) && !Array.isArray(v) ? [[v]] : v;
     });
