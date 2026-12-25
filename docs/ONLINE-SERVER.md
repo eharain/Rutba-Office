@@ -1,7 +1,7 @@
 # Running Rutba Office on your own server
 
-This is for the person who runs the server. People open Documents and Worksheets
-in a browser, sign in with an account they have, and keep and share files in a
+This is for the person who runs the server. People open Documents, Worksheets
+and Presentations in a browser, sign in with an account they have, and keep and share files in a
 drive on your disk. How it works inside is in [ONLINE.md](ONLINE.md).
 
 - [What you need](#what-you-need)
@@ -235,6 +235,16 @@ not in this table is refused.
 A person whose drive is full can still open, download and delete. A save is refused with
 the reason, and the window keeps the work until there is room. Emptying the trash makes
 room, and so does a larger `perPerson` and a new start.
+
+**The server at office.rutba.io.** It is not open yet. Its `callers` are to be Rutba Sign
+and Rutba's meetings and chat:
+
+```json
+"callers": ["https://app.sign.rutba.io", "https://comms.rutba.io"]
+```
+
+They are values for that server and nothing more: the program names no caller of its
+own, and on your server the list has your own programs or is left out.
 
 ## Copies, and putting one back
 

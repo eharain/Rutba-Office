@@ -114,7 +114,7 @@ export function deckReviewAction(session, { action = 'state', path: file = null,
     const reviewed = Deck.open(fs.readFileSync(file));
     const core = reviewed.pkg.has('docProps/core.xml') ? reviewed.pkg.text('docProps/core.xml') : '';
     const by = /<cp:lastModifiedBy>([^<]*)<\/cp:lastModifiedBy>/.exec(core)?.[1] || /<dc:creator>([^<]*)<\/dc:creator>/.exec(core)?.[1] || null;
-    session.review = compare.beginReview(deck, reviewed, { DeckClass: Deck, reviewer: by, name: String(file).split(/[\/]/).pop() });
+    session.review = compare.beginReview(deck, reviewed, { DeckClass: Deck, reviewer: by, name: String(file).split(/[\\/]/).pop() });
     return reviewSummary(session, compare);
   }
   if (!session.review) throw new Error('There is no review open: compare with a reviewed copy first.');

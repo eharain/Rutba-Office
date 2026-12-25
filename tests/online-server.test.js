@@ -532,7 +532,7 @@ describe('the online server', { concurrency: 4 }, () => {
     let barred = false;
     let broken = false;
     const at = await start('host', { limits: { accessMs: 50 }, access: { may: async ({ app }) => (barred || app === 'sheets' ? { ok: false, message: 'Ask your administrator for this app.' } : true) } });
-    assert.deepEqual((await ask(at, 'GET', '/api/start')).value.apps.map((a) => [a.id, a.may, a.message]), [['word', true, undefined], ['sheets', false, 'Ask your administrator for this app.']]);
+    assert.deepEqual((await ask(at, 'GET', '/api/start')).value.apps.map((a) => [a.id, a.may, a.message]), [['word', true, undefined], ['sheets', false, 'Ask your administrator for this app.'], ['slides', true, undefined]]);
     assert.equal((await ask(at, 'POST', '/api/window', { body: '{"app":"sheets"}' })).status, 403);
     assert.equal((await ask(at, 'POST', '/api/window', { body: '{"app":"mail"}' })).status, 400);
     const win = await windowFor(at);
@@ -806,16 +806,16 @@ describe('for another program', { concurrency: 4 }, () => {
     }
   });
 
-  test('a blank document and a blank workbook are made in the drive, and open at once', async () => {
+  test('a blank document, workbook and presentation are made in the drive, and open at once', async () => {
     const at = await start('blank', { limits: { documents: 1 } });
-    for (const [app, name, stored] of [['word', 'Contract', 'Contract.docx'], ['sheets', 'Costs.xlsx', 'Costs.xlsx'], ['word', 'Contract.docx', 'Contract (2).docx']]) {
+    for (const [app, name, stored] of [['word', 'Contract', 'Contract.docx'], ['sheets', 'Costs.xlsx', 'Costs.xlsx'], ['word', 'Contract.docx', 'Contract (2).docx'], ['slides', 'Pitch', 'Pitch.pptx']]) {
       const got = await ask(at, 'POST', '/api/blank', json({ app, name }));
       assert.equal(got.status, 200, got.bytes.toString() + at.said.join('\n'));
       const { id } = got.value;
       assert.deepEqual(got.value, { id, name: stored, app, path: `/f/${id}/${stored}`, open: `${SITE}/office/open/${id}` });
       const win = await windowFor(at, app);
       const doc = await win.ok('doc.open', { path: got.value.path });
-      assert.equal(doc.kind, app === 'word' ? 'doc' : 'sheet');
+      assert.equal(doc.kind, { word: 'doc', sheets: 'sheet', slides: 'deck' }[app]);
       await win.ok('doc.close', { id: doc.id });
       win.live.destroy();
     }
@@ -831,7 +831,8 @@ describe('for another program', { concurrency: 4 }, () => {
     const status = async (value, more) => (await ask(at, 'POST', '/api/blank', { ...json(value), ...more })).status;
     assert.equal(await status({ app: 'word' }), 400);
     assert.equal(await status({ app: 'toString', name: 'A' }), 400);
-    assert.equal(await status({ app: 'slides', name: 'A' }), 400);
+    assert.equal(await status({ app: 'live', name: 'A' }), 400);
+    assert.equal(await status({ app: 'slides', name: 'A' }, { person: 'cat' }), 403);
     assert.equal(await status({ app: 'word', name: 'A' }, { person: null }), 401);
     assert.equal(await status({ app: 'word', name: 'A', folder: bobs }), 404);
     assert.equal(await status({ app: 'sheets', name: 'A' }, { person: 'cat' }), 403);
@@ -883,8 +884,80 @@ describe('for another program', { concurrency: 4 }, () => {
     const book = await pdf(sums);
     assert.equal(book.status, 400);
     assert.match(book.value.error.message, /from a document only/);
+    const deck = await pdf(idIn(await put(at, 'Agenda.pptx', corpus('pptx/agenda.pptx'))));
+    assert.equal(deck.status, 400);
+    assert.match(deck.value.error.message, /from a document only.*Presentations/);
     assert.deepEqual((await ask(at, 'GET', '/api/files', { person: 'bob' })).value.nodes, []);
-    assert.equal((await ask(at, 'GET', '/api/files')).value.nodes.length, 2);
+    assert.equal((await ask(at, 'GET', '/api/files')).value.nodes.length, 3);
+  });
+
+  test('a presentation is changed slide by slide, saved and opened again, and is its own window\'s', async () => {
+    const at = await start('deck');
+    const sent = await put(at, 'Showcase.pptx', corpus('pptx/office-showcase.pptx'));
+    const win = await windowFor(at, 'slides');
+    const deck = await win.ok('doc.open', { path: sent.value.path, kind: 'deck', width: 640 });
+    assert.equal(deck.kind, 'deck');
+    const drawn = async (slide, more) => (await win.ok('doc.model', { id: deck.id, slide, width: 640, ...more })).slide;
+    const second = await drawn(1);
+    assert.match(second.svg, /First point/);
+    assert.doesNotMatch((await drawn(0)).svg, /First point/);
+    const titled = second.shapes.find((s) => s.text?.paragraphs?.[0]?.plain === 'Bullets at three levels');
+    const done = await win.ok('doc.apply', { id: deck.id, slide: 1, width: 640, ops: [{ op: 'setText', slide: 1, shape: titled.id, paragraphs: [{ runs: [{ text: 'Changed online' }] }] }] });
+    assert.match(done.model.slide.svg, /Changed online/, 'the answer draws the slide that was asked for');
+    assert.match((await win.ok('doc.undo', { id: deck.id, slide: 1, width: 640 })).model.slide.svg, /Bullets at three/);
+    assert.match((await win.ok('doc.redo', { id: deck.id, slide: 1, width: 640 })).model.slide.svg, /Changed online/);
+    assert.ok(JSON.stringify(await win.ok('doc.thumbnails', { id: deck.id, indexes: [0, 1] })).includes('<svg'));
+    assert.ok(JSON.stringify(await win.ok('doc.deckFind', { id: deck.id, query: 'changed online', options: {} })).length > 2);
+    await win.ok('doc.deckDesign', { id: deck.id, slide: 1, kind: 'themes', width: 200 });
+    await win.ok('doc.designIdeas', { id: deck.id, slide: 1, width: 200 });
+
+    // A picture's or a recording's own path is for the desktop; the line a shape is drawn by is not one.
+    const video = await win.call('doc.apply', { id: deck.id, slide: 1, ops: [{ op: 'addMedia', slide: 1, kind: 'video', path: 'C:\\secret\\a.mp4', contentType: 'video/mp4' }] });
+    assert.equal(video.value.error.code, 'desktop-only');
+    await win.ok('doc.apply', { id: deck.id, slide: 1, ops: [{ op: 'addAnimation', slide: 1, shape: titled.id, effect: 'path', path: 'M 0 0 L 0.2 0 E' }] });
+
+    // Another window, of the same person or of another, has no way to it.
+    const hers = await windowFor(at, 'slides');
+    const his = await windowFor(at, 'slides', 'bob');
+    for (const other of [hers, his]) {
+      for (const [name, more] of [['model', { slide: 0 }], ['thumbnails', { indexes: [0] }], ['deckFind', { query: 'a' }], ['deckDesign', { slide: 0 }], ['designIdeas', { slide: 0 }], ['shapeClip', { slide: 0, shape: titled.id }], ['deckReview', { action: 'state' }], ['deckEquation', { slide: 0, linear: 'x' }]]) {
+        const got = await other.call(`doc.${name}`, { id: deck.id, ...more });
+        assert.ok(got.value.error, `${name} answered another window`);
+      }
+    }
+    await win.ok('doc.save', { id: deck.id });
+    await win.ok('doc.close', { id: deck.id });
+    const again = await win.ok('doc.open', { path: sent.value.path, kind: 'deck' });
+    assert.match((await win.ok('doc.model', { id: again.id, slide: 1, width: 640 })).slide.svg, /Changed online/);
+    for (const w of [win, hers, his]) w.live.destroy();
+  });
+
+  test('a presentation is compared with another of the person\'s files, and with nothing else', async () => {
+    const at = await start('deck-review');
+    const mine = (await put(at, 'Ours.pptx', corpus('pptx/office-showcase.pptx'))).value.path;
+    const reviewed = (await put(at, 'Reviewed.pptx', corpus('pptx/office-showcase.pptx'))).value.path;
+    const bobs = (await put(at, 'Bobs.pptx', corpus('pptx/agenda.pptx'), 'bob')).value.path;
+    const win = await windowFor(at, 'slides');
+    const theirs = await win.ok('doc.open', { path: reviewed, kind: 'deck' });
+    const title = (await win.ok('doc.model', { id: theirs.id, slide: 1 })).slide.shapes.find((s) => s.text?.paragraphs?.[0]?.plain === 'Bullets at three levels');
+    await win.ok('doc.apply', { id: theirs.id, slide: 1, ops: [{ op: 'setText', slide: 1, shape: title.id, paragraphs: [{ runs: [{ text: 'Reviewed title' }] }] }] });
+    await win.ok('doc.save', { id: theirs.id });
+    await win.ok('doc.close', { id: theirs.id });
+
+    const { id } = await win.ok('doc.open', { path: mine, kind: 'deck' });
+    for (const path of ['C:\\Windows\\win.ini', '/etc/passwd', bobs, undefined]) {
+      const got = await win.call('doc.deckReview', { id, action: 'compare', path });
+      assert.ok(got.value.error, String(path));
+      assert.doesNotMatch(JSON.stringify(got.value), /scratch|people/);
+    }
+    const found = await win.ok('doc.deckReview', { id, action: 'compare', path: reviewed });
+    assert.equal(found.name, 'Reviewed.pptx');
+    assert.ok(found.changes.length);
+    const ids = found.changes.map((c) => c.id);
+    await win.ok('doc.deckReview', { id, action: 'accept', ids });
+    assert.match((await win.ok('doc.model', { id, slide: 1 })).slide.svg, /Reviewed title/);
+    assert.equal(await win.ok('doc.deckReview', { id, action: 'end' }), null);
+    win.live.destroy();
   });
 
   test('from a browser only the listed sites may ask, and only for these two', async () => {

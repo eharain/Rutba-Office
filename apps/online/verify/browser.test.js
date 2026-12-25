@@ -50,10 +50,10 @@ const bytesOf = async (server, name) => {
   return Buffer.from(await res.arrayBuffer());
 };
 const READY = "document.documentElement.dataset.ready === '1'";
-async function openFile(server, name, words, more) {
+async function openFile(server, name, words, more, where = browser) {
   const f = await listed(server, name);
   assert.ok(f, `${name} is not listed`);
-  const page = await browser.page(`${server.at}/edit?app=${f.app}&file=${encodeURIComponent(f.path)}`, more);
+  const page = await where.page(`${server.at}/edit?app=${f.app}&file=${encodeURIComponent(f.path)}`, more);
   await page.until(READY);
   await page.until(`document.body.innerText.includes(${JSON.stringify(words)})`);
   return page;
@@ -80,6 +80,7 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     [browser, main] = await Promise.all([hiddenBrowser(exe), serve('main', {
       'letter.docx': 'docx/letter.docx', 'typing.docx': 'docx/letter.docx', 'late.docx': 'docx/letter.docx', 'line.docx': 'docx/letter.docx', 'pictures.docx': 'docx/letter.docx',
       'found.docx': 'docx/letter.docx', 'budget.xlsx': 'xlsx/budget.xlsx', 'cells.xlsx': 'xlsx/budget.xlsx', 'found.xlsx': 'xlsx/budget.xlsx',
+      'deck.pptx': 'pptx/office-showcase.pptx', 'show.pptx': 'pptx/office-showcase.pptx',
     })]);
   });
   after(async () => {
@@ -234,6 +235,61 @@ describe('in a browser', { concurrency: 4, skip: exe ? false : 'there is no Chro
     quiet(page);
     quiet(recent);
     await Promise.all([page.close(), recent.close()]);
+  });
+
+  test('a presentation is opened, changed, saved and opened again', async () => {
+    const then = await partsOf(main, 'deck.pptx');
+    const was = await savedAt(main, 'deck.pptx');
+    const page = await openFile(main, 'deck.pptx', 'The Rutba Office showcase');
+    const shape = "([...document.querySelectorAll('.sl-slide [data-shape]')].find((e) => e.tagName !== 'g' && /showcase/.test(document.querySelector('.sl-svg g[data-shape=\"' + e.dataset.shape + '\"]')?.textContent || '')))";
+    await page.click(shape, { count: 2 });
+    await page.until("document.activeElement.isContentEditable || document.activeElement.tagName === 'TEXTAREA'");
+    await page.key('End', { ctrl: true });
+    await page.type(' online');
+    await page.key('Escape');
+    await page.until("/showcase online/.test(document.querySelector('.sl-svg').textContent)");
+    await page.key('s', { ctrl: true });
+    await saved(main, 'deck.pptx', was, page);
+    const now = await partsOf(main, 'deck.pptx');
+    assert.deepEqual([...now.keys()].sort(), [...then.keys()].sort());
+    assert.match(now.get('ppt/slides/slide1.xml'), /showcase online/);
+    for (const [name, text] of now) if (/^ppt\/(slides|slideLayouts|slideMasters|theme)\//.test(name) && name !== 'ppt/slides/slide1.xml') assert.equal(text, then.get(name), name);
+    quiet(page);
+    await page.close();
+    const again = await openFile(main, 'deck.pptx', 'The Rutba Office showcase online');
+    quiet(again);
+    await again.close();
+  });
+
+  test('a show runs in the tab and ends with Escape, also when the browser keeps the key', async () => {
+    // Full screen is given to the tab in front and to no other, and the other checks here open tabs at the same time.
+    const own = await hiddenBrowser(exe);
+    try {
+      const page = await openFile(main, 'show.pptx', 'The Rutba Office showcase', undefined, own);
+      await page.eval('window.samePage = true');
+      const running = "Boolean(document.querySelector('.sl-present'))";
+      await page.key('F5');
+      await page.until(`${running} && Boolean(document.fullscreenElement)`);
+      await page.until("/Rutba Office showcase/.test(document.querySelector('.sl-present').textContent)");
+      await page.key('ArrowRight');
+      await page.until("/First point/.test(document.querySelector('.sl-present').textContent)");
+      await page.key('Escape');
+      await page.until(`!${running} && !document.fullscreenElement`);
+      // Full screen ended by the browser itself: no key comes to the page, and the show ends all the same. So it does
+      // when the show was begun again as soon as the one before had ended, which the browser may tell as one change.
+      for (let i = 0; i < 4; i += 1) {
+        await page.key('F5');
+        await page.until(`${running} && Boolean(document.fullscreenElement)`);
+        await page.eval('document.exitFullscreen()');
+        await page.until(`!${running} && !document.fullscreenElement`);
+        await page.key('F5');
+        await page.until(running);
+        await page.key('Escape');
+        await page.until(`!${running} && !document.fullscreenElement`);
+      }
+      assert.equal(await page.eval('window.samePage'), true, 'F5 starts the show and does not load the page again');
+      quiet(page);
+    } finally { await own.close(); }
   });
 
   test('a picture goes in, comes out with Undo, and the letter leaves as a PDF', async () => {
