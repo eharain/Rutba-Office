@@ -18,7 +18,8 @@ import { writeRvid } from '@rutba/studio/rvid';
 import { gradientPng } from './sample-picture.js';
 import { withScreenStandIn } from './verify-recorder.js';
 import { emptyStack } from '@rutba/studio/stack';
-import { seedSetup, restoreSetup, recorderOpened, windowsNow, CHECK_SOUNDS, RECORDING, PRESS_RECORD } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, CHECK_SOUNDS, RECORDING, PRESS_RECORD } from './verify-studio-seed.js';
+import { recorderOpened, windowsNow } from './verify-recorder-opened.js';
 import { labelKeyed } from './verify-keys.js';
 
 /**

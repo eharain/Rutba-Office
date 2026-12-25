@@ -165,6 +165,25 @@ test('a file that cannot be written whole is not left half made, nor a folder ma
   }
 });
 
+test('a file that cannot be started leaves no folder made for it (B242)', async (t) => {
+  const { work, tools } = await makers();
+  const before = fs.readdirSync(work).sort();
+  const real = fs.openSync;
+  let refused = 0;
+  t.mock.method(fs, 'openSync', (file, flags, ...more) => {
+    if (flags !== 'wx') return real(file, flags, ...more);
+    refused += 1;
+    throw Object.assign(new Error('EACCES: permission denied, open'), { code: 'EACCES' });
+  });
+  for (const [tool, args] of MAKERS) {
+    const was = refused;
+    const said = await tools.call(tool, args);
+    assert.equal(refused, was + 1, `${tool}: the file was asked for (${textOf(said)})`);
+    assert.equal(said.isError, true, tool);
+    assert.deepEqual(fs.readdirSync(work).sort(), before, `${tool} leaves the folder as it was`);
+  }
+});
+
 test('a file that appears while one is being made is left as it is, and the answer says so in words (B242)', async (t) => {
   const { work, tools } = await makers();
   const real = fs.mkdirSync;

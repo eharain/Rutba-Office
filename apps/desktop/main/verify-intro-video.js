@@ -32,7 +32,8 @@ import { buildDocx } from '@rutba/ooxml/build';
 import { BrowserWindow } from 'electron';
 import { gradientPng } from './sample-picture.js';
 import { addItem, emptyStack } from '@rutba/studio/stack';
-import { seedSetup, restoreSetup, recorderOpened, windowsNow, CHECK_SOUNDS, RECORDING, PRESS_RECORD } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, CHECK_SOUNDS, RECORDING, PRESS_RECORD } from './verify-studio-seed.js';
+import { recorderOpened, windowsNow } from './verify-recorder-opened.js';
 import { SIGNAL_WAIT, seekVideoPainted } from './verify-waits.js';
 import { labelKeyed } from './verify-keys.js';
 

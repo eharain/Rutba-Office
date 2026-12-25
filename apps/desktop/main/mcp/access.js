@@ -480,6 +480,7 @@ export function writeOnce(file, bytes) {
   try {
     handle = fs.openSync(file, 'wx');
   } catch (err) {
+    undo();
     if (err.code === 'EEXIST') throw new Error(`${path.basename(file)} appeared meanwhile, and the AI tools never overwrite a file. Nothing was written. Choose another name.`);
     throw err;
   }

@@ -35,7 +35,8 @@ import { readRvid } from '@rutba/studio/rvid';
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { awake } from '@rutba/office-shell/electron/awake';
 import { fakePower } from '@rutba/office-shell/electron/machine-fakes';
-import { seedSetup, restoreSetup, recorderOpened, windowsNow, CHECK_SOUNDS, RECORDING, PRESS_RECORD } from './verify-studio-seed.js';
+import { seedSetup, restoreSetup, CHECK_SOUNDS, RECORDING, PRESS_RECORD } from './verify-studio-seed.js';
+import { recorderOpened, windowsNow } from './verify-recorder-opened.js';
 import { labelKeyed } from './verify-keys.js';
 
 /**
