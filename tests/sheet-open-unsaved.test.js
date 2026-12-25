@@ -33,7 +33,9 @@ test('as Word and Presentations do', () => {
 
 test('the shell opens a file in a new window, or brings forward the one that has it', () => {
   const src = read('packages/office-shell/src/electron/windows.js');
-  const open = src.slice(src.indexOf('function open({ app: appKey, file, query })'));
+  const at = src.indexOf('function open({ app: appKey, file, query, besideId = null })');
+  assert.ok(at > 0, 'open() is where this test looks for it');
+  const open = src.slice(at);
   assert.match(open.slice(0, 600), /findByFile\(file, appKey\)/);
-  assert.match(open.slice(0, 600), /return create\(\{ app: appKey, file, query \}\)/);
+  assert.match(open.slice(0, 600), /return create\(\{ app: appKey, file, query, besideId \}\)/);
 });
