@@ -42,7 +42,7 @@ export async function verifyDeckBinary(h, { dir }) {
     await capture('deck-binary-3.png');
     // What the stage draws: the slide's SVG, its words among it.
     const all = await js(`document.querySelector('.sl-stage svg')?.textContent || ''`);
-    const shapes = await js(`[...document.querySelectorAll('.sl-stage .sl-hit')]`).then(() => js(`document.querySelectorAll('.sl-stage .sl-hit').length`));
+    const shapes = await js(`document.querySelectorAll('.sl-stage .sl-hit').length`);
     const wanted = ['Rectangle', 'Oval', 'Star', 'Chevron', 'Heart', 'Cloud', 'Diamond'];
     check('slides: the .ppt\'s shapes come with their words, the freeforms among them',
       wanted.every((w) => all.includes(w)), `${shapes} shapes; missing ${wanted.filter((w) => !all.includes(w)).join(', ') || 'none'}`);
