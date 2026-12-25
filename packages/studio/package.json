@@ -10,6 +10,7 @@
     "./host": "./src/host.js",
     "./image": "./src/image.js",
     "./toolset": "./src/toolset.js",
+    "./freeform": "./src/freeform.js",
     "./resolve": "./src/resolve.js",
     "./doc": "./src/doc.js",
     "./project": "./src/project.js",
