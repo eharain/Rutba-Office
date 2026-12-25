@@ -145,8 +145,8 @@ test('the encoder begins at the rate the broadcast gave, not at the one asked fo
     plugins: [{ name: 'stubs', setup(b) {
       b.onResolve({ filter: /\/live\.js$/ }, () => ({ path: 'live', namespace: 'stub' }));
       b.onLoad({ filter: /^live$/, namespace: 'stub' }, () => ({ loader: 'js', contents: `export const AUDIO_KBPS = 128;
-        export class LiveEncoder { static async check(v) { return { video: v }; } constructor() { this.set = []; } async start() {} async stop() {} setBitrate(n) { if (n) this.set.push(n); } askKey() {} }
-        export class LiveSound { start() {} async stop() {} }` }));
+        export class LiveEncoder { static async check(v) { return { video: v, audio: { rates: [128, 96] } }; } constructor() { this.set = []; } async start() {} async stop() {} setBitrate(n) { if (n) this.set.push(n); } askKey() {} }
+        export class LiveSound { start() {} async stop() {} setBitrate() {} }` }));
     } }],
   });
   const { LiveSession } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
