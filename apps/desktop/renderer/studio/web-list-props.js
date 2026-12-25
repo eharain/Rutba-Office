@@ -46,7 +46,7 @@ export function WebListProps({ s, item, allowLoopback = false }) {
               <span className="st-web-name" title={a.url}>{a.name}{a.silent ? <small>{t('studio.not-available')}</small> : null}</span>
               <button type="button" className="st-web-up" disabled={i === 0} title={t('common.move-up')} aria-label={t('studio.web-list.move-name-up', { name: a.name })} onClick={() => change(movedAddress(item, a.url, -1))}><Icon name="chevronUp" size={12} /></button>
               <button type="button" className="st-web-down" disabled={i === addresses.length - 1} title={t('common.move-down')} aria-label={t('studio.web-list.move-name-down', { name: a.name })} onClick={() => change(movedAddress(item, a.url, 1))}><Icon name="chevronDown" size={12} /></button>
-              <button type="button" className="st-web-out" disabled={addresses.length === 1} title={t('common.remove')} aria-label={t('studio.web-list.remove-name', { name: a.name })} onClick={() => change(withoutAddress(item, a.url))}><Icon name="close" size={12} /></button>
+              <button type="button" className="st-web-out" disabled={addresses.length === 1} title={t('common.remove')} aria-label={t('base.people.remove-name', { name: a.name })} onClick={() => change(withoutAddress(item, a.url))}><Icon name="close" size={12} /></button>
             </li>
           ))}
         </ol>

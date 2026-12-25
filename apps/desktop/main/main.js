@@ -251,6 +251,8 @@ async function renameRecent({ stores, doc, path: from, name }) {
         console.error('rename hook:', err?.message || err);
       }
     }
+    // The windows that go by its path are told: a Video window with it on the timeline (B218).
+    broadcast('recent:renamed', { from, to });
   }
   return stores.recent.rename({ path: from, to });
 }

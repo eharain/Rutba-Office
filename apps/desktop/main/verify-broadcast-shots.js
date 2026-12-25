@@ -17,6 +17,7 @@
 import { seedSetup, restoreSetup, readSetup, pictureFirst, PANEL, IN_PANEL } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { measureStudioRoom, setupSceneFaults } from './verify-studio-room.js';
+import { startIngest } from './verify-broadcast-live.js';
 
 const START_STACK = {
   version: 2,
@@ -40,6 +41,7 @@ export async function verifyBroadcastShots(h, { dir }) {
   const ok = (p) => p.then(() => true).catch(() => false);
   let js = null;
   let kept = null;
+  let ingest = null;
   try {
     const home = await open('home');
     await until(() => home.webContents.executeJavaScript(`Boolean(document.querySelector('.home-card[data-app="broadcast"]'))`), 'the launcher\'s Live Broadcast tile', 15000).catch(() => {});
@@ -184,12 +186,69 @@ export async function verifyBroadcastShots(h, { dir }) {
     check('broadcast shots: in Set up the menu of a scene covers neither its label for on air nor the one for Next, and Save as scene is read whole, left to right and right to left',
       cards.every((c) => c.faults.length === 0 && c.tags.length === 2), JSON.stringify(cards));
 
+    // Auto on Rotate, and a title added in Arrange meanwhile: nothing of it goes out while Arrange is open, and the
+    // next shot of that scene carries it once Arrange is closed (B240: it stayed in Next and was never shown).
+    // Next off for a moment, so that camera 1 is what is on air; then on, so that Arrange works beside it.
+    await go('main');
+    await setNext(false);
+    await pick('cam:camera-1');
+    await until(async () => (await air()).ids === 'camera-1', 'the front camera on air again', 6000).catch(() => {});
+    await setNext(true);
+    // In Arrange the frame shown is the one being worked on, so what is on air is read from its own canvas, kept hold of here.
+    await js(`window.__shotsAir = document.querySelector('.st-air .st-air-canvas'), 1`);
+    const onAir = () => js(`window.__shotsAir?.dataset.ids || ''`);
+    await auto('/^Rotate every 3 s/');
+    await go('setup');
+    const sceneOf = (await stack())?.scene;
+    await js(`document.querySelector('.st-add')?.click(), 1`);
+    await until(() => js(`document.querySelectorAll('.rw-menu [role="menuitem"]').length > 0`), 'the Add menu', 3000).catch(() => {});
+    await js(`[...document.querySelectorAll('.rw-menu [role="menuitem"]')].find((n) => /^Title/.test(n.textContent.trim()))?.click(), 1`);
+    const added = await ok(until(async () => (await stack())?.items?.some((it) => it.kind === 'title'), 'the title added', 4000));
+    const whileOpen = [];
+    for (const from = Date.now(); Date.now() - from < 7000;) { whileOpen.push(await onAir()); await wait(200); }
+    const worked = (await air()).ids;
+    // The shots went on changing on air meanwhile, or nothing would be proved.
+    const moved = new Set(whileOpen).size > 1 && whileOpen.every(Boolean);
+    const keptBack = whileOpen.every((ids) => !/title/.test(ids));
+    await go('main');
+    const wentOut = await ok(until(async () => { const a = await air(); return a.scene === sceneOf && /title/.test(a.ids); }, 'the title on air with its scene', 14000));
+    await auto('/^Off/');
+    await setNext(false);
+    check('broadcast shots: with Auto on Rotate, a title added in Arrange stays off the air while Arrange is open and goes out with the next shot of its scene after',
+      added && /title/.test(worked) && moved && keptBack && wentOut, JSON.stringify({ added, sceneOf, worked, moved, keptBack, whileOpen: [...new Set(whileOpen)], wentOut, air: await air() }));
+
+    // Go live with a scene showing whose window was never chosen (S69): the bar asks before a stream begins, and
+    // Choose window is the pick for that scene. The stream is to this computer only, and is never begun.
+    ingest = await startIngest();
+    for (const d of await js('window.rutbaOffice.live.destinations()')) await js(`window.rutbaOffice.live.removeDestination({ id: ${JSON.stringify(d.id)} })`);
+    await js(`window.rutbaOffice.live.saveDestination(${JSON.stringify({ platform: 'custom', name: 'Shots check', url: `rtmp://127.0.0.1:${ingest.port}/live2`, key: 'shots-check-key', shape: 'wide' })})`);
+    await seedSetup(js, {
+      app: 'broadcast',
+      stack: { ...START_STACK, items: [{ id: 'window-1', kind: 'window', ref: '', name: '', on: true, live: true, shape: 'rect' }] },
+      studio: { size: 720, fps: 30, countdown: 0, folder: dir, liveCopy: false, minimise: false },
+    });
+    await win.webContents.reload();
+    await until(() => js(`Boolean(document.querySelector('.st-canvas')) && Boolean(document.querySelector('.st-livebar .lv-tile'))`), 'the window again, with its stream', 15000);
+    if (await js(`document.querySelector('.lv-tile').dataset.state !== 'on'`)) await js(`document.querySelector('.lv-tile .lv-tile-go').click(), 1`);
+    const canGo = await ok(until(() => js(`document.querySelector('.lv-tile')?.dataset.state === 'on' && document.querySelector('.lv-go')?.disabled === false`), 'Go live to be pressed', 8000));
+    await js(`document.querySelector('.lv-go').click(), 1`);
+    const asked = await ok(until(() => js(`Boolean(document.querySelector('.lv-unset .lv-choose-window')) && Boolean(document.querySelector('.lv-unset .lv-go-anyway'))`), 'the question about the window', 4000));
+    await wait(1500);
+    const begun = ingest.seen.connections.length;
+    await js(`document.querySelector('.lv-choose-window')?.click(), 1`);
+    const picking = await ok(until(() => js(`Boolean(document.querySelector('.st-pick-over, .st-pick-item'))`), 'the windows to choose from', 6000));
+    check('broadcast shots: Go live with a scene whose window was never chosen asks first, begins no stream, and Choose window offers the windows',
+      canGo && asked && begun === 0 && picking, JSON.stringify({ canGo, asked, begun, picking, bar: await js(`document.querySelector('.st-livebar')?.textContent.slice(0, 200) || ''`) }));
+    for (const d of await js('window.rutbaOffice.live.destinations()')) await js(`window.rutbaOffice.live.removeDestination({ id: ${JSON.stringify(d.id)} })`);
+
     const complaints = await errorsIn(win);
     check('broadcast shots: none of that reported an error', complaints.length === 0, complaints.join(' | ') || 'nothing reported');
   } catch (err) {
     check('broadcast shots: the check ran to the end', false, err?.message || String(err));
   } finally {
     if (js && kept) await restoreSetup(js, kept).catch(() => {});
+    ingest?.cut();
+    ingest?.server.close();
     letGoOfStudioWindows();
   }
 }

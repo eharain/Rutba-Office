@@ -15,6 +15,7 @@
 
 import { configureMediaFetch, loadVideo, loadImage, loadAudioTrack, releaseVideos } from '@rutba/studio/host';
 import { onsetTimes } from '@rutba/studio/lib/beats';
+import { renameKeys } from './renamed.js';
 
 /** A path as the window reads it, over rutba://file. */
 export const fileUrl = (p) => `rutba://file/${btoa(unescape(encodeURIComponent(p))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
@@ -85,6 +86,12 @@ export class MediaLibrary {
       this.blobs.set(path, read);
     }
     return this.blobs.get(path);
+  }
+
+  /** A source's file was renamed: what is already read of it is kept, under its new path. */
+  renamed(from, to) {
+    for (const map of [this.blobs, this.videos, this.images, this.sounds, this.thumbs, this.peaks, this.failed, this.onsets]) renameKeys(map, from, to);
+    this.changed();
   }
 
   /** Run `fn` once per key, however many ask at once. */

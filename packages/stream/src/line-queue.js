@@ -8,8 +8,14 @@
 // So the pieces wait here, not in the socket, which is given only what the line
 // takes, and three things hold:
 //
-//  - Nothing waits longer than `limitMs`. Older pictures go, up to the next key
-//    frame, and older sound with them, so the two stay together.
+//  - No picture waits longer than `limitMs`. Older ones go, up to the next key
+//    frame. The sound may wait a little longer (`soundMs`), so that on a slow line
+//    the pictures make room and the voice has no break in it (S82): it is what the
+//    RTMP specification gives as its example, dropping video so that audio comes in
+//    time. All of it still leaves in the order of its time stamps, as RTMP asks:
+//    sound is never sent ahead of a picture that waits. When the line has stood
+//    still, and until what waited is made up, the two go together: there is a
+//    break in both either way, and sound kept longer would hold up the pictures.
 //  - What did wait is sent a little faster than it was made (`pace`), never all
 //    at once. A stall shorter than the limit costs the viewer nothing.
 //  - A line that takes nothing at all is seen (`stoppedMs`), for the publisher
@@ -21,6 +27,7 @@ const LOW_WATER = 64 * 1024; // the socket is given no more than this beyond the
 const SLICE = 16 * 1024; // written in slices, so that a slow line is seen moving
 const SLACK_MS = 100; // how far ahead of the pace a line that was idle may start
 const LONGEST_STEP_MS = 100; // a jump in the time stamps is not that much to send
+const SOUND_LONGER_MS = 1000; // how much longer than a picture sound may wait
 const STALL_MS = 500; // a line that takes nothing for this long has stalled
 
 export class LineQueue {
@@ -28,15 +35,17 @@ export class LineQueue {
    * @param {object} o
    * @param {(slice: Buffer, done: () => void) => void} o.write  gives the socket bytes; `done` when it has let them go
    * @param {() => void} [o.onWantKey]  every waiting picture was dropped and the line moves: a key frame is needed now
-   * @param {number} [o.limitMs]  the longest anything waits
+   * @param {number} [o.limitMs]  the longest a picture waits
+   * @param {number} [o.soundMs]  the longest sound waits on a line that is only slow
    * @param {number} [o.pace]  how much faster than it was made what has waited goes out
    * @param {number} [o.maxBytes]  a bound on what is held, whatever its age
    * @param {() => number} [o.now]
    */
-  constructor({ write, onWantKey = () => {}, limitMs = 2000, pace = 1.3, maxBytes = 4 * 1024 * 1024, now = () => performance.now() }) {
+  constructor({ write, onWantKey = () => {}, limitMs = 2000, soundMs = limitMs + SOUND_LONGER_MS, pace = 1.3, maxBytes = 4 * 1024 * 1024, now = () => performance.now() }) {
     this.writeFn = write;
     this.onWantKey = onWantKey;
     this.limitMs = limitMs;
+    this.soundMs = soundMs;
     this.pace = pace;
     this.maxBytes = maxBytes;
     this.now = now;
@@ -52,6 +61,7 @@ export class LineQueue {
     this.began = false; // the first key frame has come
     this.progressAt = now();
     this.stalled = false;
+    this.behind = false; // the line stood still, and what waited is not made up yet
     this.stoppedMs = 0;
     this.seenAt = now();
     this.timer = null;
@@ -99,7 +109,9 @@ export class LineQueue {
       if (from < 0) { this.waitingForKey = true; this.wantKey = true; }
     }
     const had = this.items.length;
-    this.items = this.items.filter((x) => x.kind !== 'audio' || x.config || x.at >= tooOld);
+    // After a stop the sound goes with the pictures: kept, it would hold up the first new picture.
+    const oldest = this.behind ? tooOld : this.now() - this.soundMs;
+    this.items = this.items.filter((x) => x.kind !== 'audio' || x.config || x.at >= oldest);
     this.droppedSound += had - this.items.length;
     this.bytes = this.items.reduce((n, x) => n + x.body.length, 0);
   }
@@ -108,6 +120,7 @@ export class LineQueue {
   pump() {
     if (this.closed) return;
     this.note();
+    if (this.behind && !this.stalled && this.waitedMs() < this.limitMs / 4) this.behind = false;
     this.trim();
     while (this.inFlight < LOW_WATER) {
       if (this.wantKey) {
@@ -172,7 +185,7 @@ export class LineQueue {
     if (!this.inFlight) { this.stoppedMs = 0; return; }
     if (t - this.progressAt < STALL_MS) return;
     this.stoppedMs += step;
-    if (!this.stalled && this.stoppedMs >= STALL_MS) { this.stalled = true; this.look0.stalled = true; this.look0.stalls += 1; }
+    if (!this.stalled && this.stoppedMs >= STALL_MS) { this.stalled = true; this.behind = true; this.look0.stalled = true; this.look0.stalls += 1; }
   }
 
   /**

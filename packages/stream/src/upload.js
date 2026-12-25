@@ -59,6 +59,6 @@ export function startShare(seen, streams, { audioKbps = 128, now = Date.now() } 
   if (!(kbps > 0) || !(age >= 0 && age <= SEEN_FOR_MS) || !streams.length) return 1;
   const pictures = streams.reduce((n, k) => n + k, 0);
   if (!(pictures > 0) || !Number.isFinite(pictures)) return 1;
-  // The sound is never lowered, so the pictures get what it leaves.
+  // The sound starts at its usual rate (adapt.js lowers it last), so the pictures get what it leaves.
   return Math.max(0, Math.min(1, (kbps * START_SHARE - audioKbps * streams.length) / pictures));
 }

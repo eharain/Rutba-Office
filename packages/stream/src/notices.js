@@ -60,18 +60,19 @@ export class LiveNotices {
 
   /**
    * The share of the pictures asked for that were made since the last look, of
-   * the encoder that made fewest; null when it cannot be said yet.
+   * the encoder that made fewest; null when it cannot be said yet. One told to
+   * make fewer for a poor line (`every`) is measured by what it was told (S73).
    */
   made(encoders, fps, now) {
     let least = null;
     const seen = new Set();
-    for (const { shape, frames } of encoders) {
+    for (const { shape, frames, every = 1 } of encoders) {
       seen.add(shape);
       const was = this.counts.get(shape);
-      this.counts.set(shape, { frames, at: now });
-      // One that has just started, or started again, is not judged on its first look.
-      if (!was || frames < was.frames || now <= was.at || !(fps > 0)) continue;
-      const share = (frames - was.frames) / ((fps * (now - was.at)) / 1000);
+      this.counts.set(shape, { frames, every, at: now });
+      // One that has just started, or started again, or been told otherwise, is not judged on its first look.
+      if (!was || was.every !== every || frames < was.frames || now <= was.at || !(fps > 0)) continue;
+      const share = (frames - was.frames) / (((fps / every) * (now - was.at)) / 1000);
       least = least == null ? share : Math.min(least, share);
     }
     for (const shape of [...this.counts.keys()]) if (!seen.has(shape)) this.counts.delete(shape);
@@ -83,7 +84,7 @@ export class LiveNotices {
    * @param {number} o.now  milliseconds
    * @param {boolean} o.open  whether the broadcast is open
    * @param {Array<{ id: string, state: string, line?: string }>} [o.destinations]
-   * @param {Array<{ shape: string, frames: number }>} [o.encoders]  pictures made so far, by shape
+   * @param {Array<{ shape: string, frames: number, every?: number }>} [o.encoders]  pictures made so far, by shape, and one in how many is asked for
    * @param {number} [o.fps]
    * @param {boolean} o.heard  whether any sound is on
    * @param {number} [o.level]  how loud what is sent is just now

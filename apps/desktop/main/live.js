@@ -121,11 +121,13 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
     const at = trial;
     if (broadcast?.running) await letIn(at);
     if (trial !== at) return empty(); // its window went meanwhile, and closed it
-    const dropped = broadcast.status().destinations.reduce((n, d) => n + (d.dropped || 0), 0);
+    const { destinations } = broadcast.status();
+    const lost = (what) => destinations.reduce((n, d) => n + (d[what] || 0), 0);
+    const tried = { dropped: lost('dropped'), droppedSound: lost('droppedSound') };
     const status = marked(broadcast.close('ended'));
     trial = null;
     await at.close();
-    return { ...status, tried: { seen: at.seen(), dropped } };
+    return { ...status, tried: { seen: at.seen(), ...tried } };
   };
 
   return {
@@ -253,7 +255,7 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
       return { live: 0 };
     },
 
-    /** () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, since, reconnects }], kbps, target, rates, trying? } */
+    /** () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, droppedSound, since, reconnects }], kbps, target, rates, sound?, trying? } */
     status: () => statusNow(),
 
     /**
@@ -262,7 +264,7 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
      */
     keys: () => read().map((d) => secrets.get(keyName(d.id))).filter(Boolean),
 
-    /** () -> status: every stream closed, nothing tried again. After a trial, with `tried`: { seen, dropped }, what reached the receiver. */
+    /** () -> status: every stream closed, nothing tried again. After a trial, with `tried`: { seen, dropped, droppedSound }, what reached the receiver. */
     stop: async () => (trial ? endTrial() : broadcast ? closeBroadcast('ended') : empty()),
   };
 }

@@ -27,6 +27,7 @@ import crypto from 'node:crypto';
 import { buildDocx } from '@rutba/ooxml/build';
 import { probeMedia } from '@rutba/media/probe';
 import { ChunkReader, chunkMessage, encodeAmf0, decodeAmf0 } from '@rutba/stream';
+import { RtmpPublisher } from '@rutba/stream/rtmp';
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { LIVE_LOG } from './live-notes.js';
 import { withScreenStandIn } from './verify-recorder.js';
@@ -79,7 +80,7 @@ export function startIngest() {
           if (kind === 'config') sound = m.body[5] === 1 && [66, 77, 100].includes(m.body[6]);
           else { let at = 5; let units = 0; while (at + 4 <= m.body.length) { const n = m.body.readUInt32BE(at); at += 4 + n; units += 1; } sound = at === m.body.length && units > 0; }
           conn.video.push({ ts: m.timestamp, kind, size: m.body.length, sound, at: Date.now(), avcc: kind === 'config' ? Buffer.from(m.body) : null });
-        } else if (m.type === 8) conn.audio.push({ ts: m.timestamp, kind: m.body[1] === 0 ? 'config' : 'frame', sound: m.body[0] === 0xaf && (m.body[1] !== 0 || (m.body[2] >> 3) === 2), sum: sumOf(m.body.subarray(2)) });
+        } else if (m.type === 8) conn.audio.push({ ts: m.timestamp, size: m.body.length, kind: m.body[1] === 0 ? 'config' : 'frame', sound: m.body[0] === 0xaf && (m.body[1] !== 0 || (m.body[2] >> 3) === 2), sum: sumOf(m.body.subarray(2)) });
       }
     });
   });
@@ -482,7 +483,7 @@ async function liveChecks(h, { dir }) {
       JSON.stringify({ wrong, leftOn, mended }));
 
     // A slow line: the server stops reading, the queue fills, and the picture's bitrate comes down
-    // (owner, 2026-10-20: "lower the quality to keep it upto speed"); the sound is not touched.
+    // (owner, 2026-10-20: "lower the quality to keep it upto speed"); the sound is lowered last of all (below).
     for (const sock of ingest.seen.sockets) sock.pause();
     const lowered = await ok(until(() => js(`/lowered to keep up/.test(document.querySelector('.st-live-rate')?.textContent || '')`), 'the bitrate lowered', 30000));
     const rateText = await js(`document.querySelector('.st-live-rate')?.textContent || ''`);
@@ -621,6 +622,36 @@ async function liveChecks(h, { dir }) {
     const taken = await ok(until(() => js(`document.querySelector('.st-air-canvas')?.dataset.layers === 'camera'`), 'Take', 4000));
     check('broadcast live: Set up while live changes only Next and says so, the picture on air stays, and back on Live the change waits for Take',
       band && nextChanged && airHeld === layersAir && waits && taken, JSON.stringify({ band, nextChanged, layersAir, airHeld, waits, taken }));
+
+    // A line too poor for the usual lowest picture (S73, S82): what is said of the line is a stand-in, as this computer's
+    // own line cannot be made slow evenly; all that follows from it is real. One picture in two, then the lower sound, with
+    // none of it left out while its rate changes; the sound comes back first.
+    const middle = (list) => [...list].sort((x, y) => x - y)[Math.floor(list.length / 2)] ?? 0;
+    const apart = (list) => list.slice(1).map((x, i) => x.ts - list[i].ts);
+    const lately = () => {
+      const sounds = cA2.audio.filter((x) => x.kind === 'frame').slice(-60);
+      return { apart: middle(apart(cA2.video.filter((v) => v.kind !== 'config').slice(-20))), sound: Math.round(sounds.reduce((n, x) => n + x.size, 0) / Math.max(1, sounds.length)) };
+    };
+    const usual = lately();
+    const soundsBefore = cA2.audio.length;
+    const { look } = RtmpPublisher.prototype;
+    let poor = null;
+    let lowSaid = '';
+    let soundBack = false;
+    try {
+      RtmpPublisher.prototype.look = function behind() { return { ...look.call(this), queued: 0.9, stalls: 0, stalled: false, held: 0.9, carriedKbps: 120 }; };
+      await ok(until(() => { const x = lately(); return x.apart >= usual.apart * 1.6 && x.sound < usual.sound * 0.85; }, 'fewer pictures and the lower sound', 60000));
+      poor = lately();
+      lowSaid = await js(`document.querySelector('.st-live-rate')?.textContent || ''`);
+      await capture('live-line-very-poor.png');
+    } finally {
+      RtmpPublisher.prototype.look = look;
+    }
+    soundBack = await ok(until(() => lately().sound > usual.sound * 0.93, 'the usual sound again', 60000));
+    const longest = Math.max(0, ...apart(cA2.audio.slice(soundsBefore).filter((x) => x.kind === 'frame')));
+    check('broadcast live: on a line too poor for the usual lowest picture one picture in two goes out, then the sound is lowered, none of it left out, and it comes back once the line is well',
+      poor.apart >= usual.apart * 1.6 && poor.sound < usual.sound * 0.85 && soundBack && longest < 60 && (await tileState(a)) === 'live' && !cA2.closedAt,
+      JSON.stringify({ usual, poor, lowSaid: lowSaid.slice(0, 80), soundBack, longest, after: lately() }));
 
     // End broadcast asks first, unpublishes, and keeps the copy.
     await click('.lv-end');

@@ -526,9 +526,12 @@ test('point 19: Both adds a wide and a tall stream for one platform', async () =
 test('point 20: Go live counts down, as Record does, with Cancel', () => {
   const bar = studio('live-bar.js');
   // Pressed: the countdown from Settings, or at once when it is None.
-  // What the window asks first (before-live.js) goes on to the same countdown.
   assert.match(bar, /const go = \(\) => \{ if \(countdown > 0\) setCount\(countdown\); else goRef\.current\(\); \};/);
-  assert.match(bar, /const press = \(\) => \{ if \(!before\?\.\(go\)\) go\(\); \};/);
+  // What the window asks first (before-live.js) goes on to the same countdown.
+  assert.match(bar, /const ask = \(\) => \{ setUnsetAsk\(false\); if \(!before\?\.\(go\)\) go\(\); \};/);
+  // A window with none chosen is asked about before that (S69).
+  assert.match(bar, /const press = \(\) => \{ if \(unset\) setUnsetAsk\(true\); else ask\(\); \};/);
+  assert.match(bar, /<UnsetWindowAsk name=\{unset\.name\} onGo=\{ask\} /);
   assert.match(bar, /if \(count <= 0\) \{ setCount\(null\); goRef\.current\(\); return undefined; \}/);
   assert.match(bar, /onClick=\{press\}/);
   // While counting: Cancel, and the button says how long is left; .lv-go stays for the window checks.

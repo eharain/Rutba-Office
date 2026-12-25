@@ -91,7 +91,7 @@ export class LiveSession {
     this.on = [...ids];
     this.wanted = [...ids];
     // Asked first, so a computer that cannot encode says so before anything connects.
-    await LiveEncoder.check(this.videoFor('wide'));
+    const { audio } = await LiveEncoder.check(this.videoFor('wide'));
     if (this.ended) return { skipped: [] };
     this.t0 = performance.now();
     const shapes = trying ? ['wide'] : shapesOn(streams, ids);
@@ -99,7 +99,7 @@ export class LiveSession {
       ids,
       video: this.videoFor('wide'),
       tall: this.makeTall && !trying ? this.videoFor('tall') : null,
-      audio: { kbps: AUDIO_KBPS, sampleRate: 48000, channels: 2 },
+      audio: { kbps: AUDIO_KBPS, sampleRate: 48000, channels: 2, rates: audio.rates },
       ...(trying ? { trying } : {}),
     });
     this.rates = started?.rates || {};
@@ -125,7 +125,7 @@ export class LiveSession {
     // Ended while it was starting: it stops as well, and is not left running.
     if (this.ended) { await enc.stop().catch(() => {}); program.detach?.(); return null; }
     this.encoders.set(shape, enc);
-    enc.setBitrate(this.rates[shape]?.kbps);
+    enc.setBitrate(this.rates[shape]?.kbps, this.rates[shape]?.every);
     return enc;
   }
 
@@ -181,10 +181,11 @@ export class LiveSession {
     return run;
   }
 
-  /** What the broadcast said: the bitrates to follow, and any shape a late joiner is waiting on. */
-  onStatus({ rates = {}, keyFor = [] } = {}) {
+  /** What the broadcast said: the bitrates to follow, the sound's too, and any shape a late joiner is waiting on. */
+  onStatus({ rates = {}, keyFor = [], sound = null } = {}) {
     this.rates = rates;
-    for (const [shape, enc] of this.encoders) if (rates[shape]?.kbps) enc.setBitrate(rates[shape].kbps);
+    for (const [shape, enc] of this.encoders) if (rates[shape]?.kbps) enc.setBitrate(rates[shape].kbps, rates[shape].every);
+    if (sound?.kbps) this.sound?.setBitrate(sound.kbps);
     for (const shape of keyFor) this.encoders.get(shape)?.askKey();
   }
 

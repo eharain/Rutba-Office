@@ -25,6 +25,7 @@ import { LiveDialog, Logo, livePage, platformName } from '../apps/broadcast/live
 import { LiveSession } from '../apps/broadcast/live-session.js';
 import { whyNotLive, SMALLER } from '../apps/broadcast/live.js';
 import { makeTallProgram } from './tall-program.js';
+import { UnsetWindowAsk } from './unset-window.js';
 
 const clock = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -98,7 +99,7 @@ export function PressedDialog({ tiles, shape = null, said, platforms, onRetry, o
 function Tile({ tile, said, platforms, onToggle, onAddKey }) {
   const d = tile.stream;
   // The service takes the pictures: whether viewers see them is the service's to say (S81).
-  const word = { off: t('common.off'), on: t('common.on'), live: t('studio.live-bar.sending'), retrying: t('studio.live-bar.retrying'), nokey: t('studio.live-bar.no-key-yet'), refused: said?.refused ? t('studio.live-bar.new-key') : t('common.check') }[tile.state];
+  const word = { off: t('common.off'), on: t('common.on'), live: t('mail.sending'), retrying: t('studio.live-bar.retrying'), nokey: t('studio.live-bar.no-key-yet'), refused: said?.refused ? t('studio.live-bar.new-key') : t('common.check') }[tile.state];
   const name = `${d.name}, ${platformName(d.platform, platforms)}`;
   const label = tile.state === 'nokey' ? t('studio.live-bar.name-needs-key', { name }) : `${name}, ${word}`;
   const tone = tile.state === 'live' ? ' ok' : tile.state === 'retrying' || tile.state === 'refused' ? ' wn' : tile.state === 'on' ? ' b' : '';
@@ -150,12 +151,13 @@ function Group({ group, named, label, said, platforms, onToggleGroup, onToggle, 
  * @param {(() => object|null)} [p.makeTall]  a tall picture's Program, in place of the one made here
  * @param {string} [p.rateText]  said when the picture's bitrate has been lowered
  * @param {number|null} [p.viewers]  how many are watching, when a platform says
+ * @param {{ name: string, choose: () => void }} [p.unset]  the scene on air shows a window with none chosen: asked about before going live
  * @param {{ current: object }} [p.control]  filled with { end, setList, ready, add, try, phase, dropped }: the window ends the broadcast when it closes, tells the bar of a change made in My streams from the settings, and asks for a platform's key
  * @param {(o: { count: number, platforms: object|null }) => void} [p.onStreams]  told how many streams there are, once they are read, and the platforms
  * @param {(size: number, fps: number) => number} [p.bitrateFor]  the bitrate of a picture of another size
  * @param {(o: { size: number, fps: number }) => void} [p.onSmaller]  the person took the smaller picture this computer can make
  */
-export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, onStreams = null, tryHere = true, bitrateFor = null, onSmaller = null, before = null }) {
+export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false, blocked = false, countdown = 0, on: onProp, onChangeOn, onPhase, size = 1080, makeTall = null, rateText = '', viewers = null, control = null, unset = null, onStreams = null, tryHere = true, bitrateFor = null, onSmaller = null, before = null }) {
   const [streams, setStreams] = useState([]);
   const [platforms, setPlatforms] = useState(null);
   const [onKept, setOnKept] = useState([]);
@@ -164,6 +166,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   const [since, setSince] = useState(0);
   const [dialog, setDialog] = useState(null); // null, or { start } for My streams
   const [asking, setAsking] = useState(false);
+  const [unsetAsk, setUnsetAsk] = useState(false);
   const [pressed, setPressed] = useState(null); // null, or { ids, shape } for the question a press opened
   const [count, setCount] = useState(null); // seconds left before going live, while counting down
   const [, setTick] = useState(0);
@@ -265,7 +268,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
       const next = notices.look({
         now: performance.now(), open: live, fps,
         destinations: session.current ? statusRef.current.destinations : [],
-        encoders: [...((session.current || trial.current)?.encoders || [])].map(([shape, e]) => ({ shape, frames: e.stats?.frames || 0 })),
+        encoders: [...((session.current || trial.current)?.encoders || [])].map(([shape, e]) => ({ shape, frames: e.stats?.frames || 0, every: e.every })),
         // With no stream on, nothing is about to go out: nothing is said of its sound.
         ...(live || canGoRef.current ? { heard: media.heard(), level: media.sentLevel() } : { heard: true }),
       });
@@ -416,15 +419,17 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     setTrialPhase('ending');
     const dropped = droppedBy(s);
     const end = await s.end().catch(() => null);
-    setTrialPhase('off', end?.tried ? trialResult({ fps, seen: end.tried.seen, until, dropped: dropped + end.tried.dropped, heard: heardIn.current }) : null);
+    setTrialPhase('off', end?.tried ? trialResult({ fps, seen: end.tried.seen, until, dropped: dropped + end.tried.dropped, droppedSound: end.tried.droppedSound, heard: heardIn.current }) : null);
   }, [fps, setTrialPhase]);
 
   // Go live counts down first, as Record does, so a click can still be taken back (S18 point 20).
   const goRef = useRef(goLive);
   goRef.current = goLive;
-  // The window may ask something first (before-live.js), and goes on from there.
   const go = () => { if (countdown > 0) setCount(countdown); else goRef.current(); };
-  const press = () => { if (!before?.(go)) go(); };
+  // The window may ask something first (before-live.js), and goes on from there.
+  const ask = () => { setUnsetAsk(false); if (!before?.(go)) go(); };
+  // A window with none chosen is black to the audience: said before anything goes out (S69).
+  const press = () => { if (unset) setUnsetAsk(true); else ask(); };
   useEffect(() => {
     if (count == null) return undefined;
     if (count <= 0) { setCount(null); goRef.current(); return undefined; }
@@ -548,6 +553,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
           onMend={() => { const id = pressedTiles[0].id; setPressed(null); setDialog({ start: { id } }); }}
           onOff={turnOff} onClose={() => setPressed(null)} />
       ) : null}
+      {unsetAsk && unset ? <UnsetWindowAsk name={unset.name} onGo={ask} onChoose={() => { setUnsetAsk(false); unset.choose(); }} onClose={() => setUnsetAsk(false)} /> : null}
       {asking ? (
         <Dialog title={t('studio.live-bar.end-the-broadcast')} className="lv-ask" onClose={() => setAsking(false)} actions={(
           <>

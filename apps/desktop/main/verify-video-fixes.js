@@ -25,6 +25,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { app } from 'electron';
 import { AUDIO_LIBRARY_KEY } from '@rutba/studio/audio-library';
+import { readRvid } from '@rutba/studio/rvid';
+import { projectMedia } from '@rutba/studio/project';
 import { makeFixtures } from './verify-video-editor.js';
 import { labelKeyed } from './verify-keys.js';
 
@@ -442,6 +444,21 @@ export async function verifyVideoFixes(h, { dir }) {
     check('video fixes: a caption offers five reveals, and Split into lines makes a caption of three sentences into three, one after another, each on its own track',
       JSON.stringify(reveals) === JSON.stringify(['type', 'word', 'line', 'karaoke', 'all']) && splitOn === true && captions.length === 3 && rows === 3 && inTurn,
       JSON.stringify({ reveals, splitOn, captions, rows, inTurn }));
+
+    // The clip's file is renamed while the film holds it, as Recorder's end card names a recording (B218): the film
+    // has a change to save, still shows the clip, and the project saved after goes by the new name.
+    const saveAgain = () => js(`(() => { const b = ((list) => list.find((n) => ${labelKeyed('Save', { tip: true, start: true })}(n)) || list.find((n) => (n.dataset.tip || '').startsWith('Save')))([...document.querySelectorAll('.rw-ribbon .rw-btn, .rw-qat .rw-btn')]); b?.click(); return Boolean(b); })()`);
+    await saveAgain();
+    const cleanFirst = await ok(until(() => js(`document.querySelector('.vd-editor')?.dataset.dirty === '0'`), 'the film saved before the rename', 8000));
+    const newName = `Shop tour${path.extname(fixtures.a)}`;
+    await js(`window.rutbaOffice.app.renameRecent(${JSON.stringify({ path: fixtures.a, name: newName })}).then(() => 1)`);
+    const toSave = await ok(until(() => js(`document.querySelector('.vd-editor')?.dataset.dirty === '1'`), 'the film to have a change to save', 5000));
+    await saveAgain();
+    const savedAgain = await ok(until(() => js(`document.querySelector('.vd-editor')?.dataset.dirty === '0'`), 'the film saved again', 8000));
+    const written = await readRvid(fs.readFileSync(project), { projectPath: project, exists: (f) => fs.existsSync(f) });
+    const clips = projectMedia(written.doc).videos.map((v) => path.basename(v.url));
+    check('video fixes: a clip whose file is renamed in Office while the film is open goes by its new name, and so does the project saved after',
+      cleanFirst && toSave && savedAgain && clips.length === 1 && clips[0] === newName, JSON.stringify({ cleanFirst, toSave, savedAgain, clips }));
 
     // What was said of the three sounds above was asked for; anything else said in alarm is a fault.
     const complaints = (await errorsIn(win)).filter((s) => !['away.wav', 'noise.wav', 'was-here-once.wav'].some((name) => s.includes(name)));
