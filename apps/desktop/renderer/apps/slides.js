@@ -57,6 +57,7 @@ import { ExportVideoDialog, EXPORT_VIDEO_CSS } from './slides/export-video.js';
 import { ZoomDialog, ZOOM_CSS, zoomKind, slidePicture } from './slides/zoom.js';
 import { withoutShapes } from './slides/svg-shapes.js';
 import { copyAndSay } from '../copy-out.js';
+import { worksHere } from '../place.js';
 import { ObjectDialog, OBJECT_CSS, objectIcon, typeOfExt, appOfProgId } from '../object-insert.js';
 import { SmartArtDialog, SMARTART_CSS } from '../smartart-dialog.js';
 import { layoutSmartArt, itemsText } from '../smartart.js';
@@ -1958,7 +1959,8 @@ export default function Slides({ app, shell, boot }) {
         return;
       }
       // Insert → Photo Album: a new presentation of pictures, in its own window.
-      case 'photoAlbum': setAlbumOpen(true); return;
+      // Where it cannot be made, the call says so now and not once the pictures are chosen.
+      case 'photoAlbum': if (!worksHere('doc', 'photoAlbum')) { await shell.doc.photoAlbum(); return; } setAlbumOpen(true); return;
       // Slide Show → Custom Slide Show: play one of the deck's named shows, or manage them.
       case 'customShowMenu':
         menu.open(arg, [
@@ -2022,7 +2024,7 @@ export default function Slides({ app, shell, boot }) {
         toast(Number(next?.opResult) ? t('slides.cameo-live-again') : t('slides.no-recording-cameo'), { ms: 3000 });
         return;
       }
-      case 'exportVideo': setVideoOpen(true); return;
+      case 'exportVideo': if (!worksHere('fs', 'write')) { await shell.fs.write(); return; } setVideoOpen(true); return;
       case 'insertZoom': setZoomOpen(arg); return;
       case 'insertObject': setObjectOpen(true); return;
       case 'insertSmartArt': setSmartArt({ initial: '' }); return;

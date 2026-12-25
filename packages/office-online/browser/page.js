@@ -66,6 +66,23 @@ export function showPrint(id, as) {
 /** `office`: what the bridge keeps about this window. */
 export function pageCalls(office) {
   const state = () => ({ maximized: false, fullscreen: Boolean(document.fullscreenElement), focused: document.hasFocus(), platform: 'web' });
+  // The browser answers before it says that full screen changed, and it is said late on a busy computer. Each change
+  // waits for the one before to be over: a show ended and begun again at once would otherwise be taken for ended.
+  let turning = Promise.resolve();
+  const turned = () => new Promise((resolve) => {
+    document.addEventListener('fullscreenchange', resolve, { once: true });
+    setTimeout(resolve, 1000);
+  });
+  const turnFullscreen = async (on) => {
+    const wanted = on ?? !document.fullscreenElement;
+    if (wanted === Boolean(document.fullscreenElement)) return;
+    const over = turned();
+    office.leaving = !wanted;
+    try {
+      await (wanted ? document.documentElement.requestFullscreen() : document.exitFullscreen());
+      await over;
+    } catch { /* the browser said no: the answer says how it is */ } finally { office.leaving = false; }
+  };
   const leaveFor = () => {
     window.close();
     // Only a tab a page opened may be closed by one. Any other goes back to the page it came from, or to the files.
@@ -110,7 +127,8 @@ export function pageCalls(office) {
           openTab('./', t('common.my-files'));
           return { id: null };
         }
-        if (!office.apps.has(app)) throw fail(DESKTOP_ONLY, 'desktop-only');
+        // Presenter View is one presentation in two windows, and a document here belongs to one.
+        if (!office.apps.has(app) || query?.presenter) throw fail(DESKTOP_ONLY, 'desktop-only');
         const at = new URL('edit', window.location.href);
         const go = async (to) => {
           at.searchParams.set('app', app);
@@ -126,11 +144,9 @@ export function pageCalls(office) {
       setTitle: async ({ title }) => void (document.title = String(title || 'Rutba Office')),
       setDocumentEdited: async () => {},
       setDirty: async ({ dirty, name, asksItself } = {}) => void (office.unsaved = { dirty: Boolean(dirty), name, asksItself: Boolean(asksItself) }),
-      fullscreen: async ({ on = !document.fullscreenElement } = {}) => {
-        try {
-          if (on && !document.fullscreenElement) await document.documentElement.requestFullscreen();
-          else if (!on && document.fullscreenElement) await document.exitFullscreen();
-        } catch { /* the browser said no: the answer says how it is */ }
+      fullscreen: async ({ on } = {}) => {
+        turning = turning.then(() => turnFullscreen(on));
+        await turning;
         return { fullscreen: Boolean(document.fullscreenElement), display: null };
       },
       state: async () => state(),

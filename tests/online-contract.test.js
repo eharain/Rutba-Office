@@ -32,6 +32,11 @@ test('the page answers exactly the calls the list says are its own', () => {
   assert.deepEqual(named(pageCalls({})), named(TABLE, (row) => row.by === 'page'));
 });
 
+test('presenting in two windows is refused before a tab is opened for it', async () => {
+  const { win } = pageCalls({ apps: new Set(['slides']) });
+  await assert.rejects(async () => win.create({ app: 'slides', query: { presenter: 'd1' } }), { code: 'desktop-only' });
+});
+
 test('what works on the desktop only is said in one way', () => {
   const client = fs.readFileSync(new URL('../packages/office-shell/src/client.js', import.meta.url), 'utf8');
   assert.ok(client.includes(`ONLY_ON_DESKTOP = '${DESKTOP_ONLY}'`));

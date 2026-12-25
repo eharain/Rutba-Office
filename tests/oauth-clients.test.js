@@ -90,3 +90,20 @@ test('removing a signed-in Gmail account deletes its token from this computer', 
   assert.equal(secrets['oauth:google:a@gmail.com'], undefined);
   assert.equal(secrets['oauth:google:b@gmail.com'], 'rt-b');
 });
+
+test('YouTube has its own client and reads only; signing out withdraws the permission there, and Mail is untouched', async (t) => {
+  const seen = recordFetch(t);
+  assert.match(PROVIDERS.youtube.scope, /youtube\.readonly/);
+  assert.doesNotMatch(PROVIDERS.youtube.scope, /auth\/youtube( |$)|force-ssl|mail\.google/);
+  const secrets = { 'oauth:youtube:a@gmail.com': 'yt-rt', 'oauth:google:a@gmail.com': 'mail-rt' };
+  const mailOnly = createOAuthService({ stores: stores({}, secrets), built: { google: { clientId: ID, clientSecret: SECRET } } });
+  assert.equal(mailOnly.provider({ id: 'youtube' }).configured, false, 'Mail\'s client is never used for it');
+  assert.equal(mailOnly.provider({ email: 'a@gmail.com' }).id, 'google', 'an address is still Mail\'s');
+  const svc = createOAuthService({ stores: stores({}, secrets), built: { youtube: { clientId: ID, clientSecret: SECRET } } });
+  svc.signOut({ email: 'a@gmail.com', provider: 'youtube' });
+  assert.equal(seen[0].url, 'https://oauth2.googleapis.com/revoke');
+  assert.deepEqual(seen[0].body, { token: 'yt-rt' });
+  assert.deepEqual(secrets, { 'oauth:google:a@gmail.com': 'mail-rt' });
+  svc.signOut({ email: 'a@gmail.com', provider: 'google' });
+  assert.equal(seen.length, 1, 'Mail\'s sign-out is as it was');
+});

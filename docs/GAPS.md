@@ -22,7 +22,7 @@ a suite.
 | | State | Notes |
 | :-- | :-- | :-- |
 | **Print** | **Built, 2026-09-09** | Ctrl+P, a dialog that counts the pages, printers, copies, paper, orientation, margins; sheets add fit-to-width, print area, repeated rows, gridlines and headings; decks add slides, notes pages and handouts. PDF export goes through the same door for all three. Since 2.27.0 Print sends the job straight to the printer chosen in that dialog, on the paper chosen there, with the system's dialog behind a button for what only a printer's driver knows; page numbers and ranges are typed (1,2,5 or 1-5); a wide workbook, a wide picture and a calendar's month or week go sideways unless a way is chosen; and Mail, Calendar, Contacts, Image and Pictures print through the same dialog. Since 2.28.0 the dialog starts on the paper last chosen in each app, and until one is chosen on the region's paper (Letter or A4). Not yet: the PDF app and Data Files still print through the system's dialog; the Worksheets page-break view pages a workbook that names no paper as A4. |
-| **Talk** | **Built; group conversations and small meetings, 2.27.0** | Messages and calls between contacts, group conversations of three or more people, and a meeting of up to four people with sound and picture going between the computers themselves, from a person, a group or a Calendar event. Up to three Talk contacts are asked into the Recorder or Live Broadcast as guests. Not yet: a meeting of more than four people (the part for one held on a Talk Server is in 2.27.0 and shows only once Rutba's Talk service knows a server that can hold it, which today it does not); more than three guests. |
+| **Talk** | **Built; group conversations and small meetings, 2.27.0** | Messages and calls between contacts, group conversations of three or more people, and a meeting of up to four people with sound and picture going between the computers themselves, from a person, a group or a Calendar event. Up to three Talk contacts are asked into the Recorder or Live Broadcast as guests. Since 2.31.0 a lost call is joined again by itself, and the picture gives way to the voice on a poor line. Not yet: a meeting of more than four people (the part for one held on a Talk Server is in 2.27.0 and shows only once Rutba's Talk service knows a server that can hold it, which today it does not); more than three guests. |
 | **An icon beside the clock, and notifications** | **Built, 2.27.0** | Office stays by the clock while something can arrive (Talk signed in, a mail account that is fetched, a reminder or a meeting to come), with Windows notifications for a call, a missed call, a message, new mail, an event's reminder and a meeting about to start, each kind on or off in File, Notifications. A call rings with no Talk window open, and Answer on its notification opens Talk with the call still ringing. |
 | **Autosave and recovery** | **Built, 2026-09-09** | A dirty document is copied into the profile every half minute and the copy is deleted when it is saved or closed, so what is left at start-up is what a crash took. The launcher offers each one back by name, with where it belonged and when it was taken. |
 | **Calendar** | **Built, 2026-09-09** | Month, week, day and agenda; calendars with a colour each; events with repeats, exceptions and zones; `.ics` opened, offered, imported and exported. An invitation in a message is shown in Mail's reading pane, kept as an event, and answered with the reply attached to a message to the organizer. |
@@ -217,6 +217,8 @@ Reads more than it writes. What it draws faithfully and cannot yet produce:
   holds, and a picture copied by itself pastes in. Nothing is fetched for a
   paste. Not yet: a picture that is only a web address, which comes as its
   words; the formatting of a copy over 96 MB, which comes as plain words.
+  Since 2.31.0 a copy made in Documents itself keeps its formatting, lists,
+  tables and pictures too, and a picture can be put in a table cell.
 
 ## 2. Worksheets — the workbook
 
@@ -453,9 +455,10 @@ blocking and unsubscribe are built. What it is missing is not inside mail:
   off and shows its pictures. A later message from the same sender does so
   only when the mail server's own checks vouch for the address in From, and
   in an imported archive or a message opened from a file only the message
-  itself can be safe. A hidden picture is held back when its own tag says it
-  is hidden. One hidden only by a stylesheet or by a box round it, or that
-  says nothing about its size, is fetched with the rest;
+  itself can be safe. A hidden picture is held back when its own tag, the
+  message's stylesheet or a box round it hides it, and since 2.31.0 so is one
+  that gives no size and whose address says it counts who opened the message.
+  Any other picture without a size is fetched with the rest;
 - ~~**out-of-office and send-later**~~ — both built 2026-09-25: Send later
   holds a message in an Outbox on this computer until its time and sends it
   while the suite runs (at start-up if it fell due while closed), a failed
@@ -597,9 +600,13 @@ holds each item's number and state.
   the two have a plainer first screen, with the rest behind More, and keep
   the computer awake while recording or on air; closing the lid or a flat
   battery still ends it. Live Broadcast has Try it first, which sends to
-  this computer only. Not yet: Try it first for the tall picture or the
-  internet line; the number of people watching and their comments, read from
-  the platforms; bold or colour on part of a line in a paragraph or list; a
+  this computer only. Since 2.31.0 one web page source holds several
+  addresses, a title can be read again while live, a camera that goes is
+  opened again, and a stream is said to be sending, not live. The number of
+  people watching on YouTube and their comments are built, and shown only by a
+  build that is given a Google client file; Google has to approve that use
+  first. Not yet: Try it first for the tall picture or the internet line;
+  viewers and comments from the other platforms; bold or colour on part of a line in a paragraph or list; a
   volume envelope, loudness and noise reduction (the plan is in
   STUDIO.md); colour beyond the looks; media is read whole into memory. Since 1.45.0, introductory videos (Phase 3): scenes
   from a template with layouts switchable after recording, a teleprompter,

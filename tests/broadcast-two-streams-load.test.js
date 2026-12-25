@@ -208,9 +208,41 @@ function busy({ workers = 2 } = {}) {
   return async () => { held = false; await Promise.all(spinning.map((w) => w.terminate())); };
 }
 
-const largestGap = (list) => {
+/**
+ * The turns this program is given, noted as they come: one every 10 ms, and far fewer when the computer is too busy
+ * to run it. `worked` is the processor time its own thread used between two moments, in milliseconds: next to none
+ * while it waits for a processor, all of the time when its own code holds it up.
+ */
+function turnsGiven() {
+  const cpu = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
+  const at = [];
+  const note = () => at.push({ t: Date.now(), cpu: cpu() });
+  note();
+  const timer = setInterval(note, 10);
+  return {
+    between: (a, b) => at.filter(({ t }) => t > a && t < b).length,
+    worked: (a, b) => {
+      const from = at.findLast(({ t }) => t <= a) || at[0];
+      const to = at.find(({ t }) => t >= b);
+      return (to ? to.cpu : cpu()) - from.cpu;
+    },
+    stop: () => clearInterval(timer),
+  };
+}
+
+/**
+ * The longest wait between pictures while the program was running. The encoder, the window, the main process and
+ * the ingest are all this one program here, and a picture takes it about two turns. A busy computer can leave it
+ * without a turn for a second or more, twice over; nothing could be sent then, and it says nothing about the
+ * streams (B6). So a wait in which it had four turns or fewer is not counted, unless its own code was at work for
+ * a second or more of it: then the program was held up by itself, which is a fault. Every other wait is, whole.
+ */
+const largestGap = (list, turns) => {
   let gap = 0;
-  for (let i = 1; i < list.length; i++) gap = Math.max(gap, list[i].at - list[i - 1].at);
+  for (let i = 1; i < list.length; i++) {
+    const [a, b] = [list[i - 1].at, list[i].at];
+    if (turns.between(a, b) > 4 || turns.worked(a, b) >= 1000) gap = Math.max(gap, b - a);
+  }
   return gap;
 };
 
@@ -236,6 +268,7 @@ test('the second stream turned on and off many times on a busy computer never st
   const given = [];
   const shell = bridge(service, win, calls, given);
   const stopLoad = busy();
+  const running = turnsGiven();
   const named = (key) => ingest.seen.connections.filter((c) => c.key === key);
   try {
     // A on, then Go live, as a person turns its icon on and presses Go live.
@@ -280,7 +313,7 @@ test('the second stream turned on and off many times on a busy computer never st
     // run makes it, the stand-in encoder's 33 ms timer fires far less often than 30 times a second (B6, step 10),
     // so the first stream is measured against what there was to send, not against the clock.
     const givenFrames = given.filter((v) => v.at >= fromHere && v.at <= upTo);
-    const gap = largestGap([{ at: fromHere }, ...aFrames, { at: upTo }]);
+    const gap = largestGap([{ at: fromHere }, ...aFrames, { at: upTo }], running);
     const bConns = named('key-of-stream-b');
     // How each connection of the second began: its configuration, then its first picture. One turned off within
     // milliseconds may be closed before its first picture, and has only the configuration.
@@ -307,6 +340,7 @@ test('the second stream turned on and off many times on a busy computer never st
   } finally {
     await session?.end().catch(() => {});
     await stopLoad();
+    running.stop();
     for (const c of ingest.seen.connections) c.sock.destroy();
     await new Promise((r) => ingest.server.close(r));
   }
@@ -333,6 +367,7 @@ test('a slow receiver, one that stops reading and one that closes at once, turne
   // More of both can be asked for by hand: RUTBA_LOAD_TURNS and RUTBA_LOAD_WORKERS.
   const turns = Number(process.env.RUTBA_LOAD_TURNS) || 24;
   const stopLoad = busy({ workers: Number(process.env.RUTBA_LOAD_WORKERS) || 2 });
+  const running = turnsGiven();
   const firsts = () => ingest.seen.connections.filter((c) => c.key === 'key-first');
   try {
     session = new LiveSession({ shell: bridge(service, { once() {} }, calls, given), media: {}, program: { canvas: { width: 1280, height: 720 } }, fps: 30, kbps: 4500 });
@@ -354,7 +389,7 @@ test('a slow receiver, one that stops reading and one that closes at once, turne
     const cA = firsts()[0];
     const frames = cA.video.filter((v) => v.at >= fromHere && v.at <= upTo);
     const givenFrames = given.filter((v) => v.at >= fromHere && v.at <= upTo);
-    const gap = largestGap([{ at: fromHere }, ...frames, { at: upTo }]);
+    const gap = largestGap([{ at: fromHere }, ...frames, { at: upTo }], running);
     const detail = JSON.stringify({ turns, frames: frames.length, given: givenFrames.length, gap, firsts: firsts().length, all: ingest.seen.connections.length });
     if (process.env.RUTBA_LOAD_TURNS) console.log(detail);
     assert.ok(session.on.includes(first), `the first stream is still on: ${detail}`);
@@ -372,6 +407,7 @@ test('a slow receiver, one that stops reading and one that closes at once, turne
   } finally {
     await session?.end().catch(() => {});
     await stopLoad();
+    running.stop();
     for (const c of ingest.seen.connections) c.sock.destroy();
     await new Promise((r) => ingest.server.close(r));
   }

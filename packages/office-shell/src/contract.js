@@ -602,6 +602,10 @@ export const METHODS = {
     'send',             // ({ kind: 'video' | 'audio', shape?, timestamp, data, key, config }) -> { live }   one encoded piece, to every live stream of that shape; kind 'fault' with a message is an encoder's error, written down
     'status',           // () -> { live, destinations: [{ id, name, shape, state, detail, refused, bytes, dropped, since, reconnects }], kbps, target, rates, trying? }
     'stop',             // () -> status   after a trial, with tried: { seen: { pictures, keyPictures, soundPieces, bytes, first, last }, dropped }
+    'watchAccount',     // () -> { offered, email, again }   the YouTube sign-in that reads viewers and comments; offered: this build has one; again: it no longer holds
+    'watchSignIn',      // ({ browser? }) -> { offered, email, again }   in the person's own browser
+    'watchSignOut',     // () -> { offered, email, again }   and withdrawn at Google
+    'comments',         // () -> { comments: [{ id, stream, platform, name, text, at, who, paid }], state: 'off' | 'finding' | 'reading' | 'resting' | 'signin' }
   ],
   // Profiles (D-2026-10-26-02): which profile a window belongs to, the others, and managing them.
   // A password is set, changed and taken away from the profile's own windows only.
@@ -707,7 +711,8 @@ export const EVENTS = [
   'talk:notify',      // { kind, id, ... }     what Talk says is worth a notification: a call, a missed call, a message, a meeting (apps/desktop/main/talk-notify.js)
   'talk:door',        // { socket, type: 'open' | 'message' | 'close', data?, binary?, code?, reason?, status?, why? }   a meeting's signalling through its Talk Server's door, to the window that opened it alone
   'win:frameMenu',    // { x, y, link, linkText, src, media, selection }   a right-click inside such a frame: what was under the pointer, for the window's own menu
-  'live:status',      // { live, destinations }  Go Live's destinations as they connect, stream, drop and come back
+  'live:status',      // { live, destinations }  Go Live's destinations as they connect, stream, drop and come back; viewers on one whose platform says how many
+  'live:comments',    // { comments, state }     what is written under the broadcast, as live.comments answers it
   'app:open-file',    // { path }            OS asked us to open a document
   'recent:renamed',   // { from, to }        a file was renamed in Office, for a window that holds it by its path
   'app:command',      // { command, args }   menu / accelerator
@@ -816,6 +821,7 @@ export const EVENT_PACK = {
   'talk:notify': 'talk',
   'talk:door': 'talk',
   'live:status': 'broadcast',
+  'live:comments': 'broadcast',
   'mail:progress': 'mail',
   'mail:archives': 'mail',
   'mail:indexing': 'mail',

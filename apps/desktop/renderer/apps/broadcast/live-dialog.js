@@ -9,6 +9,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog, Button, Input, Icon, Menu, t } from '@rutba/office-ui';
+import { WatchAccount } from './comments.js';
 
 /** The shape a server address takes, shown in its empty field: not words to translate. */
 const SERVER_SHAPE = 'rtmps://…';
@@ -293,6 +294,7 @@ export function LiveDialog({ shell, toast, onClose, onChanged, onKeyChanged, onR
       <div className="lv-add">
         <Button icon="plus" label={t('broadcast.live-dialog.add-a-stream')} className="lv-add-stream" onClick={() => setScreen({ add: true })} />
       </div>
+      {list?.some((d) => d.platform === 'youtube') ? <WatchAccount shell={shell} toast={toast} /> : null}
       {menu ? (
         <Menu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
           { label: t('common.change'), icon: 'settings', run: () => setScreen({ editing: menu.d }) },

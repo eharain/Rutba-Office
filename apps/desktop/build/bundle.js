@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { noticesFor } from './notices.js';
+import { writeWhatsNew } from './whatsnew.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = path.resolve(here, '..');
@@ -133,33 +134,6 @@ const preloadOptions = {
 };
 
 /**
- * What changed in this version, for the window that opens after an update.
- *
- * The notes are the release's own — docs/releases/v<version>.md, the file
- * the GitHub release is published from — so the suite tells the same story
- * offline that the release page tells online. A version with no notes yet
- * ships `null`, and the dialog points at the releases page instead.
- */
-function whatsNew() {
-  const { version } = JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8'));
-  const dir = path.resolve(app, '..', '..', 'docs', 'releases');
-  let file = path.join(dir, `v${version}.md`);
-  // A development build (2.13.0-dev) shows the notes of the release it leads to once
-  // they are drafted, and until then the last release's.
-  const dev = /^(\d+)\.(\d+)\.(\d+)-/.exec(version);
-  if (dev && !fs.existsSync(file)) {
-    const want = path.join(dir, `v${dev[1]}.${dev[2]}.${dev[3]}.md`);
-    const num = (v) => v.split('.').map(Number);
-    const older = (a, b) => { const [x, y] = [num(a), num(b)]; for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
-    const base = `${dev[1]}.${dev[2]}.${dev[3]}`;
-    const last = fs.readdirSync(dir).map((n) => /^v(\d+\.\d+\.\d+)\.md$/.exec(n)?.[1]).filter(Boolean).filter((v) => older(v, base)).sort((a, b) => (older(a, b) ? 1 : -1))[0];
-    file = fs.existsSync(want) ? want : last ? path.join(dir, `v${last}.md`) : file;
-  }
-  const notes = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-  fs.writeFileSync(path.join(out, 'whatsnew.json'), JSON.stringify({ version, notes }));
-}
-
-/**
  * pdf.js, which the PDF app draws pages with: vendored whole in
  * vendor/pdfjs (tools/vendor-pdfjs.mjs says what and why) and served from
  * the app beside the bundle, loaded by the window when it first needs it.
@@ -177,7 +151,7 @@ async function run() {
   fs.rmSync(path.join(out, 'chunks'), { recursive: true, force: true });
   fs.writeFileSync(path.join(out, 'index.html'), html);
   fs.writeFileSync(path.join(out, 'extras.json'), JSON.stringify({ extras: locker ? ['locker'] : [] }));
-  whatsNew();
+  writeWhatsNew({ dir: path.resolve(app, '..', '..', 'docs', 'releases'), version: JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8')).version, out });
   pdfjs();
 
   if (watch) {

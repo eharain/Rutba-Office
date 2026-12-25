@@ -40,6 +40,12 @@ export const APPS = {
     make: 'Book1.xlsx',
     extensions: ['xlsx', 'xlsm', 'xltx', 'xls', 'xlsb', 'ods', 'csv', 'tsv'],
   },
+  slides: {
+    name: 'Presentations',
+    kind: 'deck',
+    make: 'Presentation1.pptx',
+    extensions: ['pptx', 'pptm', 'potx', 'ppsx', 'ppt', 'pps', 'pot', 'odp'],
+  },
 };
 
 const page = { by: 'page' };
@@ -96,11 +102,12 @@ export const TABLE = {
     close: server({ id }),
     setPassword: engine({ id, password: 'text' }),
     meta: engine({ id }),
-    model: engine({ id }),
-    apply: engine({ id, ops: 'list', width: 'number', delta: 'flag' }),
+    // `slide` and `master` say which slide of a presentation is drawn, or which part of its design.
+    model: engine({ id, slide: 'number', width: 'number', master: 'text' }),
+    apply: engine({ id, ops: 'list', slide: 'number', width: 'number', master: 'text', delta: 'flag' }),
     viewport: engine({ id, width: 'number', height: 'number', x: 'number', y: 'number' }),
-    undo: engine({ id, width: 'number' }),
-    redo: engine({ id, width: 'number' }),
+    undo: engine({ id, slide: 'number', width: 'number', master: 'text' }),
+    redo: engine({ id, slide: 'number', width: 'number', master: 'text' }),
     save: server({ id, path: 'save', conformance: 'text' }, long),
     saveLosses: server({ id, path: 'text' }),
     export: server({ id, format: 'text', path: 'make', options: 'object' }, long),
@@ -115,6 +122,15 @@ export const TABLE = {
     inspect: engine({ id, action: 'text', ids: 'list' }),
     mailMerge: server({ id, action: 'text' }, { ...long, open: true }),
     proof: server({ id, action: 'text' }, { open: true }),
+    // Presentations.
+    thumbnails: engine({ id, indexes: 'list' }),
+    deckFind: engine({ id, query: 'text', options: 'object' }),
+    deckDesign: engine({ id, slide: 'number', kind: 'text', width: 'number' }),
+    designIdeas: engine({ id, slide: 'number', width: 'number' }),
+    deckEquation: engine({ id, slide: 'number', shape: 'any', linear: 'text', display: 'flag', size: 'number', width: 'number' }),
+    // The slide is a number, or the name of a part of the design.
+    shapeClip: engine({ id, slide: 'any', shape: 'any' }),
+    deckReview: server({ id, action: 'text', path: 'file', ids: 'list' }, long),
   },
 };
 

@@ -138,7 +138,11 @@ function open(made) {
     e.preventDefault();
     bar('note', e.reason.message);
   });
-  document.addEventListener('fullscreenchange', async () => office.emit('win:state', await here.win.state()));
+  document.addEventListener('fullscreenchange', async () => {
+    // The browser keeps the Escape that ends full screen to itself. A slide show is given it, and so ends with it.
+    if (!document.fullscreenElement && !office.leaving && document.querySelector('.sl-present')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', cancelable: true }));
+    office.emit('win:state', await here.win.state());
+  });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => office.emit('theme:changed', { dark: e.matches }));
   window.addEventListener('beforeunload', (e) => { if (office.unsaved.dirty) e.preventDefault(); });
   window.addEventListener('pagehide', () => {
