@@ -842,6 +842,36 @@ class Session {
     this.keyCache = null;
     // The file a save has already said holds no password (B208).
     this.toldPlain = null;
+    // An entry still open in a cell, as its window last handed it over, for a recovery copy alone (S72).
+    // It is no change to the workbook, so it counts beside `version`, and only ever upwards.
+    this.entry = null;
+    this.entryStep = 0;
+  }
+
+  /** The entry still open in a cell, or null once its editor has closed. */
+  get openEntry() {
+    return this.entry && this.entry.of === this.engine?.editing ? this.entry : null;
+  }
+
+  /** How far the work a recovery copy holds had gone: `version`, and within it the entry being typed. */
+  get copyVersion() {
+    return this.version + (this.entryStep ? 1 - 1 / (this.entryStep + 1) : 0);
+  }
+
+  /**
+   * The bytes of a recovery copy, with the open entry in its cell. It goes into a workbook opened from
+   * those bytes, never into the one on the screen, which is as it was whatever happens here.
+   */
+  withEntry(plain) {
+    const entry = this.openEntry;
+    if (!entry) return plain;
+    try {
+      const out = Buffer.from(SheetView.open(plain, { viewportWidth: 1100, viewportHeight: 620 }).putEntry(entry).save());
+      plain.fill(0);
+      return out;
+    } catch {
+      return plain;
+    }
   }
 
   /** The package the engine saves from, where it has one. */
@@ -924,8 +954,9 @@ class Session {
    * The bytes Save writes: the package, labelled for the name it is saved
    * under when one is given, and encrypted when a password is set.
    */
-  fileBytes(ext = null) {
+  fileBytes(ext = null, { entry = false } = {}) {
     let plain = Buffer.from(this.engine.save());
+    if (entry) plain = this.withEntry(plain);
     if (ext) plain = labelledFor(plain, ext, this.name);
     return this.password ? encryptPackage(plain, this.password, { cache: this.keyCache }) : plain;
   }
@@ -935,11 +966,12 @@ class Session {
    * `saveAsync`): a window's Save no longer holds every window while a large
    * workbook's sheets are deflated.
    */
-  async fileBytesAsync(ext = null) {
+  async fileBytesAsync(ext = null, { entry = false } = {}) {
     const pkg = this.pkg;
     let plain = typeof pkg?.saveAsync === 'function'
       ? Buffer.from(await pkg.saveAsync(() => this.engine.save()))
       : Buffer.from(this.engine.save());
+    if (entry) plain = this.withEntry(plain);
     if (ext) plain = labelledFor(plain, ext, this.name);
     if (this.password) await this.warmKey();
     return this.password ? encryptPackage(plain, this.password, { cache: this.keyCache }) : plain;
@@ -1077,10 +1109,10 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
   // only while it is newer than what a save put in the file. The key is this service's and the session's,
   // so a document opened again, or on a thread started again, is never taken for the one before.
   const serviceKey = randomBytes(6).toString('hex');
-  const versionOf = (s) => ({ version: s.version, key: `${serviceKey}:${s.id}` });
+  const versionOf = (s) => ({ version: s.copyVersion, key: `${serviceKey}:${s.id}` });
   /** A document's unsaved work on a file from the Locker, with its version, or null. */
   const unsavedFor = (p) => {
-    for (const s of sessions.values()) if (s.path && s.dirty && samePath(s.path, String(p))) return { bytes: s.fileBytes(), ...versionOf(s) };
+    for (const s of sessions.values()) if (s.path && (s.dirty || s.openEntry) && samePath(s.path, String(p))) return { bytes: s.fileBytes(null, { entry: true }), ...versionOf(s) };
     return null;
   };
   addUnsavedSource(unsavedFor);
@@ -1369,6 +1401,38 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
     recovery.write(list);
     session.recoveryFile = null;
     session.recoveredAt = 0;
+  }
+
+  /** An entry open in a cell, as it is typed (null: it says what its cell says). Kept for a recovery copy, and no change to the workbook. */
+  function holdEntry(session, { text = null, runs = null }) {
+    const of = session.engine.editing;
+    if (text === null || !of) return letEntryGo(session);
+    session.entry = { of, sheet: session.engine.activeSheet, row: of.row, col: of.col, text: String(text), runs };
+    session.entryStep += 1;
+  }
+
+  /**
+   * The entry entered, or given up. Given up with nothing else unsaved, the copy that has it goes too:
+   * no crash or lock is to bring back words the person took out.
+   */
+  function letEntryGo(session) {
+    if (!session.entry) return;
+    session.entry = null;
+    session.entryStep += 1;
+    if (session.dirty) return;
+    if (!inMemory(session.path)) {
+      forgetRecovery(session);
+      return;
+    }
+    const held = memoryFiles().entry(session.path);
+    if (!held?.forget || (!session.recoveredAt && !session.recovering)) return;
+    // After a copy still being sealed, and as part of it: the next copy waits for this.
+    const gone = (session.recovering || Promise.resolve()).then(() => {
+      if (session.dirty || session.openEntry) return null;
+      session.recovering = gone;
+      session.recoveredAt = 0;
+      return held.forget();
+    }).catch(() => {}).finally(() => { if (session.recovering === gone) session.recovering = null; });
   }
 
   /** Anything that writes a file, with the disk's own failures said in words. */
@@ -3652,6 +3716,10 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
 
   function applyNow({ id, ops, width, slide, master = null, delta = true }) {
     const session = get(id);
+    if (session.kind === 'sheet' && ops?.length === 1 && ops[0].op === 'holdEntry') {
+      holdEntry(session, ops[0]);
+      return { id };
+    }
     const table = OPS[session.kind];
     // A selection move on a sheet that scrolls nothing is answered with
     // the selection and the active cell's fields, not a frame (below).
@@ -3684,6 +3752,7 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       session.dirty = true;
       session.version++;
     }
+    if (session.entry && !session.openEntry) letEntryGo(session);
     if (
       before &&
       (ops || []).length &&
@@ -3896,12 +3965,12 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       const written = [];
       const list = recovery.index();
       for (const session of sessions.values()) {
-        if (!session.dirty || !RECOVERY_EXT[session.kind]) continue;
+        if (!(session.dirty || session.openEntry) || !RECOVERY_EXT[session.kind]) continue;
         if (only !== null && session.windowId !== only) continue;
         // Only what has changed since the last copy: a workbook of eighteen
         // million cells must not be rewritten every half minute because it is
         // open.
-        if (session.recoveredAt === session.version) continue;
+        if (session.recoveredAt === session.copyVersion) continue;
         // A copy costs what serialising the document costs, and that is not
         // the same number for every document: a 46 MB workbook of eighteen
         // million values takes twenty seconds to write, and the main process
@@ -3927,14 +3996,14 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
           if (held?.recover && !session.recovering) {
             // Made as a window's Save makes them (compressed off the main thread), and timed as the plain
             // copy is, so a big workbook is copied every few minutes and does not hold the windows every 30 s.
-            const version = session.version;
+            const version = session.copyVersion;
             const started = Date.now();
             // The saves the file had when its bytes were taken, and the document's version: a save of this or
             // later by the time it is sealed makes the copy stale.
             const saves = held.info?.saves ?? null;
             const how = versionOf(session);
             session.recovering = (async () => {
-              const bytes = Buffer.from(await session.fileBytesAsync());
+              const bytes = Buffer.from(await session.fileBytesAsync(null, { entry: true }));
               session.autosaveCost = Date.now() - started;
               try {
                 // Copied only when the Locker took it: one it refused (stale, or a lock already under way) is tried again.
@@ -3953,14 +4022,14 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
           // A document with a password is copied encrypted with the same
           // password, as Save would write it: the copy on disk is never the
           // document in the clear, and recovering it asks for the password.
-          writeThenRename(path.join(recoveryDir, name), session.fileBytes());
+          writeThenRename(path.join(recoveryDir, name), session.fileBytes(null, { entry: true }));
         } catch {
           continue;
         }
         session.autosaveCost = Date.now() - started;
         session.autosaveAt = Date.now();
         session.recoveryFile = name;
-        session.recoveredAt = session.version;
+        session.recoveredAt = session.copyVersion;
         const entry = {
           file: name,
           kind: session.kind,

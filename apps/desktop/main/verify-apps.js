@@ -340,6 +340,7 @@ import { verifySheetLeave } from './verify-sheet-leave.js';
 import { verifySheetSaveEntry } from './verify-sheet-save-entry.js';
 import { verifyDeckSaveWords } from './verify-deck-save-words.js';
 import { verifyClosingTyped } from './verify-closing-typed.js';
+import { verifySheetRecoveryEntry } from './verify-sheet-recovery-entry.js';
 import { verifySheetRtl } from './verify-sheet-rtl.js';
 import { verifyWordMailMerge } from './verify-word-mailmerge.js';
 import { verifyWordMailMergeDatabase } from './verify-word-mailmerge-database.js';
@@ -5582,6 +5583,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('sheet-save-entry')) await verifySheetSaveEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('deck-save-words')) await verifyDeckSaveWords({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('closing-typed')) await verifyClosingTyped({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
+    if (only.includes('sheet-recovery-entry')) await verifySheetRecoveryEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir });
     if (only.includes('sheetrtl')) await verifySheetRtl({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir });
     if (only.includes('wordindex')) await verifyWordIndex({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir });
     if (only.includes('figures')) await verifyWordFigures({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir });
@@ -6059,6 +6061,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('sheets', () => verifySheetSaveEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('slides', () => verifyDeckSaveWords({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('shell', () => verifyClosingTyped({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
+  await part('sheets', () => verifySheetRecoveryEntry({ open, check, until, wait, press, typeText, errorsIn, doc, idle }, { dir }));
   await part('sheets', () => verifySheetRtl({ open, check, until, wait, press, errorsIn, doc, sessionFor }, { dir }));
   await part('word', () => verifyWordIndex({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir }));
   await part('word', () => verifyWordFigures({ open, check, until, wait, press, errorsIn, capture: shotTo, doc, sessionFor }, { dir }));

@@ -349,11 +349,18 @@ export default function Sheets({ app, shell, boot }) {
    * a value, Enter and the next value typed briskly met in the wrong cell.
    */
   const editTurn = useRef(0);
+  // Whether the document service has the entry being typed, for a recovery copy (S72): it lets it go itself when the editor closes.
+  const held = useRef(false);
+  const holdTimer = useRef(0);
+  const holdNow = useRef(null);
 
   const dispatch = useCallback(
     async (...ops) => {
       if (!doc) return null;
-      if (ops.some((o) => o.op === 'beginEdit' || o.op === 'commitEdit' || o.op === 'cancelEdit')) editTurn.current += 1;
+      if (ops.some((o) => o.op === 'beginEdit' || o.op === 'commitEdit' || o.op === 'cancelEdit')) {
+        editTurn.current += 1;
+        held.current = false;
+      }
       const turn = editTurn.current;
       // Record Actions: what this does, as script lines, against the selection it acts on.
       if (recordingRef.current) recordingRef.current.push(...recordLines(ops, modelRef.current));
@@ -946,6 +953,7 @@ export default function Sheets({ app, shell, boot }) {
   const putDraft = useCallback((value) => {
     draftRef.current = typeof value === 'function' ? value(draftRef.current) : value;
     setDraft(draftRef.current);
+    if (!holdTimer.current) holdTimer.current = setTimeout(() => { holdTimer.current = 0; holdNow.current?.(); }, 200);
   }, []);
 
   rangeLockRef.current = (title, ops) => {
@@ -1020,6 +1028,24 @@ export default function Sheets({ app, shell, boot }) {
     if (text !== (open.startedFrom ?? '')) return true;
     const looks = cellRich.current?.paragraphs ?? richStart?.paragraphs;
     return Boolean(looks) && JSON.stringify(cellRuns(looks)) !== JSON.stringify(cellRuns(runsToParagraphs(open.runs || [{ text }])));
+  };
+
+  /**
+   * The open entry handed to the document service a moment after it is typed: the recovery copy it
+   * writes, and the one a Locker lock seals, have it in its cell (S72). The workbook does not change.
+   */
+  holdNow.current = () => {
+    const changed = entryChanged();
+    if (!changed && !held.current) return;
+    // Begun a moment ago: the engine has not opened its editor yet.
+    if (changed && !modelRef.current?.editing) {
+      if (!holdTimer.current) holdTimer.current = setTimeout(() => { holdTimer.current = 0; holdNow.current?.(); }, 200);
+      return;
+    }
+    held.current = changed;
+    const runs = changed && cellRich.current ? cellRuns(cellRich.current.paragraphs) : null;
+    const text = !changed ? null : runs ? runs.map((r) => r.text).join('') : draftRef.current;
+    shell.doc.apply({ id: doc.id, ops: [{ op: 'holdEntry', text, runs }] }).catch(() => {});
   };
 
   /**
