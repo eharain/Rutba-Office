@@ -894,7 +894,7 @@ export class Spreadsheet {
       if (!cell) continue; // a wide range's node: only an order
       const raw = this._evaluate(cell.ast, resolver, {
         sheet: cell.sheet, row: cell.row, col: cell.col, spill: true,
-      });
+      }, cell);
       const ghosts = spillTouched.size;
       this._settle(cell, k, raw, spillTouched);
       // A wide range read before this cell was worked out is read again.
@@ -964,7 +964,7 @@ export class Spreadsheet {
         // One that reads itself reads nothing, as it did the first time, or each sweep would add it to itself.
         cell.value = null;
         resolver.changed(cell.sheet, cell.row, cell.col);
-        const raw = this._evaluate(cell.ast, resolver, { sheet: cell.sheet, row: cell.row, col: cell.col, spill: true });
+        const raw = this._evaluate(cell.ast, resolver, { sheet: cell.sheet, row: cell.row, col: cell.col, spill: true }, cell);
         const ghosts = spillTouched.size;
         this._settle(cell, k, raw, spillTouched);
         if (spillTouched.size !== ghosts || this.spills.has(k)) resolver.changedAll();
@@ -990,7 +990,7 @@ export class Spreadsheet {
       const [row, col] = k.slice(bang + 1).split(':').map(Number);
       const cell = this.sheets.get(k.slice(0, bang))?.get(k);
       if (cell?.ast) {
-        const raw = this._evaluate(cell.ast, resolver, { sheet: cell.sheet, row, col, spill: true });
+        const raw = this._evaluate(cell.ast, resolver, { sheet: cell.sheet, row, col, spill: true }, cell);
         this._settle(cell, k, raw, spillTouched);
         calculated += 1;
       }
@@ -1046,10 +1046,10 @@ export class Spreadsheet {
    * become ghosts, and anything real in the way makes the whole thing
    * #SPILL! rather than a silent partial overwrite.
    */
-  _evaluate(ast, resolver, ctx) {
+  _evaluate(ast, resolver, ctx, cell) {
     // What the evaluation met that this program does not know, for _settle: an IFERROR around it hides it from the answer.
     this._notes = {};
-    return withDate1904(this.date1904, () => evaluate(ast, resolver, { ...ctx, notes: this._notes }));
+    return withDate1904(this.date1904, () => evaluate(ast, resolver, { ...ctx, notes: this._notes, lists: cell.heldBlock ? this._notes : null }));
   }
 
   /** Why a formula's stored result stands in for one it cannot work out, or null. */
@@ -1058,6 +1058,7 @@ export class Spreadsheet {
     if (cell.external) return 'it reads another workbook';
     if (isError(raw) && raw.type === '#NAME?') return raw.detail ?? 'it uses a name this program does not know';
     if (this._notes?.unknown) return this._notes.unknown;
+    if (cell.heldBlock && this._notes?.single) return this._notes.single;
     return null;
   }
 

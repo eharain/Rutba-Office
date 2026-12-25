@@ -199,3 +199,58 @@ test('looks alone, pasted on part of it with Paste Special, are not a change to 
     assert.equal(col(open(view.save())), '10,20,30');
   }
 });
+
+// A function that takes one value answers for the first of a list only. An
+// array formula that hands it one has several answers in the file, and a save
+// used to write that one, or nothing, over the rest.
+const LISTS = [
+  ['LEN', 'LEN(A1:A3)'], ['MATCH inside IFERROR', 'IFERROR(MATCH(A1:A3,A1:A5,0),0)'], ['the second place of ROUND', 'ROUND(2.345,A1:A3)'],
+  ['VLOOKUP under an operator', 'VLOOKUP(A1:A3,A1:A5,1,FALSE)*10'], ['SMALL with its places', 'SMALL(A1:A5,ROW(1:3))'], ['EDATE', 'EDATE(A1:A3,1)'],
+  ['ROW of a range', 'ROW(A1:A3)*10'], ['ROW of a reference worked out', 'ROW(INDIRECT("1:3"))'],
+  ['a list written out', 'LEN({"a";"bb";"ccc"})'], ['a list worked out', 'ABS(A1:A3-9)'], ['inside SUMPRODUCT', 'A1:A3+SUMPRODUCT(LEN(A1:A3))'],
+  ['a name given by LET', '_xlfn.LET(_xlpm.x,A1:A3,LEN(_xlpm.x))'], ['CHOOSE', 'CHOOSE(A1:A3,7,8,9)'], ['INDEX', 'INDEX(A1:A5,A1:A3)'],
+];
+for (const dynamic of [true, false]) {
+  for (const [why, formula] of LISTS) {
+    test('a list given to a function that takes one value, ' + why + (dynamic ? ', one that grows' : ', over a fixed block') + ': the stored answers stay', () => {
+      const bytes = book({ dynamic, formula });
+      let view = open(bytes);
+      for (let turn = 0; turn < 2; turn++) {
+        assert.equal(col(view), '10,20,30');
+        view.setCell(4, 0, 50 + turn);
+        assert.equal(col(view), '10,20,30', 'after a change');
+        assert.equal(view.displayValue(0, 2).text, '60', 'the sum');
+        const saved = view.save();
+        for (const cell of ['B1', 'B2', 'B3']) assert.equal(cellOf(saved, cell), cellOf(bytes, cell));
+        view = open(saved);
+      }
+    });
+  }
+
+  for (const [formula, first, then] of [
+    ['A1:A3*2', '2,4,6', '14,4,6'], ['IF(A1:A3>1,A1:A3,0)', '0,2,3', '7,2,3'], ['COUNTIF(A1:A5,A1:A3)', '1,1,1', '1,1,1'], ['SUM(A1:A5)+A1:A3', '16,17,18', '28,23,24'],
+    ['_xlfn.XMATCH(A1:A3,A1:A5)', '1,2,3', '1,2,3'], ['IFERROR(6/(A1:A3-2),0)', '-6,0,6', '1.2,0,6'], ['TRANSPOSE(TRANSPOSE(A1:A3))', '1,2,3', '7,2,3'],
+    ['A1:A3*COLUMN(A1:A3)', '1,2,3', '7,2,3'],
+  ]) {
+    test(formula + (dynamic ? ', one that grows' : ', over a fixed block') + ' is worked out afresh, not held', () => {
+      const view = open(book({ dynamic, formula }));
+      view.setCell(0, 0, 7);
+      assert.equal(col(view), then);
+      view.setCell(0, 0, 1);
+      assert.equal(col(view), first);
+      const again = open(view.save());
+      assert.equal(col(again), first);
+    });
+  }
+}
+
+test('IFERROR and IFNA over a list change the errors in it and nothing else', () => {
+  const view = open(buildXlsx({ sheets: [{ name: 'Data', rows: [[1, 8], [0, 9], ['x', 10]] }] }));
+  const at = (formula, c = 3) => { view.setCell(0, c, formula); const got = [0, 1, 2].map((r) => view.displayValue(r, c)?.text ?? ''); view.setCell(0, c, ''); return got.join(','); };
+  assert.equal(at('=IFERROR(1/A1:A3,"none")'), '1,none,none');
+  assert.equal(at('=IFERROR(1/A1:A3,B1:B3)'), '1,9,10');
+  assert.equal(at('=IFERROR(1/A1:A3,B1:B2)'), '1,9,#N/A');
+  assert.equal(at('=IFERROR(A1:A3,"none")'), '1,0,x');
+  assert.equal(at('=IFNA(IF(A1:A3=0,NA(),1/A1:A3),"none")'), '1,none,#VALUE!');
+  assert.equal(at('=SUM(IFERROR(1/A1:A3,5))'), '11,,');
+});

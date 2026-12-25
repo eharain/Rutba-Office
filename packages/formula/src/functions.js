@@ -61,6 +61,21 @@ const flatten = (args) => args.flat(Infinity);
 /** An array collapsed to its first element; a scalar untouched. */
 const firstOf = (v) => (Array.isArray(v) ? (v.flat(Infinity)[0] ?? '') : v);
 
+/** What IFERROR and IFNA make of a list: each error in it gives way to the fallback, or to the fallback's value in that place. */
+function eachError(v, hit, fallback) {
+  if (!Array.isArray(v)) return v;
+  const grid = Array.isArray(v[0]) ? v : [v];
+  if (!grid.some((line) => line.some(hit))) return v;
+  const other = fallback ? fallback() : '';
+  const from = Array.isArray(other) ? (Array.isArray(other[0]) ? other : [other]) : [[other]];
+  return grid.map((line, r) => line.map((x, c) => {
+    if (!hit(x)) return x;
+    const row = from[from.length === 1 ? 0 : r];
+    const got = row?.[row.length === 1 ? 0 : c];
+    return got === undefined ? ERR.NA() : got;
+  }));
+}
+
 /** Any value as a rectangular 2-D array, the shape the array functions share. */
 const gridOf = (v) => (Array.isArray(v) ? (Array.isArray(v[0]) ? v : [v]) : [[v]]);
 
@@ -706,11 +721,12 @@ export const FUNCTIONS = {
   }, { lazy: true }),
   IFERROR: def((value, fallback) => {
     const v = value();
-    return isError(v) ? (fallback ? fallback() : '') : v;
+    return isError(v) ? (fallback ? fallback() : '') : eachError(v, isError, fallback);
   }, { lazy: true }),
   IFNA: def((value, fallback) => {
+    const missing = (x) => isError(x) && x.type === '#N/A';
     const v = value();
-    return isError(v) && v.type === '#N/A' ? (fallback ? fallback() : '') : v;
+    return missing(v) ? (fallback ? fallback() : '') : eachError(v, missing, fallback);
   }, { lazy: true }),
   AND: def((...args) => {
     const all = logicalsIn(args);

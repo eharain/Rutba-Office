@@ -20,8 +20,13 @@ import { FUNCTIONS } from './functions.js';
 import { gapNotKnown, gapValue } from './empty-arguments.js';
 import { parse, indexToCol, shapedLike, SHAPED_LIKE_FIRST } from './parser.js';
 import { oneInLine } from './intersect.js';
+import { answersFirstOnly } from './argument-kinds.js';
 
 const MAX_ROWS = 1048576;
+
+// Parts of parsed formulas, for `watched`: calls gone through, and arguments a function reads one value from.
+const LOOKED_AT = new WeakSet();
+const FIRST_ONLY = new WeakSet();
 
 /**
  * A LAMBDA: its parameters' names (upper case), the calculation, and the
@@ -86,6 +91,8 @@ export function evaluate(ast, resolver, context = {}) {
     depth: context.depth ?? 0,
     // Where a formula says what it met that this program does not know.
     notes: context.notes ?? null,
+    // The same, for an array formula from a file whose other answers would be lost: see watched below.
+    lists: context.lists ?? null,
   };
   if (ctx.depth > 128) return ERR.NUM('formula nested too deeply');
 
@@ -133,7 +140,7 @@ export function evaluate(ast, resolver, context = {}) {
     return grid;
   };
 
-  const evalNode = (node) => {
+  const evalPlain = (node) => {
     switch (node.type) {
       case 'literal':
         return node.value;
@@ -202,7 +209,7 @@ export function evaluate(ast, resolver, context = {}) {
         }
         // A name holding a formula — a constant, a calculation, a LAMBDA — worked out where it is asked for.
         if (typeof resolved === 'object' && resolved.formula) {
-          return evaluate(resolved.formula, resolver, { sheet: ctx.sheet, row: ctx.row, col: ctx.col, depth: ctx.depth + 1, spill: true, lambda: true });
+          return evaluate(resolved.formula, resolver, { sheet: ctx.sheet, row: ctx.row, col: ctx.col, depth: ctx.depth + 1, spill: true, lambda: true, lists: ctx.lists });
         }
         if (typeof resolved === 'object' && resolved.start && resolved.end) {
           const bounds = clip(resolver, resolved.sheet ?? ctx.sheet, resolved.start, resolved.end);
@@ -470,7 +477,7 @@ export function evaluate(ast, resolver, context = {}) {
       if (!FUNCTIONS[node.name] && !bound && resolver.getName) {
         const named = resolver.getName(node.name, ctx.sheet);
         if (named && named.formula) {
-          const fn = evaluate(named.formula, resolver, { sheet: ctx.sheet, row: ctx.row, col: ctx.col, depth: ctx.depth + 1, spill: true, lambda: true });
+          const fn = evaluate(named.formula, resolver, { sheet: ctx.sheet, row: ctx.row, col: ctx.col, depth: ctx.depth + 1, spill: true, lambda: true, lists: ctx.lists });
           if (fn instanceof Lambda) return invoke(fn, node.args.map((a) => evalNode(a)));
           if (isError(fn)) return fn;
         }
@@ -772,6 +779,32 @@ export function evaluate(ast, resolver, context = {}) {
   }
 
   const scalarOrArray = (v) => v;
+
+  /**
+   * An array formula from a file, where giving one answer in place of several
+   * would lose the others: a list that reaches a function answering for its
+   * first value alone is noted, however deep in the formula it is.
+   */
+  const watched = (node) => {
+    if (node.type === 'call' && !LOOKED_AT.has(node)) {
+      LOOKED_AT.add(node);
+      node.args.forEach((a, i) => { if (answersFirstOnly(node.name, i, node.args)) FIRST_ONLY.add(a); });
+    }
+    // ROW and COLUMN answer for the first line of what they are given, and only for a reference written out.
+    if (node.type === 'call' && (node.name === 'ROW' || node.name === 'COLUMN') && node.args.length === 1 && node.args[0].type !== 'cell') {
+      const { type, start, end } = node.args[0];
+      const along = node.name === 'ROW' ? 'row' : 'col';
+      if (type !== 'range' || start[along] !== end[along]) ctx.lists.single = `${node.name} answers for one line at a time in this program`;
+    }
+    const value = evalPlain(node);
+    if (FIRST_ONLY.has(node) && Array.isArray(value)) {
+      const grid = to2d(value);
+      const many = grid.length > 1 || (grid[0]?.length ?? 0) > 1 || (value.full && value.full.rows * value.full.cols > 1);
+      if (many) ctx.lists.single = 'it gives a list to a function that takes one value at a time in this program';
+    }
+    return value;
+  };
+  const evalNode = ctx.lists ? watched : evalPlain;
 
   try {
     const result = evalNode(ast);
