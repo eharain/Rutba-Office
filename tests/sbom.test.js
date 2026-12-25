@@ -22,6 +22,19 @@ test('every vendored file has a licence, and each licence file named is there', 
   for (const row of VENDORED) assert.ok(fs.existsSync(path.join(root, row.dir, row.licenseFile)), `${row.dir}/${row.licenseFile}`);
 });
 
+test('the Liberation fonts are the ones under the SIL Open Font License, not the older ones pdf.js carries', () => {
+  const dir = path.join(root, 'apps', 'desktop', 'vendor', 'pdfjs', 'standard_fonts');
+  assert.match(fs.readFileSync(path.join(dir, 'LICENSE_LIBERATION'), 'utf8'), /SIL OPEN FONT LICENSE Version 1\.1/);
+  // The version and licence a font says of itself are in its name table, as UTF-16 with the high byte first.
+  const says = (bytes, words) => bytes.includes(Buffer.from(words, 'utf16le').swap16());
+  for (const style of ['Regular', 'Bold', 'Italic', 'BoldItalic']) {
+    const bytes = fs.readFileSync(path.join(dir, `LiberationSans-${style}.ttf`));
+    assert.ok(says(bytes, 'Version 2.'), `${style}: its version`);
+    assert.ok(says(bytes, 'SIL Open Font License, Version 1.1'), `${style}: its licence`);
+  }
+  assert.equal(VENDORED.find((row) => row.group === 'Liberation fonts').license, 'OFL-1.1');
+});
+
 test('a licence reads as an SPDX expression however package.json wrote it', () => {
   assert.equal(spdxOf('MIT'), 'MIT');
   assert.equal(spdxOf({ type: 'ISC' }), 'ISC');

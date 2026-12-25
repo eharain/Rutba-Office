@@ -187,7 +187,9 @@ the size of pdf.js; a native library is a native module, which the suite has
 none of. pdf.js is the renderer Firefox ships.
 
 What is vendored: the library and its worker, the standard fonts a PDF names
-without embedding (Foxit and Liberation, under their own licences), the
+without embedding (Foxit's from pdf.js, and Liberation Sans 2.1.5 from the
+Liberation project, under its SIL Open Font License, in place of the older
+files pdf.js carries; tools/vendor-pdfjs.mjs keeps them), the
 WebAssembly decoders for JPEG 2000 and JBIG2 scans and colour profiles
 (OpenJPEG, PDFium's JBIG2, qcms, each under its own licence), and the CMYK
 profile. Not vendored: the character maps for CJK text in fonts a PDF does not
