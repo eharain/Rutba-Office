@@ -25,9 +25,17 @@ test('a draft shows where a message does, whatever was kept for new messages and
   }
 });
 
-test('in a window of its own, a draft or a new message has the whole window', () => {
-  assert.equal(composePlaceFor({ draft, composeAlone: true }), 'window');
+test('in a window of its own, a draft is in the content area as a message read there is, under the ribbon (B258)', () => {
+  for (const composePlace of ['docked', 'full']) {
+    for (const layout of ['right', 'bottom', 'off']) {
+      assert.equal(composePlaceFor({ draft, composeAlone: true, composePlace, layout }), 'docked', `${composePlace} ${layout}`);
+    }
+  }
+});
+
+test('a new message or a reply popped out has the whole window', () => {
   assert.equal(composePlaceFor({ draft: reply, composeAlone: true, composePlace: 'full' }), 'window');
+  assert.equal(composePlaceFor({ draft: reply, composeAlone: true, composePlace: 'docked' }), 'window');
 });
 
 test('a new message or a reply goes where it was last put, and full with no reading pane', () => {

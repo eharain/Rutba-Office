@@ -116,9 +116,10 @@ const formatting = (html) => String(html || '').replace(/<br\s*\/?>$/i, '');
  *
  * A draft opened to be finished (compose-place.js) is laid out as the message
  * it is, with the reader's header, editable: `onFullView()` moves it to a
- * window of its own, and `onChanged()` says something in it has changed.
+ * window of its own (`ownWindow` there, in the content area as a message read
+ * in its own window is), and `onChanged()` says something in it has changed.
  */
-export default function Compose({ draft, accounts, accountId, onAccount, onChange, onClose, onSend, onSaveDraft, shell, toast, identities = [], onCertificates, place = 'docked', onPlace = null, onPopOut = null, handle = null, onShut = null, onFullView = null, onChanged = null }) {
+export default function Compose({ draft, accounts, accountId, onAccount, onChange, onClose, onSend, onSaveDraft, shell, toast, identities = [], onCertificates, place = 'docked', onPlace = null, onPopOut = null, handle = null, onShut = null, onFullView = null, onChanged = null, ownWindow = false }) {
   const asMessage = opensAsMessage(draft);
   const bodyRef = useRef(null);
   const [rich, setRich] = useState(draft.rich !== false);
@@ -479,7 +480,7 @@ export default function Compose({ draft, accounts, accountId, onAccount, onChang
     const from = { name: account?.name, address: account?.email };
     const avatar = avatarFor(from);
     return (
-      <div className={`ml-compose ml-compose-draft ${place === 'docked' ? 'ml-compose-docked' : `ml-compose-page${place === 'window' ? ' alone' : ''}`}`} role="region" aria-label={title} onInput={typed}>
+      <div className={`ml-compose ml-compose-draft ml-compose-docked${ownWindow ? ' alone' : ''}`} role="region" aria-label={title} onInput={typed}>
         <header className="ml-head">
           <h2>
             <input
