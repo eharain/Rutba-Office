@@ -24,7 +24,7 @@ import { emptyStack } from '@rutba/studio/stack';
 import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL, OPEN_MORE, CLOSE_MORE, OPEN_GUESTS } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { standInIntroducer } from './verify-talk.js';
-import { standInMeetings, BEN } from './verify-talk-meet.js';
+import { standInMeetings, seatWhileJoiningAgain, BEN } from './verify-talk-meet.js';
 
 export async function verifyRecorderGuests(h, { dir }) {
   const { open, check, until, wait, errorsIn } = h;
@@ -141,6 +141,9 @@ export async function verifyRecorderGuests(h, { dir }) {
     await openGuests();
     const inIt = await benIs('on-air');
     const cannotMove = await js(`${q('.st-guests-talk')}?.disabled === true`);
+    const again = await seatWhileJoiningAgain({ js, bjs, until, wait, id: made.id });
+    check('recorder guests: a guest in the recording whose connection goes keeps their seat, is said to be joining again on the list and the Guests button, and is in the recording again when they come back in',
+      again.ok, JSON.stringify(again));
     await closeGuests();
     await toSetup();
     const heldWhile = await soundIs('held', true, 'Computer sound still kept out');
