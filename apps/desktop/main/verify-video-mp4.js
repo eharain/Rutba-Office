@@ -12,7 +12,7 @@
 // processor time (D-2026-11-13-25); the detail gives both, and how the
 // computer ran. Its progress says how fast it goes. The file is read back with @rutba/media's reader: ftyp,
 // mdat and moov in that order, the picture H.264 at 1920 by 1080 for the
-// project's length, a sample a frame, a key frame every two seconds, every
+// project's length, a sample a frame, a key frame every five seconds, every
 // sample inside the mdat, and the sound AAC for the same length. Pictures,
 // the suite's own player, plays it: its length, its size, the clock moving
 // and a frame with a picture in it. A second export cancelled part way
@@ -283,8 +283,8 @@ export async function verifyVideoMp4(h, { dir }) {
     Boolean(v && /^avc1\./.test(v.codec) && v.width === 1920 && v.height === 1080 && Math.abs(v.duration - length) < 0.05 && Math.abs(v.samples.length - frames) <= 1 && Math.abs(file.duration - length) < 0.1),
     v ? `${v.codec} ${v.width}x${v.height}, ${v.duration.toFixed(3)} s, ${v.samples.length} samples for ${frames} frames; movie ${file.duration.toFixed(3)} s` : 'no picture track');
   const keys = v ? v.samples.map((s, i) => (s.key ? i : -1)).filter((i) => i >= 0) : [];
-  check('video mp4: a key frame every two seconds, the first sample one of them',
-    Boolean(v && keys[0] === 0 && keys.length >= 30 && keys.every((k, i) => i === 0 || k - keys[i - 1] === 60)), `${keys.length} key frames at ${keys.slice(0, 5).join(', ')}…`);
+  check('video mp4: a key frame every five seconds, the first sample one of them',
+    Boolean(v && keys[0] === 0 && keys.length === Math.ceil(v.samples.length / 150) && keys.every((k, i) => k === i * 150)), `${keys.length} key frames at ${keys.slice(0, 5).join(', ')}…`);
   const mdat = file?.boxes?.find((b) => b.type === 'mdat');
   const inside = Boolean(mdat && v && a && [...v.samples, ...a.samples].every((s) => s.offset >= mdat.at + 16 && s.offset + s.size <= mdat.at + mdat.size));
   const total = v && a ? [...v.samples, ...a.samples].reduce((n, s) => n + s.size, 0) : 0;
