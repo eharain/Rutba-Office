@@ -2542,13 +2542,8 @@ export class SheetView {
    * brings the format that shows it where the cell has none of its own.
    */
   _readEntry(row, col, input, typed = false) {
-    if (typeof input !== 'string' || input === '' || input.startsWith('=') || input.startsWith("'")) return { value: coerceInput(input), format: null };
     const index = this._shownStyleIndex(this.activeSheet, row, col);
-    const code = index === null || index === undefined ? 'General' : this.styles.byStyleIndex[index]?.numFmt ?? 'General';
-    if (code === '@') return { value: input, format: null };
-    const read = typed ? readTyped(input, { date1904: this.date1904 }) : null;
-    if (!read) return { value: coerceInput(input), format: null };
-    return { value: read.value, format: code === 'General' ? read.format : null };
+    return readEntry(input, this.styles.byStyleIndex[index]?.numFmt ?? 'General', { typed, date1904: this.date1904 });
   }
 
   /** A number format put on one cell from inside an edit, the rest of its look kept. */
@@ -9980,7 +9975,7 @@ function layOutPages(geo, range, setup, plan) {
 }
 
 /** `B7` -> [6, 1] */
-function parseRefPair(cellRef) {
+export function parseRefPair(cellRef) {
   const m = /^([A-Z]+)(\d+)$/.exec(cellRef);
   let col = 0;
   for (const ch of m[1]) col = col * 26 + (ch.charCodeAt(0) - 64);
@@ -10242,8 +10237,17 @@ function wordsOf(input) {
 }
 
 /** What an input is in the file: a quoted input's words written as words, never as a formula. */
-function fileValue(input) {
+export function fileValue(input) {
   return typeof input === 'string' && input.startsWith("'") ? { text: input.slice(1) } : input;
+}
+
+/** What an entry is under the number format its cell shows: see `_readEntry`. */
+export function readEntry(input, code, { typed = false, date1904 = false } = {}) {
+  if (typeof input !== 'string' || input === '' || input.startsWith('=') || input.startsWith("'")) return { value: coerceInput(input), format: null };
+  if (code === '@') return { value: input, format: null };
+  const read = typed ? readTyped(input, { date1904 }) : null;
+  if (!read) return { value: coerceInput(input), format: null };
+  return { value: read.value, format: code === 'General' ? read.format : null };
 }
 
 export function coerceInput(text) {

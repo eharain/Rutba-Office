@@ -17,7 +17,7 @@ import { removeTree } from '@rutba/office-shell/electron/remove-tree';
 import { findAll, includesFolded } from '@rutba/editing/find';
 import os from 'node:os';
 import path from 'node:path';
-import { SheetView, addWatches, removeWatch, resolveWatches, isDateFormat } from '@rutba/sheet-view';
+import { SheetView, workbookWithEntry, addWatches, removeWatch, resolveWatches, isDateFormat } from '@rutba/sheet-view';
 import { openDocx } from '@rutba/doc-view/backends/ooxml';
 import { buildXlsx, buildDocx, colName } from '@rutba/ooxml/build';
 /** The account's name, or nothing: a machine that refuses to say is not an error. */
@@ -912,6 +912,22 @@ class Session {
     }
   }
 
+  /**
+   * A workbook's recovery copy with the open entry in its cell, as parts not zipped yet; null for
+   * `withEntry` to make it. The copy is not zipped and opened again only to put one cell in it, which
+   * held the windows for seconds in a large workbook (B247).
+   */
+  partsWithEntry() {
+    const entry = this.kind === 'sheet' ? this.openEntry : null;
+    if (!entry) return null;
+    try {
+      const book = workbookWithEntry(this.pkg.flushed(() => this.engine.save()), entry);
+      return book && book.pkg.flushed(() => book.save());
+    } catch {
+      return null;
+    }
+  }
+
   /** The package the engine saves from, where it has one. */
   get pkg() {
     return this.engine?.pkg ?? this.engine?.workbook?.pkg ?? this.engine?.doc?.doc?.pkg ?? null;
@@ -993,8 +1009,9 @@ class Session {
    * under when one is given, and encrypted when a password is set.
    */
   fileBytes(ext = null, { entry = false } = {}) {
-    let plain = Buffer.from(this.engine.save());
-    if (entry) plain = this.withEntry(plain);
+    const parts = entry ? this.partsWithEntry() : null;
+    let plain = Buffer.from(parts ? parts.write() : this.engine.save());
+    if (entry && !parts) plain = this.withEntry(plain);
     if (ext) plain = labelledFor(plain, ext, this.name);
     return this.password ? encryptPackage(plain, this.password, { cache: this.keyCache }) : plain;
   }
@@ -1005,11 +1022,12 @@ class Session {
    * workbook's sheets are deflated.
    */
   async fileBytesAsync(ext = null, { entry = false } = {}) {
-    const pkg = this.pkg;
+    const parts = entry ? this.partsWithEntry() : null;
+    const pkg = parts ?? this.pkg;
     let plain = typeof pkg?.saveAsync === 'function'
-      ? Buffer.from(await pkg.saveAsync(() => this.engine.save()))
+      ? Buffer.from(await pkg.saveAsync(() => { if (!parts) this.engine.save(); }))
       : Buffer.from(this.engine.save());
-    if (entry) plain = this.withEntry(plain);
+    if (entry && !parts) plain = this.withEntry(plain);
     if (ext) plain = labelledFor(plain, ext, this.name);
     if (this.password) await this.warmKey();
     return this.password ? encryptPackage(plain, this.password, { cache: this.keyCache }) : plain;

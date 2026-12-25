@@ -237,6 +237,30 @@ export class OoxmlPackage {
     return writeZip(this._entriesFor(this.entries), this.comment);
   }
 
+  _flush(save) {
+    this._holdWrite = true;
+    try {
+      save();
+    } finally {
+      this._holdWrite = false;
+    }
+  }
+
+  /**
+   * An engine's save with nothing zipped: a package of its own, with the parts
+   * as `save` flushed them. A part written in one is not written in the other.
+   */
+  flushed(save) {
+    this._flush(save);
+    const copy = new OoxmlPackage({
+      entries: this.entries.map((entry) => Object.assign(Object.create(Object.getPrototypeOf(entry)), entry)),
+      comment: this.comment,
+    });
+    copy.conformance = this.conformance;
+    copy.saveConformance = this.saveConformance;
+    return copy;
+  }
+
   /**
    * An engine's save, its compression off the main thread: `save` (the
    * engine's own, which flushes its parts and ends by writing the package)
@@ -246,12 +270,7 @@ export class OoxmlPackage {
    * while that runs is not in this save, which holds what was flushed.
    */
   async saveAsync(save) {
-    this._holdWrite = true;
-    try {
-      save();
-    } finally {
-      this._holdWrite = false;
-    }
+    this._flush(save);
     // The parts as flushed: later edits replace a part's bytes, never these.
     const snapshot = this.entries.map((entry) => Object.assign(Object.create(entry), {
       _raw: entry._raw, modified: entry.modified, crc: entry.crc, uncompressedSize: entry.uncompressedSize,
