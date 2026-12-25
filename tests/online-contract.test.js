@@ -23,7 +23,13 @@ test('every call offered is one the contract names, and says who answers it', ()
   for (const event of HEARD) assert.ok(offered.events.includes(event), event);
   assert.equal(rowFor('doc', '__proto__'), null);
   assert.equal(rowFor('constructor', 'name'), null);
-  assert.equal(rowFor('fs', 'write'), null);
+  assert.equal(rowFor('fs', 'writeText'), null);
+  // Offered to the windows of one app, a call is not there for the others or for none.
+  assert.ok(rowFor('fs', 'write', 'image') && contractFor('image').methods.fs.includes('write'));
+  for (const app of [null, 'word', 'sheets', 'slides', 'constructor']) {
+    assert.equal(rowFor('fs', 'write', app), null);
+    assert.ok(!contractFor(app).methods.fs.includes('write'));
+  }
   assert.ok(counts());
 });
 

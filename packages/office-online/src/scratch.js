@@ -52,10 +52,12 @@ export class Scratch {
     this.files = path.join(this.root, 'scratch');
     this.temp = path.join(this.files, 'tmp');
     this.recovery = path.join(this.root, 'recovery');
+    this.pictures = path.join(this.root, 'pictures');
     this.table = path.join(this.root, 'files.json');
     this.entries = new Map();
     removeTree(this.files, { retries: 3 });
-    for (const dir of [this.temp, this.recovery]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    for (const dir of [this.temp, this.recovery, this.pictures]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    this.copies = this.#copiesThere();
     this.#remember();
     const parts = this.root.split(/[\\/]+/).filter(Boolean).map((p) => (encodeURI(p) === p ? escaped(p) : `(?:${escaped(p)}|${escaped(encodeURI(p))})`));
     this.shown = new RegExp(`(?:file:/*)?[\\\\/]*${parts.join('[\\\\/]+')}(?:[\\\\/]+scratch[\\\\/]+([0-9a-f]{12})(?:[\\\\/]+|(?![0-9a-z])))?`, 'gi');
@@ -65,13 +67,64 @@ export class Scratch {
   #remember() {
     let known = {};
     try { known = JSON.parse(fs.readFileSync(this.table, 'utf8')); } catch { /* none yet */ }
-    const named = new Set(this.kept().map((e) => this.dirOf(e.path)).filter(Boolean));
+    const named = new Set(this.#engineKept().map((e) => this.dirOf(e.path)).filter(Boolean));
     for (const [dir, e] of Object.entries(known)) if (named.has(dir) && e && typeof e === 'object') this.entries.set(dir, { ...e, dir });
     this.write();
   }
 
-  /** The recovery copies written, as the engine lists them: read here so that the start page needs no engine. */
+  /* The recovery copies of windows that keep their own document: this server writes them, beside the engine's. */
+
+  /** Those of an earlier run whose bytes are there whole. A file that no line names was never finished, and goes. */
+  #copiesThere() {
+    let list = [];
+    try { list = JSON.parse(fs.readFileSync(path.join(this.pictures, 'index.json'), 'utf8')); } catch { /* none yet */ }
+    const there = (Array.isArray(list) ? list : []).filter((e) => {
+      try { return /^[0-9a-f]{32}\.copy$/.test(e.file) && fs.statSync(path.join(this.pictures, e.file)).size === e.size; } catch { return false; }
+    });
+    const named = new Set(['index.json', ...there.map((e) => e.file)]);
+    for (const name of fs.readdirSync(this.pictures)) if (!named.has(name)) removeTree(path.join(this.pictures, name), { retries: 3 });
+    return new Map(there.map((e) => [e.file, { ...e, own: true }]));
+  }
+
+  #writeCopies() {
+    putFile(path.join(this.pictures, 'index.json'), JSON.stringify([...this.copies.values()]));
+  }
+
+  /** Bytes kept as a copy, in the place of the one of that name when there is one. `from` is the stored file it came from. */
+  keepCopy({ file = null, kind, name, from = null, bytes }) {
+    const next = { file: `${randomId()}.copy`, kind, name: cleanName(name), from, at: Date.now(), size: bytes.byteLength, own: true };
+    putFile(path.join(this.pictures, next.file), bytes);
+    this.copies.set(next.file, next);
+    if (file) this.copies.delete(file);
+    this.#writeCopies();
+    if (file) removeTree(path.join(this.pictures, file), { retries: 3 });
+    return next;
+  }
+
+  readCopy(entry) {
+    return fs.readFileSync(path.join(this.pictures, entry.file));
+  }
+
+  dropCopy(file) {
+    if (!this.copies.delete(file)) return false;
+    this.#writeCopies();
+    removeTree(path.join(this.pictures, file), { retries: 3 });
+    return true;
+  }
+
+  /** The stored file a recovery copy came from, or null: a new one, or one made here. */
+  sourceOf(kept) {
+    if (!kept.own) return this.entryAt(kept.path);
+    return kept.from ? { kind: 'f', ...kept.from } : null;
+  }
+
+  /** The recovery copies written, the engine's and those kept here. */
   kept() {
+    return [...this.#engineKept(), ...this.copies.values()];
+  }
+
+  /** The engine's, as it lists them: read here so that the start page needs no engine. */
+  #engineKept() {
     for (const name of ['index.json', 'index.json.bak']) {
       try {
         const list = JSON.parse(fs.readFileSync(path.join(this.recovery, name), 'utf8'));

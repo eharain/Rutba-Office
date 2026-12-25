@@ -21,12 +21,18 @@
 //   save     where a document is saved: a file's token, or a new name's
 //   make     a new file: the engine writes it here, and the storage part keeps it
 //   kept     the name of a recovery copy
+//   bytes    a file's bytes, as the page made them
 //
 // `long` marks a call that opens, saves or lays out a file, and has the longer time.
+// `big` marks a call that carries a whole file, and may be as large as one.
+// `only` names the one app whose windows are offered the call.
 
 import { METHODS, EVENTS } from '@rutba/office-shell/contract';
 
-/** The apps served, by the names the desktop has for them: the kind of document each opens and the endings of its files. */
+/**
+ * The apps served, by the names the desktop has for them: the kind of document each opens and the endings of its files.
+ * One with nothing to `make` keeps its document in its own page: the engine never opens its files.
+ */
 export const APPS = {
   word: {
     name: 'Documents',
@@ -46,12 +52,23 @@ export const APPS = {
     make: 'Presentation1.pptx',
     extensions: ['pptx', 'pptm', 'potx', 'ppsx', 'ppt', 'pps', 'pot', 'odp'],
   },
+  image: {
+    name: 'Image',
+    kind: 'image',
+    make: null,
+    extensions: [
+      'rimg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'tif', 'tiff', 'ico', 'cur', 'svg', 'qoi',
+      'pbm', 'pgm', 'ppm', 'pnm', 'pam', 'tga', 'pcx', 'hdr', 'psd', 'psb',
+    ],
+  },
 };
 
 const page = { by: 'page' };
 const server = (args = {}, more = {}) => ({ by: 'server', args, ...more });
 const engine = (args = {}, more = {}) => ({ by: 'engine', args, ...more });
 const long = { long: true };
+const image = { only: 'image' };
+const imagePage = { ...page, ...image };
 const id = 'doc';
 
 export const TABLE = {
@@ -73,7 +90,15 @@ export const TABLE = {
     state: page,
   },
   // Read by the page: files picked on the person's own computer, whose paths never reach the server, and with `read` also files in My files, fetched as a download is.
-  fs: { read: page, readHead: page, readText: page, stat: page, exists: page },
+  fs: {
+    read: page,
+    readHead: page,
+    readText: page,
+    stat: page,
+    exists: page,
+    // `base` is the version the page had read, which the page side adds: a file changed since is not written over.
+    write: server({ path: 'make', bytes: 'bytes', base: 'text' }, { long: true, big: true, ...image }),
+  },
   dialog: { open: page, save: page, message: page, error: page },
   shell: { openExternal: page },
   store: {
@@ -89,6 +114,11 @@ export const TABLE = {
     summary: server({ id, options: 'object' }, long),
     preview: server({ id, options: 'object' }, long),
     pdf: server({ id, path: 'make', options: 'object', pages: 'list' }, long),
+    // A picture is printed by the page that has it.
+    picture: imagePage,
+    pageSummary: imagePage,
+    page: imagePage,
+    pagePdf: imagePage,
   },
   doc: {
     new: server({ kind: 'text', template: 'text', design: 'any' }, long),
@@ -131,27 +161,35 @@ export const TABLE = {
     // The slide is a number, or the name of a part of the design.
     shapeClip: engine({ id, slide: 'any', shape: 'any' }),
     deckReview: server({ id, action: 'text', path: 'file', ids: 'list' }, long),
+    // The recovery copy of a window that keeps its own document: one a window.
+    keepCopy: server({ name: 'text', path: 'save', bytes: 'bytes', base: 'text' }, { big: true, ...image }),
+    dropCopy: server({}, image),
+    readCopy: server({ file: 'kept' }, { long: true, ...image }),
   },
 };
 
 /** The events a window online may hear. */
 export const HEARD = ['win:state', 'app:command', 'theme:changed'];
 
-/** The row for a call, or null: looked up by own names only, so `constructor` is not a call. */
-export function rowFor(group, name) {
+/** The row for a call from a window of `app`, or null: looked up by own names only, so `constructor` is not a call. */
+export function rowFor(group, name, app = null) {
   if (!Object.hasOwn(TABLE, group) || !Object.hasOwn(TABLE[group], name)) return null;
-  return TABLE[group][name];
+  const row = TABLE[group][name];
+  return !row.only || row.only === app ? row : null;
 }
 
-/** What the window is told it may call: `__contract`, in the shape the desktop's preload gives it. */
-export function contractFor(apps = Object.keys(APPS)) {
+/** The calls of a window of `app` that may be as large as a file. */
+export const bigCalls = (app) => Object.entries(TABLE).flatMap(([group, rows]) => Object.keys(rows).filter((n) => rowFor(group, n, app)?.big).map((n) => `${group}.${n}`));
+
+/** What a window of `app` is told it may call: `__contract`, in the shape the desktop's preload gives it. */
+export function contractFor(app = null) {
   const methods = {};
-  for (const [group, rows] of Object.entries(TABLE)) methods[group] = Object.keys(rows);
+  for (const [group, rows] of Object.entries(TABLE)) methods[group] = Object.keys(rows).filter((n) => rowFor(group, n, app));
   return {
     place: 'online',
     methods,
     events: HEARD.filter((e) => EVENTS.includes(e)),
-    packs: apps.filter((a) => Object.hasOwn(APPS, a)).map((a) => ({ id: a, name: APPS[a].name, windows: null })),
+    packs: Object.keys(APPS).map((a) => ({ id: a, name: APPS[a].name, windows: null })),
     refused: [],
   };
 }
@@ -159,7 +197,7 @@ export function contractFor(apps = Object.keys(APPS)) {
 /** How many calls of each group are offered and refused, for the document and its test. */
 export function counts() {
   return Object.entries(METHODS).map(([group, names]) => {
-    const offered = names.filter((n) => rowFor(group, n)).length;
+    const offered = names.filter((n) => Object.hasOwn(TABLE, group) && Object.hasOwn(TABLE[group], n)).length;
     return { group, offered, refused: names.length - offered };
   });
 }

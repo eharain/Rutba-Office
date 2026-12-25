@@ -73,7 +73,7 @@ function tempEntry(desk, id) {
 /** Any window may be asked for any kind, so the person's leave is asked for the app that owns it, not the window's. */
 async function mayMake(desk, kind) {
   const app = appForKind(kind);
-  if (!app) refuse('desktop-only', DESKTOP_ONLY);
+  if (!app || !APPS[app].make) refuse('desktop-only', DESKTOP_ONLY);
   await desk.mayUse(app);
 }
 
@@ -212,7 +212,8 @@ export const calls = {
       // A recovered copy is of a file that may be the person's no longer. There is nothing to note then, and nothing is wrong.
       const file = await fileOf(desk, said.id).catch((err) => { if (err?.code === 'not-found') return null; throw err; });
       if (file) await desk.addRecent(file, Object.hasOwn(APPS, app || '') ? app : appForName(file.name));
-      return true;
+      // Where it is now: a picture from the person's computer was put into My files on its way here.
+      return file ? token : true;
     },
     removeRecent: async (at, { path: token }) => {
       const said = readToken(token, ['f']);
@@ -242,6 +243,10 @@ export const calls = {
       return true;
     },
     all: async ({ desk }) => ({ ...(await desk.mine()).store }),
+  },
+
+  fs: {
+    write: ({ desk }, { path: token, bytes, base }) => keepPicture(desk, token, bytes, base),
   },
 
   doc: {
@@ -277,7 +282,7 @@ export const calls = {
       try {
         // The name in a token is only what the page was shown; the stored name decides.
         const own = appForName(entry.name);
-        if (!own) refuse('desktop-only', DESKTOP_ONLY);
+        if (!own || !APPS[own].make) refuse('desktop-only', DESKTOP_ONLY);
         if (own !== app) await desk.mayUse(own);
         const answer = await desk.ask('openAsync', { path: desk.scratch.pathOf(entry), kind: kind || APPS[own].kind, ...(password == null ? {} : { password }) }, win, LONG);
         return await opened(at, answer, { entry: answer?.id ? entry : null });
@@ -292,7 +297,7 @@ export const calls = {
     },
 
     recoverable: async ({ desk }) => desk.recoverable().map((e) => {
-      const entry = desk.scratch.entryAt(e.path);
+      const entry = desk.scratch.sourceOf(e);
       return { file: desk.scratch.keptTokenOf(e), kind: e.kind, name: e.name, at: e.at, encrypted: Boolean(e.encrypted), from: entry ? desk.scratch.tokenOf(entry) : null };
     }),
 
@@ -325,9 +330,42 @@ export const calls = {
 
     discardRecovery: async ({ desk }, { file }) => {
       const kept = desk.keptFrom(file, readToken(file, ['r']));
-      await desk.ask('discardRecovery', { file: kept.file });
+      if (kept.own) desk.scratch.dropCopy(kept.file);
+      else await desk.ask('discardRecovery', { file: kept.file });
       desk.sweep();
       return true;
+    },
+
+    keepCopy: async ({ desk, win }, { name, path: token = null, bytes, base = null }) => {
+      await desk.mayUse('image');
+      if (!bytes?.byteLength) refuse('bad-request', 'There is nothing to keep.');
+      const said = token ? readToken(token, ['f', 'new']) : null;
+      if (bytes.byteLength > desk.limits.file) tooLarge(desk.limits);
+      const others = [...desk.scratch.copies.values()].filter((e) => e.file !== win.copy).reduce((sum, e) => sum + e.size, 0);
+      if (others + bytes.byteLength > desk.limits.copies) refuse('too-large', 'There is no room for one more recovery copy. Open or discard the ones on the start page.');
+      // The window may have gone while the person's leave was asked for: then nobody would answer for the copy.
+      if (win.ending) refuse('window-gone', 'This window was closed.');
+      const from = said?.kind === 'f' ? { id: said.id, name: cleanName(said.name), version: base } : null;
+      const kept = desk.scratch.keepCopy({ file: win.copy, kind: 'image', name: cleanName(name, 'Picture'), from, bytes });
+      win.copy = kept.file;
+      return { file: desk.scratch.keptTokenOf(kept), at: kept.at };
+    },
+
+    dropCopy: async ({ desk, win }) => {
+      const dropped = Boolean(win.copy) && desk.scratch.dropCopy(win.copy);
+      win.copy = null;
+      return { dropped };
+    },
+
+    /** The window goes on with the copy as its own, so it is kept until the picture is saved or let go. */
+    readCopy: async ({ desk, win }, { file }) => {
+      await desk.mayUse('image');
+      const kept = desk.keptFrom(file, readToken(file, ['r']));
+      if (!kept.own || win.ending) refuse('not-found', 'That recovery copy is no longer there.');
+      const bytes = new Uint8Array(desk.scratch.readCopy(kept));
+      if (win.copy) desk.scratch.dropCopy(win.copy);
+      win.copy = kept.file;
+      return { bytes, name: kept.name, path: kept.from ? fileToken(kept.from.id, kept.from.name) : null, at: kept.at, kind: kept.kind, version: kept.from?.version ?? null };
     },
 
     adopt: async (at, { id }) => {
@@ -455,6 +493,35 @@ export const calls = {
     },
   },
 };
+
+/**
+ * A picture the page made, kept as a new file or in the place of one the person chose. `base` is the version the
+ * page had read: the storage part refuses when somebody has saved the file since. Without one the newest is replaced.
+ */
+async function keepPicture(desk, token, bytes, base = null) {
+  const said = readToken(token, ['new', 'f']);
+  const picture = (name) => appForName(name) === 'image' || refuse('desktop-only', DESKTOP_ONLY);
+  picture(said.name);
+  await desk.mayUse('image');
+  if (!bytes?.byteLength) refuse('bad-request', 'There is nothing to save.');
+  if (said.kind === 'new') {
+    const made = await desk.keepNew(said.name, bytes, said.folder);
+    return { path: fileToken(made.id, made.name), name: made.name, size: made.size, version: made.version };
+  }
+  if (bytes.byteLength > desk.limits.file) tooLarge(desk.limits);
+  const file = await fileOf(desk, said.id);
+  // The name in a token is only what the page was shown; the stored name decides.
+  picture(file.name);
+  if (file.may === 'view') refuse('read-only', 'That file can only be read. Choose another name.');
+  const entry = { id: file.id };
+  await desk.takeLease(entry);
+  try {
+    const saved = await desk.office.part('storage').save({ person: desk.person, id: file.id, bytes, base: base ?? file.version, lease: entry.lease.lease });
+    return { path: fileToken(file.id, file.name), name: file.name, size: bytes.byteLength, version: saved.version };
+  } finally {
+    desk.releaseLease(entry);
+  }
+}
 
 /** The app that opens a file of this name, or a refusal. */
 export const openerOf = (name) => appForName(name) || refuse('bad-request', `Rutba Office online cannot open ${extOf(name) ? `a .${extOf(name)} file` : 'a file of this kind'}.`);

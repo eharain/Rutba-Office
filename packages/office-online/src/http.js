@@ -15,7 +15,7 @@ import { calls, makeBlank, makeNewest, makePdf, openerOf, recentFiles, throwAway
 import { DESKTOP_ONLY, NOT_THERE, OnlineError, STATUS, isKnown, refuse } from './errors.js';
 import { cleanName, extOf, fileToken, isId, readToken, versionToken } from './names.js';
 import { HELD_CSP, PAGE_CSP, WORKER_CSP, editPage, messagePage, printCsp, printPage, sourcePage, startPage } from './pages.js';
-import { APPS, appForName, contractFor, rowFor } from './policy.js';
+import { APPS, appForName, bigCalls, contractFor, rowFor } from './policy.js';
 import { limiter } from './rate.js';
 import { turnOf } from './turns.js';
 import { PARCEL, unpack } from './wire.js';
@@ -326,7 +326,7 @@ export function httpFor(office) {
       const fetched = desk.fetching();
       try {
         const { file, bytes } = await office.part('storage').open({ person: desk.person, id, version });
-        send(res, 200, { 'content-type': 'application/octet-stream', 'content-disposition': attachment(file.name), 'content-security-policy': HELD_CSP }, bytes);
+        send(res, 200, { 'content-type': 'application/octet-stream', 'content-disposition': attachment(file.name), 'content-security-policy': HELD_CSP, 'x-office-version': encodeURIComponent(version || file.version) }, bytes);
       } catch (err) {
         fetched();
         throw err;
@@ -344,10 +344,10 @@ export function httpFor(office) {
       let kept = null;
       if (typeof file === 'string' && file.startsWith('/f/')) {
         const { id } = readToken(file, ['f']);
-        const entry = desk.recoverable().find((e) => desk.scratch.entryAt(e.path)?.id === id);
+        const entry = desk.recoverable().find((e) => desk.scratch.sourceOf(e)?.id === id);
         if (entry) kept = { file: desk.scratch.keptTokenOf(entry), at: entry.at, name: entry.name };
       }
-      json(res, { id: win.id, contract: contractFor(), kept, version: office.version, person: { name: desk.person.name }, limits: { file: limits.file, call: limits.call } });
+      json(res, { id: win.id, contract: contractFor(win.app), kept, version: office.version, person: { name: desk.person.name }, limits: { file: limits.file, call: limits.call, big: bigCalls(win.app) } });
     },
     '/api/window/leave': async (req, res, desk) => {
       await desk.leave(windowIn(desk, req));
@@ -364,7 +364,7 @@ export function httpFor(office) {
     },
     '/api/blank': async (req, res, desk) => {
       const { app, name, folder = null } = await jsonOf(req);
-      if (typeof app !== 'string' || !Object.hasOwn(APPS, app)) refuse('bad-request', `Say which app the file is for: ${Object.keys(APPS).join(' or ')}.`);
+      if (typeof app !== 'string' || !Object.hasOwn(APPS, app) || !APPS[app].make) refuse('bad-request', `Say which app the file is for: ${Object.keys(APPS).filter((a) => APPS[a].make).join(' or ')}.`);
       const made = await makeBlank(desk, app, nameIn(name), folder === null ? null : idIn(folder));
       json(res, { ...made, app, path: fileToken(made.id, made.name), open: `${ours(req)}${mount}/open/${made.id}` });
     },
@@ -478,11 +478,11 @@ export function httpFor(office) {
     let run;
     try {
       // Asked before the body is read: a call that is not offered costs nothing.
-      const offered = rowFor(group, name);
+      const offered = rowFor(group, name, win.app);
       if (!offered || offered.by === 'page') refuse('desktop-only', DESKTOP_ONLY);
       if (win.barred && ['new', 'open', 'recover', 'adopt'].includes(name)) refuse('forbidden', win.barred);
       if (String(req.headers['content-type']) !== PARCEL) refuse('bad-request', 'The request could not be read.');
-      const payload = unpack(await reading(desk, req, limits.call));
+      const payload = unpack(await reading(desk, req, offered.big ? limits.file + limits.call : limits.call));
       run = () => desk.call(win, group, name, payload);
     } catch (err) {
       // Half a request takes no turn: the page sends the whole of it again.
