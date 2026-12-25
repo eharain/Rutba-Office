@@ -5,7 +5,7 @@
 // dialog is open, so what the dialog says of each layer is what the file holds.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Dialog, Button, t } from '@rutba/office-ui';
+import { Dialog, Button, t, msg } from '@rutba/office-ui';
 import { svgParts, shapeExtent, pictureReason, writeSvg } from '@rutba/studio/svg-write';
 import { isGroup } from '@rutba/studio/layers';
 import { planAt, renderLayered, pngBytes } from './layered.js';
@@ -151,12 +151,12 @@ export function SvgExportDialog({ make, chosen = null, onSave, onClose }) {
         {chosen ? (
           <div className="im-resize-by" role="radiogroup" aria-label={t('common.export-as-format', { format: 'SVG' })}>
             <label><input type="radio" name="svg-what" checked={!alone} onChange={() => setAlone(false)} data-role="svg-whole" /> {t('image.svg-export.whole')}</label>
-            <label><input type="radio" name="svg-what" checked={alone} onChange={() => setAlone(true)} data-role="svg-alone" /> {t('image.svg-export.only-name', { name: chosen.name })}</label>
+            <label><input type="radio" name="svg-what" checked={alone} onChange={() => setAlone(true)} data-role="svg-alone" /> {t('video.inspector.only-name', { name: chosen.name })}</label>
           </div>
         ) : null}
-        {line('svg-shapes', 'image.svg-export.stay-shapes', made?.shapes)}
-        {line('svg-pictures', 'image.svg-export.as-picture', made?.pictures)}
-        {line('svg-left', 'image.svg-export.left-out', made?.left)}
+        {line('svg-shapes', msg('image.svg-export.stay-shapes'), made?.shapes)}
+        {line('svg-pictures', msg('image.svg-export.as-picture'), made?.pictures)}
+        {line('svg-left', msg('image.svg-export.left-out'), made?.left)}
         {error ? <div role="alert">{error}</div> : null}
         <div className="rw-hint">{t('image.formats.svg-keeps-shapes')}</div>
       </div>

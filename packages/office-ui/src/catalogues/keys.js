@@ -3111,7 +3111,6 @@ export default {
   "image.svg-drawn-not": "An SVG is drawn, not stored as pixels: choose the size to draw it at. It draws by itself at {width} × {height}.",
   "image.svg-export.as-picture": "Go in as a picture: {names}",
   "image.svg-export.left-out": "Left out, as nothing of them shows: {names}",
-  "image.svg-export.only-name": "Only {name}",
   "image.svg-export.stay-shapes": "Stay as shapes: {names}",
   "image.svg-export.whole": "The whole picture",
   "image.svg-import.keep-shapes": "Keep the shapes as layers you can edit",
