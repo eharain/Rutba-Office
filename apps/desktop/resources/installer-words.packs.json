@@ -3,7 +3,7 @@
   "packs": {
     "ar": {
       "id": "lang-ar",
-      "version": "2.31.0",
+      "version": "2.31.1",
       "revision": 1,
       "messages": "37ac9f4e5fc7c4361c889f9c1be7f1da9d2246b2605c7eb9ccff8cdcefcada34",
       "words": {
@@ -43,7 +43,7 @@
     },
     "ur": {
       "id": "lang-ur",
-      "version": "2.31.0",
+      "version": "2.31.1",
       "revision": 1,
       "messages": "bab883c759d2a7d29e630ce85e4fa9bccac3f358c4931dce12d45d7f88fc2217",
       "words": {
@@ -83,7 +83,7 @@
     },
     "hi": {
       "id": "lang-hi",
-      "version": "2.31.0",
+      "version": "2.31.1",
       "revision": 1,
       "messages": "4f5c4fd7859444effc08e2c60e17bdbdeb52ae1f3454951be6046bc89a4e0727",
       "words": {
