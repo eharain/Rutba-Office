@@ -3938,7 +3938,8 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
         const all = bundled.versions || [];
         const [before, two] = [all.at(-2), all.at(-3)];
         const first = await onShow();
-        await js("(() => { const b = document.querySelector('.rw-whatsnew-body'); b.scrollTop = b.scrollHeight; return 1; })()");
+        // A patch's notes can be shorter than the window: the box is kept low here, so there is always something to scroll.
+        await js("(() => { const b = document.querySelector('.rw-whatsnew-body'); b.style.maxHeight = '120px'; b.scrollTop = b.scrollHeight; return 1; })()");
         const down = (await onShow()).top;
         await press('previous');
         const back = await reached(before);

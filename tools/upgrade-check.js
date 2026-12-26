@@ -75,9 +75,11 @@ export function seedProfile(dir, { document, token }) {
 /**
  * Chromium's own folders in a profile: they come and go with no meaning for a person's work.
  * GPUPersistentCache holds the drawing programs it has compiled, in folders named for its own
- * version: a newer Chromium clears an older one's and makes them again.
+ * version: a newer Chromium clears an older one's and makes them again. Extension State is a small
+ * database the Chromium of Electron 45 keeps, empty here: Office loads no extension, and every start
+ * writes its log and manifest again under the next number and deletes the last ones.
  */
-const BROWSER_PARTS = /^(cache|code cache|gpucache|gpupersistentcache|dawncache|dawngraphitecache|dawnwebgpucache|shadercache|grshadercache|blob_storage|session storage|local storage|network|shared dictionary|service worker|webstorage|crashpad|sentry|logs?)$/i;
+const BROWSER_PARTS = /^(cache|code cache|gpucache|gpupersistentcache|dawncache|dawngraphitecache|dawnwebgpucache|shadercache|grshadercache|blob_storage|session storage|local storage|network|shared dictionary|service worker|webstorage|extension state|crashpad|sentry|logs?)$/i;
 
 /** Every file of Office's own in a profile, as a path from its folder. */
 export function profileFiles(dir) {
