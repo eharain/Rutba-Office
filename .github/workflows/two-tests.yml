@@ -1,0 +1,22 @@
+name: two-tests
+on:
+  push:
+    branches: [candidate-2.31.1-two]
+permissions:
+  contents: read
+jobs:
+  two:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: The renderer's build
+        working-directory: apps/desktop
+        run: node build/bundle.js
+      - run: node tools/run-temp.js node --test tests/install-zip.test.js tests/shell-second-review.test.js
