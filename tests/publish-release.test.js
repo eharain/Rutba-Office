@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { releaseAssets, parseFeed, checkFeed, sha512Of, publishRelease, gateProblem, gateRecordOf, renote, packagesFeedProblems, PACKAGES_KEYS, readArgs, USAGE } from '../tools/publish-release.js';
+import { releaseAssets, parseFeed, checkFeed, sha512Of, publishRelease, gateProblem, exceptionOf, EXCEPTIONS, gateRecordOf, renote, packagesFeedProblems, PACKAGES_KEYS, readArgs, USAGE } from '../tools/publish-release.js';
 import { FEED_WORDS } from '../packages/office-shell/src/electron/addons-compat.js';
 import { canonical } from '../packages/office-shell/src/electron/packs.js';
 
@@ -522,6 +522,18 @@ test('the record the gate writes does not stop the publish', () => {
   const note = 'x\n\n## Gate\n\nRun on Windows.\n\nCommit checked: ' + 'a'.repeat(40) + '\n';
   assert.equal(gateProblem({ note, tag: 'v1.2.3', changed: ['README.md', 'tools/gate-floors.json', 'docs/releases/v1.2.3.md'] }), null);
   assert.match(gateProblem({ note, tag: 'v1.2.3', changed: ['tools/gate.js'] }), /changed since/);
+});
+
+test('the one exception to the gate record holds for its own release, its own files and a note that says so', () => {
+  const said = 'x\n\n## Gate\n\nThere is no complete gate record for this release.\n';
+  assert.deepEqual(Object.keys(EXCEPTIONS), ['v2.31.1']);
+  assert.equal(gateProblem({ note: said, tag: 'v2.31.1', changed: ['tools/upgrade-check.js', 'docs/releases/v2.31.1.md'] }), null);
+  assert.match(gateProblem({ note: said, tag: 'v2.31.1', changed: ['apps/desktop/main/main.js'] }), /changed since/);
+  assert.match(gateProblem({ note: said, tag: 'v2.31.1', changed: null }), /not in this checkout/);
+  assert.match(gateProblem({ note: said, tag: 'v2.31.2', changed: [] }), /no Gate section/);
+  assert.match(gateProblem({ note: 'x\n', tag: 'v2.31.1', changed: [] }), /no Gate section/);
+  assert.match(gateProblem({ note: 'x\n\n## Gate\n\nRun on Windows.\n', tag: 'v2.31.1', changed: [] }), /no Gate section/);
+  assert.equal(exceptionOf(said, 'v2.31.2'), null);
 });
 
 const GATED = [

@@ -659,6 +659,29 @@ export function gatedCommitOf(note) {
 }
 
 /**
+ * The one release that went up without a complete gate record, on the owner's
+ * word of 26 Dec 2026 ("go ahead with the exception"). It holds for this tag
+ * alone, for what was built from the commit its checks ran on, and only while
+ * its note says in its Gate section that there is no complete record. `also`
+ * is every file that may differ from that commit beyond the record's own: the
+ * two tests corrected after the run, and this exception with its test.
+ */
+export const EXCEPTIONS = Object.freeze({
+  'v2.31.1': Object.freeze({
+    checked: 'c456a416dc1c6fc0e5bddb3da4009e7df6918ddb',
+    also: Object.freeze(['apps/desktop/main/verify-apps.js', 'tools/upgrade-check.js', 'tools/publish-release.js', 'tests/publish-release.test.js']),
+  }),
+});
+
+/** The exception this note may use, or null: its tag has one, and its Gate section says so in words. */
+export function exceptionOf(note, tag) {
+  const body = String(note || '').replace(/\r\n/g, '\n');
+  const at = body.search(/^## Gate\n/m);
+  if (at < 0 || gatedCommitOf(note) || !Object.hasOwn(EXCEPTIONS, tag)) return null;
+  return /^There is no complete gate record for this release\b/m.test(body.slice(at)) ? EXCEPTIONS[tag] : null;
+}
+
+/**
  * Why this release may not go up, or null. What is published must be what the
  * gate checked: the only files that may differ from the commit it checked are
  * the ones its record writes, as tools/gate.js dirtyForRecord has them: the
@@ -666,10 +689,11 @@ export function gatedCommitOf(note) {
  * for the first time (12 Nov: a run that gave one a number was refused here).
  */
 export function gateProblem({ note, tag, changed }) {
-  const commit = gatedCommitOf(note);
+  const exception = exceptionOf(note, tag);
+  const commit = gatedCommitOf(note) || exception?.checked;
   if (!commit) return `docs/releases/${tag}.md has no Gate section naming the commit that was checked. Run the gate with --record.`;
   if (changed === null) return `Commit ${commit}, which the gate checked, is not in this checkout.`;
-  const allowed = new Set(['README.md', 'tools/gate-floors.json', 'tools/check-ids.json', `docs/releases/${tag}.md`]);
+  const allowed = new Set(['README.md', 'tools/gate-floors.json', 'tools/check-ids.json', `docs/releases/${tag}.md`, ...(exception?.also || [])]);
   const extra = changed.filter((f) => !allowed.has(f));
   return extra.length ? `${extra.length} file(s) changed since the gate checked ${commit.slice(0, 8)}: ${extra.slice(0, 5).join(', ')}. Run the gate again.` : null;
 }
@@ -735,7 +759,7 @@ async function main() {
     await renote({ client: githubClient(credential()), tag, notes: text });
     return;
   }
-  const commit = gatedCommitOf(written);
+  const commit = gatedCommitOf(written) || exceptionOf(written, tag)?.checked;
   const refused = gateProblem({ note: written, tag, changed: commit ? changedSince(commit) : [] });
   if (refused) throw new Error(refused);
   const notes = unwrapNotes(written);
