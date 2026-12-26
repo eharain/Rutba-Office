@@ -20,6 +20,8 @@
 name: candidate
 
 on:
+  push:
+    branches: [candidate-2.31.1]
   workflow_dispatch:
     inputs:
       from:
