@@ -329,18 +329,38 @@ async function tallChecks(h, { dir }) {
     await click('.lv-go');
     await until(async () => (await tileState(tall)) === 'live', 'live with a tall copy', 30000);
     await until(() => js(`document.querySelector('.st-status')?.dataset.phase === 'recording'`), 'the copy recording', 8000);
+    const copyFrom = Date.now();
     await wait(3000);
+    // Pause from its key holds the tall copy, and only that: the broadcast goes on. The same key takes it up again.
+    const says = () => js(`document.querySelector('.st-status')?.textContent || ''`);
+    const sentTall = () => named('tall-key-2B').at(-1)?.video.length || 0;
+    const pause = { pressed: globalThis.__rutbaCaptureControls?.press('pause') };
+    pause.held = await ok(until(async () => /Paused/.test(await says()), 'the copy paused', 4000));
+    pause.at = await says();
+    const sentAtPause = sentTall();
+    await wait(4000);
+    pause.after = await says();
+    pause.sent = sentTall() - sentAtPause;
+    pause.live = await tileState(tall);
+    globalThis.__rutbaCaptureControls?.press('pause');
+    pause.on = await ok(until(async () => /Recording/.test(await says()), 'the copy going on', 4000));
+    await wait(1500);
+    const copyClock = (text) => /(?:Paused|Recording) · (\d+:\d\d)/.exec(text)?.[1] || null;
     // The window's sound outlives a broadcast: the second one in the same window has it too.
     const secondHeard = await ok(until(() => (named('tall-key-2B').at(-1)?.audio.length || 0) > 5 && named('tall-key-2B').length > 1, 'sound on the second broadcast', 15000));
     await click('.lv-end');
     await until(() => js(`Boolean(document.querySelector('.lv-ask'))`), 'the question', 8000);
     await click('.lv-ask .lv-end-now');
+    const copyFor = (Date.now() - copyFrom) / 1000;
     const copySaved =await ok(until(() => js(`/Saved/.test(document.querySelector('.st-status')?.textContent || '')`), 'the copy saved', 15000));
     const copies = fs.readdirSync(folder).filter((n) => /\.webm$/.test(n));
     const probe = copies.length === 1 ? probeMedia(new Uint8Array(fs.readFileSync(path.join(folder, copies[0]))), { complete: true }) : null;
     check('broadcast tall: a second broadcast from the same window has its sound, and Keep a copy set to Tall records the tall picture with that sound, sized as the tall stream is',
       secondHeard && copySaved && copies.length === 1 && probe?.hasVideo && probe.hasAudio && probe.width === 720 && probe.height === 1280,
       JSON.stringify({ secondHeard, copySaved, copies, probe: probe ? { v: probe.hasVideo, a: probe.hasAudio, w: probe.width, h: probe.height, d: probe.duration } : null }));
+    check('broadcast tall: Pause holds a tall copy and its clock while the broadcast goes on, the same key takes it up again, and the file leaves out what was paused',
+      pause.pressed && pause.held && copyClock(pause.at) !== null && copyClock(pause.after) === copyClock(pause.at) && pause.live === 'live' && pause.sent > 20 && pause.on && probe?.duration > 3 && copyFor - probe.duration > 3,
+      JSON.stringify({ ...pause, copyFor, length: probe?.duration }));
     const complaints = await errorsIn(win);
     check('broadcast tall: End broadcast ends both, and none of that reported an error', ended && complaints.length === 0, complaints.join(' | ') || 'nothing reported');
   } catch (err) {

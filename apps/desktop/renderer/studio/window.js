@@ -1351,7 +1351,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
 
   const togglePause = useCallback(() => {
     if (phaseRef.current !== 'recording') return;
-    const p = program.current;
+    // The one that records: a broadcast's tall copy has a program of its own.
+    const p = recorderNow();
     if (p.paused) p.resume();
     else p.pause();
     setPaused(p.paused);
