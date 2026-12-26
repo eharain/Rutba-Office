@@ -1,6 +1,6 @@
 {
   "contract": 1,
-  "office": "2.31.0",
+  "office": "2.31.1",
   "envelope": { "formats": [1] },
   "feed": { "formats": [1], "readiness": 1 },
   "kinds": {
