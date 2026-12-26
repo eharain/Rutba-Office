@@ -41,6 +41,25 @@ export function verifyRecorderApp(h, args) {
   return withScreenStandIn(() => appChecks(h, args));
 }
 
+/** Page code: until the answer's `give` is set, a recorder that starts hands nothing over, as one whose window was too busy to encode does (B266). */
+export const GIVE_NOTHING = `(() => {
+  const start = MediaRecorder.prototype.start;
+  window.__silent = { give: false, started: 0 };
+  MediaRecorder.prototype.start = function silent(...a) {
+    window.__silent.started += 1;
+    if (!window.__silent.give) this.ondataavailable = null;
+    return start.apply(this, a);
+  };
+  return 1;
+})()`;
+/** Page code: what the window says of its recording: its status, its title, and the notice with its button. */
+export const RECORDING_SAYS = `(() => {
+  const n = [...document.querySelectorAll('.rw-toast.bad')].find((x) => x.textContent.includes('Not recorded yet'));
+  return { status: document.querySelector('.st-status')?.textContent || '', notice: n?.textContent || '', phase: document.querySelector('.st-status')?.dataset.phase || '', started: window.__silent?.started };
+})()`;
+/** Page code: press Record again on that notice. */
+export const PRESS_AGAIN = `(() => { const n = [...document.querySelectorAll('.rw-toast.bad')].find((x) => x.textContent.includes('Not recorded yet')); n?.querySelector('button')?.click(); return Boolean(n); })()`;
+
 /** The setup the check starts from: the fixture window and the camera, not shown yet, and the scenes they make. */
 function startStack(source) {
   let s = { ...emptyStack(), sounds: [{ id: 'mic-1', kind: 'mic', ref: '', name: '', live: true, muted: false, gain: 1 }, { id: 'system-1', kind: 'system', ref: '', name: '', live: false, muted: false, gain: 1 }] };
@@ -387,6 +406,33 @@ async function appChecks(h, { dir }) {
     check('recorder app: a disk that stops taking the recording ends it at once, keeps what was written and says why',
       refusedOn && growing && endedByItself && /Writing stopped/.test(told) && /kept/.test(told) && keptBytes > 2000,
       JSON.stringify({ refusedOn, growing, endedByItself, told: told.slice(0, 160), keptBytes }));
+
+    // A recording that gives nothing says so while it runs, and goes on; Record again starts a new one, and one that works is never said to be silent (B266).
+    await js(`document.querySelector('.st-again')?.click(), 1`);
+    await until(() => js(`Boolean(document.querySelector('.st-record')) && !document.querySelector('.st-saved')`), 'the scenes again', 4000).catch(() => {});
+    await js(GIVE_NOTHING);
+    await js(`document.querySelector('.st-record')?.click(), 1`);
+    await ok(until(() => js(`document.querySelector('.st-status')?.dataset.phase === 'recording'`), 'the silent recording', 15000));
+    await wait(6000);
+    const atFirst = await js(RECORDING_SAYS);
+    await ok(until(() => js(`${RECORDING_SAYS}.notice !== ''`), 'the notice', 15000));
+    const silentSays = await js(RECORDING_SAYS);
+    await capture('record-nothing-yet.png');
+    await wait(1500);
+    const goesOn = await js(RECORDING_SAYS);
+    await js(`window.__silent.give = true, 1`);
+    await js(PRESS_AGAIN);
+    const startedAgain = await ok(until(() => js(`window.__silent.started === 2 && document.querySelector('.st-status')?.dataset.phase === 'recording'`), 'recording again', 15000));
+    // Past the time the silent one was told at, with the first one's notice long gone.
+    await wait(15000);
+    const working = await js(RECORDING_SAYS);
+    await js(`document.querySelector('.st-record')?.click(), 1`);
+    const savedAgain = await ok(until(() => js(`document.querySelector('.st-status')?.dataset.phase === 'setup' && Boolean(document.querySelector('.st-saved'))`), 'the second one kept', 15000));
+    await js(`window.__badToasts = [], 1`);
+    check('recorder app: a recording that gives nothing says Not recorded yet while it runs and goes on; Record again starts a new one, and one that works is never said to be silent',
+      atFirst.notice === '' && /Recording/.test(atFirst.status) && /Record again/.test(silentSays.notice) && /Not recorded yet/.test(silentSays.status) && goesOn.phase === 'recording' && goesOn.started === 1
+        && startedAgain && working.notice === '' && /Recording/.test(working.status) && savedAgain,
+      JSON.stringify({ atFirst, silentSays, goesOn, startedAgain, working, savedAgain }));
 
     // Closed while it records: it asks first, stops, keeps the take, then closes.
     await js(`document.querySelector('.st-again')?.click(), 1`);

@@ -675,7 +675,7 @@ export const METHODS = {
     'choose',       // ({ id, audio }) -> { loopback }   what this window's next getDisplayMedia is given: that source, and the computer's own sound where the platform hears it
     'withhold',     // ({ on, protect }) -> { on, protected }   the asking window holds a call or a meeting: no source in any list, never chosen or grabbed; with protect its contents are kept out of a capture of the screen where the system can
     'withheld',     // () -> { count }   how many windows are kept out of `sources` that way, for a list to say so
-    'controls',     // ({ on, paused, minimise }) -> { stop, pause, tray }   while recording: a global Stop and Pause key and a tray icon, sent back as capture:command; off releases them
+    'controls',     // ({ on, paused, minimise, alert }) -> { stop, pause, tray }   while recording (alert: its taskbar button flashes until it is looked at): a global Stop and Pause key and a tray icon, sent back as capture:command; off releases them
     'awake',        // ({ kind: 'picture' | 'sound' | null }) -> { held, battery }   while this window is on air or recording: the computer is held awake, the screen too for a picture; null, a closed window or a crashed one lets go. battery: it runs on its battery, answered once a hold (later: capture:command 'battery')
     'pictureKey',   // ({ on }) -> { key }   while Recorder is open: a global key for Take Picture, sent back as capture:command 'picture'
     'space',        // ({ path }) -> { free, total }   bytes on the disk that holds path

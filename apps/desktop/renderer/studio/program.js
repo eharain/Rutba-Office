@@ -17,7 +17,7 @@
 import { OUTPUT_SIZES, coverCrop, containRect } from '@rutba/studio/compositor';
 import { drawOrder } from '@rutba/studio/stack';
 import { wrapForBand, TYPED_LINE, lettersTyped, rowsTyped } from '@rutba/studio/spoken';
-import { createClock, createChunkWriter, videoBitrate, AUDIO_BITRATE } from '@rutba/studio/recorder';
+import { createClock, createChunkWriter, videoBitrate, nothingYet, AUDIO_BITRATE, LEAST_BYTES } from '@rutba/studio/recorder';
 import { voiceType, openProgramRecorder, keyFrames } from '../recording/session.js';
 import { t } from '@rutba/office-ui';
 
@@ -40,8 +40,8 @@ const RTL_TEXT = /[\u0590-\u08FF\uFB50-\uFDFF\uFE70-\uFEFC]/;
 /** How long Stop waits for the recorders to say they have stopped. A busy computer takes a second or two. */
 const STOP_WITHIN_MS = 15000;
 
-/** A file shorter than this holds no recording: not even the head of a WebM or an MP4 fits in it. */
-const LEAST_BYTES = 16;
+/** The frames a source has given so far, where the system counts them. */
+const givenBy = (rec) => { try { return rec.stream.getVideoTracks()[0]?.stats?.deliveredFrames || 0; } catch { return 0; } };
 
 /** The container the program is recorded in. */
 export function programType() {
@@ -423,8 +423,9 @@ export class Program {
   async record({ shell, path = null, soundOnly = false, type: wanted = null, takes = [] }) {
     const part = (rec, file) => {
       const writer = createChunkWriter({ append: (bytes) => shell.fs.append({ path: file, bytes }), onFail: (err) => this.onWriteFailed?.(err) });
-      rec.ondataavailable = (e) => { if (e.data?.size) writer.push(e.data); };
-      return { rec, writer, stopped: new Promise((resolve) => rec.addEventListener('stop', resolve, { once: true })) };
+      const made = { rec, writer, got: 0, from: givenBy(rec) };
+      rec.ondataavailable = (e) => { if (e.data?.size) { made.got += e.data.size; writer.push(e.data); } };
+      return Object.assign(made, { stopped: new Promise((resolve) => rec.addEventListener('stop', resolve, { once: true })) });
     };
     let main = null;
     let heard = false;
@@ -451,13 +452,13 @@ export class Program {
       }
       main = part(rec, path);
     }
-    const side = takes.map((k) => ({ take: k, ...part(k.rec, k.path) }));
+    const side = takes.map((k) => Object.assign(part(k.rec, k.path), { take: k }));
     const parts = [...(main ? [main] : []), ...side];
     const clock = createClock();
     // One tick for all: every recorder started before any piece is handed over.
     for (const p of parts) p.rec.start(1000);
     clock.start(performance.now());
-    this.recording = { parts, main, side, clock, path, heard, type, soundOnly, spoke: this.media?.spoken || 0 };
+    this.recording = { parts, main, side, clock, path, heard, type, soundOnly, spoke: this.media?.spoken || 0, from: this.frames };
     return this.recording;
   }
 
@@ -475,11 +476,26 @@ export class Program {
 
   get paused() { return Boolean(this.recording?.clock.paused); }
 
+  /**
+   * Whether the recording now running has given nothing, for longer than a
+   * good one ever takes to begin (nothingYet): what Stop would say was not
+   * kept, told while it can still be started again. Stops nothing itself.
+   */
+  get nothingYet() {
+    const r = this.recording;
+    if (!r || r.clock.paused) return false;
+    const ms = this.elapsed;
+    if (r.main) return nothingYet({ ms, bytes: r.main.got, frames: r.soundOnly ? null : this.frames - r.from });
+    // The sources alone: lost only when none of them gave anything, as at Stop.
+    return nothingYet({ ms, bytes: Math.max(0, ...r.side.map((p) => p.got)), frames: Math.max(0, ...r.side.map((p) => givenBy(p.rec) - p.from)), still: true });
+  }
+
   pause() {
     const r = this.recording;
     if (!r || r.clock.paused) return;
     for (const p of r.parts) if (p.rec.state === 'recording') p.rec.pause();
     r.clock.pause(performance.now());
+    r.heldAt = this.frames;
   }
 
   resume() {
@@ -487,6 +503,8 @@ export class Program {
     if (!r || !r.clock.paused) return;
     for (const p of r.parts) if (p.rec.state === 'paused') p.rec.resume();
     r.clock.resume(performance.now());
+    // Frames drawn while it was held were not given to it.
+    r.from += this.frames - r.heldAt;
   }
 
   /** What has been recorded so far, as the takes it will be: for the window that asked to keep a copy. */

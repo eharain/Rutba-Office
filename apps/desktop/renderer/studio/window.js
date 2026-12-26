@@ -78,6 +78,9 @@ import { automaticShot, rotationKeys, shotsFrom } from './rotation.js';
 import { unsetWindow } from './unset-window.js';
 
 const DISK_EVERY_MS = 5000;
+/** A recording that gives nothing is said after a second of it, and once a minute while it lasts. In looks, four a second. */
+const SILENT_TICKS = 4;
+const SILENT_AGAIN_TICKS = 240;
 const COPY_EVERY_MS = 5000;
 const SOUND_EXT = ['webm', 'weba', 'ogg', 'mp4', 'mov', 'mkv', 'm4a', 'mp3', 'wav'];
 // Follow the speaker: how loud a microphone is when someone speaks into it, and how long a pause between words still counts as speaking.
@@ -234,6 +237,9 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const stopRef = useRef(null);
   const pauseRef = useRef(null);
   const warned = useRef(false);
+  // A recording that has given nothing (B266): shown while it is so, and Record again asked for: 'copy' (a broadcast's) or 'own'.
+  const [silent, setSilent] = useState(false);
+  const again = useRef(null);
   const fadeNext = useRef(0);
   const media = useMemo(() => new StudioMedia({ shell, onChange: () => setTick((n) => n + 1), onStarted: (d) => startedRef.current?.(d) }), [shell]);
   const startedRef = useRef(null);
@@ -1321,6 +1327,28 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   }, [shell, toast, canvases, into, handOver]);
   stopRef.current = stop;
 
+  // Record again, from the notice that nothing is recorded yet. A recording that has begun meanwhile is left alone.
+  const recordAgain = useCallback(() => {
+    if (phaseRef.current !== 'recording' || !recorderNow()?.nothingYet) return;
+    again.current = liveRecord.current ? 'copy' : 'own';
+    stopRef.current?.();
+  }, []);
+  useEffect(() => {
+    const what = again.current;
+    if (!what || (phase !== 'setup' && phase !== 'recording')) return;
+    if (what === 'copy' && phase === 'setup' && liveRecord.current && !closing.current) {
+      again.current = 'copy started';
+      setPhase('starting');
+      begin();
+      return;
+    }
+    // Once only: a start that failed has said why, and is not tried again by itself.
+    again.current = null;
+    if (what === 'own' && phase === 'setup' && !closing.current) record();
+    // A broadcast that ended while its copy was starting takes the copy with it.
+    else if (what === 'copy started' && phase === 'recording' && !liveRecord.current) stopRef.current?.();
+  }, [phase, begin, record]);
+
   const togglePause = useCallback(() => {
     if (phaseRef.current !== 'recording') return;
     const p = program.current;
@@ -1358,7 +1386,18 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
 
   useEffect(() => {
     if (phase !== 'recording') return undefined;
-    const tick = setInterval(() => setElapsed(recorderNow()?.elapsed || 0), 250);
+    setSilent(false);
+    let quiet = 0;
+    const tick = setInterval(() => {
+      const now = recorderNow();
+      setElapsed(now?.elapsed || 0);
+      // Looked at a second running: after a long hold-up a piece may be waiting its turn behind this.
+      quiet = now?.nothingYet ? quiet + 1 : 0;
+      setSilent(quiet >= SILENT_TICKS);
+      if (quiet % SILENT_AGAIN_TICKS !== SILENT_TICKS) return;
+      toast(t('common.not-recorded-yet'), { tone: 'bad', ms: 12000, action: { label: t('common.record-again'), run: recordAgain } });
+      shell.capture.controls({ on: true, paused: false, alert: true }).catch(() => {});
+    }, 250);
     const watch = setInterval(async () => {
       const state = await checkDisk();
       if (!state || phaseRef.current !== 'recording') return;
@@ -1373,7 +1412,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     // The window that asked keeps a copy of what is recorded so far, to offer back after a crash.
     const copy = link.current ? setInterval(() => { if (phaseRef.current === 'recording') link.current?.post({ type: 'progress', takes: program.current.takesSoFar() }); }, COPY_EVERY_MS) : null;
     return () => { clearInterval(tick); clearInterval(watch); if (copy) clearInterval(copy); };
-  }, [phase, checkDisk, toast]);
+  }, [phase, checkDisk, toast, shell, recordAgain]);
 
   /* ── pictures, at any time ─────────────────────────────────────────── */
 
@@ -1755,6 +1794,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   /* ── the window ────────────────────────────────────────────────────── */
 
   const recording = phase === 'recording' || phase === 'stopping';
+  const recWord = paused ? t('common.paused') : silent ? t('common.not-recorded-yet') : t('common.recording');
   const busy = phase !== 'setup' || running;
   busyRef.current = busy || Boolean(setup?.tools);
   // Guests from Talk (guests.js): not in a Recorder opened for another window, nor in the tools' own session.
@@ -1815,7 +1855,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       {airNow ? `${t('common.live')} ${clock(liveFor)} · ` : trying ? `${t('studio.trying-nobody-see')} · ` : ''}
       {auto === 'follow' ? `${t('studio.window.following-the')} · ` : auto === 'rotate' ? `${t('studio.window.new-shot-every', { n: stack.rotate.every })} · ` : ''}
       {isLive && airName ? `${airNow ? t('studio.window.on-air-name', { name: airName }) : t('studio.window.showing-name', { name: airName })} · ` : ''}
-      {recording ? `${paused ? t('common.paused') : t('common.recording')} · ${clock(elapsed)}` : saved ? t('common.saved-name', { name: basename(saved.path) }) : t('common.ready')}
+      {recording ? `${recWord} · ${clock(elapsed)}` : saved ? t('common.saved-name', { name: basename(saved.path) }) : t('common.ready')}
       {camerasShown > 1 ? ` · ${t('studio.window.n-cameras', { n: camerasShown })}` : ''}
       {diskNote && !recording ? ` · ${diskNote}` : ''}
     </span>
@@ -1886,7 +1926,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   };
 
   return (
-    <AppFrame app={app} shell={shell} title={airNow ? `${t('common.live')} ${clock(liveFor)}` : trying ? t('studio.trying-nobody-see') : recording ? `${paused ? t('common.paused') : t('common.recording')} ${clock(elapsed)}` : appName} menu={appMenu} ribbon={top} status={status}>
+    <AppFrame app={app} shell={shell} title={airNow ? `${t('common.live')} ${clock(liveFor)}` : trying ? t('studio.trying-nobody-see') : recording ? `${recWord} ${clock(elapsed)}` : appName} menu={appMenu} ribbon={top} status={status}>
       <style>{RECORDER_CSS}</style>
       {brief?.prompter || ownPrompter ? <style>{PROMPTER_CSS}</style> : null}
       <style>{STUDIO_CSS}</style>

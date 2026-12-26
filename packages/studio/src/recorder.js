@@ -286,6 +286,36 @@ export function createChunkWriter({ append, slice = SLICE, onFail = null }) {
     };
 }
 
+/** A file shorter than this holds no recording: not even the head of a WebM or an MP4 fits in it. */
+export const LEAST_BYTES = 16;
+
+/** When a recording that has given nothing is said to have: see nothingYet. */
+export const NOTHING_YET = Object.freeze({ ms: 10000, frames: 150, longest: 40000 });
+
+/**
+ * Whether a recording has given nothing for longer than a good one ever does
+ * (B266). `ms` recorded so far, pauses left out; `bytes` the recorder has
+ * handed over; `frames` it was given to record, null for a sound alone.
+ *
+ * Measured on Electron 45, 26 Dec 2026. WebM gives its first piece in one to
+ * four seconds. MP4 gives its head after 20 to 40 frames: one second at 30
+ * frames a second, 7.5 at three, 25 at one. So ten seconds is never enough
+ * alone: a busy window's few frames are waited for, up to forty seconds.
+ * A window that drew no frame at all in ten seconds has nothing to record.
+ *
+ * Only the start is judged. Once an MP4's head is there, a good recording
+ * with few frames may be silent for longer than forty seconds.
+ *
+ * `still`: a source recorded as it comes, which may show one picture and never
+ * change. Its file is good, and is all handed over at Stop, so only frames
+ * that did come say that something is wrong.
+ */
+export function nothingYet({ ms, bytes, frames = null, still = false }) {
+    if (bytes >= LEAST_BYTES || !(ms >= NOTHING_YET.ms)) return false;
+    if (still) return frames >= NOTHING_YET.frames;
+    return frames === null || frames === 0 || frames >= NOTHING_YET.frames || ms >= NOTHING_YET.longest;
+}
+
 /** A file's name for a take: its stem, the date and time it began, its extension. */
 export function takeFileName(stem, date = new Date(), ext = 'webm') {
     const pad = (n) => String(n).padStart(2, '0');

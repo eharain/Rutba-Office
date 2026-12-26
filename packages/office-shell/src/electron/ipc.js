@@ -908,12 +908,17 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
       if (CHECK) globalThis.__rutbaPictureKey = { press: () => Boolean(shortcuts().press?.(PICTURE_KEY)) };
       return { key: SHOWN_PICTURE_KEY };
     },
-    controls: ({ on = false, paused = false, minimise = false }, win) => {
+    controls: ({ on = false, paused = false, minimise = false, alert = false }, win) => {
       if (!on || !win) {
         if (!held || !win || held.win === win) releaseControls();
         return { stop: SHOWN_KEYS.stop, pause: SHOWN_KEYS.pause, tray: false };
       }
       if (held && held.win === win) {
+        // Something to be told in a window that is minimised or behind: its taskbar button, until it is looked at.
+        if (alert && !CHECK && !win.isFocused()) {
+          win.flashFrame(true);
+          win.once('focus', () => { if (!win.isDestroyed()) win.flashFrame(false); });
+        }
         // Only the tray's words change between pause and resume.
         if (held.tray) held.tray.setContextMenu(trayMenu(win, paused));
         return { stop: SHOWN_KEYS.stop, pause: SHOWN_KEYS.pause, tray: Boolean(held.tray) };

@@ -31,6 +31,7 @@ import { RtmpPublisher } from '@rutba/stream/rtmp';
 import { addItem, emptyStack } from '@rutba/studio/stack';
 import { LIVE_LOG } from './live-notes.js';
 import { withScreenStandIn } from './verify-recorder.js';
+import { GIVE_NOTHING, RECORDING_SAYS, PRESS_AGAIN } from './verify-recorder-app.js';
 import { seedSetup, restoreSetup, pictureFirst, FIRST_SCREEN, allWorded, PANEL, IN_PANEL, IN_MORE, CLOSE_MORE, SETUP_OPEN } from './verify-studio-seed.js';
 import { drawnAs } from './verify-keys.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
@@ -384,6 +385,7 @@ async function liveChecks(h, { dir }) {
       noteBefore === null && noted && leftOut && note?.text === drawnAs('The camera is off, so this scene is shown without it.') && note.inside && !note.drawn && cameraAsked && heldBack && camBack && notLive,
       JSON.stringify({ noteBefore, noted, leftOut, note, cameraAsked, heldBack, camBack, notLive }));
     await js(NOTE_SOUND);
+    await js(GIVE_NOTHING);
     await click('.lv-go');
     const went = await ok(until(async () => (await tileState(a)) === 'live', 'the stream live', 30000));
     // Until the ingest has been sent the frames the check reads, not a fixed
@@ -417,6 +419,34 @@ async function liveChecks(h, { dir }) {
     check('broadcast live: the picture, its scene and the status line say Showing before a stream is live, and On air once one is',
       offAir(airBefore) && airDuring.label === 'On air' && airDuring.tag === 'ON AIR' && airDuring.badge && /On air: /.test(airDuring.status),
       JSON.stringify({ airBefore, airDuring }));
+
+    // The copy that began with it gives nothing: it is said while on air, the broadcast goes on, and Record again starts the copy anew (B266).
+    // The notice shows for twelve seconds and comes back each minute: the steps above may have taken longer than the first.
+    const toldSilent = await ok(until(() => js(`${RECORDING_SAYS}.notice !== ''`), 'the notice that nothing is recorded', 80000));
+    const copySilent = await js(RECORDING_SAYS);
+    const sentBefore = c1.video.length;
+    const copiesNow = () => fs.readdirSync(folder).filter((n) => /\.webm$/.test(n)).map((n) => ({ name: n, size: fs.statSync(path.join(folder, n)).size }));
+    const emptyCopies = copiesNow();
+    await js(`window.__silent.give = true, 1`);
+    await js(PRESS_AGAIN);
+    const copyAgain = await ok(until(() => js(`window.__silent.started === 2 && document.querySelector('.st-status')?.dataset.phase === 'recording'`), 'the copy again', 20000));
+    const copyGrows = await ok(until(() => copiesNow().some((f) => f.size > 5000), 'the new copy on the disk', 20000));
+    await wait(1500);
+    const afterAgain = { state: await tileState(a), conns: ingest.seen.connections.length, closed: Boolean(c1.closedAt), sent: c1.video.length - sentBefore, says: await js(RECORDING_SAYS) };
+    // The two notices this step caused are taken off the list the last check reads, once each: any other, or either of them again, still fails it.
+    const caused = await js(`(() => {
+      const all = window.__badToasts || [];
+      const mine = [/^Not recorded yet/, /^The recording could not be kept: the video encoder gave no data/].map((re) => all.findIndex((s) => re.test(s)));
+      const texts = mine.map((i) => all[i] || '');
+      window.__badToasts = all.filter((s, i) => !mine.includes(i));
+      return texts;
+    })()`);
+    // The empty file is this check's own doing: the copies counted below are those of a recorder that works.
+    for (const f of emptyCopies) if (f.size === 0) fs.rmSync(path.join(folder, f.name));
+    check('broadcast live: a copy that gives nothing is said while on air and stops nothing; Record again starts the copy anew, the broadcast never interrupted',
+      toldSilent && /Record again/.test(copySilent.notice) && copySilent.phase === 'recording' && copySilent.started === 1 && emptyCopies.length === 1 && emptyCopies[0].size === 0 && copyAgain && copyGrows
+        && caused.every(Boolean) && afterAgain.state === 'live' && afterAgain.conns === 1 && !afterAgain.closed && afterAgain.sent > 20 && afterAgain.says.notice === '' && afterAgain.says.phase === 'recording',
+      JSON.stringify({ toldSilent, copySilent, emptyCopies, copyAgain, copyGrows, caused, afterAgain }));
 
     // Take Picture while live: a PNG of the program, and the stream goes on.
     const pictures = () => fs.readdirSync(folder).filter((n) => /^Picture .*\.png$/.test(n));
