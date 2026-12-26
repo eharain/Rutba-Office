@@ -602,7 +602,9 @@ holds each item's number and state.
   battery still ends it. Live Broadcast has Try it first, which sends to
   this computer only. Since 2.31.0 one web page source holds several
   addresses, a title can be read again while live, a camera that goes is
-  opened again, and a stream is said to be sending, not live. The number of
+  opened again, and a stream is said to be sending, not live. Since 2.31.1 a
+  recording that gives nothing to write is said while it runs, at its start
+  only, and Pause holds a tall copy too. The number of
   people watching on YouTube and their comments are built, and shown only by a
   build that is given a Google client file; Google has to approve that use
   first. Not yet: Try it first for the tall picture or the internet line;

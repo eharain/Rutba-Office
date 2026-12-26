@@ -1,11 +1,11 @@
 {
   "format": "rutba-office-pack",
-  "keyId": "2894dbda817748b0",
+  "keyId": "22b6620fd3051fc6",
   "manifest": {
     "id": "voice-test",
     "name": "Test voice",
     "kind": "voice",
-    "version": "2.31.0",
+    "version": "2.31.1",
     "revision": 1,
     "format": 2,
     "requires": [
@@ -18,5 +18,5 @@
       }
     }
   },
-  "signature": "QGCFzVyhF67HBUJCMU07hiWze8EXmWkpedYhTjGFul9rcAkLq0IyIcarnR6F5O40DR2RboOIWCtRT1Hqfrg/AQ=="
+  "signature": "clKRcHfUD9vxM8r31H7ci+hrwWLlITuvTTKi5QODuwOlcURemyU2YBGFCMHUw1eFEF6m6Mu4cIwVS+uu6ZUhAw=="
 }

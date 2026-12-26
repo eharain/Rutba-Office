@@ -4,7 +4,7 @@
     "id": "lang-xx",
     "name": "Test language",
     "kind": "language",
-    "version": "2.31.0",
+    "version": "2.31.1",
     "revision": 1,
     "format": 2,
     "provides": [
@@ -17,5 +17,5 @@
       }
     }
   },
-  "signature": "GdWY1BOYzfLF74478/wLr9fIgSvSEjIzo6BIQR4hOmL828NBKYR8u5IXlarNXlRdJzq8cAoVKPTDAwxETDNBBQ=="
+  "signature": "JQNqHK3fTTCSr5iZyd9HOJ5t6REc9U6fWnEcbhTkweR0KFhU/7KbYGlysK+SJptft7ouhwJv3TvTalAq3G8VDQ=="
 }
