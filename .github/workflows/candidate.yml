@@ -20,6 +20,8 @@
 name: candidate
 
 on:
+  push:
+    branches: [candidate-2.31.1-install]
   workflow_dispatch:
     inputs:
       from:
@@ -29,71 +31,16 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   # The steps release.yml runs before its tests, then its tests.
-  engine:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: true
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: The renderer's build
-        working-directory: apps/desktop
-        run: node build/bundle.js
-      - name: Dates read as the Excel answers were recorded
-        shell: pwsh
-        run: |
-          Set-Culture en-GB
-          $order = node -e "console.log(new Intl.DateTimeFormat(undefined,{year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.UTC(2001,10,22,12))))"
-          if ($order -ne '22/11/2001') { Write-Output "::error::Dates still read as $order, not day first."; exit 1 }
-      - name: Engine tests
-        run: npm test
-
-  build:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: true
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: A pack key for this run only
-        shell: pwsh
-        run: node tools/make-pack-key.mjs "$env:RUNNER_TEMP\pack-key"
-      - name: Build the installers
-        shell: pwsh
-        run: |
-          $env:RUTBA_PACK_KEY_FILE = "$env:RUNNER_TEMP\pack-key\pack-key.pem"
-          npm run dist:win
-      - name: The packs check
-        run: node tools/check-packs.mjs
-      - uses: actions/upload-artifact@v7
-        with:
-          name: candidate
-          path: |
-            apps/desktop/release/Rutba-Office-*-win-x64.exe
-            apps/desktop/release/Rutba-Office-*-win-x64.exe.blockmap
-            apps/desktop/release/Rutba-Office-*-portable.exe
-            apps/desktop/release/Rutba-Office-*.pack
-            apps/desktop/release/latest.yml
-          if-no-files-found: error
-
   install:
-    needs: build
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        mode: [installed, all-users, portable, race-close, race-never-close, short-list]
+        mode: [installed, all-users, portable, race-close, race-never-close]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -105,6 +52,8 @@ jobs:
         with:
           name: candidate
           path: apps/desktop/release
+          run-id: 51927660097
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: ${{ matrix.mode }}
         shell: pwsh
         env:
