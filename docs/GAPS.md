@@ -492,6 +492,10 @@ and both are written now. The binary Office formats are read in full since
 1.29.5 and saved as their newer counterparts, never written back; since
 2026-10-08 their older RC4 and XOR encryption is read too.
 
+Calculated columns in an `.accdb` (Access 2010 and later) are read wrongly
+in some files, as 0 or a date in 1899, and nothing says so: in 2.32.0 and
+2.31.1 at least. No window check opens an Access file yet.
+
 ## 6. Pictures — the viewer
 
 Rebuilt 2026-09-20 for the large, mixed folder: a tile is the platform's
@@ -609,6 +613,8 @@ holds each item's number and state.
   (measured in simulation only, not yet on a real broadcast), a spoken line
   is made once and can be made ready before going live, and a recording no
   player opens is said to be so (damage after its first 4 MB is not seen).
+  A paused tall copy kept the paused part once in twelve tries in 2.32.0;
+  the cause is not known.
   The number of
   people watching on YouTube and their comments are built, and shown only by a
   build that is given a Google client file; Google has to approve that use
