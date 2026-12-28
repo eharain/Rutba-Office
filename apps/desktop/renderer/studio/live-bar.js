@@ -609,7 +609,7 @@ export const LIVE_BAR_CSS = `
 .lv-air { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lv-air i { width: 9px; height: 9px; border-radius: 50%; background: #fff; display: block; }
 .lv-air.ready { background: var(--n-10, #eceef1); color: var(--ink-2); }
-.lv-air.trying { background: var(--accent-fill, #dbe7ff); color: var(--ink); letter-spacing: 0; }
+.lv-air.trying { background: var(--wash-strong); color: var(--ink); letter-spacing: 0; }
 .lv-air.connecting { background: var(--n-10, #eceef1); color: #8a4b05; }
 .lv-air.live { background: #c42b31; color: #fff; }
 .lv-air.offline { background: #454b55; color: #fff; }
