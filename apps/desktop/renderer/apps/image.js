@@ -2506,7 +2506,7 @@ export default function ImageTool({ app, shell, boot }) {
                 </Rows>
               </>
             )}
-            <Button tall icon="export" label={t('common.export')} title={t('image.export-png-jpeg')} disabled={!hasResult} onClick={() => exportPicture()} />
+            <Button tall icon="export" label={t('common.export')} title={`${t('image.export-png-jpeg')}\n${t('image.formats.svg-keeps-shapes')}`} disabled={!hasResult} onClick={() => exportPicture()} />
             <Button tall icon="print" label={t('common.print')} title={readying ? t('image.getting-picture-ready') : t('image.print-picture-now')} disabled={!hasResult} busy={readying} onClick={startPrint} data-role="print" />
           </Group>
           {paging.pages > 1 && path && !editFor ? (

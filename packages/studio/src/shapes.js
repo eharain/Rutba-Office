@@ -299,6 +299,8 @@ export function buildPath(ctx, layer, w, h) {
     if (g === 'ring') {
         const inner = clamp(num(layer.innerRatio, 0.6), 0.05, 0.95);
         ctx.ellipse(0, 0, hw, hh, 0, 0, TAU);
+        // An ellipse is joined by a line to where the pen is: lifted first, or an outline draws that line.
+        ctx.moveTo(hw * inner, 0);
         ctx.ellipse(0, 0, hw * inner, hh * inner, 0, 0, TAU);
         return 'evenodd';
     }
@@ -363,7 +365,10 @@ export function buildPath(ctx, layer, w, h) {
         }
         ctx.closePath();
         const bore = clamp(num(layer.innerRatio, 0.34), 0, 0.8);
-        if (bore > 0.02) ctx.ellipse(0, 0, hw * bore, hh * bore, 0, 0, TAU);
+        if (bore > 0.02) {
+            ctx.moveTo(hw * bore, 0);
+            ctx.ellipse(0, 0, hw * bore, hh * bore, 0, 0, TAU);
+        }
         return 'evenodd';
     }
 
@@ -444,7 +449,10 @@ export function buildPath(ctx, layer, w, h) {
         ctx.lineTo(-hw, 0);
         ctx.closePath();
         const eye = clamp(num(layer.innerRatio, 0.12), 0, 0.4) * Math.min(w, h);
-        if (eye > 0.5) ctx.ellipse(-hw + cut * 0.75, 0, eye, eye, 0, 0, TAU);
+        if (eye > 0.5) {
+            ctx.moveTo(-hw + cut * 0.75 + eye, 0);
+            ctx.ellipse(-hw + cut * 0.75, 0, eye, eye, 0, 0, TAU);
+        }
         return 'evenodd';
     }
 

@@ -1155,7 +1155,7 @@ textarea,
 /* tooltips ------------------------------------------------------------------ */
 .rw-tip {
   position: fixed; z-index: 1000; pointer-events: none; max-width: 320px;
-  padding: 5px 9px; border-radius: 7px; font-size: 12px; line-height: 1.35;
+  padding: 5px 9px; border-radius: 7px; font-size: 12px; line-height: 1.35; white-space: pre-line;
   background: var(--n-100, #1f2933); color: #fff; box-shadow: var(--shadow-2);
   opacity: 0; transform: translateY(-2px); transition: opacity 120ms ease, transform 120ms ease;
 }

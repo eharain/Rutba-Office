@@ -13,7 +13,7 @@ import { hasCorners } from '@rutba/studio/shape-path';
 import { ADJUST_PRESETS, WORDART_PRESETS, GEOMETRIES, ICON_NAMES, CHART_KINDS } from '@rutba/studio/host';
 import { dataToText, textToData } from '@rutba/studio/chart-data';
 import { nameOf, BLEND_NAMES, ADJUST_NAMES, WORDART_NAMES, SHAPE_NAMES, ICON_NAMES_SHOWN, CHART_NAMES } from './words.js';
-import { DASHES, shapeOutline, outlineStroke } from './geometry.js';
+import { DASHES, shapeOutline, outlineStroke, plainColour } from './geometry.js';
 
 const LINE_NAMES = { solid: t('slides.solid'), dash: t('word.ribbon.dashed'), dot: t('word.ribbon.dotted'), dashdot: t('image.dash-and-dot') };
 
@@ -215,8 +215,8 @@ function Thumb({ patch, assets }) {
     ctx.drawImage(asset.img, (c.width - w) / 2, (c.height - h) / 2, w, h);
   }, [asset, version, patch.rev]);
   if (asset?.img) return <canvas ref={ref} className="im-layer-thumb pic" width={36} height={26} />;
-  if (patch.type === 'shape') return <span className="im-layer-thumb" data-chip="1"><span className="im-layer-block" style={{ background: colourOf(patch) }} /></span>;
-  const swatch = patch.type === 'icon' || patch.type === 'wordart' || patch.type === 'textblock' ? colourOf(patch) : null;
+  if (patch.type === 'shape') return <span className="im-layer-thumb" data-chip="1"><span className="im-layer-block" style={{ background: plainColour(colourOf(patch), colourOf(patch)) }} /></span>;
+  const swatch = patch.type === 'icon' || patch.type === 'wordart' || patch.type === 'textblock' ? plainColour(colourOf(patch), colourOf(patch)) : null;
   return (
     <span className="im-layer-thumb" style={swatch ? { '--chip': swatch } : undefined} data-chip={swatch ? '1' : '0'}>
       <Icon name={TYPE_ICON[patch.type] || 'layers'} size={14} />
@@ -312,7 +312,7 @@ function LayerProperties({ layer, onChange, onMask = null, canvasWidth = 1, hasS
         <button key={c} type="button" className="im-swatch small" style={{ background: c }} aria-pressed={colourOf(layer).toLowerCase() === c} aria-label={c} data-swatch={c} onClick={() => onChange(id, colourChange(layer, c), t('common.colour'))} />
       ))}
       <label className="im-swatch small more" data-tip={t('image.more-colours')}>
-        <input type="color" value={/^#[0-9a-f]{6}$/i.test(colourOf(layer)) ? colourOf(layer) : '#ffffff'} onChange={(e) => onChange(id, colourChange(layer, e.target.value), t('common.colour'))} aria-label={t('image.more-colours')} />
+        <input type="color" value={plainColour(colourOf(layer))} onChange={(e) => onChange(id, colourChange(layer, e.target.value), t('common.colour'))} aria-label={t('image.more-colours')} />
       </label>
     </div>
   );
@@ -384,7 +384,7 @@ function LayerProperties({ layer, onChange, onMask = null, canvasWidth = 1, hasS
             return row(t('common.outline'), (
               <span className="im-prop-outline">
                 <input type="checkbox" checked={o.on} data-role="shape-outline" aria-label={t('common.outline')} onChange={(e) => onChange(id, { stroke: outlineStroke({ ...o, on: e.target.checked }, canvasWidth) }, t('common.outline'))} />
-                <input type="color" value={o.colour} disabled={!o.on} data-role="shape-outline-colour" aria-label={t('image.outline-colour')} onChange={(e) => set({ colour: e.target.value })} />
+                <input type="color" value={plainColour(o.colour, '#111111')} disabled={!o.on} data-role="shape-outline-colour" aria-label={t('image.outline-colour')} onChange={(e) => set({ colour: e.target.value })} />
                 <input type="number" className="rw-input im-prop-num" min={1} max={200} value={o.px} disabled={!o.on} data-role="shape-outline-width" aria-label={t('image.layers-panel.outline-width-pixels')} onChange={(e) => { const v = Number(e.target.value); if (v > 0) set({ px: v }); }} />
                 <Select value={o.dash} disabled={!o.on} data-role="shape-outline-dash" aria-label={t('image.layers-panel.line-type')} onChange={(e) => set({ dash: e.target.value })}>
                   {DASHES.map((d) => <option key={d} value={d}>{LINE_NAMES[d]}</option>)}

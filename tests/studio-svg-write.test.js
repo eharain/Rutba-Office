@@ -11,6 +11,7 @@ import { GEOMETRIES } from '../packages/studio/src/toolset.js';
 import { applyLayerPatches } from '../packages/studio/src/index.js';
 import { pictureReason, shapeElement, shapeExtent, svgParts, writeSvg, xmlText } from '../packages/studio/src/svg-write.js';
 import { readColour } from '../packages/studio/src/svg-colour.js';
+import { recordShape } from '../packages/studio/src/shape-path.js';
 
 const SIZE = { width: 1000, height: 500 };
 const plan = (...layers) => ({ W: SIZE.width, H: SIZE.height, layers: layers.map((l, i) => ({ z: i, visible: true, ...l })), opts: {} });
@@ -99,6 +100,26 @@ test('S91: names are escaped, and nothing but a PNG inside the file is ever poin
   // A colour that is not one could close the mark it is written in: it never reaches the file.
   assert.equal(readColour('red"/><script>'), null);
   assert.equal(pictureReason(shape({ stroke: { width: 0.01, color: '"/><script>' } }), plan()), 'colour');
+});
+
+test('B262: no line joins one outline of a shape to the next, in the picture or in its SVG', () => {
+  let more = 0;
+  for (const geometry of GEOMETRIES) {
+    const { steps } = recordShape({ geometry }, 200, 100);
+    steps.forEach(([name, cx, cy, rx, ry, turn, from], i) => {
+      if (name !== 'ellipse' || i === 0) return;
+      more += 1;
+      // A canvas draws a line from where the pen is to where an ellipse starts, so the pen is lifted to there first; a slice's side is meant.
+      const start = geometry === 'pie' ? [cx, cy] : [cx + rx * Math.cos(from), cy + ry * Math.sin(from)];
+      assert.deepEqual(steps[i - 1], ['moveTo', ...start], geometry);
+    });
+  }
+  assert.equal(more, 4, 'the ring, the tag, the gear and the slice');
+  for (const geometry of ['ring', 'tag', 'gear']) {
+    const d = / d="([^"]+)"/.exec(shapeElement(shape({ geometry, fill: null, stroke: { color: '#000000', width: 0.01 } }), SIZE))[1];
+    assert.match(d.slice(1), /M[-\d. ]+A/, `${geometry}: the second outline starts on its own`);
+    assert.doesNotMatch(d, /[ZM][-\d. ]*L[-\d. ]+A/, geometry);
+  }
 });
 
 test('S91: colours as people write them', () => {
