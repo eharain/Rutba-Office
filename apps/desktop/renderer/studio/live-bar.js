@@ -20,6 +20,8 @@ import { Button, Dialog, Icon, t } from '@rutba/office-ui';
 import { barModel, groupStops, pressedSince, pressOf, reconcileOn, toggleGroup, toggleStream, uploadMbps } from '@rutba/stream/bar';
 import { LiveNotices, NOTHING } from '@rutba/stream/notices';
 import { trialResult } from '@rutba/stream/trial';
+import { PictureCount } from '@rutba/stream/pictures';
+import { soundTurns } from '@rutba/stream/sound-turns';
 import { notSeenLive } from '@rutba/stream/sending';
 import { LiveDialog, Logo, livePage, platformName } from '../apps/broadcast/live-dialog.js';
 import { LiveSession } from '../apps/broadcast/live-session.js';
@@ -194,7 +196,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   const open = running && !trying;
   const model = useMemo(() => barModel({ streams, on, status: status.destinations, open }), [streams, on, status, open]);
 
-  const setPhase = useCallback((p, at = 0) => { setPhaseState(p); onPhase?.(p, at, null); }, [onPhase]);
+  const setPhase = useCallback((p, at = 0, pictures = null) => { setPhaseState(p); onPhase?.(p, at, null, pictures); }, [onPhase]);
   const setTrialPhase = useCallback((p, result = null) => {
     tryingRef.current = p !== 'off';
     setTrying(tryingRef.current);
@@ -261,10 +263,24 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   statusRef.current = status;
   const canGoRef = useRef(model.canGo);
   canGoRef.current = model.canGo;
+  const pictures = useRef(new PictureCount());
   useEffect(() => {
     const notices = new LiveNotices();
+    const sounds = new Map();
     const timer = setInterval(() => {
       const live = phaseRef.current === 'live';
+      // Counted for the end card beside the pictures dropped (B273): only while a stream of that shape is out.
+      const out = new Set((session.current && live ? statusRef.current.destinations : []).filter((d) => d.state === 'live').map((d) => (d.shape === 'tall' ? 'tall' : 'wide')));
+      for (const [shape, e] of session.current?.encoders || []) {
+        if (out.has(shape)) pictures.current.look(shape, { frames: e.stats?.frames || 0, every: e.every, fps, now: performance.now() });
+        else pictures.current.rest(shape);
+      }
+      // Written down in the live log: which sounds there were, and each one turned on or off (B274).
+      if (!live) sounds.clear();
+      else {
+        const turns = soundTurns(sounds, media.soundsNow());
+        if (turns.length) shell.live.send({ kind: 'sounds', turns }).catch(() => {});
+      }
       const next = notices.look({
         now: performance.now(), open: live, fps,
         destinations: session.current ? statusRef.current.destinations : [],
@@ -275,7 +291,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
       setSays((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     }, 1000);
     return () => clearInterval(timer);
-  }, [media, fps]);
+  }, [shell, media, fps]);
 
   /** Change which streams are on, and if the broadcast is open, send or stop them now. */
   const choose = useCallback(async (ids, why) => {
@@ -327,6 +343,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   const goLive = useCallback(async () => {
     if (phase !== 'off' || !model.canGo || !program.current) return;
     setPhase('starting');
+    pictures.current = new PictureCount();
     const s = new LiveSession({ shell, media, program: program.current, fps, kbps, makeTall: tallFor });
     starting.current = s;
     const before = onRef.current;
@@ -446,8 +463,10 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     if (!s) return;
     setPhase('ending');
     session.current = null;
-    await s.end().catch(() => {});
-    setPhase('off');
+    const worst = pictures.current.worst();
+    const given = droppedBy(s);
+    const end = await s.end().catch(() => null);
+    setPhase('off', 0, worst && { ...worst, dropped: given + (end?.destinations || []).reduce((n, d) => n + (d.dropped || 0), 0) });
     setStatus({ destinations: [], rates: {} });
     toast(t('studio.live-bar.stream-ended'), { ms: 4000 });
   }, [setPhase, toast, endTrial]);

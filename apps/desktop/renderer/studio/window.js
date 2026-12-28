@@ -1485,7 +1485,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const kbps = isLive ? liveKit.liveBitrate(settings.size, settings.fps) : 0;
 
   // The bar on top of the Live panel runs the broadcast; here a copy is kept as it goes.
-  const barPhase = useCallback((p, since, trial = null) => {
+  const barPhase = useCallback((p, since, trial = null, pictures = null) => {
     setLivePhase(p);
     setTrying(Boolean(trial) && p !== 'off');
     if (trial) {
@@ -1499,7 +1499,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     if (p === 'off') { setWentOut(false); setLiveStatus([]); }
     // The end card says how long it was out, whether a copy was kept or not. One that never went out has no card.
     if (p === 'starting') { wasOut.current = null; setSaved(null); setEnded(null); }
-    if (p === 'off' && wasOut.current != null) { setEnded({ seconds: (Date.now() - wasOut.current) / 1000 }); wasOut.current = null; }
+    if (p === 'off' && wasOut.current != null) { setEnded({ seconds: (Date.now() - wasOut.current) / 1000, pictures }); wasOut.current = null; }
     if (since) setLiveSince(since);
     if (p === 'live' && settingsRef.current.liveCopy && !copyBarred.current && phaseRef.current === 'setup') { liveRecord.current = true; setPhase('starting'); begin(); }
     if (p === 'off' && liveRecord.current) { liveRecord.current = false; stopRef.current?.(); }

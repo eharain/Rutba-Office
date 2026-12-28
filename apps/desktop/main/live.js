@@ -22,6 +22,7 @@ import { RtmpPublisher, parseRtmpUrl, maskKey, PLATFORMS } from '@rutba/stream';
 import { Broadcast } from '@rutba/stream/broadcast';
 import { openReceiver } from '@rutba/stream/receiver';
 import { startShare } from '@rutba/stream/upload';
+import { SOUND_KINDS, SOUND_STATES, SWITCH_STATES } from '@rutba/stream/sound-turns';
 import { cleanWords, shortId } from './live-notes.js';
 
 const LIST_KEY = 'live.destinations';
@@ -81,6 +82,15 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
     if (!how) return {};
     const ids = (list) => (Array.isArray(list) ? list.slice(0, 50).map(shortId) : undefined);
     return { why: WHYS.includes(how.why) ? how.why : 'other', asked: ids(how.asked), held: ids(how.held), listed: ids(how.listed), keyless: ids(how.keyless) };
+  };
+
+  // What the window says of its sounds (B274): a sound is its kind and its place, and only words known here are kept.
+  const noteSounds = (turns) => {
+    for (const x of Array.isArray(turns) ? turns.slice(0, 20) : []) {
+      const states = x?.of === 'all' ? SWITCH_STATES : SOUND_STATES;
+      if (!SOUND_KINDS.includes(x?.of) || !states.includes(x.state)) continue;
+      note('sound', { of: x.of, ...(x.of === 'all' ? {} : { n: Number(x.n) || 1 }), state: x.state, ...(states.includes(x.was) ? { was: x.was } : {}) });
+    }
   };
 
   const join = (d, key) => {
@@ -246,10 +256,12 @@ export function createLiveService({ stores, send, makePublisher = (o) => new Rtm
     /**
      * One piece of the program: ({ kind: 'video' | 'audio', shape?, timestamp
      * (ms), data, key, config }). A configuration is kept for those who join later.
-     * Or an encoder's error, to be written down: ({ kind: 'fault', of, shape?, message }).
+     * Or something to be written down: an encoder's error ({ kind: 'fault', of, shape?, message }), or the sounds
+     * turned on or off ({ kind: 'sounds', turns }, @rutba/stream/sound-turns).
      */
     send: (piece) => {
       if (!broadcast?.running) return { live: 0 };
+      if (piece?.kind === 'sounds') { noteSounds(piece.turns); return { live: 0 }; }
       if (piece?.kind !== 'fault') return broadcast.send(piece);
       note('encoder error', { of: piece.of === 'audio' ? 'audio' : 'video', shape: shapeName(piece.shape), detail: piece.message });
       return { live: 0 };

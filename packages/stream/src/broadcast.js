@@ -20,6 +20,7 @@
 import { videoBody, audioBody, metadataBody } from './flv.js';
 import { BitrateGovernor, SoundGovernor } from './adapt.js';
 import { UploadSeen } from './upload.js';
+import { PictureCount } from './pictures.js';
 
 // No picture given for a shape this long, with a stream of it live, is worth a note.
 const NO_PICTURES_MS = 6000;
@@ -28,6 +29,9 @@ const STOPPED_MS = 1500;
 const GOOD_LOOKS = 4;
 // A stream live for this long was well: if it drops later, the waits start again from the shortest.
 const WELL_MS = 60000;
+// How many pictures a second were made is counted by the minute, and written when the share of them has moved by this much (B273).
+const COUNT_SECONDS = 60;
+const SHARE_MOVED = 0.1;
 const BACKOFF_MS = [2000, 4000, 8000, 15000, 30000];
 
 export const STREAM_SHAPES = ['wide', 'tall'];
@@ -40,6 +44,7 @@ function shapeFrom(video, audio, startAt) {
     meta: metadataBody({ width: video.width, height: video.height, fps: video.fps, videoKbps: video.kbps, audioKbps: audio.kbps, sampleRate: audio.sampleRate || 48000, channels: audio.channels || 2 }),
     videoConfig: null,
     asked,
+    fps: video.fps || 30,
     governor,
     kbps: governor.kbps,
     pictures: 0,
@@ -75,6 +80,9 @@ export class Broadcast {
     this.upload = new UploadSeen();
     this.audioConfig = null;
     this.sound = new SoundGovernor({ rates: audio.rates?.length ? audio.rates : [audio.kbps || 128] });
+    this.minute = new PictureCount();
+    this.whole = new PictureCount();
+    this.shares = new Map();
     this.last = 0;
     this.keyFor = new Set();
     this.ticker = setInterval(() => this.tick(), tickMs);
@@ -282,6 +290,26 @@ export class Broadcast {
     return { live };
   }
 
+  /** The pictures given for a shape, counted while a stream of it is live; the log is told the first minute and each that differs (B273). */
+  countPictures(shape, sh, live) {
+    for (const count of [this.minute, this.whole]) {
+      if (live) count.look(shape, { frames: sh.pictures, fps: sh.fps, every: sh.governor.every, now: Date.now() });
+      else count.rest(shape);
+    }
+    const seen = this.minute.of(shape);
+    if (!seen || seen.seconds < COUNT_SECONDS) return;
+    this.minute.again(shape);
+    const share = seen.made / seen.asked;
+    if (Math.abs(share - (this.shares.get(shape) ?? Infinity)) < SHARE_MOVED) return;
+    this.shares.set(shape, share);
+    this.note('pictures made', { shape, ...seen, dropped: this.droppedOf(shape) });
+  }
+
+  /** The pictures given up on the lines of a shape's streams, so far. */
+  droppedOf(shape) {
+    return [...this.dest.values()].reduce((n, s) => n + (s.shape === shape ? this.totals(s).dropped : 0), 0);
+  }
+
   /**
    * How a stream's line does, for the window and for the note: 'stopped',
    * 'behind' or nothing. It is well again only after a few good looks, so the
@@ -317,6 +345,7 @@ export class Broadcast {
         going.push(sh.governor);
         if (sh.governor.every !== every) this.note(sh.governor.every > every ? 'fewer pictures' : 'all pictures again', { shape: name, every: sh.governor.every, kbps: sh.kbps });
       }
+      this.countPictures(name, sh, looks.length > 0);
       // A stream can be live with nothing to send: an encoder that stopped gives no pictures and says nothing here.
       if (!looks.length) sh.waiting = 0;
       else sh.waiting ||= Date.now();
@@ -335,6 +364,10 @@ export class Broadcast {
     if (!this.running) return this.status();
     this.running = false;
     clearInterval(this.ticker);
+    for (const shape of this.shapes.keys()) {
+      const seen = this.whole.of(shape);
+      if (seen) this.note('pictures in all', { shape, ...seen, dropped: this.droppedOf(shape) });
+    }
     this.note('ended', { why, on: this.dest.size });
     for (const s of this.dest.values()) {
       this.note('closed', this.about(s));

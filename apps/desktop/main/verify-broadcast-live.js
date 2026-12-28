@@ -705,6 +705,10 @@ async function liveChecks(h, { dir }) {
     // The end card: over the picture, its length and what can be done with the copy, and the scenes still there (S59).
     const card = await js(`(() => { const c = document.querySelector('.st-air .st-end'); return { over: Boolean(c), says: c?.querySelector('.st-saved-kicker')?.textContent || '', buttons: ['st-play', 'st-rename', 'st-edit', 'st-show', 'st-again'].filter((k) => c?.querySelector('.' + k)?.offsetParent), scenes: document.querySelectorAll('.st-scene').length }; })()`);
     await capture('live-end-card.png');
+    // How many pictures a second were made of those asked for, beside those dropped (B273).
+    const said = await js(`(document.querySelector('.st-air .st-end .st-went')?.textContent || '').match(/\\d+/g)`);
+    check('broadcast live: the end card says how many pictures a second were made of those asked for, and how many were dropped',
+      said?.length === 3 && Number(said[0]) > 0 && Number(said[0]) <= Number(said[1]) && Number(said[1]) <= 30, JSON.stringify(said));
     check('broadcast live: a broadcast that has ended leaves one card over the picture with its length, Play, Rename, Edit in Video, Show in folder and Again, and the scenes stay where they are',
       card.over && card.says.includes(drawnAs('Broadcast ended')) && /\d/.test(card.says) && card.buttons.length === 5 && card.scenes > 0, JSON.stringify(card));
     const airAfter = await airSays();
@@ -729,6 +733,11 @@ async function liveChecks(h, { dir }) {
         && !/check-key|rtmp|127\.0\.0\.1|Stream [AB]/.test(text),
       JSON.stringify({ log: Boolean(log), n: lines.length, whats: [...new Set(lines.map((l) => l.what))], a: why(a.id), b: why(b.id), last: lines.at(-1)?.what }));
 
+    const inAll = lines.filter((l) => l.what === 'pictures in all' && !l.trying);
+    const turned = lines.filter((l) => l.what === 'sound' && !l.trying && l.of === 'microphone').map((l) => l.state);
+    check('broadcast live: the log says how many pictures a second were made of those asked for beside those dropped, and when the microphone was turned off and on again',
+      inAll.length > 0 && inAll.every((l) => l.made > 0 && l.made <= l.asked && l.seconds >= 5 && l.dropped >= 0) && turned[0] === 'on' && /on,(muted|off),on/.test(turned.join()),
+      JSON.stringify({ inAll, turned }));
 
     // A new session with a setup saved (S80): Go live asks once whether to open it, and opening it starts nothing.
     const callsAtEnd = ingest.seen.connections.length;

@@ -42,6 +42,11 @@ export function trialLines(r) {
   ];
 }
 
+/** What went out of a broadcast that ended (B273): the pictures a second made of those asked for, and those dropped after that. */
+export function broadcastLines({ made, asked, dropped }) {
+  return [t('studio.end-card.made-asked-pictures', { made: Math.round(made), asked: Math.round(asked) }), t('studio.end-card.pictures-dropped-n', { n: dropped })];
+}
+
 /** What was just saved, or the broadcast or trial that just ended, over the picture. */
 export function EndCard({ s }) {
   const { saved, ended } = s;
@@ -62,6 +67,7 @@ export function EndCard({ s }) {
               </>
             ) : tried ? <div className="st-saved-meta st-tried" data-held={tried.held ? '1' : '0'} data-sound={tried.sound}>{trialLines(tried).map((line) => <p key={line}>{line}</p>)}</div>
               : <div className="st-saved-meta">{t('studio.end-card.no-copy-kept')}</div>}
+            {ended?.pictures ? <div className="st-saved-meta st-went">{broadcastLines(ended.pictures).join(' · ')}</div> : null}
           </div>
         </div>
         <div className="st-saved-btns">

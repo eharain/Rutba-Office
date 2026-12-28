@@ -7139,6 +7139,7 @@ export default {
   "studio.end-card.again": "Again",
   "studio.end-card.back-picture-ready": "Back to the picture, ready for another",
   "studio.end-card.broadcast-ended": "Broadcast ended",
+  "studio.end-card.made-asked-pictures": "{made} of {asked} pictures a second were made",
   "studio.end-card.no-copy-kept": "No copy was kept on this PC.",
   "studio.end-card.no-sound-sent": "No sound was sent.",
   "studio.end-card.nothing-left-computer": "Nothing left this computer, so your internet line was not tried.",
