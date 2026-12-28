@@ -937,7 +937,7 @@ export function RemoveDuplicatesDialog({ plan, onClose, onRemove }) {
     >
       <div className="ml-form">
         <p style={{ margin: 0 }}>{t('sheets.dialogs.range-row-repeats', { range: plan.range })}</p>
-        <label style={CHECK_ROW}><input type="checkbox" className="sh-dup-header" checked={header} onChange={(e) => setHeader(e.target.checked)} /> {t('sheets.dialogs.data-headers')}</label>
+        <label style={CHECK_ROW}><input type="checkbox" className="sh-dup-header" checked={header} disabled={Boolean(plan.table)} onChange={(e) => setHeader(e.target.checked)} /> {t('sheets.dialogs.data-headers')}</label>
         <div style={{ display: 'flex', gap: 8 }}>
           <Button label={t('common.select-all')} className="sh-dup-all" onClick={() => setTicked(new Set(plan.columns.map((c) => c.col)))} />
           <Button label={t('common.clear-all')} className="sh-dup-none" onClick={() => setTicked(new Set())} />
