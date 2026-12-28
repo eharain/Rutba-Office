@@ -266,7 +266,7 @@ test('the reading over, the docked form takes the keys again, rich editor or pla
   assert.match(src, /reading\?\.mode === 'all' \? stopReadingAsked\(\) : readAloud\('all'\)/);
   assert.match(src, /reading\?\.mode === 'unread' \? stopReadingAsked\(\) : readAloud\('unread'\)/);
   assert.match(src, /if \(mode === 'open' && buttons\.open\.pressed\) return stopReadingAsked\(\);\n\s*stopAsked\.current = false;/);
-  assert.match(src, /<ReadAloudBar reader=\{speaker\(\)\} state=\{readState\} onClose=\{stopReadingAsked\} \/>/);
+  assert.match(src, /<ReadAloudBar shell=\{shell\} reader=\{speaker\(\)\} state=\{readState\} onClose=\{stopReadingAsked\} \/>/);
   assert.match(src, /useEffect\(\(\) => stopReading\(\), \[listPlace, stopReading\]\);/);
 });
 

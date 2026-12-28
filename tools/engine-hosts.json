@@ -85,6 +85,7 @@
   "packages/pdf/test/unicode.test.js": "touches Windows paths"
  },
  "portable": {
+  "tests/window-file.test.js": "Electron is a stand-in, its paths are names only and no file is opened; the one test of how Windows compares letters skips itself elsewhere",
   "tests/clipboard-copy.test.js": "its clipboard is a stand-in object, the same on any system",
   "tests/clipboard-kept.test.js": "its clipboard is a stand-in object, and the one file it reads is source code",
   "tests/screens-clipboard.test.js": "the clipboard is only a word in it: the files it reads are source code",
