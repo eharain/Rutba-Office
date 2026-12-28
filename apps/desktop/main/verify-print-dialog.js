@@ -15,7 +15,8 @@
 // with the system's dialog asked for. A workbook too wide for upright paper
 // goes sideways on Automatic, on the paper chosen, and upright when a person
 // says so. On a computer with no printer the dialog says so and only Save as
-// PDF can be pressed.
+// PDF can be pressed. A workbook of more than 200 pages has no small picture:
+// the dialog shows its count and no empty page beside it (B291).
 //
 // The paper a print starts on (2.28.0): a workbook whose file names no paper
 // opens on the paper last chosen in Worksheets, kept when it is chosen; with
@@ -191,6 +192,25 @@ export async function verifyPrintDialog({ open, check, until, wait, press, error
     check('print dialog: a workbook too wide for upright paper is on Automatic and goes to the printer sideways, on the paper chosen in the dialog; upright chosen by a person goes upright',
       bookOpened && way === 'auto' && wideSent && wide.silent === true && wide.landscape === true && wide.pageSize === 'Letter' && wide.deviceName === expected && tallSent && tall.landscape === false,
       JSON.stringify({ way, canPrint: canPrintBook, wide, tall }));
+
+    /* ── a workbook too long for the small picture ── */
+    const longFile = path.join(root, 'Every sale.xlsx');
+    fs.writeFileSync(longFile, buildXlsx({ sheets: [{ name: 'Sales', rows: Array.from({ length: 6000 }, (_, r) => Array.from({ length: 8 }, (_c, c) => (r === 0 ? `Month ${c + 1}` : r * 10 + c))) }] }));
+    const long = await open('sheets', longFile);
+    const l = tools(long);
+    const longOpened = await l.dialog();
+    await until(async () => (await l.count()).numbers.length > 0, 'the long workbook counted', 30000).catch(() => {});
+    const longPages = (await l.count()).numbers[0] || 0;
+    const noEmptyPage = await ok(until(async () => !(await l.has('.rw-print-first')), 'the empty page to go', 5000));
+    const stillThere = await l.has('.rw-print-what');
+    if (process.env.RUTBA_VERIFY_SHOTS) {
+      fs.mkdirSync(process.env.RUTBA_VERIFY_SHOTS, { recursive: true });
+      fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_SHOTS, 'print-dialog-long.png'), (await long.webContents.capturePage()).toPNG());
+    }
+    await press(long.webContents, 'Escape');
+    await l.closed();
+    check('print dialog: a workbook of more than 200 pages shows its count with no empty page beside it, as no picture of it is made (B291)',
+      longOpened && longPages > 200 && noEmptyPage && stillThere, JSON.stringify({ longOpened, longPages, noEmptyPage, stillThere }));
 
     /* ── the paper a print starts on: the one last chosen in the app, else the region's ── */
     const KEY = 'print.paper.sheets';

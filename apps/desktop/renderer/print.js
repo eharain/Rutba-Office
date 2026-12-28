@@ -416,12 +416,14 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
   const pages = summary?.error ? null : summary?.pages ?? null;
 
   // Page one of a document, a workbook or a deck, asked for once its choices have settled. A document
-  // is a PDF already; a workbook and a deck are laid out for it, so a very long one goes without.
+  // is a PDF already; a workbook and a deck are laid out for it, so a very long one goes without, and
+  // so does a print that could not be counted: the frame goes then, not left as an empty page (B291).
   const pictured = !job && pages != null && pages > 0 && (kind === 'doc' || pages <= PREVIEW_UP_TO) && typeof shell.print.preview === 'function';
+  const unpictured = !job && summary != null && !pictured;
   useEffect(() => {
     if (job) return undefined;
     if (!pictured) {
-      if (pages != null) setFirst(null);
+      if (unpictured) setFirst(null);
       return undefined;
     }
     let alive = true;
@@ -441,7 +443,7 @@ export function PrintDialog({ shell, doc = null, kind: given, sheets = [], job =
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shell, doc?.id, options, pictured]);
+  }, [shell, doc?.id, options, pictured, unpictured]);
   // The pages typed, read against how many there are: a list to print, every page, or not pages of this print.
   const typed = useMemo(() => pagesTyped(range, pages), [range, pages]);
   const only = typed.pages || null;
