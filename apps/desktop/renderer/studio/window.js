@@ -1309,7 +1309,8 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       const cues = spokenRef.current.takeCues(done.seconds);
       if (done.failed && into) toast(t('studio.window.writing-stopped-reason', { reason: done.failed }), { tone: 'bad', ms: 10000 });
       // Which file it is, when it is not the only one.
-      if (done.unplayable.length) toast(`${done.unplayable.map((file) => basename(file)).join(', ')}: ${t('pictures.file-could-not')}`, { tone: 'bad', ms: 10000 });
+      const unopened = done.unplayable.map((file) => basename(file)).join(', ');
+      if (unopened) toast([unopened, t('pictures.file-could-not')].join(': '), { tone: 'bad', ms: 10000 });
       if (into && await handOver(done, pointer, cues)) return;
       // Kept apart with no file of the whole: the first take stands for it on the card.
       const shown = done.path ? done : { ...done, path: done.takes[0]?.path || '', written: done.takes.reduce((n, k) => n + (k.written || 0), 0) };
