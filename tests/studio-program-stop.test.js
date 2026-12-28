@@ -139,3 +139,25 @@ test('a recorder that never answers and gave nothing is an error, not an empty r
   const { Program } = await loadProgram();
   await assert.rejects(stoppedSoon(Program, { main: silentPart(0) }), /could not be kept/);
 });
+
+test('a recording no player opens is kept and named, and one nobody can judge is not complained of', async () => {
+  const { Program } = await loadProgram();
+  const asked = [];
+  const answers = new Map([['whole', false], ['screen', true], ['camera', false], ['voice', null]]);
+  const part = (name, written, take) => ({ ...partOf({ written }, take), start: [name] });
+  const run = (parts) => {
+    const p = Object.create(Program.prototype);
+    p.startPlays = async ([name], type) => { asked.push(type); return answers.get(name); };
+    p.recording = { ...parts, parts: [...(parts.main ? [parts.main] : []), ...parts.side], clock: { elapsed: () => 9000, paused: false }, path: parts.main ? 'D:/films/program.webm' : null, heard: true, type: 'video/webm;codecs=vp9', soundOnly: false };
+    return p.stop();
+  };
+  const r = await run({ main: part('whole', 5000), side: [part('screen', 5000, takeOf('screen')), part('camera', 5000, takeOf('camera')), part('voice', 5000, takeOf('voice'))] });
+  assert.deepEqual(r.unplayable, ['D:/films/program.webm', 'D:/films/camera.webm']);
+  assert.equal(r.written, 5000, 'the file is still there');
+  assert.equal(r.failed, null);
+  assert.deepEqual(asked, Array(4).fill('video/webm;codecs=vp9'));
+  const fine = await run({ main: part('screen', 5000), side: [] });
+  assert.deepEqual(fine.unplayable, []);
+  const tiny = await run({ main: part('screen', 5000), side: [part('camera', 3, takeOf('camera'))] });
+  assert.deepEqual(tiny.unplayable, [], 'nothing written is a fault of its own, said elsewhere');
+});

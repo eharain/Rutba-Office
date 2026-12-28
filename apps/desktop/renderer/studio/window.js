@@ -1308,12 +1308,14 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       const done = await recorderNow().stop();
       const cues = spokenRef.current.takeCues(done.seconds);
       if (done.failed && into) toast(t('studio.window.writing-stopped-reason', { reason: done.failed }), { tone: 'bad', ms: 10000 });
+      // Which file it is, when it is not the only one.
+      if (done.unplayable.length) toast(`${done.unplayable.map((file) => basename(file)).join(', ')}: ${t('pictures.file-could-not')}`, { tone: 'bad', ms: 10000 });
       if (into && await handOver(done, pointer, cues)) return;
       // Kept apart with no file of the whole: the first take stands for it on the card.
       const shown = done.path ? done : { ...done, path: done.takes[0]?.path || '', written: done.takes.reduce((n, k) => n + (k.written || 0), 0) };
       setSaved({ ...shown, thumb, ...(cues.length && done.takes?.length ? { spoken: cues } : {}) });
       if (done.failed) toast(t('studio.window.writing-stopped-reason', { reason: done.failed }), { tone: 'bad', ms: 10000 });
-      else toast(t('common.saved-name', { name: basename(shown.path) }), { tone: 'good', ms: 5000 });
+      else if (!done.unplayable.length) toast(t('common.saved-name', { name: basename(shown.path) }), { tone: 'good', ms: 5000 });
     } catch (err) {
       toast(err?.message || String(err), { tone: 'bad', ms: 8000 });
     } finally {

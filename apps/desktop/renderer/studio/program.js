@@ -18,6 +18,7 @@ import { OUTPUT_SIZES, coverCrop, containRect } from '@rutba/studio/compositor';
 import { drawOrder } from '@rutba/studio/stack';
 import { wrapForBand, TYPED_LINE, lettersTyped, rowsTyped } from '@rutba/studio/spoken';
 import { createClock, createChunkWriter, videoBitrate, nothingYet, AUDIO_BITRATE, LEAST_BYTES } from '@rutba/studio/recorder';
+import { START_BYTES, startPlays } from './start-plays.js';
 import { voiceType, openProgramRecorder, keyFrames } from '../recording/session.js';
 import { t } from '@rutba/office-ui';
 
@@ -423,8 +424,14 @@ export class Program {
   async record({ shell, path = null, soundOnly = false, type: wanted = null, takes = [] }) {
     const part = (rec, file) => {
       const writer = createChunkWriter({ append: (bytes) => shell.fs.append({ path: file, bytes }), onFail: (err) => this.onWriteFailed?.(err) });
-      const made = { rec, writer, got: 0, from: givenBy(rec) };
-      rec.ondataavailable = (e) => { if (e.data?.size) { made.got += e.data.size; writer.push(e.data); } };
+      const made = { rec, writer, got: 0, from: givenBy(rec), start: [] };
+      rec.ondataavailable = (e) => {
+        if (!e.data?.size) return;
+        // The start is kept to be tried when it is over (B265).
+        if (made.got < START_BYTES) made.start.push(e.data);
+        made.got += e.data.size;
+        writer.push(e.data);
+      };
       return Object.assign(made, { stopped: new Promise((resolve) => rec.addEventListener('stop', resolve, { once: true })) });
     };
     let main = null;
@@ -516,6 +523,8 @@ export class Program {
     return r.side.map((p) => ({ ...takeOut(p.take), duration, written: p.writer.written }));
   }
 
+  startPlays(pieces, type) { return startPlays(pieces, type); }
+
   /** Stop: every piece written, or what came before the limit. Answers { path, written, seconds, heard, type, takes }, or throws why it could not be kept. */
   async stop() {
     const r = this.recording;
@@ -534,6 +543,7 @@ export class Program {
     let written = 0;
     let anything = 0;
     const takes = [];
+    const whole = [];
     for (const p of r.parts) {
       const done = await p.writer.done();
       if (done.failed) failed = done.failed;
@@ -541,14 +551,18 @@ export class Program {
       anything += got;
       if (p === r.main) written = got;
       else takes.push({ ...takeOut(p.take), duration: seconds, written: done.written });
+      if (got && p.start?.length) whole.push(p);
     }
     // A recorder that stopped as it should and gave nothing, or a byte or two: no player opens the file, and it is never said to be saved.
     if (!failed && !(r.main ? written : anything)) failed = new Error(r.soundOnly || anything ? t('studio.program.recorder-did-not') : t('slides.export-video.video-encoder-gave'));
+    // A file no player opens is kept, and is said to be that and not saved (B265). Nobody able to tell is no complaint.
+    const opens = await Promise.all(whole.map((p) => this.startPlays(p.start, p.rec.mimeType || r.type).catch(() => null)));
+    const unplayable = whole.filter((p, i) => opens[i] === false).map((p) => (p === r.main ? r.path : p.take.path));
     const heard = this.heardIn(r);
     this.recording = null;
     // What reached the disk before it stopped taking more is a recording, up to there.
     if (failed && !anything) throw new Error(t('studio.program.recording-could-not', { reason: failed.message || String(failed) }));
-    return { path: r.path, written, seconds, heard, soundOnly: r.soundOnly, type: r.type, takes, failed: failed ? failed.message || String(failed) : null };
+    return { path: r.path, written, seconds, heard, soundOnly: r.soundOnly, type: r.type, takes, unplayable, failed: failed ? failed.message || String(failed) : null };
   }
 
   dispose() {

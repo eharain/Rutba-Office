@@ -44,10 +44,13 @@ export function verifyRecorderApp(h, args) {
 /** Page code: until the answer's `give` is set, a recorder that starts hands nothing over, as one whose window was too busy to encode does (B266). */
 export const GIVE_NOTHING = `(() => {
   const start = MediaRecorder.prototype.start;
-  window.__silent = { give: false, started: 0 };
+  window.__silent = { give: false, spoil: false, started: 0 };
   MediaRecorder.prototype.start = function silent(...a) {
     window.__silent.started += 1;
     if (!window.__silent.give) this.ondataavailable = null;
+    // As many bytes as it gave, every one of them nought: a file no player opens (B265).
+    const given = this.ondataavailable;
+    if (window.__silent.spoil && given) this.ondataavailable = (e) => given.call(this, { data: new Blob([new Uint8Array(e.data?.size || 0)]) });
     return start.apply(this, a);
   };
   return 1;
@@ -433,6 +436,25 @@ async function appChecks(h, { dir }) {
       atFirst.notice === '' && /Recording/.test(atFirst.status) && /Record again/.test(silentSays.notice) && /Not recorded yet/.test(silentSays.status) && goesOn.phase === 'recording' && goesOn.started === 1
         && startedAgain && working.notice === '' && /Recording/.test(working.status) && savedAgain,
       JSON.stringify({ atFirst, silentSays, goesOn, startedAgain, working, savedAgain }));
+
+    // A recording no player opens is kept, and is never said to be saved (B265). The one before it, whole, was.
+    const wholeSays = await js(`document.querySelector('.st-saved-kicker')?.textContent || ''`);
+    await js(`document.querySelector('.st-again')?.click(), 1`);
+    await until(() => js(`Boolean(document.querySelector('.st-record')) && !document.querySelector('.st-saved')`), 'the scenes again', 4000).catch(() => {});
+    const beforeSpoilt = files(/^Sound .*\.weba$/).length;
+    await js(`window.__silent.spoil = true, 1`);
+    await js(`document.querySelector('.st-record')?.click(), 1`);
+    await ok(until(() => js(`document.querySelector('.st-status')?.dataset.phase === 'recording'`), 'the spoilt recording', 15000));
+    await wait(2500);
+    await js(`document.querySelector('.st-record')?.click(), 1`);
+    const spoiltCard = await ok(until(() => js(`document.querySelector('.st-status')?.dataset.phase === 'setup' && Boolean(document.querySelector('.st-saved'))`), 'the card of the spoilt one', 20000));
+    const spoiltSays = await js(`({ card: document.querySelector('.st-saved-kicker')?.textContent || '', bad: [...document.querySelectorAll('.rw-toast.bad')].map((n) => n.textContent).join(' | '), good: [...document.querySelectorAll('.rw-toast.good')].map((n) => n.textContent).join(' | '), show: Boolean(document.querySelector('.st-saved .st-show')) })`);
+    await capture('record-not-playable.png');
+    await js(`window.__silent.spoil = false, window.__badToasts = [], 1`);
+    const spoiltFiles = files(/^Sound .*\.weba$/).length - beforeSpoilt;
+    check('recorder app: a recording no player opens is kept and said to be one that could not be played, never saved, and one that plays is said to be saved',
+      /Saved/.test(wholeSays) && spoiltCard && /could not be played/.test(spoiltSays.card) && /could not be played/.test(spoiltSays.bad) && !/could not be played/.test(wholeSays) && spoiltSays.show && spoiltFiles === 1,
+      JSON.stringify({ wholeSays, spoiltCard, spoiltSays, spoiltFiles }));
 
     // Closed while it records: it asks first, stops, keeps the take, then closes.
     await js(`document.querySelector('.st-again')?.click(), 1`);
