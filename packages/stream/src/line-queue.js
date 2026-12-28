@@ -71,7 +71,7 @@ export class LineQueue {
 
   fresh() {
     this.lookAt = this.now();
-    this.look0 = { dropped: this.dropped, waitedMs: 0, carried: 0, stalls: 0, heldMs: 0, stalled: this.stalled };
+    this.look0 = { dropped: this.dropped, waitedMs: 0, carried: 0, each: [], stalls: 0, heldMs: 0, stalled: this.stalled };
   }
 
   /** One piece: { kind: 'video' | 'audio' | 'other', stamp, key, config, body: Buffer }. Whether it was taken. */
@@ -164,6 +164,8 @@ export class LineQueue {
   gone(n) {
     this.inFlight -= n;
     this.look0.carried += n;
+    const second = Math.floor((this.now() - this.lookAt) / 1000);
+    this.look0.each[second] = (this.look0.each[second] || 0) + n;
     this.progressAt = this.now();
     this.stalled = false;
     this.stoppedMs = 0;
@@ -192,12 +194,15 @@ export class LineQueue {
    * How the line did since the last look: { dropped, queued (the longest wait
    * against the limit), stalls (how many began), stalled (whether it stood still
    * for any of it), held (the part of the time the
-   * line, and not the pace, held things up), carriedKbps, stoppedMs }.
+   * line, and not the pace, held things up), carriedKbps, each (the same for
+   * each second of the look), stoppedMs }.
    */
   look() {
     this.note();
-    const { dropped, waitedMs, carried, stalls, stalled, heldMs } = this.look0;
+    const { dropped, waitedMs, carried, each, stalls, stalled, heldMs } = this.look0;
     const ms = Math.max(1, this.now() - this.lookAt);
+    const seconds = Array(Math.max(1, Math.round(ms / 1000))).fill(0);
+    each.forEach((n, i) => { seconds[Math.min(i, seconds.length - 1)] += n; });
     const out = {
       dropped: this.began ? this.dropped - dropped : 0,
       queued: waitedMs / this.limitMs,
@@ -205,6 +210,7 @@ export class LineQueue {
       stalled,
       held: Math.min(1, heldMs / ms),
       carriedKbps: Math.round((carried * 8) / ms),
+      each: seconds.map((n) => Math.round((n * 8) / 1000)),
       stoppedMs: Math.round(this.stoppedMs),
     };
     this.fresh();

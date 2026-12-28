@@ -429,3 +429,27 @@ test('the platform list: named, marked, and only the three known addresses fille
   assert.deepEqual(Object.entries(PLATFORMS).filter(([, p]) => p.tall).map(([id]) => id), ['tiktok', 'instagram']);
   assert.equal(PLATFORMS.kick.maxKbps, 8000);
 });
+
+test('a line in trouble is written down by the second, with what was let go meanwhile, and a good line not at all (S82)', async () => {
+  const notes = [];
+  const { b, pubs, stream } = open({ onNote: (what, more) => { if (what === 'line by the second') notes.push(more); } });
+  stream('a');
+  await tick();
+  const [a] = pubs;
+  const look = (more) => { b.send({ kind: 'video', timestamp: 33, data: data(), key: true }); a.looks = more; b.tick(); };
+  look({ each: [6100, 6000] });
+  assert.deepEqual(notes, []);
+  a.dropped = 4;
+  a.droppedSound = 2;
+  look({ dropped: 4, queued: 0.9, held: 0.9, carriedKbps: 400, each: [500, 300] });
+  for (let i = 0; i < 4; i += 1) look({ each: [6000, 6200] });
+  assert.deepEqual(notes, [{ id: 'a', carriedKbps: [500, 300, 6000, 6200, 6000, 6200, 6000, 6200, 6000, 6200], dropped: 4, droppedSound: 2 }]);
+  a.dropped = 9;
+  for (let i = 0; i < 20; i += 1) look({ dropped: 4, queued: 0.9, held: 0.9, carriedKbps: 400, each: [500, 300] });
+  assert.equal(notes.length, 2, 'long trouble is written down as it goes');
+  assert.equal(notes[1].carriedKbps.length, 30);
+  assert.deepEqual([notes[1].dropped, notes[1].droppedSound], [5, 0], 'only what went since the last note');
+  b.remove('a');
+  assert.equal(notes.at(-1).carriedKbps.length, 10, 'and the rest of it as the stream leaves');
+  b.close();
+});

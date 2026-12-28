@@ -139,3 +139,13 @@ test('pictures before the first key frame are not sent, and are no fault of the 
   assert.equal(q.look().dropped, 0);
   q.close();
 });
+
+test('a look says what the line carried in each of its seconds, and they add up to what it carried in all (S82)', () => {
+  const { looks } = run({ seconds: 14, bytesPerMs: stopped(6000, 1000) });
+  for (const look of looks) {
+    assert.equal(look.each.length, 2);
+    assert.ok(Math.abs((look.each[0] + look.each[1]) / 2 - look.carriedKbps) <= 5, `${look.each} beside ${look.carriedKbps}`);
+  }
+  assert.equal(looks[3].each[0], 0, 'the second it stood still');
+  assert.ok(looks[3].each[1] > 4000, 'and the one it moved again in');
+});
