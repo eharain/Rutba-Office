@@ -149,3 +149,32 @@ test('a look says what the line carried in each of its seconds, and they add up 
   assert.equal(looks[3].each[0], 0, 'the second it stood still');
   assert.ok(looks[3].each[1] > 4000, 'and the one it moved again in');
 });
+
+const soundLost = ({ q }) => (q.droppedSound * SOUND_MS) / 1000;
+
+test('a stop on a good line costs what it did: a short one nothing, and after a long one the sound goes with the pictures (S82)', () => {
+  const short = run({ seconds: 16, bytesPerMs: stopped(6000, 1500) });
+  assert.deepEqual([short.q.dropped, short.q.droppedSound], [0, 0]);
+  assert.equal(short.looks.at(-1).behind, false);
+  const long = run({ seconds: 20, bytesPerMs: stopped(6000, 4000) });
+  assert.equal(long.q.slow, false);
+  const firstPicture = long.pictures.find((p) => p.sentAt >= 10000);
+  const firstSound = long.sound.find((s) => s.sentAt >= 10000);
+  assert.ok(Math.abs(firstPicture.stamp - firstSound.stamp) < 2100, `${firstPicture.stamp} ${firstSound.stamp}`);
+});
+
+test('on a line that stops and is slow, or stops again and again, the voice is kept and the pictures make room (S82)', () => {
+  const lines = {
+    'a stop, then 250 kb/s': [(t) => (t < 6000 || t >= 19500 ? FAST : t < 7500 ? 0 : 31), 3],
+    'one second on, one off': [(t) => (t < 6000 || t >= 30000 ? FAST : t % 2000 < 1000 ? 0 : 156), 0.5],
+  };
+  for (const [name, [bytesPerMs, most]] of Object.entries(lines)) {
+    const r = run({ seconds: 40, bytesPerMs });
+    assert.ok(soundLost(r) <= most, `${name}: ${soundLost(r).toFixed(1)} s of sound lost`);
+    assert.ok(r.q.dropped > 100, `${name}: ${r.q.dropped} pictures made room`);
+    keyAfterEveryGap(r.pictures);
+    for (const list of [r.pictures, r.sound]) for (let i = 1; i < list.length; i += 1) assert.ok(list[i].stamp > list[i - 1].stamp);
+    for (const s of r.sound) assert.ok(s.sentAt - s.stamp < 3600, `${name}: sound sent ${s.sentAt - s.stamp} ms late`);
+    assert.deepEqual([r.q.behind, r.q.slow, r.looks.at(-1).dropped], [false, false, 0], `${name}: all well again at the end`);
+  }
+});
