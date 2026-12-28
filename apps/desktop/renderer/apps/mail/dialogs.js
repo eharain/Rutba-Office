@@ -1128,7 +1128,7 @@ export function FilesView({ shell, accountId, onOpen, onReveal }) {
                 <Icon name={iconForFile(f.filename)} size={15} />
                 <span className="name">{f.filename}</span>
               </div>
-              <div className="sub">{formatBytes(f.size)} · {displayName(f.from)}</div>
+              <div className="sub">{formatBytes(f.size)}{f.damaged ? <span className="damaged"> · {t('locker.damaged')}</span> : null} · {displayName(f.from)}</div>
               <div className="sub">{f.subject || t('mail.no-subject')}</div>
               <div className="sub">{formatWhen(f.date)}</div>
             </button>

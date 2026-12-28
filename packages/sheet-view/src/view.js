@@ -1796,9 +1796,9 @@ export class SheetView {
       // Page Layout → Themes: the theme the workbook wears now, for the galleries to tick.
       design: this.workbookDesign(),
       // The Normal style's face, which a cell with no font of its own is
-      // written in — once the workbook wears a theme of its own (the rule
-      // charts follow); otherwise the window's own face, as ever.
-      defaultFont: palette ? (this.styles.byStyleIndex[0]?.font?.family ?? this.workbookDesign().fonts.minor) : null,
+      // written in, once the workbook wears colours or fonts other than
+      // Office's; otherwise the window's own face, as ever.
+      defaultFont: palette || this._ownFonts() ? (this.styles.byStyleIndex[0]?.font?.family ?? this.workbookDesign().fonts.minor) : null,
       // Every drawing on the sheet, seen or not, in drawing order — what the
       // Selection Pane lists (front first, as Excel's does).
       objects: (this.drawings.get(this.activeSheet) ?? []).map((d) => ({
@@ -3543,15 +3543,20 @@ export class SheetView {
    * stays whole. `header` says whether the first row is headings (left
    * out: worked out as before).
    *
+   * In a table the rows compared are the table's own, its headings and its
+   * Total Row left out, and the table ends at its last row afterwards with
+   * the Total Row straight under it, as Excel does. Cells under the table
+   * stay where they are.
+   *
    * @returns {{ removed: number, kept: number, range: string }}
    */
   removeDuplicates({ columns = null, header = null } = {}) {
-    const sel = this.selection.range;
-    const single = sel.top === sel.bottom && sel.left === sel.right;
-    const r = single ? this._currentRegion(sel.top, sel.left) : sel;
-    // A header is only inferred for the block found round the cell: rows a person selected by hand are all data.
-    const hasHeader = header === null || header === undefined ? single && this._looksLikeHeader(r) : Boolean(header);
+    const { range: r, table, header: found } = this._duplicatesRange();
+    // A table knows its own heading row, whatever the caller says.
+    const hasHeader = table || header === null || header === undefined ? found : Boolean(header);
     const firstData = r.top + (hasHeader ? 1 : 0);
+    const totals = table ? Number(table.totalsRowCount ?? 0) : 0;
+    const lastData = r.bottom - totals;
     const compared = columns === null || columns === undefined
       ? null
       : [...new Set(columns.map(Number))].filter((c) => Number.isInteger(c) && c >= r.left && c <= r.right);
@@ -3561,52 +3566,112 @@ export class SheetView {
       for (let c = r.left; c <= r.right; c++) out.push(this.calc.getInput(this.activeSheet, row, c) ?? '');
       return out;
     };
+    const looksOf = (row) => {
+      const out = [];
+      for (let c = r.left; c <= r.right; c++) out.push(this._styleIndexAt(this.activeSheet, row, c) ?? null);
+      return out;
+    };
     const seen = new Set();
     const kept = [];
     let removed = 0;
-    for (let row = firstData; row <= r.bottom; row++) {
+    for (let row = firstData; row <= lastData; row++) {
       const inputs = inputsOf(row);
       // A row with nothing in it is neither kept nor a duplicate: it drops out when the rest close up.
       if (inputs.every((v) => String(v).trim() === '')) continue;
       const key = JSON.stringify((compared ? compared.map((c) => inputs[c - r.left]) : inputs).map((v) => String(v).trim().toLowerCase()));
       if (seen.has(key)) { removed += 1; continue; }
       seen.add(key);
-      kept.push(inputs);
+      kept.push({ from: row, inputs, looks: table ? looksOf(row) : null });
     }
     const range = ref(r.top, r.left) + ':' + ref(r.bottom, r.right);
     if (!removed) return { removed: 0, kept: kept.length, range };
+    const count = kept.length;
+    // The Total Row stands under the last row kept, its own references kept to the rows that stay.
+    const newLast = firstData + count - 1;
+    for (let row = lastData + 1; row <= r.bottom; row++) {
+      const settle = (at, col) => [at > lastData && at <= r.bottom ? at - lastData + newLast : at > newLast && at <= lastData ? newLast : at, col];
+      const inputs = inputsOf(row).map((v) => (typeof v === 'string' && v.startsWith('=') && !v.includes('!') ? shiftFormula(v, 0, 0, settle) : v));
+      kept.push({ from: null, inputs, looks: looksOf(row) });
+    }
     const cells = [];
     for (let row = firstData; row <= r.bottom; row++) for (let c = r.left; c <= r.right; c++) cells.push({ row, col: c });
+    const filtered = Boolean(table) && (this.workbook.tableFilters(table.part).size > 0 || this.workbook.tableFilterRules(table.part).size > 0);
     this._edit('removeDuplicates', null, cells, () => {
+      if (table) this._shortenTable(table, newLast);
       for (let i = 0; i < r.bottom - firstData + 1; i++) {
-        const inputs = kept[i];
+        const row = firstData + i;
+        const entry = kept[i];
         for (let c = r.left; c <= r.right; c++) {
-          const value = inputs ? inputs[c - r.left] : '';
-          this._setCell(firstData + i, c, value === '' ? null : value);
+          const value = entry ? entry.inputs[c - r.left] : '';
+          // A formula that moves up still reads its own row, as it does in a sort.
+          const moved = entry && entry.from !== null && entry.from !== row && typeof value === 'string' && value.startsWith('=')
+            ? shiftFormula(value, row - entry.from, 0) : value;
+          this._setCell(row, c, moved === '' ? null : moved);
+          if (!table) continue;
+          const look = entry ? entry.looks[c - r.left] : null;
+          if ((this._styleIndexAt(this.activeSheet, row, c) ?? null) !== look) this._setStyleIndex(this.activeSheet, row, c, look);
         }
       }
+      if (filtered) {
+        // The rows the table no longer has are shown again, and its filter hides the rows it now holds.
+        this.workbook.setRowsHidden(this.activeSheet, firstData, r.bottom, new Set());
+        this._hideFiltered(this._filterTarget(table.name));
+      }
       this.selection.collapseTo(r.top, r.left);
-      this.selection.extendTo(r.bottom, r.right);
+      this.selection.extendTo(table ? newLast + totals : r.bottom, r.right);
       return this;
-    });
-    return { removed, kept: kept.length, range };
+    }, table ? { parts: [table.part, ...(filtered ? [this.workbook.partNameFor(this.activeSheet)] : [])] } : {});
+    return { removed, kept: count, range };
+  }
+
+  /**
+   * What Remove Duplicates works on: a cell in a table, or a selection that
+   * holds all of a table's rows and nothing else, is the whole table; any
+   * other cell is the block round it, and any other selection is itself.
+   */
+  _duplicatesRange() {
+    const sel = this.selection.range;
+    const single = sel.top === sel.bottom && sel.left === sel.right;
+    const table = this._tableAt(sel.top, sel.left);
+    if (table) {
+      const headings = Number(table.headerRowCount ?? 1);
+      const whole = sel.left === table.left && sel.right === table.right
+        && sel.top <= table.top + headings && sel.bottom >= table.bottom - Number(table.totalsRowCount ?? 0) && sel.bottom <= table.bottom;
+      if (single || whole) {
+        return { range: { top: table.top, left: table.left, bottom: table.bottom, right: table.right }, table, header: headings > 0 };
+      }
+    }
+    const range = single ? this._currentRegion(sel.top, sel.left) : sel;
+    // A header is only inferred for the block found round the cell: rows a person selected by hand are all data.
+    return { range, table: null, header: single && this._looksLikeHeader(range) };
+  }
+
+  /** A table made to end at `last`, its last row of data, with its Total Row (if it has one) straight under it. */
+  _shortenTable(table, last) {
+    const totals = Number(table.totalsRowCount ?? 0);
+    const from = ref(table.top, table.left) + ':';
+    const xml = this.pkg.text(table.part)
+      .replace(/(<table\b[^>]*?\sref=")[^"]*(")/, (m, a, b) => a + from + ref(last + totals, table.right) + b)
+      .replace(/(<autoFilter\b[^>]*?\sref=")[^"]*(")/, (m, a, b) => a + from + ref(last, table.right) + b);
+    this.pkg.write_(table.part, xml);
+    this._syncTables();
+    this._structuralDirty = true;
   }
 
   /**
    * What Remove Duplicates will work on, for its dialog: the range, whether
    * its first row is taken for headings, and each column by its letter and
-   * by what its first row says.
+   * by what its first row says. `table` says the range is a table, whose
+   * heading row is its own and not a matter of choice.
    */
   duplicatesPlan() {
-    const sel = this.selection.range;
-    const single = sel.top === sel.bottom && sel.left === sel.right;
-    const r = single ? this._currentRegion(sel.top, sel.left) : sel;
+    const { range: r, table, header } = this._duplicatesRange();
     const columns = [];
     for (let c = r.left; c <= r.right; c++) {
       const heading = this.calc.getValue(this.activeSheet, r.top, c);
       columns.push({ col: c, letter: colName(c), heading: heading === '' || heading === null || heading === undefined ? null : String(heading) });
     }
-    return { range: ref(r.top, r.left) + ':' + ref(r.bottom, r.right), header: single && this._looksLikeHeader(r), columns };
+    return { range: ref(r.top, r.left) + ':' + ref(r.bottom, r.right), header, columns, table: Boolean(table) };
   }
 
   // ---- the outline and Subtotal (see outline.js) --------------------------
@@ -7700,6 +7765,12 @@ export class SheetView {
     const d = this.workbookDesign();
     if (!d.exists || /^Office/i.test(d.colorName || d.name || '')) return null;
     return [1, 2, 3, 4, 5, 6].map((n) => '#' + String(d.colors['accent' + n]).toLowerCase());
+  }
+
+  /** Whether the theme's fonts are other than Office's: a pair picked here under Fonts, or a file's own. */
+  _ownFonts() {
+    const d = this.workbookDesign();
+    return d.exists && Boolean(d.fontName) && !/^Office/i.test(d.fontName);
   }
 
   /**

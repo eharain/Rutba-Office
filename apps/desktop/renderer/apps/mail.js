@@ -330,6 +330,8 @@ function MailWindow({ app, shell, opened = null }) {
     const found = await shell.mail.accounts();
     setAccounts(found);
     setAccountId((current) => current || found[0]?.id || null);
+    // The folders' unread counts come from the same mail: read again with the accounts', so the two always agree (B282).
+    setFolderTick((n) => n + 1);
     return found;
   }, [shell]);
 
@@ -388,10 +390,13 @@ function MailWindow({ app, shell, opened = null }) {
   }, [shell, loadArchives]);
 
   useEffect(() => {
-    if (!accountId || unified) return;
+    if (!accountId || unified) return undefined;
+    let live = true;
     shell.mail
       .folders({ accountId })
       .then((f) => {
+        // Another account chosen, or the counts asked for again, while this was on its way: the later answer is the one shown.
+        if (!live) return;
         setFolders(f);
         // The inbox first. An imported archive has none: then the ordinary
         // folder holding the most mail, which is the archive itself — not
@@ -406,7 +411,8 @@ function MailWindow({ app, shell, opened = null }) {
             : f.find((x) => x.role === 'inbox')?.path || busiest?.path || f[0]?.path || null
         );
       })
-      .catch(() => setFolders([]));
+      .catch(() => live && setFolders([]));
+    return () => { live = false; };
   }, [accountId, unified, shell, folderTick]);
 
   const refreshList = useCallback(async () => {

@@ -597,7 +597,9 @@ export const CSS = `
 .ml-read-aloud { position: relative; border-bottom: 1px solid var(--line-soft); }
 .ml-read-aloud .read-aloud-bar { border-bottom: 0; }
 .ml-read-aloud-list { display: flex; align-items: center; gap: 6px; padding: 4px 10px 0; font-size: 12px; color: var(--ink-2); }
-.ml-read-aloud-offer { position: absolute; inset-inline-end: 40px; top: 4px; }
+.ml-read-aloud-offer { position: absolute; inset-inline-end: 44px; top: 4px; }
+/* The voice offer lies at the end of the bar's first row: the bar's own parts stop short of it. */
+.ml-read-aloud:has(.ml-read-aloud-offer button) .read-aloud-parts { padding-inline-end: 38px; }
 
 /* filter strip ----------------------------------------------------------- */
 .ml-tools { padding: 8px 10px 6px; display: flex; flex-direction: column; gap: 7px; }
@@ -719,6 +721,7 @@ export const CSS = `
 }
 .ml-attachment:hover { border-color: var(--accent-line); background: var(--selected); }
 .ml-attachment .size { color: var(--ink-3); font-size: 11px; white-space: nowrap; }
+.ml-attachment .damaged, .ml-card .damaged { color: var(--warn, #b26a00); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .ml-attachments .ml-attachment { max-width: 100%; white-space: nowrap; }
 .ml-attachments .ml-attachment .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ml-body { flex: 1; min-height: 0; }

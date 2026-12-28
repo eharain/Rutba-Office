@@ -60,3 +60,21 @@ test('a face chosen on a theme font shows, and the scheme goes from it', () => {
   assert.equal(fontAt(view, 0, 0), 'Arial', 'in 2.28.0 the theme face went on showing');
   assert.doesNotMatch(view.pkg.text('xl/styles.xml').match(/<font>(?:(?!<\/font>)[\s\S])*Arial[\s\S]*?<\/font>/)[0], /<scheme/);
 });
+
+test('a plain cell takes the new body face at once, while the workbook keeps Office\'s colours (B285)', () => {
+  const view = SheetView.open(buildXlsx({ sheets: [{ name: 'S', rows: [['Plain'], [1]] }] }));
+  assert.equal(view.render().defaultFont, null, 'a workbook that wears no theme stays in the window\'s own face');
+  view.setWorkbookTheme({ fonts: 'classic' });
+  assert.equal(view.workbookDesign().colorName, 'Office', 'the colours were not touched');
+  assert.equal(view.render().defaultFont, 'Georgia');
+  view.setWorkbookTheme({ fonts: 'readable' });
+  assert.equal(view.render().defaultFont, 'Verdana', 'and the next pair as well');
+  // Saved and opened again it is the same.
+  assert.equal(SheetView.open(view.save()).render().defaultFont, 'Verdana');
+  view.undo();
+  view.undo();
+  assert.equal(view.render().defaultFont, null, 'undone, the plain face is back');
+  // Effects alone, or Office's own fonts written in the file, change no face.
+  view.setWorkbookTheme({ effects: 'soft' });
+  assert.equal(view.render().defaultFont, null);
+});

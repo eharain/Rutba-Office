@@ -540,7 +540,7 @@ export class MailStore {
       fs.mkdirSync(adir, { recursive: true });
       const name = `${String(i).padStart(2, '0')}-${safe(a.filename)}`;
       this.#write(path.join(adir, name), Buffer.from(a.bytes));
-      return { filename: a.filename, type: a.type, size: a.size ?? a.bytes.length, contentId: a.contentId, inline: a.inline, stored: name };
+      return { filename: a.filename, type: a.type, size: a.size ?? a.bytes.length, contentId: a.contentId, inline: a.inline, ...(a.damaged ? { damaged: true } : {}), stored: name };
     });
 
     const record = { ...message, id, folder, attachments };
@@ -624,7 +624,7 @@ export class MailStore {
         fs.mkdirSync(adir, { recursive: true });
         const name = `${String(i).padStart(2, '0')}-${safe(a.filename)}`;
         this.#write(path.join(adir, name), Buffer.from(a.bytes));
-        return { filename: a.filename, type: a.type, size: a.size ?? a.bytes.length, contentId: a.contentId, inline: a.inline, stored: name };
+        return { filename: a.filename, type: a.type, size: a.size ?? a.bytes.length, contentId: a.contentId, inline: a.inline, ...(a.damaged ? { damaged: true } : {}), stored: name };
       });
       const record = { ...message, id, folder, attachments };
       delete record.structure;

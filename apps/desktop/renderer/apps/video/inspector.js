@@ -37,7 +37,7 @@ import { transitionName } from './timeline.js';
 import { hasSpokenLines } from './spoken.js';
 import { actionLines, actionsText } from './actions-log.js';
 import { voiceTracks, setVoice, soundOnLane } from './cuts.js';
-import { TEXT_FONTS, fontHere, canvasMeasure } from './fonts.js';
+import { TEXT_FONTS, fontHere, onFacesChanged, canvasMeasure } from './fonts.js';
 
 const COLOURS = ['#ffffff', '#111111', '#ffc107', '#e2445c', '#2bb673', '#3b82f6', '#c2408f'];
 
@@ -1137,7 +1137,11 @@ function MarkedText({ clip, set }) {
  */
 function FontRow({ clip, set }) {
   const family = String(clip.fontFamily || '');
-  const here = React.useMemo(() => fontHere(family, canvasMeasure()), [family]);
+  // Looked for again whenever a face arrives, so the line goes as soon as the font is there (B290).
+  const [faces, setFaces] = React.useState(0);
+  React.useEffect(() => onFacesChanged(() => setFaces((n) => n + 1)), []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const here = React.useMemo(() => fontHere(family, canvasMeasure()), [family, faces]);
   const list = family && !TEXT_FONTS.includes(family) ? [...TEXT_FONTS, family] : TEXT_FONTS;
   return (
     <>

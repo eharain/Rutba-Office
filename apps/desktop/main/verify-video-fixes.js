@@ -18,6 +18,9 @@
 // run's folder first. Since 2.28.0 what is fetched is kept in one folder
 // under the person's Music, so the run gives itself a Music folder of its own
 // and never writes into the person's.
+// The seconds box of a cut in the Export box shows a whole number of four
+// figures (B280). A caption in a face this computer lacks says so, and stops
+// saying it as soon as the face is there, the same clip still chosen (B290).
 // Run alone with RUTBA_VERIFY_ONLY=video-fixes.
 
 import fs from 'node:fs';
@@ -444,6 +447,58 @@ export async function verifyVideoFixes(h, { dir }) {
     check('video fixes: a caption offers five reveals, and Split into lines makes a caption of three sentences into three, one after another, each on its own track',
       JSON.stringify(reveals) === JSON.stringify(['type', 'word', 'line', 'karaoke', 'all']) && splitOn === true && captions.length === 3 && rows === 3 && inTurn,
       JSON.stringify({ reveals, splitOn, captions, rows, inTurn }));
+
+    // A face this computer lacks, chosen for the caption; then the face comes, and the line goes with nothing pressed (B290).
+    const FACE = 'Rutba Check Face';
+    await js(`(() => { const c = document.querySelector('.vd-clip[data-kind="caption"]'); const r = c.getBoundingClientRect(); const at = { bubbles: true, cancelable: true, button: 0, clientX: r.left + Math.min(20, r.width / 2), clientY: r.top + r.height / 2, pointerId: 1 }; c.dispatchEvent(new PointerEvent('pointerdown', at)); window.dispatchEvent(new PointerEvent('pointerup', at)); return 1; })()`);
+    await until(() => has('.vd-text-font'), 'the Font box', 4000).catch(() => {});
+    await js(`(() => { const s = ${q('.vd-text-font')}; if (!s) return 0; const o = document.createElement('option'); o.value = ${JSON.stringify(FACE)}; s.append(o); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); o.remove(); return 1; })()`);
+    const saidMissing = await ok(until(() => has('.vd-text-font-missing'), 'the line that says the font is not here', 4000));
+    await wait(600);
+    const stillSaid = await has('.vd-text-font-missing');
+    await js(`(async () => { const s = document.createElement('style'); s.textContent = '@font-face { font-family: "${FACE}"; src: local("Segoe UI"), local("Arial"); }'; document.head.append(s); await document.fonts.load('40px "${FACE}"', 'words'); return 1; })()`);
+    const lineGone = await ok(until(async () => !(await has('.vd-text-font-missing')), 'the line to go', 4000));
+    const sameClip = (await js(`document.querySelector('.vd-clip.selected, .vd-clip.on')?.dataset.kind || ''`)) === 'caption' && await has('.vd-text-font');
+    check('video fixes: a caption in a font this computer lacks says so, and stops saying it as soon as the font is there, with the same clip chosen (B290)',
+      saidMissing && stillSaid && lineGone && sameClip, JSON.stringify({ saidMissing, stillSaid, lineGone, sameClip }));
+
+    // Several cuts in the Export box: the seconds of a cut, a number of four figures typed, are shown whole (B280).
+    await js(`(((list) => list.find((t) => ${labelKeyed('Home')}(t)) || list.find((t) => t.textContent.trim() === 'Home'))([...document.querySelectorAll('.rw-tab')])?.click(), 1)`);
+    await wait(300);
+    await js(`(((list) => list.find((n) => ${labelKeyed('Export')}(n)) || list.find((n) => n.textContent.trim() === 'Export'))([...document.querySelectorAll('.rw-ribbon .rw-btn')])?.click(), 1)`);
+    await until(() => has('.vd-export-several-on'), 'the Export box', 5000).catch(() => {});
+    await js(`(() => { const c = ${q('.vd-export-several-on')}; if (c && !c.checked) c.click(); return 1; })()`);
+    await until(() => has('.vd-export-cut-how'), 'the cuts', 4000).catch(() => {});
+    await js(`(() => { const s = ${q('.vd-export-cut-how')}; if (!s) return 0; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'first'); s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    await until(() => has('.vd-export-cut-seconds'), 'the seconds box', 4000).catch(() => {});
+    await type('.vd-export-cut-seconds', '3600');
+    await wait(300);
+    // What the number needs, against the room the box has for it: its inside, less the padding and the two small arrows.
+    const secondsBox = await js(`(() => {
+      const n = ${q('.vd-export-cut-seconds')};
+      if (!n) return null;
+      const css = getComputedStyle(n);
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = css.font;
+      const list = document.querySelector('.vd-export-cuts');
+      const s = ${q('.vd-export-cut-how')};
+      const its = getComputedStyle(s);
+      ctx.font = its.font;
+      const how = { needs: Math.ceil(ctx.measureText(s.selectedOptions[0].textContent).width), room: Math.floor(s.clientWidth - parseFloat(its.paddingLeft) - parseFloat(its.paddingRight) - 16) };
+      ctx.font = css.font;
+      return { value: n.value, needs: Math.ceil(ctx.measureText(n.value).width), room: Math.floor(n.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - 16),
+        width: Math.round(n.getBoundingClientRect().width), how, sideways: list.scrollWidth - list.clientWidth };
+    })()`);
+    if (process.env.RUTBA_VERIFY_SHOTS) {
+      fs.mkdirSync(process.env.RUTBA_VERIFY_SHOTS, { recursive: true });
+      fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_SHOTS, 'video-export-cuts.png'), (await win.webContents.capturePage()).toPNG());
+    }
+    check('video fixes: the seconds box of a cut in Export shows a number of four figures whole, and the list beside it its words, the cuts inside the box (B280)',
+      secondsBox?.value === '3600' && secondsBox.room >= secondsBox.needs && secondsBox.how.room >= secondsBox.how.needs && secondsBox.sideways <= 1, JSON.stringify(secondsBox));
+    await js(`(document.querySelector('.rw-dialog')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), 1)`);
+    if (!(await ok(until(async () => !(await has('.vd-export-several-on')), 'the Export box to close', 2000)))) {
+      await js(`(((list) => list.find((n) => ${labelKeyed('Cancel')}(n)) || list.find((n) => n.textContent.trim() === 'Cancel'))([...document.querySelectorAll('.rw-dialog button')])?.click(), 1)`);
+    }
 
     // The clip's file is renamed while the film holds it, as Recorder's end card names a recording (B218): the film
     // has a change to save, still shows the clip, and the project saved after goes by the new name.

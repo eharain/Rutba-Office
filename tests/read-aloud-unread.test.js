@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
+import { iconNames } from '@rutba/office-ui/icons';
 
 // The reader takes its words from the interface package, which is written for the bundler: bundled here as the windows' code is.
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -117,4 +118,11 @@ test('the reader opens Voices and languages in a window of its own', () => {
   assert.deepEqual(made, [{ app: 'home', query: { voices: 1 } }]);
   // A window with no way to open another does nothing, and does not throw.
   createReader({ shell, synth: fakeSynth([]) }).voicesWindow();
+});
+
+test('every button on the bar has a picture the icon set holds: Back a sentence and Forward a sentence were blank', () => {
+  const bar = fs.readFileSync(path.join(here, '..', 'apps/desktop/renderer/read-aloud/bar.js'), 'utf8');
+  const used = [...bar.matchAll(/\bicon="([\w-]+)"/g)].map((m) => m[1]);
+  assert.equal(used.length, 5, 'back, pause, play, forward and stop');
+  assert.deepEqual(used.filter((name) => !iconNames.includes(name)), []);
 });

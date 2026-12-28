@@ -1,4 +1,4 @@
-export { parseMessage, summarize, parseHeaders, parseAddresses, parseParameters, decodeWords, decodeBase64, decodeQuotedPrintable, stripHtml, splitMessage } from './mime.js';
+export { parseMessage, summarize, parseHeaders, parseAddresses, parseParameters, decodeWords, decodeBase64, readBase64, decodeQuotedPrintable, stripHtml, splitMessage } from './mime.js';
 export { Mbox, scanMbox, writeMbox } from './mbox.js';
 export { OutlookMessage, readMsg } from './msg.js';
 export { OlmArchive, readOlm } from './olm.js';

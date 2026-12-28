@@ -20,7 +20,8 @@
 // an account sends makes its Sent, which shows in the folders at once, not
 // after the window is opened again. Import mail looks where the check points
 // it, never at the computer's own mail, and names the files it found and the
-// one being read without the folders they are in. Run alone with
+// one being read without the folders they are in. A message read takes one from
+// the unread count of its account and of its folder alike (B282). Run alone with
 // RUTBA_VERIFY_ONLY=mail-window.
 
 import fs from 'node:fs';
@@ -384,6 +385,31 @@ export async function verifyMailWindow(h) {
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Up' });
     const up = Boolean(above) && await until(() => js(`(document.querySelector('.ml-row.selected .ml-subject')?.textContent || '') === ${JSON.stringify(above)}`), 'Up to the row above', 5000).then(() => true).catch(() => false);
     check('mail: after the delete, Up goes on from the message selected, to the one above it', up, up ? above : await js(`document.querySelector('.ml-row.selected .ml-subject')?.textContent || 'nothing selected'`));
+
+    // A message read: the account, the status bar and the folder all count one fewer (B282).
+    const countedSubject = `Window: counted once ${stamp}`;
+    await mail('deliverTest', { accountId, folder: 'Inbox', raw: raw.replace(subject, countedSubject).replace(`<window-${stamp}@`, `<window-counted-${stamp}@`) });
+    const accountTip = await js(`(async () => { const a = (await window.rutbaOffice.mail.accounts())[0]; return a?.address || a?.name || ''; })()`);
+    const unreadShown = () => js(`(() => {
+      const of = (n) => Number(n?.querySelector('.count')?.textContent || 0);
+      const account = [...document.querySelectorAll('.ml-accounts .rw-item')].find((n) => n.title.includes(${JSON.stringify(accountTip)}));
+      const folder = document.querySelector('.ml-drop[data-folder="' + ${JSON.stringify(inbox)} + '"] .rw-item');
+      // With nothing unread the status bar has no count to show: that is none, where there is a status bar.
+      const status = document.querySelector('.rw-status') && ([...document.querySelectorAll('.rw-status *')].filter((n) => !n.children.length).map((n) => n.textContent).find((s) => /unread/.test(s)) || '0');
+      return { account: account ? of(account) : null, folder: folder ? of(folder) : null, status: status ? Number(/\\d+/.exec(status)?.[0] ?? -1) : null };
+    })()`);
+    const countedRow = `[...document.querySelectorAll('.ml-row')].find((row) => row.querySelector('.ml-subject')?.textContent.includes(${JSON.stringify(countedSubject)}))`;
+    await until(async () => (await js(`Boolean(${countedRow})`)) || (await openInbox(), await wait(400), null), 'the message to be counted', 12000).catch(() => null);
+    await wait(1200);
+    const countsBefore = await unreadShown();
+    const isUnread = await js(`Boolean(${countedRow}?.classList.contains('unread'))`);
+    await js(`(${countedRow}?.click(), 1)`);
+    const isRead = await until(() => js(`(() => { const r = ${countedRow}; return Boolean(r && !r.classList.contains('unread')); })()`), 'the message read', 8000).then(() => true).catch(() => false);
+    const fewer = (now) => now.account === countsBefore.account - 1 && now.folder === countsBefore.folder - 1 && now.status === countsBefore.status - 1;
+    await until(async () => fewer(await unreadShown()), 'one fewer everywhere', 5000).catch(() => {});
+    const countsAfter = await unreadShown();
+    check('mail: a message read takes one from the unread count of its account, of the status bar and of its folder alike (B282)',
+      isUnread && isRead && countsBefore.folder > 0 && fewer(countsAfter), JSON.stringify({ isUnread, isRead, countsBefore, countsAfter }));
 
     // The first send makes Sent (A6.13): an account with no Sent yet, a
     // message sent from it, and Sent among its folders without a reload.
