@@ -604,7 +604,12 @@ holds each item's number and state.
   addresses, a title can be read again while live, a camera that goes is
   opened again, and a stream is said to be sending, not live. Since 2.31.1 a
   recording that gives nothing to write is said while it runs, at its start
-  only, and Pause holds a tall copy too. The number of
+  only, and Pause holds a tall copy too. Since 2.32.0 the voice is kept on a
+  line that keeps stopping, at the price of a longer freeze of the picture
+  (measured in simulation only, not yet on a real broadcast), a spoken line
+  is made once and can be made ready before going live, and a recording no
+  player opens is said to be so (damage after its first 4 MB is not seen).
+  The number of
   people watching on YouTube and their comments are built, and shown only by a
   build that is given a Google client file; Google has to approve that use
   first. Not yet: Try it first for the tall picture or the internet line;

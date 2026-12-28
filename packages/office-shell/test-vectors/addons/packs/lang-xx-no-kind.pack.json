@@ -1,10 +1,10 @@
 {
   "format": "rutba-office-pack",
-  "keyId": "22b6620fd3051fc6",
+  "keyId": "7024f898225e0836",
   "manifest": {
     "id": "lang-xx",
     "name": "Test language",
-    "version": "2.31.1",
+    "version": "2.32.0",
     "revision": 1,
     "format": 2,
     "provides": [
@@ -17,5 +17,5 @@
       }
     }
   },
-  "signature": "9a2x8fq+k09jinasg9DayzTe8R6e+mEnHt09uhx8LCSeq/Yl75o29VgMlqqpZsQ4vowIZnmhgD9aHncuK2cXDQ=="
+  "signature": "GrllJdpHt26PZEyZaEmETjAeKw+yNXQfMACm62m0eyFraOteMyPSRDLWKj/wM5Gnu7BdhuEDU4z0KKOvPgVnAA=="
 }
