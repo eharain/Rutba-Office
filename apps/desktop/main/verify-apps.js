@@ -6489,6 +6489,8 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     const presenter = windows.create({ app: 'slides', query: { presenter: deck.id } });
     opened.push(presenter);
     await new Promise((resolve) => presenter.webContents.once('did-finish-load', () => setTimeout(resolve, 1400)));
+    // The window asks for its deck once it has loaded, and on a busy computer that takes longer than the pause above.
+    await until(() => presenter.webContents.executeJavaScript(`Boolean(document.querySelector('.pv-notes-text')?.textContent && document.querySelector('.pv-stage svg') && document.querySelector('.pv-next .pv-thumb'))`), 'the presenter window to draw its deck', 20000).catch(() => {});
 
     const speaker = await presenter.webContents.executeJavaScript(`(() => ({
       notes: document.querySelector('.pv-notes-text')?.textContent ?? '',
