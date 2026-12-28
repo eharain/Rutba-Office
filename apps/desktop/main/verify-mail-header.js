@@ -9,6 +9,10 @@
 // buttons take a second row, and the address is cut with dots, whole on hover.
 // With room to spare they stay on one row.
 //
+// The Read Aloud bar over the message, in the same narrow pane, with all it
+// can say at once: each sentence stays a line, on a row of its own if need be,
+// nothing lies over anything else, and Stop reading stays in sight (B283).
+//
 // An attachment whose encoding is damaged says so beside its name (B292).
 // Run alone with RUTBA_VERIFY_ONLY=mail-header.
 
@@ -59,6 +63,50 @@ const MEASURE = `(() => {
     whole: address ? address.title : null,
   };
 })()`;
+
+/**
+ * Run in the page: the Read Aloud bar with both of the sentences it can say while an added voice is
+ * made slowly. That takes a voice pack, so here the two are put where the bar puts its own.
+ */
+const MEASURE_BAR = `(() => {
+  const bar = document.querySelector('.ml-reader .read-aloud-bar') || document.querySelector('.read-aloud-bar');
+  if (!bar) return null;
+  const home = bar.querySelector('.read-aloud-where').parentElement;
+  const after = [...home.querySelectorAll(':scope > .read-aloud-field, :scope > .read-aloud-lang')].pop();
+  const added = ['Preparing the next sentence.', 'This voice is slow on this computer.'].map((words) => {
+    const n = document.createElement('span');
+    n.className = 'read-aloud-said';
+    n.textContent = words;
+    return n;
+  });
+  after.after(...added);
+  const line = (n) => { const r = document.createRange(); r.selectNodeContents(n); return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size; };
+  const box = (n) => ({ name: n.className || n.tagName, r: n.getBoundingClientRect() });
+  const offer = document.querySelector('.ml-read-aloud-offer button');
+  const parts = [...bar.querySelectorAll('button, .read-aloud-where, .read-aloud-field, .read-aloud-lang, .read-aloud-said'), ...(offer ? [offer] : [])].map(box).filter((b) => b.r.width > 0);
+  const overlaps = [];
+  for (let i = 0; i < parts.length; i++) {
+    for (let j = i + 1; j < parts.length; j++) {
+      const a = parts[i].r;
+      const b = parts[j].r;
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) overlaps.push(parts[i].name + ' over ' + parts[j].name);
+    }
+  }
+  const b = bar.getBoundingClientRect();
+  const out = {
+    width: Math.round(b.width),
+    height: Math.round(b.height),
+    lines: added.map(line),
+    whereLines: line(bar.querySelector('.read-aloud-where')),
+    overlaps,
+    outside: parts.filter((p) => p.r.right > b.right + 1 || p.r.left < b.left - 1).map((p) => p.name),
+    offer: Boolean(offer),
+  };
+  for (const n of added) n.dataset.checkAdded = '1';
+  return out;
+})()`;
+const CLEAR_BAR = `(document.querySelectorAll('[data-check-added]').forEach((n) => n.remove()), 1)`;
+const barTidy = (m) => Boolean(m) && m.lines.every((n) => n === 1) && m.whereLines === 1 && m.overlaps.length === 0 && m.outside.length === 0;
 
 // Apart, inside the pane, and the address cut only once the date and buttons have already left its row.
 const tidy = (m) => Boolean(m) && m.overlaps.length === 0 && m.outside.length === 0 && m.wrapped.length === 0 && m.sideways <= 1 && (m.secondRow || m.cut !== true);
@@ -146,6 +194,25 @@ export async function verifyMailHeader(h) {
     check('mail header: in the narrowest window nothing lies over anything else, no button wraps, and the date and buttons take a second row',
       tidy(narrow) && narrow.secondRow && narrow.buttonRows === 1, told(narrow));
     check('mail header: the long address is cut with dots, and is whole on hover', narrow?.cut === true && narrow.dots === 'ellipsis' && narrow.whole === ADDRESS, told({ cut: narrow?.cut, dots: narrow?.dots, whole: narrow?.whole }));
+
+    // Read Aloud over the message in the same narrow window, then in the window the fault was seen in (B283). No
+    // sound comes out: the system's voice is spoken at volume 0.
+    await js(`(() => { const speak = SpeechSynthesis.prototype.speak; SpeechSynthesis.prototype.speak = function (u) { u.volume = 0; return speak.call(this, u); }; return 1; })()`);
+    await js(`(((list) => list.find((n) => ${labelKeyed('Read aloud')}(n)) || list.find((n) => /^read aloud$/i.test(n.textContent.trim())))([...document.querySelectorAll('.rw-ribbon .rw-btn')])?.click(), 1)`);
+    const barThere = await ok(until(() => js(`Boolean(document.querySelector('.read-aloud-bar'))`), 'the Read Aloud bar', 6000));
+    await js(`(((list) => list.find((n) => ${labelKeyed('Pause', { tip: true })}(n)) || list.find((n) => (n.dataset.tip || n.title) === 'Pause'))([...document.querySelectorAll('.read-aloud-bar button')])?.click(), 1)`);
+    await wait(500);
+    const barNarrow = await js(MEASURE_BAR);
+    await shot(win, 'read-aloud-narrow');
+    await js(CLEAR_BAR);
+    await sized(1456, 900);
+    const barSeen = await js(MEASURE_BAR);
+    await shot(win, 'read-aloud-1456');
+    await js(CLEAR_BAR);
+    check('mail header: the Read Aloud bar in a narrow reading pane keeps each thing it says on one line, with nothing over anything else or out of the pane (B283)',
+      barThere && barTidy(barNarrow) && barTidy(barSeen), told({ barNarrow, barSeen }));
+    await js(`(((list) => list.find((n) => ${labelKeyed('Stop reading', { tip: true })}(n)) || list.find((n) => (n.dataset.tip || n.title) === 'Stop reading'))([...document.querySelectorAll('.read-aloud-bar button')])?.click(), 1)`);
+    await until(() => js(`!document.querySelector('.read-aloud-bar')`), 'the bar to close', 4000).catch(() => {});
 
     const larger = await sized(1366, 768, 1.25);
     const larger2 = await sized(1600, 900, 1.5);

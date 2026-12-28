@@ -597,7 +597,9 @@ export const CSS = `
 .ml-read-aloud { position: relative; border-bottom: 1px solid var(--line-soft); }
 .ml-read-aloud .read-aloud-bar { border-bottom: 0; }
 .ml-read-aloud-list { display: flex; align-items: center; gap: 6px; padding: 4px 10px 0; font-size: 12px; color: var(--ink-2); }
-.ml-read-aloud-offer { position: absolute; inset-inline-end: 40px; top: 4px; }
+.ml-read-aloud-offer { position: absolute; inset-inline-end: 44px; top: 4px; }
+/* The voice offer lies at the end of the bar's first row: the bar's own parts stop short of it. */
+.ml-read-aloud:has(.ml-read-aloud-offer button) .read-aloud-parts { padding-inline-end: 38px; }
 
 /* filter strip ----------------------------------------------------------- */
 .ml-tools { padding: 8px 10px 6px; display: flex; flex-direction: column; gap: 7px; }
