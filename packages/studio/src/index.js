@@ -3341,15 +3341,20 @@ function anchoredOrigin(b0, kind, newW, newH) {
  * anchored, then invert the bounds formula back to the stored point. The
  * measurement here mirrors what applyLayerPatches will do with the patch,
  * so the anchor holds to the pixel after the plan rebuilds.
+ *
+ * A size is held within bounds that suit a video's frame, but a layer already
+ * past one (a picture as wide as the canvas) is never sent the other way: asked
+ * to be larger, it did shrink to the bound. `free` is for an image editor,
+ * where a layer may be as large as asked, past the canvas too (B287).
  */
-export function resizePatch(ctx, plan, layer, kind, k) {
+export function resizePatch(ctx, plan, layer, kind, k, { free = false } = {}) {
     const b0 = layerBounds(ctx, plan, layer);
     if (!b0 || !['nw', 'ne', 'se', 'sw'].includes(kind)) return null;
     const patch = { id: layer.id };
 
     if (layer.type === 'text') {
         const base = layer.sizeFrac || 0.035;
-        const kk = Math.max(0.015 / base, Math.min(0.2 / base, k));
+        const kk = Math.max(Math.min(0.015 / base, 1), free ? k : Math.min(Math.max(0.2 / base, 1), k));
         const newFrac = +(base * kk).toFixed(4);
         const sizePx = Math.max(10, Math.round(plan.W * newFrac));
         ctx.save();
@@ -3388,7 +3393,8 @@ export function resizePatch(ctx, plan, layer, kind, k) {
 
     // image / qr / inset photo: top-left anchored boxes with no padding.
     const baseFw = layer.fw ?? (layer.w ? layer.w / plan.W : 0.16);
-    const kk = Math.max(0.03 / baseFw, Math.min(0.9 / baseFw, k));
+    const least = free ? Math.max(0.0001, 1 / plan.W) : Math.min(0.03, baseFw);
+    const kk = Math.max(least / baseFw, free ? k : Math.min(Math.max(0.9, baseFw) / baseFw, k));
     const newFw = +(baseFw * kk).toFixed(4);
     const scale = newFw / baseFw;
     const { bx, by } = anchoredOrigin(b0, kind, b0.w * scale, b0.h * scale);
