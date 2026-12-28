@@ -148,7 +148,7 @@ const stateDetail = (e) => ({
   waiting: t('locker.not-locked'),
   excluded: t('locker.stays-plain'),
   conflict: t('locker.n-versions-choose', { n: e.versions || 2 }),
-  damaged: e.newer ? t('locker.needs-newer-rutba') : t('locker.damaged'),
+  damaged: e.newer ? t('locker.needs-newer-rutba') : t('common.damaged'),
 }[e.state]);
 
 // What the engine said, without the wrapping a message picks up on its way across.
