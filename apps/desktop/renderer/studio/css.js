@@ -169,7 +169,7 @@ export const STUDIO_CSS = `
 /* The Live panel's bar. */
 .st-livebar { flex: none; border-bottom: 1px solid var(--line-soft); background: var(--chrome, var(--surface)); }
 .st-live-rate { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.st-flip-slot:empty { display: none; }
+.st-flip-slot:empty:not([data-kept]) { display: none; }
 .st-take { flex: none; align-self: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .st-take-btn { min-width: 96px; justify-content: center; height: 44px; font-size: 14px; }
 .st-act.primary { background: var(--accent-fill, #2f6fec); border-color: var(--accent-fill, #2f6fec); color: #fff; }
@@ -230,8 +230,9 @@ export const STUDIO_CSS = `
 .st-percent { display: flex; align-items: center; gap: 4px; }
 .st-percent input { flex: 1; min-width: 0; }
 .st-unit { color: var(--ink-3); font-size: 12px; }
-.st-props .st-bar { display: flex; flex-direction: column; align-items: stretch; gap: 12px; min-height: 0; }
-.st-props .st-bar .rw-input { width: 100%; }
+/* No wrapping here: a column that wraps is as wide as its longest line, and a web address or a line to read pushed the controls out of view (B271). */
+.st-props .st-bar { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; min-height: 0; }
+.st-props .st-bar :is(.rw-input, .rw-select) { width: 100%; min-width: 0; }
 .st-props .st-level { width: 100%; }
 .st-shapes { width: 100%; }
 .st-shapes button { flex: 1; padding: 0 4px; }

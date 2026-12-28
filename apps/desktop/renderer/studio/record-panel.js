@@ -10,7 +10,7 @@ import { SceneStrip, PickRow } from './scene-strip.js';
 import { BottomBar } from './bottom-bar.js';
 import { clock, PictureStrip } from './shared.js';
 import { Prompter } from './prompter.js';
-import { FlipStrip } from './flip-strip.js';
+import { FlipSlot } from './flip-strip.js';
 import { SpokenStrip, TypedSpeech } from './spoken-run.js';
 import { PointerNote } from './record-extras.js';
 import { useSceneRoom } from './scene-room.js';
@@ -35,7 +35,7 @@ export function RecordPanel({ s }) {
             {s.ending ? <EndCard s={s} /> : <PickRow s={s} />}
           </Frame>
         </div>
-        <div className="st-flip-slot"><FlipStrip stack={s.airStack} web={s.media.web} /></div>
+        <FlipSlot stack={s.airStack} web={s.media.web} />
         <div className="st-under-frame">
           {phase === 'setup' ? <PointerNote s={s} /> : null}
           <SpokenStrip s={s} />
