@@ -3,7 +3,7 @@
 // designs and records, and writes each change to it at once.
 
 import mysql from 'mysql2/promise';
-import { tlsOptions, certificateProblem, sameComputer, keyProblem } from './tls.js';
+import { tlsOptions, certificateProblem, noEncryptionProblem, sameComputer, keyProblem } from './tls.js';
 
 const q = (name) => `\`${String(name).replace(/`/g, '``')}\``;
 const qualified = ({ schema, name }) => (schema ? `${q(schema)}.${q(name)}` : q(name));
@@ -57,6 +57,7 @@ export async function connect({ host, port = 3306, database, user, ssl = false, 
   } catch (err) {
     const m = String(err.message || err);
     if (ssl && certificateProblem(err, host)) throw new Error(certificateProblem(err, host));
+    if (ssl && noEncryptionProblem(err, host)) throw new Error(noEncryptionProblem(err, host));
     if (keyProblem(err, host)) throw new Error(keyProblem(err, host));
     if (/Access denied/i.test(m)) throw new Error('The engine did not take that account and password.');
     if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout/i.test(m)) throw new Error(`The engine at ${host}:${port} could not be reached.`);

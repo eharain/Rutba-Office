@@ -377,7 +377,7 @@ export const LINKS_CSS = `
 .bs-linked-bar.bad { background: rgba(180, 35, 24, .08); }
 .bs-linked-bar .grow { flex: 1; }
 .bs-linked-bar.waiting:not(.bad) { background: rgba(181, 120, 0, .08); }
-.bs-linked-bar .rw-select { height: 26px; font-size: 12px; }
+.bs-linked-bar .rw-select { flex: none; height: 26px; padding: 0 8px; font-size: 12px; }
 .bs-linked-words { min-width: 0; }
 .bs-linked-clash { color: var(--ink-2); }
 .bs-linked-clashes { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
