@@ -44,7 +44,7 @@
   },
   "dependencies": {
     "@rutba/ooxml": "*",
-    "mdb-reader": "^3.2.0"
+    "mdb-reader": "^4.0.0"
   },
   "sideEffects": false
 }
