@@ -3273,16 +3273,28 @@ export default function Sheets({ app, shell, boot }) {
         }
         return;
       }
-      case 'refreshAll':
+      case 'refreshAll': {
+        let left = [];
+        let said = null;
         await dispatch({ op: 'select', row: at.row, col: at.col });
         // The queries first: a pivot may read what one loads.
         if (model?.queries?.length) {
-          const said = await tryOps({ op: 'refreshQueries' });
+          said = await tryOps({ op: 'refreshQueries' });
           if (said) toast(cleanError(said), { tone: 'warn', ms: 4500 });
         }
-        try { await shell.doc.apply({ id: doc.id, ops: [{ op: 'refreshPivot' }] }).then((next) => { setDoc(next); setModel(next.model); }); } catch { /* no pivot to refresh */ }
-        toast(t('sheets.refreshed'), { tone: 'good', ms: 2000 });
+        try {
+          const next = await shell.doc.apply({ id: doc.id, ops: [{ op: 'refreshPivot' }] });
+          setDoc(next);
+          setModel(next.model);
+          left = JSON.parse(next.opResult || '[]');
+        } catch (err) {
+          left = [cleanError(err)];
+        }
+        // A pivot left as it was is named with the reason, never passed over as refreshed.
+        if (left.length) toast(left.map((s) => `${s.replace(/\.$/, '')}.`).join(' '), { tone: 'warn', ms: 9000 });
+        else if (!said) toast(t('sheets.refreshed'), { tone: 'good', ms: 2000 });
         return;
+      }
       case 'autoFit': {
         // Each selected column takes the widest text on screen, plus padding.
         const ops = [];

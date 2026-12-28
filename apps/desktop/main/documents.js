@@ -3297,7 +3297,8 @@ export function createDocumentService({ holdBlob, releaseBlob = () => {}, recove
       name: a.name, source: a.source, target: a.target, rowFields: a.rowFields || [], colFields: a.colFields || [],
       dataFields: a.dataFields || [], chart: a.chart || null, fileName: a.fileName || null,
     }).name,
-    refreshPivot: (v, a) => { v.refreshPivot(a.name); },
+    // Without a name it is every pivot, and what was said of those left alone rides back.
+    refreshPivot: (v, a) => { const { left } = v.refreshPivot(a.name) ?? {}; return left?.length ? JSON.stringify(left) : undefined; },
     // Get & Transform: a CSV source is read here, and only a delimited text file.
     addQuery: (v, a) => JSON.stringify(v.addQuery({ name: a.name, source: a.source, steps: a.steps || [], read: readChosenQuerySource })),
     editQuery: (v, a) => JSON.stringify(v.editQuery({ id: a.id, name: a.name, source: a.source, steps: a.steps, read: readChosenQuerySource })),

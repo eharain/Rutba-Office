@@ -78,3 +78,46 @@ test('the ways this editor works out still open and refresh as before', () => {
   const named = asExcelWrote(view, '<dataField name="Change" fld="1" showDataAs="difference" baseField="0" baseItem="1"/>');
   assert.match(named.pivots().find((p) => p.name === 'Sales').unsupported, /"difference"/);
 });
+
+/** Three pivots: Run on the first sheet, a running total from Excel that is left alone; Sales beside it and Other on the second sheet, which are not. */
+const three = () => {
+  const view = SheetView.open(buildXlsx({ sheets: [{ name: 'Data', rows: ROWS }, { name: 'Two', rows: [['x']] }] }));
+  const pivot = (name, sheet, col) => {
+    view.selectSheet(sheet);
+    view.createPivot({ name, source: 'Data!A1:B5', target: { sheet, row: 0, col }, rowFields: ['Region'], dataFields: [{ field: 'Qty', subtotal: 'sum' }] });
+  };
+  pivot('Run', 'Data', 8);
+  pivot('Sales', 'Data', 4);
+  pivot('Other', 'Two', 4);
+  view.selectSheet('Data');
+  const wb = Workbook.open(view.save());
+  const part = view.pivots().find((p) => p.name === 'Run').part;
+  wb.pkg.write_(part, wb.pkg.text(part).replace(/<dataField\b[^>]*?\/>/, () => '<dataField name="Running Qty" fld="1" showDataAs="runTotal" baseField="0" baseItem="0" baseItem2="0"/>'));
+  const opened = SheetView.open(wb.save());
+  opened.selectSheet('Data');
+  return opened;
+};
+const WHY = '"Run" cannot be refreshed here: it shows a value as "runTotal", which this editor cannot compute';
+
+test('Refresh All refreshes every pivot it can, on every sheet, and names the one left alone with the reason (B278)', () => {
+  const view = three();
+  const total = (sheet, col) => view.calc.getValue(sheet, 4, col);
+  const before = { Sales: total('Data', 5), Other: total('Two', 5), Run: total('Data', 9) };
+  assert.deepEqual(before, { Sales: 15, Other: 15, Run: 15 });
+  view.setCell(1, 1, 14);
+  const said = view.refreshPivot();
+  assert.equal(said.refreshed, 2);
+  assert.equal(said.left.length, 1);
+  assert.ok(said.left[0].startsWith(WHY), said.left[0]);
+  assert.deepEqual({ Sales: total('Data', 5), Other: total('Two', 5), Run: total('Data', 9) }, { Sales: 25, Other: 25, Run: 15 });
+  assert.equal(view.activeSheet, 'Data', 'the sheet in front stays in front');
+  view.undo(); view.undo();
+  assert.deepEqual({ Sales: total('Data', 5), Other: total('Two', 5) }, { Sales: 15, Other: 15 }, 'and each is taken back');
+});
+
+test('Refresh All with nothing left alone says so', () => {
+  const view = made();
+  const said = view.refreshPivot();
+  assert.equal(said.refreshed, 1);
+  assert.deepEqual(said.left, []);
+});

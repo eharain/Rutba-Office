@@ -6533,7 +6533,9 @@ export class SheetView {
    */
   refreshPivot(name) {
     if (name === undefined || name === null || name === '') return this.refreshAllPivots();
-    const pivot = this.pivots().find((p) => p.name === String(name ?? '').trim());
+    // Two sheets may each have a pivot of one name: the one on this sheet is meant.
+    const named = this.pivots().filter((p) => p.name === String(name ?? '').trim());
+    const pivot = named.find((p) => p.sheet === this.activeSheet) ?? named[0];
     if (!pivot) throw new Error('no pivot table "' + String(name ?? '').trim() + '"');
     if (pivot.unsupported) {
       throw new Error('"' + pivot.name + '" cannot be refreshed here: ' + pivot.unsupported);
@@ -6870,11 +6872,24 @@ export class SheetView {
     return out;
   }
 
-  /** Data → Refresh All: every pivot on this sheet that can be recomputed, and its charts. */
+  /**
+   * Data → Refresh All: every pivot of the workbook that can be recomputed,
+   * and its charts. One left alone does not stop the others: `left` has a
+   * sentence for each, with its name and why.
+   */
   refreshAllPivots() {
-    const names = this.pivots().filter((p) => p.sheet === this.activeSheet && !p.unsupported).map((p) => p.name);
-    for (const n of names) this.refreshPivot(n);
-    return { refreshed: names.length };
+    const left = [];
+    let refreshed = 0;
+    for (const { name, sheet } of this.pivots().map((p) => ({ name: p.name, sheet: p.sheet }))) {
+      try {
+        this._onSheet(sheet, () => this.refreshPivot(name));
+        refreshed += 1;
+      } catch (err) {
+        const why = err?.message || String(err);
+        left.push(why.startsWith('"' + name + '"') ? why : '"' + name + '" cannot be refreshed here: ' + why);
+      }
+    }
+    return { refreshed, left };
   }
 
   /** The pivot whose rectangle holds a cell, or null. */
