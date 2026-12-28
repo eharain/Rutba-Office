@@ -109,10 +109,14 @@ export async function verifyPrintDialog({ open, check, until, wait, press, error
     const ink = await w.js(`(() => { const c = ${w.q('.rw-print-first canvas')}; if (!c || !c.width) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 600) n += 1; return n; })()`);
     const named = await w.js(`${w.q('.rw-print-name')}?.textContent || ''`);
     const whole = (await w.count()).numbers[0] || 0;
-    const expected = listed.find((p) => p.default)?.name || listed[0].name;
+    // The default as Windows names it, waited for: on a busy computer the quick list comes before it, with none
+    // marked, and the dialog moves to the default once it is named (B65). The first in a list with none marked is not it.
+    const settledList = (await w.js(`window.rutbaOffice.print.printers({ settle: true })`)) || listed;
+    const expected = settledList.find((p) => p.default)?.name || settledList[0].name;
+    await until(() => w.js(`(() => { const s = ${w.q('.rw-print-printer')}; return s?.value === ${JSON.stringify(expected)} && s.options[0]?.value === ${JSON.stringify(expected)}; })()`), 'the dialog on the default printer', 30000).catch(() => {});
     const list = await w.js(`(() => { const s = ${w.q('.rw-print-printer')}; return { value: s?.value || '', first: s?.options[0]?.value || '', options: s?.options.length || 0, greyed: Boolean(s?.disabled) }; })()`);
     check('print dialog: a document is named at the top with page one drawn small and its sheets counted, and the list of printers opens on the system default, put first',
-      opened && named.includes('Lease for the shop') && drawn && ink > 40 && whole >= 2 && list.options === listed.length && !list.greyed && list.value === expected && list.first === listed[0].name,
+      opened && named.includes('Lease for the shop') && drawn && ink > 40 && whole >= 2 && list.options === listed.length && !list.greyed && list.value === expected && list.first === expected,
       JSON.stringify({ opened, named, drawn, ink, whole, list, expected, printers: listed.length }));
 
     // A printer that is not ready says so under the list once the system has answered; a ready one says nothing.
@@ -195,7 +199,7 @@ export async function verifyPrintDialog({ open, check, until, wait, press, error
 
     /* ── a workbook too long for the small picture ── */
     const longFile = path.join(root, 'Every sale.xlsx');
-    fs.writeFileSync(longFile, buildXlsx({ sheets: [{ name: 'Sales', rows: Array.from({ length: 6000 }, (_, r) => Array.from({ length: 8 }, (_c, c) => (r === 0 ? `Month ${c + 1}` : r * 10 + c))) }] }));
+    fs.writeFileSync(longFile, buildXlsx({ sheets: [{ name: 'Sales', rows: Array.from({ length: 14000 }, (_, r) => Array.from({ length: 8 }, (_c, c) => (r === 0 ? `Month ${c + 1}` : r * 10 + c))) }] }));
     const long = await open('sheets', longFile);
     const l = tools(long);
     const longOpened = await l.dialog();
