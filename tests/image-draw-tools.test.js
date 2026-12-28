@@ -1,6 +1,7 @@
-// Image's Draw tools: the options bar speaks of the tool in hand (B281). The
+// Image's Draw tools: the options bar speaks of the tool in hand (B281), and a
+// press with the Curve bends the line just drawn wherever it lands (B286). The
 // components are built from their own source and called without a window: React
-// keeps nothing between calls here, so each call is given its state.
+// keeps nothing between calls here, so each call is given the mark as it stands.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,4 +46,59 @@ test('the options bar names the Draw tool in hand and says how it is used, not h
   const move = bar({ draw: null });
   assert.ok(words(move).includes('image.tools.click-layer-picture'));
   assert.equal(move.props['data-tool'], 'move');
+});
+
+const LINE = { shape: 'curve', x1: 20, y1: 20, x2: 120, y2: 80, width: 4, colour: '#e0393e' };
+
+/** The Draw layer over a mark, the mouse played on it: `press` is on the mark's frame, and goes on to the layer unless it is stopped. */
+function stage(mark) {
+  const { DrawLayer } = load('marks.js');
+  const said = { drafts: [], committed: 0 };
+  const heard = new Map();
+  globalThis.window = { addEventListener: (k, f) => heard.set(k, f), removeEventListener: (k) => heard.delete(k) };
+  let layer;
+  const draw = (draft) => {
+    layer = DrawLayer({ tool: 'curve', draft, scale: 1, style: {}, onDraft: (m) => said.drafts.push(m), onCommit: () => { said.committed += 1; } });
+    layer.props.ref.current = { getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+    return every(layer).find((n) => n.props?.className === 'im-draft');
+  };
+  const press = (x, y, to = null) => {
+    let stopped = false;
+    const e = { button: 0, clientX: x, clientY: y, preventDefault() {}, stopPropagation() { stopped = true; } };
+    const frame = draw(mark);
+    frame.props.onMouseDown?.(e);
+    if (!stopped) layer.props.onMouseDown(e);
+    if (to) heard.get('mousemove')?.({ clientX: to[0], clientY: to[1] });
+    heard.get('mouseup')?.({ clientX: x, clientY: y });
+    return said;
+  };
+  return { press, frame: () => draw(mark) };
+}
+
+/** The point a bent curve passes through half way along. */
+const middle = (m) => [(m.x1 + 2 * m.ctrl.x + m.x2) / 4, (m.y1 + 2 * m.ctrl.y + m.y2) / 4];
+
+test('a press inside the box round a line just drawn with the Curve bends it to there, and leaves its ends (B286)', () => {
+  const { drafts, committed } = stage(LINE).press(90, 40);
+  assert.equal(committed, 0);
+  assert.equal(drafts.length, 1);
+  assert.deepEqual(middle(drafts[0]), [90, 40]);
+  assert.deepEqual([drafts[0].x1, drafts[0].y1, drafts[0].x2, drafts[0].y2], [20, 20, 120, 80]);
+  // Dragged on, the bend follows.
+  assert.deepEqual(middle(stage(LINE).press(90, 40, [60, 70]).drafts.at(-1)), [60, 70]);
+});
+
+test('once it is bent, by a press or by its middle handle, a click there finishes it and a drag moves it', () => {
+  for (const bent of [{ ...LINE, ctrl: { x: 110, y: 30 }, bent: true }, { ...LINE, ctrl: { x: 110, y: 30 } }]) {
+    const click = stage(bent).press(90, 40);
+    assert.deepEqual([click.committed, click.drafts.length], [1, 0]);
+    const drag = stage(bent).press(90, 40, [100, 45]);
+    assert.equal(drag.committed, 0);
+    assert.deepEqual([drag.drafts.at(-1).x1, drag.drafts.at(-1).y1, drag.drafts.at(-1).ctrl.x], [30, 25, 120]);
+  }
+});
+
+test('a kept curve picked up again is moved by its box, not bent', () => {
+  const s = stage({ ...LINE, from: 2 }).press(90, 40, [100, 45]);
+  assert.deepEqual([s.committed, s.drafts.at(-1).x1, s.drafts.at(-1).ctrl], [0, 30, undefined]);
 });

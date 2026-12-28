@@ -3465,6 +3465,7 @@ const CSS = `
   border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(0,0,0,0.35); }
 .im-draft { position: absolute; border: 1px dashed var(--accent); border-radius: 2px; cursor: move;
   box-shadow: 0 0 0 1px rgba(255,255,255,0.7); }
+.im-draft[data-bends] { cursor: crosshair; }
 .im-draft.text { border-style: solid; background: rgba(255,255,255,0.08); cursor: default; padding: 0; display: flex; }
 .im-text-grip { position: absolute; left: -9px; top: -9px; width: 14px; height: 14px; border-radius: 50%;
   background: var(--accent); border: 2px solid #fff; cursor: move; box-shadow: var(--shadow-1); }
