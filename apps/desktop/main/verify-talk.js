@@ -10,7 +10,9 @@
 // code on both sides; Amira hangs up and Ben is told. Run alone with
 // RUTBA_VERIFY_ONLY=talk.
 
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import { BrowserWindow } from 'electron';
 import { labelKeyed } from './verify-keys.js';
@@ -404,6 +406,20 @@ export async function verifyTalk(h) {
     const online = await js(`Boolean(document.querySelector('.tk-contact[data-contact="u-ben"] .tk-dot.online'))`);
     check('talk: a request shows who asked and their note; Accept makes them a contact, shown online',
       asked && /Ben Ortiz/.test(note) && /board meeting/.test(note) && added && online, JSON.stringify({ asked, note, added, online }));
+
+    // My status, beside my name (B277): it is drawn, it stays on what is picked, and Ben is told.
+    const pick = (value) => js(`(() => { const n = document.querySelector('.rw-panel-head .tk-presence'); if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(n, '${value}'); n.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    const status = () => js(`(() => { const n = document.querySelector('.rw-panel-head .tk-presence'); if (!n) return null; const r = n.getBoundingClientRect(); const p = n.closest('.rw-panel-head').getBoundingClientRect(); return { value: n.value, seen: r.width > 40 && r.height > 12 && r.left >= p.left && r.right <= p.right + 1, beside: /Amira Khan/.test(n.closest('.rw-panel-head').textContent) }; })()`);
+    const benHears = (value) => ok(until(() => bjs(`window.ben.log.filter((m) => m.type === 'presence').at(-1)?.presence === '${value}'`), `Ben told ${value}`, 5000));
+    const first = await status();
+    await pick('busy');
+    const benBusy = await benHears('busy');
+    const busy = await ok(until(async () => (await status())?.value === 'busy', 'busy in the menu', 3000));
+    await win.webContents.capturePage().then((img) => { if (process.env.RUTBA_VERIFY_CAPTURE) fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, 'talk-status.png'), img.toPNG()); });
+    await pick('online');
+    const restored = await benHears('online') && await ok(until(async () => (await status())?.value === 'online', 'online in the menu', 3000));
+    check('talk: my status is a menu beside my name; the one picked stays picked, and my contacts are told',
+      first?.value === 'online' && first.seen && first.beside && benBusy && busy && restored, JSON.stringify({ first, benBusy, busy, restored }));
 
     // A message each way.
     await js(`document.querySelector('.tk-contact[data-contact="u-ben"]')?.click(), 1`);

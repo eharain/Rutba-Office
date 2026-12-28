@@ -756,8 +756,8 @@ export default function Talk({ app, shell }) {
       {!signedIn ? <Content><SignIn shell={shell} state={state} toast={toast} /></Content> : (
         <>
           <Panel name="people" width={280} title={state.me?.name || t('common.talk')}
-            right={(
-              <Select value={presence} className="tk-presence" aria-label={t('talk.your-status')} onChange={(e) => shell.talk.send({ type: 'presence', presence: e.target.value }).catch(() => {})}>
+            actions={(
+              <Select value={presence} className="rw-select tk-presence" aria-label={t('talk.your-status')} onChange={(e) => shell.talk.send({ type: 'presence', presence: e.target.value }).catch(() => {})}>
                 {PRESENCE().map(([k, label]) => <option key={k} value={k}>{label}</option>)}
               </Select>
             )}
