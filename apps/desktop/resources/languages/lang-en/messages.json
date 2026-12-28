@@ -13431,6 +13431,10 @@
     "text": "I have kept it",
     "source": "ea23c1944a54"
   },
+  "studio.live-bar.i-have-seen-it-live": {
+    "text": "I have seen it live",
+    "source": "2b6e6c8c4685"
+  },
   "talk.invite-email.i-would-like-to-talk-with": {
     "text": "I would like to talk with you on Rutba Talk, where I keep my calls and messages.",
     "source": "b99c4fd6cca9"
@@ -16860,6 +16864,10 @@
     "text": "Make the folder",
     "source": "596068fa57c3"
   },
+  "studio.spoken-run.make-the-lines-ready": {
+    "text": "Make the lines ready",
+    "source": "68f3539c8b04"
+  },
   "ai-tools.make-the-link": {
     "text": "Make the link",
     "source": "7fc4275c264a"
@@ -16883,6 +16891,10 @@
   "locker.make-your-locker": {
     "text": "Make your locker",
     "source": "5928f42234d2"
+  },
+  "studio.spoken-run.makes-the-voice-of-every-line": {
+    "text": "Makes the voice of every line now, so nothing is left to make while recording or live",
+    "source": "c77878bbcbbb"
   },
   "studio.spoken-run.making-line-n-of-count": {
     "text": "Making line {n} of {count}…",
@@ -20234,6 +20246,10 @@
     "text": "Nothing set up yet. Add the first place you stream to.",
     "source": "5f9872ff16e5"
   },
+  "studio.live-bar.nothing-there-the-stream-key-may": {
+    "text": "Nothing there? The stream key may be old or wrong.",
+    "source": "b176cb9f1471"
+  },
   "mail.rules.nothing-to-check-against": {
     "text": "Nothing to check against.",
     "source": "6735ceeb8383"
@@ -20924,6 +20940,10 @@
   "broadcast.live-dialog.open-live-studio": {
     "text": "Open Live Studio",
     "source": "9304b204a856"
+  },
+  "read-aloud.runtime-note.open-microsofts-download-page": {
+    "text": "Open Microsoft's download page",
+    "source": "a33ae26a7d0f"
   },
   "shell.open-recent": {
     "text": "Open Recent",
@@ -31535,6 +31555,10 @@
     "text": "The added voice stopped working, so the rest is read with the system's voice.",
     "source": "f0f998b2a82a"
   },
+  "read-aloud.runtime-note.the-added-voices-need-the-microsoft": {
+    "text": "The added voices need the Microsoft Visual C++ Runtime (X64), which this computer does not have.",
+    "source": "c013a61eb710"
+  },
   "word.mailings.the-address-book-is-empty-add": {
     "text": "The address book is empty. Add people in Contacts first, or type a new list.",
     "source": "2a2c887f1eb0"
@@ -41631,6 +41655,10 @@
     "text": "{made} The cover is {name}.",
     "source": "c9a78f78b938"
   },
+  "studio.end-card.made-of-asked-pictures-a-second": {
+    "text": "{made} of {asked} pictures a second were made",
+    "source": "88bce6bd76fa"
+  },
   "video.made-the-first-go-came-out": {
     "text": "{made}. The first go came out over {limit}, so it was encoded again lower.",
     "source": "17043b2efde8"
@@ -42423,6 +42451,10 @@
   "video.player.n-of-count-in-this-folder": {
     "text": "{n} of {count} in this folder",
     "source": "c22f4c3cbd75"
+  },
+  "studio.spoken-run.n-of-count-lines-ready": {
+    "text": "{n} of {count} lines ready",
+    "source": "fdcace0cae0e"
   },
   "apps-choice.n-of-total-apps-on": {
     "text": "{n} of {total} apps on",
