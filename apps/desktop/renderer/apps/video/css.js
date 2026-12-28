@@ -154,8 +154,10 @@ export const CSS = `
 .vd-voice-name { min-width: 0; flex: 1; }
 .vd-export-cut-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .vd-export-cut { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.3fr) auto auto; gap: 6px; align-items: center; }
-.vd-export-cut-length { display: flex; gap: 4px; min-width: 0; }
-.vd-export-cut-seconds { width: 64px; }
+/* How much of the film: the list is as wide as its words, and the seconds go under it where the two have no room side by side. */
+.vd-export-cut-length { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.vd-export-cut-length .vd-export-cut-how { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.vd-export-cut-seconds { flex: none; width: 84px; }
 .vd-export-cut-time { font-variant-numeric: tabular-nums; font-size: 12px; opacity: 0.8; }
 .vd-export-cut-line { font-weight: 600; margin-bottom: 4px; }
 .vd-export-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
