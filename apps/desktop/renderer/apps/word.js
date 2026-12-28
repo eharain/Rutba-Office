@@ -17,7 +17,7 @@ import { flushSync } from 'react-dom';
 import { Button, Icon, Spacer, Chip, Empty, Spinner, ZoomSlider, Panel, useToast, useMenu, useCommands, useWheelZoom, menuItems, formatWhen, t, tn } from '@rutba/office-ui';
 import { StartPage, START_PAGE_CSS, wantsStart } from '../start-page.js';
 import { shownPath } from '../place.js';
-import { AppFrame, useAppMenu, pickOpen, pickSave, pickSaveTemplate, pickSaveOtherForm, otherFormLabel, confirmDiscard, useFileDrop, openInApp , useDirtyGuard, arrangeWindows } from '../shell.js';
+import { AppFrame, useAppMenu, pickOpen, pickSave, pickSaveTemplate, pickSaveOtherForm, otherFormLabel, confirmDiscard, useFileDrop, openInApp , useDirtyGuard, useWindowFile, askFileFree, arrangeWindows } from '../shell.js';
 import { TemplateHelp } from '../template-help.js';
 import { SITE, APPS } from '@rutba/office-formats/registry';
 import WordRibbon from './word/ribbon.js';
@@ -537,6 +537,7 @@ export default function Word({ app, shell, boot }) {
         if (!target) return false;
       }
       try {
+        if (target !== doc.path) await askFileFree(shell, target);
         // `conformance` is a Save As's choice of form; left out, the file keeps its own.
         const saved = await shell.doc.save({ id: doc.id, path: target, ...(conformance ? { conformance } : {}) });
         // Only a save that leaves the document in its file answers with the document: a PDF is a
@@ -562,6 +563,7 @@ export default function Word({ app, shell, boot }) {
 
   saveRef.current = save;
   // Closing a window with unsaved work must ask, not discard.
+  useWindowFile(shell, doc?.path);
   useDirtyGuard({ shell, dirty: doc?.dirty, name: doc?.name, onSave: () => save(false) });
   const openFile = useCallback(async () => {
     const file = await pickOpen(shell, 'word');

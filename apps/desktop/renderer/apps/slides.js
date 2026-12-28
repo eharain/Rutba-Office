@@ -16,7 +16,7 @@ import { hasWords } from '@rutba/office-shell/speech-text';
 import { ReadAloudBar } from '../read-aloud/bar.js';
 import { Button, Icon, Spacer, Chip, Empty, Spinner, Panel, Content, Dialog, Field, Select, ZoomSlider, useToast, useMenu, useCommands, useWheelZoom, menuItems, t, tn, msg, language } from '@rutba/office-ui';
 import { StartPage, START_PAGE_CSS, wantsStart } from '../start-page.js';
-import { AppFrame, useAppMenu, pickOpen, pickSave, pickSaveTemplate, pickSaveOtherForm, otherFormLabel, useFileDrop, openInApp , useDirtyGuard, arrangeWindows, openWindowMenu } from '../shell.js';
+import { AppFrame, useAppMenu, pickOpen, pickSave, pickSaveTemplate, pickSaveOtherForm, otherFormLabel, useFileDrop, openInApp , useDirtyGuard, useWindowFile, askFileFree, arrangeWindows, openWindowMenu } from '../shell.js';
 import { TemplateHelp } from '../template-help.js';
 import { PrintDialog, defaultPrintOptions, paperToStartOn } from '../print.js';
 import { usePasswordGate, openProtected, LockedAction, useProtection } from '../protect.js';
@@ -917,6 +917,7 @@ export default function Slides({ app, shell, boot }) {
         return false;
       }
       try {
+        if (target !== doc.path) await askFileFree(shell, target);
         // `conformance` is a Save As's choice of form; left out, the file keeps its own.
         const saved = await shell.doc.save({ id: doc.id, path: target, ...(conformance ? { conformance } : {}) });
         // Only a save that leaves the document in its file answers with the document: a PDF is a
@@ -944,6 +945,7 @@ export default function Slides({ app, shell, boot }) {
   saveRef.current = save;
 
   // Closing a window with unsaved work must ask, not discard.
+  useWindowFile(shell, doc?.path);
   useDirtyGuard({ shell, dirty: doc?.dirty || (editing && typingWords) || typingNotes, name: doc?.name, onSave: () => save(false) });
   const openFile = useCallback(async () => {
     const file = await pickOpen(shell, 'slides');

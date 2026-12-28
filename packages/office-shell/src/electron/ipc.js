@@ -231,6 +231,11 @@ export function buildImplementations({ stores, windows, quitting, thumbnailer = 
     isMaximized: (_p, win) => Boolean(win?.isMaximized()),
     setTitle: (p, win) => void win?.setTitle(p.title || 'Rutba Office'),
     setDirty: (p, win) => void (win && windows.setDirty(win, p)),
+    setFile: (p, win) => {
+      if (!win) return;
+      if (!p.check) windows.setFile(win, p.file);
+      else if (windows.heldByAnother(win, p.file)) throw new Error('That file is open in a window. Close it first.');
+    },
     setDocumentEdited: (p, win) => {
       if (!win) return;
       if (isMac) win.setDocumentEdited(Boolean(p.edited));

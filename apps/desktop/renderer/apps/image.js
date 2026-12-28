@@ -31,7 +31,7 @@ import { boxCorners, dragCorner, straighten as straightenQuad, isConvexQuad } fr
 import { paintMaskSurface, layerBounds } from '@rutba/studio/host';
 import { rectSelection, ellipseSelection, polygonSelection, combineSelection, invertSelection, selectAll as wholeSelection, selectionBounds, isEmptySelection, packSelection, unpackSelection } from '@rutba/imaging/select';
 import { cloneOffset } from '@rutba/imaging/paint';
-import { AppFrame, useAppMenu, pickOpen, useFileDrop, useDirtyGuard } from '../shell.js';
+import { AppFrame, useAppMenu, pickOpen, useFileDrop, useDirtyGuard, useWindowFile, askFileFree } from '../shell.js';
 import { drawBase, drawMarks, MARK_FONTS } from './image/draw.js';
 import { DASHES, HEADS, markHit, FREE_BOX_TYPES, boxFractions, zoomStep, viewScale, scrollToKeep, skewCorners } from './image/geometry.js';
 import { openOff, pixelsOff, toolOff } from '../imaging/work.js';
@@ -2036,6 +2036,7 @@ export default function ImageTool({ app, shell, boot }) {
   const saveProjectTo = useCallback(async (target) => {
     commitDraft();
     try {
+      if (target !== projectPath) await askFileFree(shell, target);
       const base = target === projectPath ? projectVersion.current : null;
       const saved = { doc: layeredRef.current, work: workRef.current };
       const bytes = await projectBytes();
@@ -2165,6 +2166,7 @@ export default function ImageTool({ app, shell, boot }) {
 
   const quickEdited = ops.length > 0 || !isIdentity([{ op: OPS.adjust, ...adjust }]) || !isNeutral(pixels);
   const unsaved = layered ? projectDirty : quickEdited && kept !== work;
+  useWindowFile(shell, projectPath || path);
   useDirtyGuard({
     shell,
     dirty: unsaved,

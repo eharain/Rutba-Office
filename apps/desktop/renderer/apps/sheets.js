@@ -16,7 +16,7 @@ import { Button, Icon, Spacer, Chip, Empty, Spinner, Dialog, ZoomSlider, Panel, 
 import { cellInk, edgeInk } from '@rutba/office-ui/contrast';
 import { StartPage, START_PAGE_CSS, wantsStart } from '../start-page.js';
 import { shownPath } from '../place.js';
-import { AppFrame, useAppMenu, pickOpen, pickSave, pickSaveTemplate, pickSaveOtherForm, otherFormLabel, useFileDrop, openInApp , useDirtyGuard, arrangeWindows, openWindowMenu } from '../shell.js';
+import { AppFrame, useAppMenu, pickOpen, pickSave, pickSaveTemplate, pickSaveOtherForm, otherFormLabel, useFileDrop, openInApp , useDirtyGuard, useWindowFile, askFileFree, arrangeWindows, openWindowMenu } from '../shell.js';
 import { TemplateHelp } from '../template-help.js';
 import { PrintDialog, defaultPrintOptions, paperToStartOn } from '../print.js';
 import { usePasswordGate, openProtected, LockedAction, useProtection } from '../protect.js';
@@ -626,6 +626,7 @@ export default function Sheets({ app, shell, boot }) {
         return false;
       }
       try {
+        if (target !== doc.path) await askFileFree(shell, target);
         // `conformance` is a Save As's choice of form; left out, the file keeps its own.
         const saved = await shell.doc.save({ id: doc.id, path: target, ...(conformance ? { conformance } : {}) });
         // Written as a workbook, the file is no longer the old one it was opened from.
@@ -1077,6 +1078,7 @@ export default function Sheets({ app, shell, boot }) {
   // so the close must ask about it, and Save puts it in its cell before the
   // file is written. One refused there leaves the window open, with the
   // reason said.
+  useWindowFile(shell, doc?.path);
   useDirtyGuard({ shell, dirty: doc?.dirty || entryChanged(), name: doc?.name, onSave: () => save(false) });
 
   /** The ribbon's font buttons while a cell is typed in: to the words chosen there, when some are. */

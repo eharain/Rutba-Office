@@ -18,7 +18,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Ribbon, Group, Button, Rows, Select, Icon, Empty, basename, useToast, t } from '@rutba/office-ui';
 import { timecode } from '@rutba/media/timeline';
 import { parseCaptions, writeVtt } from '@rutba/studio/captions';
-import { AppFrame, useAppMenu, useFileDrop } from '../../shell.js';
+import { AppFrame, useAppMenu, useWindowFile, useFileDrop } from '../../shell.js';
 import { online } from '../../place.js';
 import { readBlob } from './online.js';
 import { fileUrl, mediaKind, MEDIA_EXTENSIONS } from './media.js';
@@ -76,6 +76,7 @@ export const PLAYER_CSS = `
 export default function VideoPlayer({ app, shell, file: first, onEdit }) {
   const toast = useToast();
   const [file, setFile] = useState(first);
+  useWindowFile(shell, file);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);

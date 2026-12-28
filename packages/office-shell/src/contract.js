@@ -44,6 +44,7 @@ export const METHODS = {
     'setTitle',     // ({ title }) -> void
     'setDocumentEdited', // ({ edited }) -> void
     'setDirty',     // ({ dirty, name, asksItself }) -> void   guards the close; asksItself: the window asks its own question
+    'setFile',      // ({ file, check }) -> void   the file this window holds now, so that opening it again finds the window; check: changes nothing, and refuses a file another window of the app holds
     'fullscreen',   // ({ on, display, presenter }) -> { fullscreen, display }   display: 'automatic' | 'primary' | a display's id
     'displays',     // () -> [{ id, name, primary, current, width, height }]   for Slide Show → Monitor
     'zoom',         // ({ delta, reset }) -> { factor }

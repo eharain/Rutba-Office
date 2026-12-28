@@ -126,6 +126,7 @@ import { verifySheetOds } from './verify-sheet-ods.js';
 import { verifySheetRuns } from './verify-sheet-runs.js';
 import { verifySheetRichEdit } from './verify-sheet-rich-edit.js';
 import { verifyWindows } from './verify-windows.js';
+import { verifyWindowFile } from './verify-window-file.js';
 import { verifyDeckSetup } from './verify-deck-setup.js';
 import { verifyWordGridlines } from './verify-word-gridlines.js';
 import { verifyWordLanguage } from './verify-word-language.js';
@@ -5385,6 +5386,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
     if (only.includes('sheetruns')) await verifySheetRuns({ open, check, until, wait, doc }, { dir });
     if (only.includes('sheetrich')) await verifySheetRichEdit({ open, check, until, wait, doc }, { dir });
     if (only.includes('windowing')) await verifyWindows({ open, check, until, wait }, { files });
+    if (only.includes('windowfile')) await verifyWindowFile({ open, check, until, wait, press }, { dir, files });
     if (only.includes('setupshow')) await verifyDeckSetup({ open, check, until, wait, doc }, { dir });
     if (only.includes('gridlines')) await verifyWordGridlines({ open, check, until, wait }, { file: files.docx });
     if (only.includes('wordlanguage')) await verifyWordLanguage({ open, check, until, wait, doc, sessionFor }, { dir });
@@ -5941,6 +5943,7 @@ export async function verifyApps({ windows, doc, broadcast = null, update = null
   await part('slides', () => verifyDeckSymbol({ open, check, until, wait, doc }, { dir }));
   await part('slides', () => verifyDeckRichText({ open, check, until, wait, doc }, { dir }));
   await part('shell', () => verifyWindows({ open, check, until, wait }, { files }));
+  await part('shell', () => verifyWindowFile({ open, check, until, wait, press }, { dir, files }));
   await part('slides', () => verifyDeckSetup({ open, check, until, wait, doc }, { dir }));
   await part('word', () => verifyWordGridlines({ open, check, until, wait }, { file: files.docx }));
   await part('word', () => verifyWordLanguage({ open, check, until, wait, doc, sessionFor }, { dir }));
