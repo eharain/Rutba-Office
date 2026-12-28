@@ -105,8 +105,32 @@ test('the state says how many voices the system has listed, and the bar asks for
   assert.equal((await reader.voicesFor('en-GB')).length, 1, 'the voice "Use the system voice" is offered for');
   const bar = fs.readFileSync(path.join(here, '..', 'apps/desktop/renderer/read-aloud/bar.js'), 'utf8');
   assert.match(bar, /const listed = state\?\.listed \|\| 0;/);
-  assert.match(bar, /reader\.voicesFor\(language\)[\s\S]{0,200}\[reader, language, listed\]\);/);
+  assert.match(bar, /reader\.voicesFor\(language\)[\s\S]{0,200}\[reader, language, listed, state\?\.runtime\]\);/);
   reader.stop();
+});
+
+test('added voices that need Microsoft\'s runtime are told as that, and only that, until the window comes back with it installed (B270)', async () => {
+  const english = 'The added voices need the Microsoft Visual C++ Runtime (X64), which this computer does not have.';
+  // As the bridge hands it over: the words shown in the person's language, the English beside them.
+  let refusal = Object.assign(new Error('shown in another language'), { original: english });
+  const states = [];
+  const speech = { voices: async () => { if (refusal) throw refusal; return [{ id: 'voice-a', name: 'Ann', language: 'en' }]; }, say: async () => ({ samples: new Float32Array(10), rate: 24000 }), cancel: async () => ({}) };
+  const synth = fakeSynth([]);
+  const reader = createReader({ shell: { ...shell, speech }, synth, onState: (s) => states.push(s) });
+  await reader.read([{ text: 'This is English.', language: 'en-GB', source: {} }]);
+  assert.equal(states.at(-1).runtime, true);
+  await reader.lookAgain();
+  assert.equal(states.at(-1).runtime, true, 'still missing');
+  refusal = null;
+  await reader.lookAgain();
+  assert.equal(states.at(-1).runtime, false);
+  assert.ok((await reader.voicesFor('en-GB')).some((v) => v.kind === 'added'), 'offered, with no restart');
+  reader.stop();
+  refusal = new Error('The speech engine stopped.');
+  const other = createReader({ shell: { ...shell, speech }, synth: fakeSynth([]), onState: (s) => states.push(s) });
+  await other.read([{ text: 'This is English.', language: 'en-GB', source: {} }]);
+  assert.equal(states.at(-1).runtime, false, 'any other refusal is not told as this one');
+  other.stop();
 });
 
 test('the reader opens Voices and languages in a window of its own', () => {

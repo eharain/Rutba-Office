@@ -326,6 +326,29 @@ export async function verifyReadAloudVoice({ open, check, until, wait, errorsIn 
     const changed = await until(async () => { const l = await look(); return l.voice === '' && !l.slow && !l.button && l.said > later.said; }, 'the system voice to read on', 8000).then(() => true).catch(() => false);
     check('read-aloud: one press changes to the system voice, which reads on, and the bar says no more of it', changed, JSON.stringify(await look()));
     await w.inBar('Stop reading');
+    // Without Microsoft's Visual C++ runtime (B270; the run is told Windows' libraries are in an empty folder), the bar
+    // says so, with one button, while the system's voice reads; the runtime there again, the window coming to the
+    // front is enough. The button is not pressed: it opens the person's own browser.
+    const none = path.join(root, 'no-libraries');
+    fs.mkdirSync(none, { recursive: true });
+    const NOTE = `(() => { const n = document.querySelectorAll('.read-aloud-bar .runtime-note'); return { notes: n.length, buttons: n[0]?.querySelectorAll('button').length || 0, wide: n[0] ? n[0].scrollWidth > n[0].clientWidth + 1 : false, offered: Boolean(${PICK}), said: window.__said.length }; })()`;
+    const saidBefore = (await w.js(NOTE)).said;
+    let missing = null;
+    process.env.RUTBA_CHECK_LIBRARIES = none;
+    try {
+      await until(async () => (await w.ribbon('Read Aloud')) === 'clicked', 'the Read Aloud button without the runtime', 5000).catch(() => {});
+      await until(async () => { const n = await w.js(NOTE); return n.notes && n.said > saidBefore; }, 'the note in the bar', 15000).catch(() => {});
+      missing = await w.js(NOTE);
+      await w.capture('read-aloud-06-runtime.png');
+    } finally {
+      delete process.env.RUTBA_CHECK_LIBRARIES;
+    }
+    check('read-aloud: without the Visual C++ runtime the bar says so once, with one button, offers no added voice, and the system voice reads',
+      missing?.notes === 1 && missing.buttons === 1 && !missing.wide && !missing.offered && missing.said > saidBefore, JSON.stringify(missing));
+    await w.js(`window.dispatchEvent(new Event('focus')), 1`);
+    const mended = await until(async () => { const n = await w.js(NOTE); return n.notes === 0 && n.offered; }, 'the note to go', 15000).then(() => true).catch(() => false);
+    check('read-aloud: with the runtime there the note goes and the added voice is offered, with no restart', mended, JSON.stringify(await w.js(NOTE)));
+    await w.inBar('Stop reading');
     const errors = [...(await errorsIn(win)), ...(await errorsIn(before))];
     check('read-aloud: nothing went wrong with the slow voice', !errors.length, errors.join(' | '));
   } catch (err) {

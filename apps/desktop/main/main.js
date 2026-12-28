@@ -83,6 +83,7 @@ import { readToastBlock, WINDOWS_PAGE } from './windows-toasts.js';
 import { installPackResolution, closeAddonsFolder } from '@rutba/office-shell/electron/pack-resolve';
 import { addonsForRun } from './addons-wiring.js';
 import { loadEngine } from './engine-host.js';
+import { windowsLooksIn } from './native-needs.js';
 import { PRONUNCIATIONS_KEY } from '@rutba/office-shell/speech-text';
 import { createLanguageWords, builtInInUse, codeLabels } from '@rutba/office-shell/electron/language-packs';
 import { createFontFinder, fontFiles, systemFontDirs, readFacesOfFile, fontsNeeded, needsOf, fontPackFaces, windowFonts, windowFaces, fontSlots } from '@rutba/office-shell/electron/language-fonts';
@@ -469,7 +470,7 @@ if (!RENDER_REFUSED) createShell({
       app: electron,
       bundledDir: path.join(app, 'resources', 'addons-feed'),
       updatesOn: () => stores.settings.get('updates.automatic', true) !== false,
-      engineState: () => (engineRun ? { engine: engineRun.engine, problem: engineRun.problem } : null),
+      engineState: () => (engineRun ? { engine: engineRun.engine, problem: engineRun.problem, runtime: engineRun.runtime } : null),
       // Restart asks as an update's does: not over unsaved work.
       openWindows: () => (shellWindows ? shellWindows.all().map((w) => shellWindows.infoFor(w)) : []),
       // The languages, for Voices and languages (L4, L6): the list, coverage counted here, and those in use.
@@ -497,7 +498,9 @@ if (!RENDER_REFUSED) createShell({
     // What it imports is only what it carries (pack-resolve.js).
     if (addonsHere.folder) closeAddonsFolder(addonsHere.folder.dir);
     // The pronunciation list (Voices and languages) is read at each call, so a change counts from the next line said (S32).
-    engineRun = await loadEngine({ registry: addonsHere.start.registry, contract: addonsHere.contract, electron: await import('electron'), words: () => stores.settings.get(PRONUNCIATIONS_KEY, []) });
+    engineRun = await loadEngine({ registry: addonsHere.start.registry, contract: addonsHere.contract, electron: await import('electron'), words: () => stores.settings.get(PRONUNCIATIONS_KEY, []),
+      // A check run may say that Windows' libraries are in a folder of its own (verify-real-voice.js, verify-read-aloud.js): a computer without the runtime.
+      libraries: () => (CHECK_RUN && process.env.RUTBA_CHECK_LIBRARIES ? [process.env.RUTBA_CHECK_LIBRARIES] : windowsLooksIn()) });
     if (engineRun.problem) console.error(`[addons] ${engineRun.problem}`);
     electron.once('will-quit', () => engineRun?.stop());
 

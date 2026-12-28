@@ -33,7 +33,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Icon, Select, t, tn } from '@rutba/office-ui';
 import { linesOf, typedLinesOf, LINE_GAP, spokenCueLog, readingSeconds, TYPED_LINE, studioTyping, typedShownSeconds, TYPING_TIMINGS } from '@rutba/studio/spoken';
-import { noVoiceText, useAddedVoices, voiceOrFirst, makeLine, useLinePlayer, AddVoiceButton, VoiceFields, SpeakChoice, SpeakBox, LineList } from '../spoken/voices.js';
+import { noVoiceText, useAddedVoices, voiceOrFirst, makeLine, useLinePlayer, AddVoiceButton, RuntimeNote, VoiceFields, SpeakChoice, SpeakBox, LineList } from '../spoken/voices.js';
 import { wait, sayLine } from './say-line.js';
 import { lineIndexAt } from '../read-aloud/start.js';
 import { ReadAgainChoice, againText } from './read-again.js';
@@ -47,7 +47,7 @@ import { ReadAgainChoice, againText } from './read-again.js';
  * @param {() => number|null} p.clock   seconds since the recording started, or null when not recording
  */
 export function useSpokenRun({ shell, media, itemNow, clock }) {
-  const { voices, ready, looking } = useAddedVoices(shell);
+  const { voices, ready, looking, runtime } = useAddedVoices(shell);
   // `lines`: the lines being read, as they were when it began (the words may be changed meanwhile).
   const [state, setState] = useState({ itemId: null, index: -1, count: 0, lengths: [], lines: [], making: false });
   const token = useRef(0);
@@ -170,6 +170,7 @@ export function useSpokenRun({ shell, media, itemNow, clock }) {
     voices,
     ready,
     looking,
+    runtime,
     state,
     start,
     stop,
@@ -234,7 +235,8 @@ export function SpokenTitleProps({ s, item, Field }) {
 
   return (
     <section className="st-col-section st-spoken">
-      <h3 className="st-spoken-head">{t('common.spoken-lines')}{!run.ready ? <AddVoiceButton shell={s.shell} /> : null}</h3>
+      <h3 className="st-spoken-head">{t('common.spoken-lines')}{!run.ready && !run.runtime ? <AddVoiceButton shell={s.shell} /> : null}</h3>
+      {run.runtime ? <RuntimeNote shell={s.shell} /> : null}
       <Field label={t('studio.spoken-run.lines-to-read')}>
         <textarea ref={linesBox} className="rw-input st-spoken-lines" dir="auto" rows={4} value={item.lines || ''} placeholder={t('studio.spoken-run.one-line-each')} onChange={(e) => set({ lines: e.target.value })} />
       </Field>
@@ -287,7 +289,7 @@ export function SpokenStrip({ s }) {
       <div className="st-spoken-strip" role="group" aria-label={t('common.spoken-lines')}>
         <Icon name="volume" size={14} />
         <span>{t('common.spoken-lines')}</span>
-        <AddVoiceButton shell={s.shell} />
+        {run.runtime ? <RuntimeNote shell={s.shell} /> : <AddVoiceButton shell={s.shell} />}
       </div>
     );
   }
@@ -335,6 +337,7 @@ export function TypedSpeech({ s }) {
       <SpeakBox
         shell={s.shell}
         voices={run.voices}
+        runtime={run.runtime}
         value={run.typed}
         onChange={run.changeTyped}
         onSay={say}

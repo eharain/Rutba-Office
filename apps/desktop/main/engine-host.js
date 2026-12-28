@@ -28,9 +28,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CHILD_BOOTSTRAP, CHILD_MODULE, WORKER_RESOLUTION, isHeld } from '@rutba/office-shell/electron/pack-resolve';
 import { safePath } from '@rutba/office-shell/electron/addons-compat';
 import { sayInParts } from '@rutba/office-shell/speech-text';
+import { runtimeMissing, runtimeNeeds, windowsLooksIn } from './native-needs.js';
 
 /** The engine's import and register() together, at start. */
 export const ENGINE_BUDGET_MS = 5000;
+
+/**
+ * Said when the added voices cannot speak because Microsoft's Visual C++
+ * runtime is not on this computer (B270), and only then: the English of the
+ * label the windows show it by (renderer/read-aloud/runtime-note.js).
+ */
+export const NEEDS_RUNTIME = 'The added voices need the Microsoft Visual C++ Runtime (X64), which this computer does not have.';
 
 const within = (promise, ms, what) => {
   let timer;
@@ -103,10 +111,13 @@ export function engineContext({ registry, electron, names }) {
  * @param {(file: string) => boolean} [o.held]  whether the module is in an add-ons folder whose imports are held (pack-resolve.js)
  * @param {() => Array<{ word: string, say: string, matchCase?: boolean }>} [o.words]  the pronunciation list, read at each call (S32)
  * @param {() => boolean} [o.onBattery]  whether the computer runs on its battery now: a voice is not loaded ahead of a reading then (B181)
- * @returns {Promise<{ namespaces: object, methods: object, engine: string|null, problem: string|null, stop: () => void }>}
+ * @param {() => string[]} [o.libraries]  the folders Windows looks for a library in, asked at each look
+ * @param {(line: string) => void} [o.log]
+ * @returns {Promise<{ namespaces: object, methods: object, engine: string|null, problem: string|null, runtime: boolean, stop: () => void }>}
+ *   `problem` and `runtime` (Microsoft's runtime is what is missing) are as they are when read: the runtime may be installed while Office runs
  */
-export async function loadEngine({ registry, contract, electron = null, budgetMs = ENGINE_BUDGET_MS, importer = (url) => import(url), held = isHeld, words = () => [], onBattery = () => Boolean(electron?.powerMonitor?.isOnBatteryPower?.()) }) {
-  const none = (problem = null, engine = null) => ({ namespaces: {}, methods: {}, engine, problem, stop: () => {} });
+export async function loadEngine({ registry, contract, electron = null, budgetMs = ENGINE_BUDGET_MS, importer = (url) => import(url), held = isHeld, words = () => [], onBattery = () => Boolean(electron?.powerMonitor?.isOnBatteryPower?.()), libraries = windowsLooksIn, log = (line) => console.error(`[addons] ${line}`) }) {
+  const none = (problem = null, engine = null) => ({ namespaces: {}, methods: {}, engine, problem, runtime: false, stop: () => {} });
   const engine = registry?.engine?.();
   if (!engine) return none();
   const sp = contract.speech || {};
@@ -132,20 +143,39 @@ export async function loadEngine({ registry, contract, electron = null, budgetMs
   } catch (err) {
     return none(`The speech engine could not start: ${err?.message || err}`, engine.id);
   }
+  // What its native files need of Windows is looked for each time a voice is wanted, so a runtime installed
+  // meanwhile counts at once. Any other reason a voice does not speak keeps the engine's own words.
+  const needs = process.platform === 'win32' ? runtimeNeeds(engine.dir, Object.keys(engine.manifest.files || {})) : [];
+  let told = '';
+  const lacksRuntime = () => {
+    const missing = needs.length ? runtimeMissing(needs, libraries()) : [];
+    if (missing.length && told !== missing.join()) log(`The speech engine needs ${missing.join(', ')}, not on this computer.`);
+    told = missing.join();
+    return missing.length > 0;
+  };
   // Exactly the contract's calls, each answered as a promise; anything else the service has stays inside it.
   // Every window's added voice is said through `say` here (Read Aloud, the Recorder, Live Broadcast, Video).
   // An empty text with `warm: 'ahead'` asks only that the voice be loaded, before a word is wanted: not done on the battery.
   const say = async (args) => {
     let saving = false;
     if (args?.warm === 'ahead') try { saving = onBattery(); } catch { /* not known: loaded */ }
-    return saving ? { samples: new Float32Array(0), rate: 24000 } : sayInParts((a) => service.say(a), args, words);
+    if (saving) return { samples: new Float32Array(0), rate: 24000 };
+    if (lacksRuntime()) throw new Error(NEEDS_RUNTIME);
+    return sayInParts((a) => service.say(a), args, words);
   };
-  const wrapped = Object.fromEntries((sp.calls || []).map((c) => [c, c === 'say' ? say : async (args) => service[c](args)]));
+  // No voice is offered that is known not to speak: the windows are told why instead.
+  const voices = async (args) => {
+    if (lacksRuntime()) throw new Error(NEEDS_RUNTIME);
+    return service.voices(args);
+  };
+  const ours = { say, voices };
+  const wrapped = Object.fromEntries((sp.calls || []).map((c) => [c, ours[c] || (async (args) => service[c](args))]));
   return {
     namespaces: { [sp.namespace]: wrapped },
     methods: { [sp.namespace]: [...sp.calls] },
     engine: engine.id,
-    problem: null,
+    get problem() { return lacksRuntime() ? NEEDS_RUNTIME : null; },
+    get runtime() { return lacksRuntime(); },
     stop: () => {
       try {
         service.stop?.();

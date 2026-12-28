@@ -2538,7 +2538,7 @@ function MailWindow({ app, shell, opened = null }) {
           <VoiceOffer shell={shell} voices={addedVoices} />
         </div>
       ) : null}
-      <ReadAloudBar reader={speaker()} state={readState} onClose={stopReadingAsked} />
+      <ReadAloudBar shell={shell} reader={speaker()} state={readState} onClose={stopReadingAsked} />
       {reading.count > 1 ? null : <span className="ml-read-aloud-offer"><VoiceOffer shell={shell} voices={addedVoices} /></span>}
     </div>
   ) : null;

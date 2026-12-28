@@ -53,6 +53,7 @@
   "tests/mcp-reach.test.js": "touches Windows paths",
   "tests/mcp-shown.test.js": "its database is named from a Windows path, read with the path rules of the system it runs on",
   "tests/media-hardening.test.js": "touches Windows paths",
+  "tests/native-needs.test.js": "asks what the platform is, for where Windows looks for a library; not yet run on the lab machine",
   "tests/notify-electron.test.js": "starts Electron to draw the icon by the clock from the Windows icon file, and touches what the platform is; not yet run on the lab machine",
   "tests/online-pdf.test.js": "starts an online server with engine children and sends Windows paths a page might name; not yet run on the lab machine",
   "tests/online-pictures.test.js": "starts an online server on a drive of its own and sends Windows paths a page might name; not yet run on the lab machine",

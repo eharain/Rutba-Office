@@ -3095,7 +3095,7 @@ export default function Slides({ app, shell, boot }) {
 
           <Content>
             {/* A strip over the slide: as a child of the window's row it stood as a column beside the slides. */}
-            {view.readingAloud ? <ReadAloudBar reader={reader()} state={readState} onClose={() => act('readAloud', 'stop')} /> : null}
+            {view.readingAloud ? <ReadAloudBar shell={shell} reader={reader()} state={readState} onClose={() => act('readAloud', 'stop')} /> : null}
             <div
               className={`sl-stage tone-${view.tone || 'colour'}`}
               ref={stageRef}

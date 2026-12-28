@@ -10,8 +10,9 @@ import React, { useEffect, useState } from 'react';
 import { Button, t } from '@rutba/office-ui';
 import { languageName } from '@rutba/office-ui/proofing';
 import { SPEEDS } from './reader.js';
+import { RuntimeNote } from './runtime-note.js';
 
-export function ReadAloudBar({ reader, state, onClose, className = '' }) {
+export function ReadAloudBar({ shell, reader, state, onClose, className = '' }) {
   const language = state?.item?.language || null;
   const [voices, setVoices] = useState([]);
   // The system lists its voices a moment after the first window asks: the list here is asked for again when they come.
@@ -20,7 +21,12 @@ export function ReadAloudBar({ reader, state, onClose, className = '' }) {
     let live = true;
     reader.voicesFor(language).then((v) => live && setVoices(v)).catch(() => live && setVoices([]));
     return () => { live = false; };
-  }, [reader, language, listed]);
+  }, [reader, language, listed, state?.runtime]);
+  useEffect(() => {
+    const again = () => { reader.lookAgain?.(); };
+    window.addEventListener('focus', again);
+    return () => window.removeEventListener('focus', again);
+  }, [reader]);
 
   const current = state?.voice;
   // The system's own voice, chosen or by default, is the first option; a system voice by name is its own.
@@ -66,6 +72,7 @@ export function ReadAloudBar({ reader, state, onClose, className = '' }) {
       {state?.said ? <span className="read-aloud-said" role="status">{t(state.said)}</span> : null}
       <span style={{ flex: 1 }} />
       <Button ghost icon="close" title={t('common.stop-reading')} onClick={onClose} />
+      {state?.runtime ? <RuntimeNote shell={shell} /> : null}
     </div>
   );
 }
@@ -77,4 +84,6 @@ const BAR_CSS = `
 .read-aloud-field select { font: inherit; }
 .read-aloud-lang { color: var(--ink-3); }
 .read-aloud-said { color: var(--ink-2); }
+.read-aloud-bar:has(.runtime-note) { flex-wrap: wrap; }
+.read-aloud-bar .runtime-note { flex: 1 0 100%; }
 `;
