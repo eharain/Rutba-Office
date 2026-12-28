@@ -70,6 +70,8 @@ test('a server that leaves off reading for four seconds: the same connection, no
     const c = server.conns[0];
     c.sock.pause();
     await wait(4000);
+    // The system's own socket buffers go on taking for a while, longer on some computers, and only then does the line stop.
+    await until(() => air.b.status().destinations[0].line === 'stopped', 4000);
     assert.equal(air.b.status().destinations[0].line, 'stopped');
     const back = performance.now();
     c.sock.resume();
