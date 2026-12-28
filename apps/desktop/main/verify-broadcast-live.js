@@ -388,6 +388,7 @@ async function liveChecks(h, { dir }) {
     await js(GIVE_NOTHING);
     await click('.lv-go');
     const went = await ok(until(async () => (await tileState(a)) === 'live', 'the stream live', 30000));
+    const liveSince = Date.now();
     // Until the ingest has been sent the frames the check reads, not a fixed
     // three and a half seconds: beside the gate's other lanes the encoder made
     // 23 pictures and 19 sounds in that time, where the check reads 40 of each.
@@ -407,8 +408,8 @@ async function liveChecks(h, { dir }) {
     globalThis.__rutbaPower.plug();
     // The service takes the pictures; whether viewers see them is its own to say (S81).
     const sendingSaid = { bar: await says(), tile: await js(`document.querySelector(${JSON.stringify(tile(a))})?.textContent || ''`) };
-    check('broadcast live: a stream that has just begun is said to be sending, not live, with its name and to look there for whether viewers see it',
-      sendingSaid.bar.some((x) => x.of === 'sending' && x.text === drawnAs('Sending to {names}. Check there that viewers can see it.', { names: 'Stream A' })) && /sending/i.test(sendingSaid.tile),
+    check('broadcast live: a stream that has just begun is said to be sending, not live, with its name, to look there for whether viewers see it and that the key may be wrong',
+      sendingSaid.bar.some((x) => x.of === 'sending' && x.text.startsWith(drawnAs('Sending to {names}. Check there that viewers can see it.', { names: 'Stream A' })) && x.text.includes(drawnAs('Nothing there? The stream key may be old or wrong.'))) && /sending/i.test(sendingSaid.tile),
       JSON.stringify(sendingSaid));
     const barLive = await js(`({ air: document.querySelector('.lv-air')?.textContent, end: document.querySelector('.lv-end')?.textContent, go: Boolean(document.querySelector('.lv-go')), tip: document.querySelector(${JSON.stringify(tile(a))})?.textContent })`);
     await capture('live-bar-live.png');
@@ -577,6 +578,9 @@ async function liveChecks(h, { dir }) {
     await click('.lv-pressed .lv-keep');
     await until(async () => !(await pressed()), 'the question gone', 5000).catch(() => {});
     const bothOn = (await tileState(a)) === 'live' && (await tileState(b)) === 'live';
+    const stillAsked = Date.now() - liveSince > 60000 && (await says()).some((x) => x.of === 'sending' && x.text.includes('Stream A') && x.text.includes('Stream B'));
+    await click('.lv-says .lv-seen');
+    const answered = await saysOf('sending', false, 5000);
     check('broadcast live: a stream that is going out is asked about before it is turned off, and so is the whole of Wide, by name; Keep going leaves them going',
       asks?.text.includes(drawnAs('Turn off {name}?', { name: 'Stream A' })) && asks.off && !asks.retry && keptGoing && !namedAlone && asksGroup?.text.includes(drawnAs('Turn off the wide streams?')) && asksGroup.text.includes(drawnAs('{names} will stop. The broadcast stays open.', { names: 'Stream A, Stream B' })) && bothOn,
       JSON.stringify({ asks, keptGoing, namedAlone, asksGroup, bothOn }));
@@ -608,6 +612,9 @@ async function liveChecks(h, { dir }) {
     await until(() => ingest.seen.connections.length > preCount && sent(ingest.seen.connections.at(-1), 10, 5), 'the frames again', 40000).catch(() => {});
     const cA2 = ingest.seen.connections.at(-1);
     const aFirst = cA2.video.findIndex((v) => v.kind !== 'config');
+    const askedAnew = (await says()).find((x) => x.of === 'sending')?.text || '';
+    check('broadcast live: the words to look there stay past the first minute, go once the person says it is seen live, and come back only for the stream turned off and on again',
+      stillAsked && answered && askedAnew.includes('Stream A') && !askedAnew.includes('Stream B'), JSON.stringify({ stillAsked, answered, askedAnew }));
     check('broadcast live: an icon turned back on goes out again on a new connection, configurations and a key frame first',
       onAgain && cA2.key === 'check-key-7Q4z' && cA2.video[0]?.kind === 'config' && cA2.video[aFirst]?.kind === 'key',
       JSON.stringify({ onAgain, first: cA2.video.slice(0, 3).map((v) => v.kind) }));
@@ -721,6 +728,7 @@ async function liveChecks(h, { dir }) {
       why(a.id).includes('stream pressed') && why(b.id).includes('stream pressed') && lines.some((l) => l.what === 'dropped') && lines.some((l) => l.what === 'ended' && l.why === 'ended') && lines.at(-1)?.what === 'closed'
         && !/check-key|rtmp|127\.0\.0\.1|Stream [AB]/.test(text),
       JSON.stringify({ log: Boolean(log), n: lines.length, whats: [...new Set(lines.map((l) => l.what))], a: why(a.id), b: why(b.id), last: lines.at(-1)?.what }));
+
 
     // A new session with a setup saved (S80): Go live asks once whether to open it, and opening it starts nothing.
     const callsAtEnd = ingest.seen.connections.length;

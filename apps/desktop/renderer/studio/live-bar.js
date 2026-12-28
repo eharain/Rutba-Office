@@ -20,7 +20,7 @@ import { Button, Dialog, Icon, t } from '@rutba/office-ui';
 import { barModel, groupStops, pressedSince, pressOf, reconcileOn, toggleGroup, toggleStream, uploadMbps } from '@rutba/stream/bar';
 import { LiveNotices, NOTHING } from '@rutba/stream/notices';
 import { trialResult } from '@rutba/stream/trial';
-import { justSending } from '@rutba/stream/sending';
+import { notSeenLive } from '@rutba/stream/sending';
 import { LiveDialog, Logo, livePage, platformName } from '../apps/broadcast/live-dialog.js';
 import { LiveSession } from '../apps/broadcast/live-session.js';
 import { whyNotLive, SMALLER } from '../apps/broadcast/live.js';
@@ -484,9 +484,13 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
   }
   const airWord = trying ? t('studio.trying-nobody-see') : { ready: t('common.ready'), live: `${t('studio.live')} ${elapsed}`, offline: `${t('studio.live-bar.offline')} ${elapsed}`, connecting: t('common.connecting') }[model.air];
 
-  const sendingSince = useRef(new Map());
-  const fresh = justSending(sendingSince.current, { tiles: model.tiles, open, now: Date.now() }).map((id) => streams.find((d) => d.id === id)).filter(Boolean);
+  // Said until the person has seen it live or closes it: an old key looks well here for as long as it is sent to (S81).
+  const answered = useRef(new Set());
+  const [, setAnswers] = useState(0);
+  const fresh = notSeenLive(answered.current, { tiles: model.tiles, open }).map((id) => streams.find((d) => d.id === id)).filter(Boolean);
   const pages = [...new Set(fresh.map((d) => d.platform))].map((id) => livePage(id)).filter(Boolean);
+
+  const answer = () => { for (const d of fresh) answered.current.add(d.id); setAnswers((n) => n + 1); };
 
   const names = says.line ? says.line.ids.map((id) => streams.find((d) => d.id === id)?.name).filter(Boolean).join(', ') : '';
   const words = [
@@ -495,7 +499,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
     says.computer && { of: 'computer', text: t('studio.live-bar.computer-cannot-keep') },
     says.sound === 'none' && { of: 'sound', text: t('studio.live-bar.broadcast-no-sound') },
     says.sound === 'quiet' && { of: 'sound', text: t('studio.live-bar.nothing-heard-broadcast') },
-    fresh.length && { of: 'sending', text: t('studio.live-bar.sending-check-there', { names: fresh.map((d) => d.name).join(', ') }), pages },
+    fresh.length && { of: 'sending', text: `${t('studio.live-bar.sending-check-there', { names: fresh.map((d) => d.name).join(', ') })} ${t('studio.live-bar.nothing-stream-key')}`, pages, answer },
   ].filter(Boolean);
 
   return (
@@ -535,7 +539,7 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
       {dialog ? (
         <LiveDialog shell={shell} toast={toast} start={dialog.start} onChanged={setList} onReady={ready} onClose={() => setDialog(null)}
           onRemoved={(id) => { if (onNow().includes(id)) choose(onNow().filter((x) => x !== id), 'stream removed'); }}
-          onKeyChanged={(id) => { if (session.current && on.includes(id)) session.current.restart(id).catch(() => {}); }} />
+          onKeyChanged={(id) => { answered.current.delete(id); if (session.current && on.includes(id)) session.current.restart(id).catch(() => {}); }} />
       ) : null}
       {cannot ? (
         <Dialog title={t('studio.live-bar.computer-cannot-go')} className="lv-ask lv-cannot" onClose={() => setCannot(null)} actions={cannot.smaller && onSmaller ? (
@@ -565,7 +569,12 @@ export function LiveBar({ shell, toast, program, media, fps, kbps, copy = false,
         </Dialog>
       ) : null}
     </div>
-    <div className="lv-says" role="status">{words.map((w) => <span key={w.of} data-of={w.of}><Icon name="info" size={14} />{w.text}{(w.pages || []).map((x) => <button key={x.url} type="button" onClick={() => shell.shell.openExternal({ url: x.url }).catch(() => {})}>{x.link}</button>)}</span>)}</div>
+    <div className="lv-says" role="status">{words.map((w) => <span key={w.of} data-of={w.of}><Icon name="info" size={14} />{w.text}{(w.pages || []).map((x) => <button key={x.url} type="button" onClick={() => shell.shell.openExternal({ url: x.url }).catch(() => {})}>{x.link}</button>)}{w.answer ? (
+      <>
+        <button type="button" className="lv-seen" onClick={w.answer}>{t('studio.live-bar.seen-live')}</button>
+        <button type="button" className="lv-seen-close" aria-label={t('common.close')} title={t('common.close')} onClick={w.answer}><Icon name="close" size={14} /></button>
+      </>
+    ) : null}</span>)}</div>
     </>
   );
 }
@@ -576,6 +585,7 @@ export const LIVE_BAR_CSS = `
 .lv-says:empty { padding: 0; }
 .lv-says [data-of="sending"] { color: var(--ink-2); }
 .lv-says button { border: 0; padding: 0 2px; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.lv-says .lv-seen-close { display: inline-flex; color: var(--ink-2); }
 .lv-says span { display: inline-flex; align-items: center; gap: 6px; }
 .lv-air { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lv-air i { width: 9px; height: 9px; border-radius: 50%; background: #fff; display: block; }
