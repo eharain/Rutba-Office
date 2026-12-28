@@ -706,9 +706,12 @@ async function liveChecks(h, { dir }) {
     const card = await js(`(() => { const c = document.querySelector('.st-air .st-end'); return { over: Boolean(c), says: c?.querySelector('.st-saved-kicker')?.textContent || '', buttons: ['st-play', 'st-rename', 'st-edit', 'st-show', 'st-again'].filter((k) => c?.querySelector('.' + k)?.offsetParent), scenes: document.querySelectorAll('.st-scene').length }; })()`);
     await capture('live-end-card.png');
     // How many pictures a second were made of those asked for, beside those dropped (B273).
-    const said = await js(`(document.querySelector('.st-air .st-end .st-went')?.textContent || '').match(/\\d+/g)`);
+    // The figures are read from the card itself, and the words must be the label's with those figures in them:
+    // a label the English copy does not carry yet is drawn as its name, with no figures.
+    const said = await js(`(() => { const w = document.querySelector('.st-air .st-end .st-went'); return w ? { made: Number(w.dataset.made), asked: Number(w.dataset.asked), dropped: Number(w.dataset.dropped), words: w.textContent } : null; })()`);
+    const saying = said ? [drawnAs('{made} of {asked} pictures a second were made', said), drawnAs('Pictures dropped: {n}', { n: said.dropped })].join(' · ') : '';
     check('broadcast live: the end card says how many pictures a second were made of those asked for, and how many were dropped',
-      said?.length === 3 && Number(said[0]) > 0 && Number(said[0]) <= Number(said[1]) && Number(said[1]) <= 30, JSON.stringify(said));
+      Boolean(said) && said.made > 0 && said.made <= said.asked && said.asked <= 30 && said.dropped >= 0 && said.words === saying, JSON.stringify({ said, saying }));
     check('broadcast live: a broadcast that has ended leaves one card over the picture with its length, Play, Rename, Edit in Video, Show in folder and Again, and the scenes stay where they are',
       card.over && card.says.includes(drawnAs('Broadcast ended')) && /\d/.test(card.says) && card.buttons.length === 5 && card.scenes > 0, JSON.stringify(card));
     const airAfter = await airSays();

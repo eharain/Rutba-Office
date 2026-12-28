@@ -70,7 +70,7 @@ export function EndCard({ s }) {
             ) : tried ? <div className="st-saved-meta st-tried" data-held={tried.held ? '1' : '0'} data-sound={tried.sound}>{trialLines(tried).map((line) => <p key={line}>{line}</p>)}</div>
               : <div className="st-saved-meta">{t('studio.end-card.no-copy-kept')}</div>}
             {ended && bad ? <div className="st-saved-meta st-bad">{t('pictures.file-could-not')}</div> : null}
-            {ended?.pictures ? <div className="st-saved-meta st-went">{broadcastLines(ended.pictures).join(' · ')}</div> : null}
+            {ended?.pictures ? <div className="st-saved-meta st-went" data-made={Math.round(ended.pictures.made)} data-asked={Math.round(ended.pictures.asked)} data-dropped={ended.pictures.dropped}>{broadcastLines(ended.pictures).join(' · ')}</div> : null}
           </div>
         </div>
         <div className="st-saved-btns">
