@@ -1858,7 +1858,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       {airNow ? `${t('common.live')} ${clock(liveFor)} · ` : trying ? `${t('studio.trying-nobody-see')} · ` : ''}
       {auto === 'follow' ? `${t('studio.window.following-the')} · ` : auto === 'rotate' ? `${t('studio.window.new-shot-every', { n: stack.rotate.every })} · ` : ''}
       {isLive && airName ? `${airNow ? t('studio.window.on-air-name', { name: airName }) : t('studio.window.showing-name', { name: airName })} · ` : ''}
-      {recording ? `${recWord} · ${clock(elapsed)}` : saved ? t('common.saved-name', { name: basename(saved.path) }) : t('common.ready')}
+      {recording ? `${recWord} · ${clock(elapsed)}` : saved ? (saved.unplayable?.includes(saved.path) ? `${basename(saved.path)}: ${t('pictures.file-could-not')}` : t('common.saved-name', { name: basename(saved.path) })) : t('common.ready')}
       {camerasShown > 1 ? ` · ${t('studio.window.n-cameras', { n: camerasShown })}` : ''}
       {diskNote && !recording ? ` · ${diskNote}` : ''}
     </span>

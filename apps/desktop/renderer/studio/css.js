@@ -290,6 +290,7 @@ export const STUDIO_CSS = `
 .st-saved-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .st-saved-text { min-width: 0; }
 .st-saved-kicker { color: var(--good, #2bb673); font-size: 12px; font-weight: 700; }
+.st-saved-kicker.bad, .st-saved-meta.st-bad { color: var(--bad, #d93a40); }
 .st-saved-name { font-size: 15px; }
 .st-saved-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .st-shot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; border-radius: var(--r-2); background: var(--surface); border: 1px solid var(--line-soft); box-shadow: var(--shadow-1); color: var(--ink); max-width: 100%; }

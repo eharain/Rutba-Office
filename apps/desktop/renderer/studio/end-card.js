@@ -61,7 +61,7 @@ export function EndCard({ s }) {
         <div className="st-saved-top">
           {file ? <div className="st-saved-pic">{saved.thumb ? <img src={saved.thumb} alt="" /> : <Icon name="video" size={24} />}</div> : null}
           <div className="st-saved-text">
-            <div className="st-saved-kicker">{tried ? t('studio.end-card.trial-ended') : ended ? t('studio.end-card.broadcast-ended') : bad ? t('pictures.file-could-not') : t('studio.record-panel.saved')}{ended ? ` · ${spokenLength(ended.seconds)}` : ''}</div>
+            <div className={`st-saved-kicker${bad && !ended ? ' bad' : ''}`}>{tried ? t('studio.end-card.trial-ended') : ended ? t('studio.end-card.broadcast-ended') : bad ? t('pictures.file-could-not') : t('studio.record-panel.saved')}{ended ? ` · ${spokenLength(ended.seconds)}` : ''}</div>
             {file ? (
               <>
                 <div className="st-saved-name" data-tip={file}>{basename(file)}</div>
