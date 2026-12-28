@@ -129,6 +129,12 @@ const TOOL_INFO = {
   picker: { label: t('image.pick-colour'), icon: 'eyedropper', tip: t('image.pick-colour-click') },
 };
 
+/** The tool that marks the picture, as the options bar names it, or null when none is in hand. */
+const drawInHand = (tool) => {
+  if (tool === 'redeye') return { id: tool, label: t('image.red-eye'), icon: 'eye', tip: t('image.click-each-red') };
+  return tool && TOOL_INFO[tool] ? { id: tool, ...TOOL_INFO[tool] } : null;
+};
+
 const DASH_NAMES = { solid: t('slides.solid'), dash: t('word.ribbon.dashed'), dot: t('word.ribbon.dotted'), dashdot: t('image.dash-and-dot') };
 const HEAD_NAMES = { none: t('image.no-arrow-heads'), start: t('image.head-start'), end: t('image.head-end'), both: t('image.heads-both-ends') };
 
@@ -2976,6 +2982,7 @@ export default function ImageTool({ app, shell, boot }) {
             ) : (
               <OptionsBar
                 tool={ptool}
+                draw={drawInHand(tool)}
                 options={toolOpts}
                 onOptions={opt}
                 act={{

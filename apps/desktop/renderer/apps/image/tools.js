@@ -165,8 +165,9 @@ function NumBox({ label, value, unit, role, min, max, onChange, disabled, tip })
  * what the window knows (a selection, where paint is going, the clone's
  * source, whether a layer can be transformed).
  */
-export function OptionsBar({ tool, options: o, onOptions: set, act, state }) {
-  const info = TOOL_BY_ID[tool] || TOOL_BY_ID.move;
+/** `draw` is the Draw tab's tool in hand ({ id, label, icon, tip }), or null: the bar then speaks of it, not of Move, which waits under it (B281). */
+export function OptionsBar({ tool, draw = null, options: o, onOptions: set, act, state }) {
+  const info = draw || TOOL_BY_ID[tool] || TOOL_BY_ID.move;
   // Feather, Grow and Shrink under one Modify menu, as photo editors keep them: the bar stays one short row.
   const [modify, setModify] = useState(null);
   const openModify = (e) => {
@@ -213,7 +214,9 @@ export function OptionsBar({ tool, options: o, onOptions: set, act, state }) {
   );
   const where = state.target ? <><Sep /><span className="im-opt-note" data-role="paint-target">{state.target}</span></> : null;
   let body;
-  if (tool === 'move' || !tool) {
+  if (draw) {
+    body = <span className="im-opt-note" data-role="draw-note">{draw.tip}</span>;
+  } else if (tool === 'move' || !tool) {
     // The chosen layer's size and turn, to type; a layer that keeps its shape takes either size and keeps the other in step.
     const b = state.box;
     body = (
@@ -346,7 +349,7 @@ export function OptionsBar({ tool, options: o, onOptions: set, act, state }) {
     ) : <span className="im-opt-note">{t('image.tools.choose-picture-paint-layer')}</span>;
   }
   return (
-    <div className="im-options" role="toolbar" aria-label={t('image.tools.tool-options')} data-tool={tool || 'move'}>
+    <div className="im-options" role="toolbar" aria-label={t('image.tools.tool-options')} data-tool={draw?.id || tool || 'move'}>
       <span className="im-options-tool"><Icon name={info.icon} size={16} /><span>{info.label}</span></span>
       <Sep />
       {body}

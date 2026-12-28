@@ -415,4 +415,28 @@ export async function verifyImageTools(h, { dir }) {
   check('image tools: no errors in the window of the other tools', errs2.length === 0, errs2.slice(0, 3).join(' | '));
   more.destroy();
   // The first window stays: destroying the last window quits the app under the checks.
+  await verifyDrawing(h, { root });
+}
+
+/** The Pencil's options bar (B281), by the mouse. */
+async function verifyDrawing({ open, check, until, wait, errorsIn }, { root }) {
+  const file = path.join(root, 'drawing.png');
+  fs.writeFileSync(file, toolsPicture().toPNG());
+  const win = await open('image', file);
+  const d = imageDriver(win, { until, wait });
+  const { js } = d;
+  await until(async () => (await d.result()) === `${W}x${H}` && (await js(`Number(document.querySelector('.im-canvas')?.dataset.drawn || 0)`)) > 0, 'the picture on the canvas', 15000);
+
+  const bar = () => js(`((b) => ({ tool: b?.dataset.tool || '', note: b?.querySelector('.im-opt-note')?.textContent || '', name: b?.querySelector('.im-options-tool')?.textContent || '' }))(document.querySelector('.im-options'))`);
+  const before = await bar();
+  await js(`document.querySelector('.im-tool[data-tool-id="pencil"]')?.click(), 1`);
+  await until(() => js(`Boolean(document.querySelector('.im-draw.tool-pencil'))`), 'the Pencil on the picture', 4000).catch(() => {});
+  const pencil = await bar();
+  await d.capture('image-tools-15-pencil.png');
+  check('image tools: with the Pencil in hand the options bar speaks of the Pencil, not of Move',
+    before.tool === 'move' && pencil.tool === 'pencil' && /^Pencil/.test(pencil.name) && /^Pencil:/.test(pencil.note), JSON.stringify({ before, pencil }));
+
+  const errs = await errorsIn(win);
+  check('image tools: no errors in the window of the drawing checks', errs.length === 0, errs.slice(0, 3).join(' | '));
+  win.destroy();
 }
