@@ -38,11 +38,11 @@ export function ReadAloudBar({ reader, state, onClose, className = '' }) {
     <div className={`read-aloud-bar ${className}`} role="toolbar" aria-label={t('word.ribbon.read-aloud')}>
       <style>{BAR_CSS}</style>
       <div className="read-aloud-parts">
-        <Button ghost icon="previous" title={t('read-aloud.bar.back-a-sentence')} onClick={() => reader.back()} />
+        <Button ghost icon="skipBack" title={t('read-aloud.bar.back-a-sentence')} onClick={() => reader.back()} />
         {state?.playing && !state?.paused
           ? <Button ghost icon="pause" title={t('common.pause')} onClick={() => reader.pause()} />
           : <Button ghost icon="play" title={t('common.play')} onClick={() => (state?.paused ? reader.resume() : reader.forward())} />}
-        <Button ghost icon="next" title={t('read-aloud.bar.forward-a-sentence')} onClick={() => reader.forward()} />
+        <Button ghost icon="skipForward" title={t('read-aloud.bar.forward-a-sentence')} onClick={() => reader.forward()} />
         <span className="read-aloud-where">{state?.count ? t('read-aloud.bar.sentence-n-count', { n: Math.min(state.index + 1, state.count), count: state.count }) : ''}</span>
         <label className="read-aloud-field">
           <span>{t('video.speed')}</span>
