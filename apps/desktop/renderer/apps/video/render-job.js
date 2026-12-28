@@ -17,6 +17,7 @@ import { focusAll } from '@rutba/studio/reshape';
 import { exportProject, exportFormat, renderStills, writeBesideFilm } from './export.js';
 import { wavBytes } from '@rutba/studio/effects';
 import { makeLine } from '../../spoken/voices.js';
+import { needsRuntime } from '../../read-aloud/runtime-note.js';
 import { exportEnding, runStep, EXPORT_CODES, stillFiles, coverFile, pickVoice } from './export-steps.js';
 import { cutsForJob, exportCuts } from './cuts.js';
 
@@ -51,7 +52,8 @@ async function readProject(shell, media, file) {
  * handed is applied where the words reach the voice (main/engine-host.js).
  */
 async function speakLines(shell, { lines, dir }, { say, onStep }) {
-  const voices = shell.speech?.voices ? await shell.speech.voices().catch(() => []) : [];
+  // Voices that are added and cannot speak for want of Microsoft's runtime end the job saying so, not as if there were none.
+  const voices = shell.speech?.voices ? await shell.speech.voices().catch((err) => { if (needsRuntime(err)) throw err; return []; }) : [];
   // Every voice is checked before the first line is said: a name no voice has ends the run at once.
   const chosen = lines.map((line) => pickVoice(voices, line.voice));
   const sep = /\\/.test(dir) ? '\\' : '/';

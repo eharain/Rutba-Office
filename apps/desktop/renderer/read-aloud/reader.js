@@ -42,6 +42,7 @@
 
 import { msg } from '@rutba/office-ui';
 import { PRONUNCIATIONS_KEY, applyPronunciations, hasWords, partsOfSentence, unwrapped } from '@rutba/office-shell/speech-text';
+import { needsRuntime } from './runtime-note.js';
 import { DEFAULT_VOICE_KEY, voiceFor as chooseVoice, unread } from './voice-choice.js';
 import {
   AHEAD, AHEAD_MOST_SECONDS, CHARACTERS_A_SECOND, CLAUSE_AT, EASY_WORK, FIRST_CLAUSE_AT, GATHER_LONGEST, GATHER_MOST,
@@ -146,7 +147,7 @@ const sameVoice = (a, b) => a && b && a.kind === b.kind && (a.kind === 'added' ?
  * @param {object} o.shell          the window's bridge (store, and speech when an engine is added)
  * @param {SpeechSynthesis} [o.synth]
  * @param {() => AudioContext} [o.audio]
- * @param {(state: object) => void} [o.onState]   every change: { playing, paused, preparing, slow, index, count, item, voice, speed, said, unread }
+ * @param {(state: object) => void} [o.onState]   every change: { playing, paused, preparing, slow, index, count, item, voice, speed, said, unread, runtime }
  * @param {() => number} [o.now]     the time in seconds, to measure the work by
  */
 export function createReader({ shell, synth = globalThis.speechSynthesis, audio = () => new AudioContext(), onState = () => {}, now = () => performance.now() / 1000 }) {
@@ -208,13 +209,14 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
   // reader is made and again each time a reading begins, so a default chosen since is the one used.
   let defaultId = '';
   let addedAll = [];
+  let runtime = false; // voices are added and cannot speak here for want of Microsoft's runtime (runtime-note.js)
   // The pronunciation list (S32): an added voice has it applied where its words are said (the main process);
   // the system's voice has it applied here. Read again each time a reading begins.
   let words = [];
   const readDefault = () => Promise.all([
     shell.store?.get({ key: PRONUNCIATIONS_KEY, fallback: [] }).then((v) => { words = Array.isArray(v) ? v : []; }).catch(() => { words = []; }),
     shell.store?.get({ key: DEFAULT_VOICE_KEY, fallback: '' }).then((v) => { defaultId = typeof v === 'string' ? v : ''; }).catch(() => {}),
-    Promise.resolve(shell.speech?.voices ? shell.speech.voices() : []).then((v) => { addedAll = Array.isArray(v) ? v.filter((x) => x && x.id) : []; }).catch(() => { addedAll = []; }),
+    Promise.resolve(shell.speech?.voices ? shell.speech.voices() : []).then((v) => { addedAll = Array.isArray(v) ? v.filter((x) => x && x.id) : []; runtime = false; }).catch((err) => { addedAll = []; runtime = needsRuntime(err); }),
   ]);
 
   const ready = Promise.all([
@@ -234,7 +236,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
     const item = items[index] || null;
     const voice = voiceFor(item?.language);
     const system = systemVoices();
-    return { playing, paused, preparing, slow: slow && voice?.kind === 'added', index, count: items.length, item, voice, speed, said, listed: system.length, unread: unread({ language: item?.language, voice, system }) };
+    return { playing, paused, preparing, slow: slow && voice?.kind === 'added', index, count: items.length, item, voice, speed, said, listed: system.length, unread: unread({ language: item?.language, voice, system }), runtime };
   };
   const tell = () => onState(state());
   // The system lists its voices a moment after they are first asked for: asked for now, and told when they come.
@@ -267,6 +269,13 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
       }
     }
     return [...system, ...added];
+  }
+
+  /** Whether the runtime is there now, looked at when the window comes to the front again; the voice reading stays as it is. */
+  async function lookAgain() {
+    if (!runtime) return;
+    runtime = await shell.speech.voices().then(() => false, needsRuntime);
+    if (!runtime) tell();
   }
 
   function stopSound() {
@@ -683,6 +692,7 @@ export function createReader({ shell, synth = globalThis.speechSynthesis, audio 
     voicesFor,
     voiceFor,
     state,
+    lookAgain,
     /**
      * Reads pieces, [{ text, source, language }], from the first, or `from` ({ piece, offset }: where the
      * person's selection begins, S25) on to the end. `rest` is an async iterable of more pieces ([] each), for

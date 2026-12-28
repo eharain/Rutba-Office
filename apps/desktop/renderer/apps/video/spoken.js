@@ -29,7 +29,7 @@ import {
   placeSpokenLines, placeTypedLines, spokenFileName, typedLinesOf, readingSeconds,
   scriptLines, speakersOf, castVoice, castLines, castOf, linesToRead,
 } from '@rutba/studio/spoken';
-import { useAddedVoices, voiceOrFirst, makeLine, useLinePlayer, AddVoiceButton, VoiceFields, SpeakChoice, SpeakBox, LineList } from '../../spoken/voices.js';
+import { useAddedVoices, voiceOrFirst, makeLine, useLinePlayer, AddVoiceButton, RuntimeNote, VoiceFields, SpeakChoice, SpeakBox, LineList } from '../../spoken/voices.js';
 
 const LAST_VOICE = 'video.spokenVoice';
 // Each speaker's voice, kept on this computer: the same names read in the same voices next time (S34).
@@ -144,7 +144,7 @@ export const hasSpokenLines = (clip) => Boolean(clip && (clip.type === 'text' ||
  * @param {Function} [p.Row]      the Inspector's row
  */
 export function SpokenLines({ shell, doc, clip, edit, madeFolder, media, toast, Row }) {
-  const { voices, ready, looking } = useAddedVoices(shell);
+  const { voices, ready, looking, runtime } = useAddedVoices(shell);
   const layer = spokenLayerOf(clip);
   const info = useMemo(() => (layer ? spokenLayer(doc, layer) : null), [doc, layer]);
   // A title's own words may be read as a script, a speaker a line; a layer keeps the speakers it was read with (S34).
@@ -251,7 +251,8 @@ export function SpokenLines({ shell, doc, clip, edit, madeFolder, media, toast, 
   if (!ready && !layer) {
     return (
       <section className="vd-insp-section vd-spoken vd-spoken-none">
-        <h3 className="vd-spoken-head">{t('common.spoken-lines')}<AddVoiceButton shell={shell} /></h3>
+        <h3 className="vd-spoken-head">{t('common.spoken-lines')}{runtime ? null : <AddVoiceButton shell={shell} />}</h3>
+        {runtime ? <RuntimeNote shell={shell} /> : null}
       </section>
     );
   }
@@ -265,7 +266,8 @@ export function SpokenLines({ shell, doc, clip, edit, madeFolder, media, toast, 
 
   return (
     <section className={`vd-insp-section vd-spoken${ready ? '' : ' vd-spoken-none'}`}>
-      <h3 className="vd-spoken-head"><Icon name="volume" size={13} />{t('common.spoken-lines')}{!ready && !recorded ? <AddVoiceButton shell={shell} /> : null}</h3>
+      <h3 className="vd-spoken-head"><Icon name="volume" size={13} />{t('common.spoken-lines')}{!ready && !recorded && !runtime ? <AddVoiceButton shell={shell} /> : null}</h3>
+      {runtime && !recorded ? <RuntimeNote shell={shell} /> : null}
       {recorded ? <p className="spoken-note">{t('video.spoken.read-while-recording')}</p> : null}
       {canSpeak ? <VoiceFields Row={Row} voices={voices} voice={voice?.id} speed={speed} disabled={Boolean(busy)} onVoice={setVoiceId} onSpeed={setSpeed} /> : null}
       {canSpeak && !layer && clip.type === 'text' ? <ScriptTick on={asScript} onChange={setAsScript} disabled={Boolean(busy)} /> : null}
@@ -315,7 +317,7 @@ export function SpokenLines({ shell, doc, clip, edit, madeFolder, media, toast, 
  * the clips made.
  */
 export function SayDialog({ shell, doc, at, edit, madeFolder, media, toast, onClose, onPlaced }) {
-  const { voices, ready, looking } = useAddedVoices(shell);
+  const { voices, ready, looking, runtime } = useAddedVoices(shell);
   const [value, setValue] = useState({ text: '', show: true, play: true, voice: '', speed: 1 });
   const [busy, setBusy] = useState(null); // { n, count }
   // A script: a speaker for each line, each read in that speaker's voice (S34).
@@ -380,6 +382,7 @@ export function SayDialog({ shell, doc, at, edit, madeFolder, media, toast, onCl
       <SpeakBox
         shell={shell}
         voices={voices}
+        runtime={runtime}
         value={value}
         onChange={change}
         onSay={say}

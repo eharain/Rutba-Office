@@ -30,6 +30,7 @@ import { CHANNEL_PREFIX } from '@rutba/office-shell/contract';
 import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL, IN_MORE, RECORDING, PRESS_RECORD } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { GATE_VOICE, GATE_PACKS_ENV } from './gate-packs.js';
+import { NEEDS_RUNTIME } from './engine-host.js';
 import { verifyTypedTypewriter } from './verify-typed-typewriter.js';
 
 const WORDS = 'Welcome to the new starters.';
@@ -131,6 +132,43 @@ export async function verifyRealVoice(h, { dir }) {
     check('real voice: Voices and languages shows the voice as added, with its default voice button', row && Boolean(shown.button), JSON.stringify(shown));
     const said = await home.webContents.executeJavaScript(`window.rutbaOffice.speech.say({ text: 'Rutba Office reads this aloud.', voice: ${JSON.stringify(GATE_VOICE)}, speed: 1 }).then((o) => ({ samples: o.samples ? o.samples.length : 0, rate: o.rate, cancelled: Boolean(o.cancelled) })).catch((e) => ({ samples: 0, error: String(e?.message || e) }))`);
     check('real voice: the voice makes a sentence into sound, more than half a second of it', said.samples > 12000 && said.rate === 24000, JSON.stringify(said));
+
+    // As on a freshly installed Windows, without Microsoft's Visual C++ runtime (B270): this run is told that Windows'
+    // libraries are in an empty folder. Each window, coming to the front again, says what is missing where a voice is
+    // used, and no voice is offered or said. With the runtime there again the voice speaks, and Office was not started
+    // again. The button is looked at, never pressed: it opens Microsoft's page in the person's own browser.
+    const hv = (code) => home.webContents.executeJavaScript(code);
+    const NOTES = (where) => `[...document.querySelectorAll(${JSON.stringify(`${where} .runtime-note`)})].map((n) => ({ words: n.querySelector('.runtime-note-words')?.textContent.trim().length || 0, button: n.querySelectorAll('button').length, wide: n.scrollWidth > n.clientWidth + 1 }))`;
+    const SAY = `window.rutbaOffice.speech.voices().then(() => window.rutbaOffice.speech.say({ text: 'Hello.', voice: ${JSON.stringify(GATE_VOICE)}, speed: 1 })).then((o) => o.samples.length, (e) => String(e?.message || e))`;
+    const FRONT = `window.dispatchEvent(new Event('focus')), 1`;
+    const one = (list) => list?.length === 1 && list[0].words > 0 && list[0].button === 1 && !list[0].wide;
+    const VOICES_OFFERED = `Boolean(document.querySelector('.st-typed select'))`;
+    let dialog = null;
+    let typed = null;
+    let refused = null;
+    let offeredStill = null;
+    const none = path.join(dir, 'no-libraries');
+    fs.mkdirSync(none, { recursive: true });
+    process.env.RUTBA_CHECK_LIBRARIES = none;
+    try {
+      await hv(FRONT);
+      await js(FRONT);
+      await ok(until(() => hv(`${NOTES('.voices-note')}.length > 0`), 'the note in Voices and languages', 15000));
+      await ok(until(() => js(`${NOTES('.st-typed')}.length > 0`), 'the note in the Text to speech box', 15000));
+      dialog = await hv(NOTES('.voices-note'));
+      typed = await js(NOTES('.st-typed'));
+      offeredStill = await js(VOICES_OFFERED);
+      refused = await hv(SAY);
+    } finally {
+      delete process.env.RUTBA_CHECK_LIBRARIES;
+    }
+    check('real voice: without the Visual C++ runtime, Voices and languages and the Text to speech box say so once, with one button, and no voice is offered or said',
+      one(dialog) && one(typed) && !offeredStill && String(refused).includes(NEEDS_RUNTIME), JSON.stringify({ dialog, typed, offeredStill, refused }));
+    await hv(FRONT);
+    await js(FRONT);
+    const cleared = await ok(until(async () => (await hv(`${NOTES('')}.length`)) === 0 && (await js(`${NOTES('')}.length`)) === 0 && js(VOICES_OFFERED), 'the notes to go and the voice to be offered', 15000));
+    const speaks = await hv(SAY);
+    check('real voice: with the runtime there the notes go, the voice is offered and speaks, with no restart', cleared && speaks > 0, JSON.stringify({ cleared, speaks }));
 
     const complaints = [...(await errorsIn(home)), ...(await errorsIn(win))];
     check('real voice: nothing went wrong on the way', !complaints.length, complaints.join(' | '));

@@ -2795,7 +2795,7 @@ export default function Word({ app, shell, boot }) {
           ) : null}
           <div className="wd-splits" style={view.split ? { '--split': `${Math.round((view.splitAt ?? 0.5) * 100)}%` } : undefined}>
           {/* A strip over the page's own column: as a child of the row it stood as a column beside the page. */}
-          {view.reading ? <ReadAloudBar reader={reader()} state={readState} onClose={() => act('readAloud')} /> : null}
+          {view.reading ? <ReadAloudBar shell={shell} reader={reader()} state={readState} onClose={() => act('readAloud')} /> : null}
           <div className={`wd-scroll${view.split ? ' split-top' : ''}${grid ? ' wd-grid' : ''}${grid?.side ? ' wd-side' : ''}`}>
             {view.immersive?.focus ? <LineFocus lines={view.immersive.focus} page={pageRef} /> : null}
             {view.ruler ? (

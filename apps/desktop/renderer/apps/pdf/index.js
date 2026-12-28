@@ -1941,7 +1941,7 @@ export default function PdfApp({ app, shell, boot }) {
                 {tool === 'stamp' ? t('pdf.click-page-kind', { kind: signature?.kind === 'initials' ? t('pdf.initials-2') : t('pdf.signature') }) : t('pdf.type-forms-fields')}
               </div>
             ) : null}
-            {readingAloud ? <ReadAloudBar reader={reader()} state={readState} onClose={readAloud} /> : null}
+            {readingAloud ? <ReadAloudBar shell={shell} reader={reader()} state={readState} onClose={readAloud} /> : null}
             {findOpen ? (
               <div className="pdf-find" role="search">
                 <Input

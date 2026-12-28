@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Dialog, Button, Icon, formatBytes, msg, t, tn, language } from '@rutba/office-ui';
 import { DEFAULT_VOICE_KEY } from './read-aloud/voice-choice.js';
+import { RuntimeNote } from './read-aloud/runtime-note.js';
 import { PronunciationSection, PRONUNCIATION_CSS } from './read-aloud/pronunciation.js';
 
 /**
@@ -226,7 +227,9 @@ export function VoicesDialog({ shell, onClose }) {
       }),
       shell.on('update:state', setUpdate),
     ];
-    return () => offs.forEach((off) => off?.());
+    // Back from Microsoft's page: whether the voices can speak now is looked at again.
+    window.addEventListener('focus', read);
+    return () => { window.removeEventListener('focus', read); offs.forEach((off) => off?.()); };
   }, [shell, read]);
 
   const act = async (id, verb) => {
@@ -361,7 +364,8 @@ export function VoicesDialog({ shell, onClose }) {
         </div>
       ) : null}
       {gone.map((line) => <p key={line} className="voices-note" role="note">{line}</p>)}
-      {list?.engine?.problem ? <p className="voices-note" role="note"><Icon name="info" size={15} /> {t(list.engine.problem)} {t('voices-dialog.read-aloud-uses')}</p> : null}
+      {list?.engine?.runtime ? <div className="voices-note"><RuntimeNote shell={shell} /></div> : null}
+      {list?.engine?.problem && !list.engine.runtime ? <p className="voices-note" role="note"><Icon name="info" size={15} /> {t(list.engine.problem)} {t('voices-dialog.read-aloud-uses')}</p> : null}
       {list?.error ? <p className="voices-error" role="alert">{t(list.error)}</p> : null}
       {errors.restart ? <p className="voices-error" role="alert">{t(errors.restart)}</p> : null}
       {errors.file ? <p className="voices-error" role="alert">{t(errors.file)}</p> : null}

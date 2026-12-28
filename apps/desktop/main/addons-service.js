@@ -105,7 +105,7 @@ export function closure(ids, packs, { have = [] } = {}) {
  * @param {object} [o.app]                { relaunch, quit } for Restart
  * @param {() => { dirty?: boolean, name?: string }[]} [o.openWindows]  the open windows, for Restart's question on unsaved work
  * @param {string} [o.platform]
- * @param {() => ({ engine: string|null, problem: string|null } | null)} [o.engineState]  the speech engine this run, once loaded (engine-host.js)
+ * @param {() => ({ engine: string|null, problem: string|null, runtime?: boolean } | null)} [o.engineState]  the speech engine this run, once loaded (engine-host.js)
  * @param {object} [o.languages]  the language packs (L4, L6, L7, L8): known, coverageOf, inUse, builtInInUse() -> [lang-<tag>], and fontsFor({ tags, installed, offered }) -> font pack ids
  */
 export function createAddonsService({

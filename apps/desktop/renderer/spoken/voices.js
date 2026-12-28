@@ -16,17 +16,20 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button, t } from '@rutba/office-ui';
 import { sentencesOfLine, joinSamples, secondsOf, SPOKEN_SPEEDS, SPEAK_CHOICES, speakChoiceOf, speakSwitches } from '@rutba/studio/spoken';
 import { VoiceOffer } from '../read-aloud/voice-offer.js';
+import { needsRuntime, RuntimeNote } from '../read-aloud/runtime-note.js';
 import { DEFAULT_VOICE_KEY, defaultFirst } from '../read-aloud/voice-choice.js';
 
-export { SPOKEN_SPEEDS };
+export { SPOKEN_SPEEDS, RuntimeNote };
 
 /**
  * The added voices that can speak: [{ id, name, language, also }], looked
  * for again when the window comes back to the front (after a voice was added
- * in Voices and languages) and when the add-ons change.
+ * in Voices and languages) and when the add-ons change. `runtime`: those
+ * added cannot speak here for want of Microsoft's runtime (runtime-note.js).
  */
 export function useAddedVoices(shell) {
   const [voices, setVoices] = useState(null);
+  const [runtime, setRuntime] = useState(false);
   const look = useCallback(async () => {
     if (!shell?.speech?.voices) { setVoices([]); return; }
     try {
@@ -35,8 +38,10 @@ export function useAddedVoices(shell) {
       // The default voice (Voices and languages) comes first, so it is the one offered until another is picked.
       const first = await Promise.resolve(shell.store?.get({ key: DEFAULT_VOICE_KEY, fallback: '' })).catch(() => '');
       setVoices(defaultFirst(list, typeof first === 'string' ? first : ''));
-    } catch {
+      setRuntime(false);
+    } catch (err) {
       setVoices([]);
+      setRuntime(needsRuntime(err));
     }
   }, [shell]);
   useEffect(() => {
@@ -50,7 +55,7 @@ export function useAddedVoices(shell) {
       if (typeof off === 'function') off();
     };
   }, [shell, look]);
-  return { voices: voices || [], looking: voices === null, ready: Boolean(voices && voices.length), look };
+  return { voices: voices || [], looking: voices === null, ready: Boolean(voices && voices.length), runtime, look };
 }
 
 /** The voice to use: the one asked for when it is there, else the first. */
@@ -201,7 +206,7 @@ export function SpeakChoice({ show, play, onChange, canRead = true, allowed = nu
  * the words can still be shown.
  * Ctrl+Enter in the words says them.
  */
-export function SpeakBox({ shell, voices, value, onChange, onSay, onStop = null, saying = false, busy = false, sayLabel, sayIcon = 'volume', Row = DefaultRow, disabled = false, autoFocus = false }) {
+export function SpeakBox({ shell, voices, runtime = false, value, onChange, onSay, onStop = null, saying = false, busy = false, sayLabel, sayIcon = 'volume', Row = DefaultRow, disabled = false, autoFocus = false }) {
   const ready = voices.length > 0;
   const v = value || {};
   const show = v.show !== false;
@@ -227,7 +232,7 @@ export function SpeakBox({ shell, voices, value, onChange, onSay, onStop = null,
       <SpeakChoice show={show} play={play} canRead={ready} disabled={disabled} onChange={onChange} />
       {ready ? (
         <VoiceFields Row={Row} voices={voices} voice={voice?.id} speed={v.speed || 1} disabled={disabled} onVoice={(id) => onChange({ voice: id })} onSpeed={(n) => onChange({ speed: n })} />
-      ) : (
+      ) : runtime ? <RuntimeNote shell={shell} /> : (
         <p className="spoken-note spoken-box-novoice">{t('spoken.voices.add-voice-read')}<AddVoiceButton shell={shell} /></p>
       )}
       <div className="spoken-actions">

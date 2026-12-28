@@ -4774,6 +4774,8 @@ export default {
   "read-aloud.pronunciation.word": "Word",
   "read-aloud.pronunciation.words-every-voice": "Words every voice says another way: in Read aloud, the Recorder, Live Broadcast and Video. The words on the screen stay as they are. To change how a word is said, add it again.",
   "read-aloud.reader.added-voice-stopped": "The added voice stopped working, so the rest is read with the system's voice.",
+  "read-aloud.runtime-note.added-voices-need": "The added voices need the Microsoft Visual C++ Runtime (X64), which this computer does not have.",
+  "read-aloud.runtime-note.open-microsofts-download": "Open Microsoft's download page",
   "read-aloud.voice-offer.add-voice-more": "Add a voice: more natural voices for Read Aloud, from Voices and languages",
   "recording.camera.camera-not-allowed": "The camera was not allowed.",
   "recording.camera.camera-use-another": "The camera is in use by another program.",
