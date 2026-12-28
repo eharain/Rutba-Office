@@ -46,6 +46,20 @@ async function verifySignInAgain({ open, check, until }, { dir }) {
     check('base: a linked table that cannot be read offers Password, which also turns on the encrypted connection of a link made without it, and the link keeps that with everything else as it was',
       before.ssl === false && !before.certificate && kept.ssl === true && kept.sslAnyCertificate === true && kept.host === '127.0.0.1' && kept.port === 9 && kept.database === 'shop' && kept.user === 'reader',
       JSON.stringify({ before, kept }));
+
+    // Still out of reach, with SSL on and a password kept: Password is still there, and SSL can be turned off from it (B276).
+    const again = await until(() => js(`Boolean(document.querySelector('[data-linked="Sales"].bad .bs-linked-password'))`), 'Password again', 5000).then(() => true).catch(() => false);
+    if (again) {
+      await js(`document.querySelector('.bs-linked-password').click(), 1`);
+      await until(() => js(`document.querySelector('.bs-link-again-ssl input')?.checked === true`), 'the password panel, with SSL on', 5000);
+      await js(`document.querySelector('.bs-link-again-ssl input').click(), 1`);
+      await js(set('.bs-link-password-input', 'not-a-real-one'));
+      await until(() => js(`!document.querySelector('.bs-link-password-go').disabled`), 'Connect', 5000);
+      await js(`document.querySelector('.bs-link-password-go').click(), 1`);
+      await until(() => js(`!document.querySelector('.bs-link-password-go')`), 'the panel closed', 15000);
+    }
+    check('base: with SSL on and a password kept, a linked table that still cannot be read keeps its Password button, and SSL is turned off from there',
+      again && settings().ssl === false, JSON.stringify({ again, kept: settings() }));
   } catch (err) {
     check('base: Password on a linked table turns on its encrypted connection', false, err?.message || String(err));
   }

@@ -149,9 +149,6 @@ export function whenWords(iso) {
 /** How often a source is read again, in words. */
 export const everyWords = (every) => ({ 5: t('base.links.every-5-minutes'), 15: t('base.links.every-15-minutes'), 60: t('base.links.every-hour'), 0: t('base.links.by-hand') }[Number(every)] ?? t('base.links.every-15-minutes'));
 
-/** Signing in again can help: no password kept here, or a link that is not encrypted to a server that may ask for it. */
-const signInHelps = (link) => !link.password || !link.settings?.ssl;
-
 /**
  * The bar above a linked table: where its records come from and when they
  * were read. Read live: Read again. Kept as a copy (D-2026-10-22-13, step
@@ -263,7 +260,7 @@ export function LinkedBar({ shell, db, table, design = false, onChanged, onPassw
           </span>
         ) : null}
         <span className="grow" />
-        {tb.linkError && link && signInHelps(link) ? <Button label={t('base.links.password')} className="bs-linked-password" onClick={() => onPassword(link)} /> : null}
+        {tb.linkError && link ? <Button label={t('base.links.password')} className="bs-linked-password" onClick={() => onPassword(link)} /> : null}
         {design && stamps.length ? (
           <Select className="rw-select bs-linked-stamp" aria-label={t('base.links.table-reads-each', { table })} value={tb.stamp || ''}
             data-tip={t('base.links.large-table-field')}
@@ -286,7 +283,7 @@ export function LinkedBar({ shell, db, table, design = false, onChanged, onPassw
         : <span>{t('base.links.linked-link-records', { link: link?.name || '' })}{tb.key ? null : ` ${t('base.links.no-primary-key')}`}</span>}
       {!tb.linkError && tb.cut ? <span className="bs-source-note" data-cut={tb.cut}>{t('base.links.only-first-count', { count: tb.cut.toLocaleString() })}</span> : null}
       <span className="grow" />
-      {tb.linkError && link && signInHelps(link) ? <Button label={t('base.links.password')} className="bs-linked-password" onClick={() => onPassword(link)} /> : null}
+      {tb.linkError && link ? <Button label={t('base.links.password')} className="bs-linked-password" onClick={() => onPassword(link)} /> : null}
       {modeSelect}
       <Button icon="refresh" label={t('base.read-again')} className="bs-linked-again" onClick={again} />
     </div>
