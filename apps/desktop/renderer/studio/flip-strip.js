@@ -21,7 +21,7 @@
 //
 // Also the box Set up › Add › Web page opens.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Dialog, Field, Icon, t } from '@rutba/office-ui';
 import { addressName, hasMoreInside, readAddresses } from './web-list.js';
 import { AddressBox, Refused } from './web-list-props.js';
@@ -148,6 +148,26 @@ export function FlipStrip({ stack, web }) {
       <span className="st-flip-note">{t('studio.flip-strip.flip-goes-air')}</span>
     </div>
   );
+}
+
+/** The height of the strip and its note while a page says nothing of itself; a page with more to say makes it taller. */
+const STRIP_HEIGHT = 84;
+
+/**
+ * The strip's place under the picture. While the setup has a web page the room is kept, whether the scene
+ * showing has the page or not, so that the controls under it stay where they are as scenes change (B272).
+ * @param {{ stack: object, web: object }} p
+ */
+export function FlipSlot({ stack, web }) {
+  const slot = useRef(null);
+  const [height, setHeight] = useState(STRIP_HEIGHT);
+  const kept = stack.items.some((it) => it.kind === 'web' && it.live);
+  // As tall as the strip has been: it does not shrink from one page to the next.
+  useLayoutEffect(() => {
+    const now = Math.ceil(slot.current?.firstElementChild?.offsetHeight || 0);
+    if (now > height) setHeight(now);
+  });
+  return <div ref={slot} className="st-flip-slot" data-kept={kept ? '1' : undefined} style={kept ? { minHeight: height } : undefined}><FlipStrip stack={stack} web={web} /></div>;
 }
 
 /**

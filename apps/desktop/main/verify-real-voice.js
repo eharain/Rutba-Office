@@ -17,18 +17,23 @@
 // take carries the voice.
 // Then the typewriter of typed words in the Recorder and Live Broadcast
 // (verify-typed-typewriter.js), with the same voice.
+// Before those, a title's lines (S94): made ready with the button under the
+// frame, then read twice, with the voice asked for each line only the once.
 // Run alone with RUTBA_VERIFY_ONLY=real-voice and RUTBA_GATE_PACKS set.
 
+import { ipcMain } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { probeMedia } from '@rutba/media/probe';
-import { emptyStack } from '@rutba/studio/stack';
+import { addItem, emptyStack } from '@rutba/studio/stack';
+import { CHANNEL_PREFIX } from '@rutba/office-shell/contract';
 import { seedSetup, restoreSetup, CHECK_SOUNDS, PANEL, IN_PANEL, IN_MORE, RECORDING, PRESS_RECORD } from './verify-studio-seed.js';
 import { letGoOfStudioWindows } from './verify-let-go.js';
 import { GATE_VOICE, GATE_PACKS_ENV } from './gate-packs.js';
 import { verifyTypedTypewriter } from './verify-typed-typewriter.js';
 
 const WORDS = 'Welcome to the new starters.';
+const LINES = 'Good morning.\nThe shop is open.';
 
 /**
  * @param {object} h the harness: open, check, until, wait, errorsIn
@@ -44,6 +49,9 @@ export async function verifyRealVoice(h, { dir }) {
   }
   let kept = null;
   let js = null;
+  // Every time a window asks the engine for a voice, counted on its way through.
+  const say = `${CHANNEL_PREFIX}/speech:say`;
+  let real = null;
   const folder = path.join(dir, 'real-voice-takes');
   fs.mkdirSync(folder, { recursive: true });
   try {
@@ -51,11 +59,31 @@ export async function verifyRealVoice(h, { dir }) {
     // so the first line waits on the model being read from the disk.
     const win = await open('recorder');
     js = (code) => win.webContents.executeJavaScript(code);
-    kept = await seedSetup(js, { app: 'recorder', stack: { ...emptyStack(), sounds: CHECK_SOUNDS(false) }, studio: { size: 720, fps: 30, countdown: 0, folder, minimise: false } });
+    kept = await seedSetup(js, { app: 'recorder', stack: { ...addItem(emptyStack(), { kind: 'title', name: 'Offers', text: 'Offers', lines: LINES, on: true }).stack, sounds: CHECK_SOUNDS(false) }, studio: { size: 720, fps: 30, countdown: 0, folder, minimise: false } });
     await win.webContents.reload();
     await until(() => js(`Boolean(document.querySelector('.st-canvas'))`), 'the Recorder window', 15000);
     await js(PANEL('main'));
     await until(() => js(IN_PANEL('record')), 'the Record panel', 6000).catch(() => {});
+    // The title's lines, under the frame.
+    real = ipcMain._invokeHandlers.get(say);
+    let asked = 0;
+    if (real) {
+      ipcMain.removeHandler(say);
+      ipcMain._invokeHandlers.set(say, (...a) => { asked += 1; return real(...a); });
+    }
+    const offeredReady = await ok(until(() => js(`Boolean(document.querySelector('.st-spoken-strip .st-spoken-make'))`), 'the button that makes the lines ready', 15000));
+    await js(`document.querySelector('.st-spoken-strip .st-spoken-make')?.click(), 1`);
+    const madeReady = await ok(until(() => js(`document.querySelector('.st-spoken-strip .st-spoken-ready')?.dataset.ready === '2'`), 'both lines ready', 90000));
+    const askedFirst = asked;
+    const readings = [];
+    for (let i = 0; i < 2; i++) {
+      await js(`document.querySelector('.st-spoken-strip .st-spoken-read')?.click(), 1`);
+      const second = await ok(until(() => js(`/^2\\/2/.test(document.querySelector('.st-spoken-strip .st-spoken-now')?.textContent || '')`), 'the second line being read', 20000));
+      const ended = await ok(until(() => js(`Boolean(document.querySelector('.st-spoken-strip .st-spoken-read'))`), 'the lines read', 20000));
+      readings.push({ second, ended, asked });
+    }
+    check('real voice: a title\'s lines are made ready with one press, and read twice with nothing made again',
+      offeredReady && madeReady && askedFirst === 2 && readings.every((x) => x.second && x.ended && x.asked === 2), JSON.stringify({ offeredReady, madeReady, askedFirst, readings }));
     await js(IN_MORE('.st-typed-open'));
     const box = await ok(until(() => js(`Boolean(document.querySelector('.st-typed .spoken-box-text')) && Boolean(document.querySelector('.st-typed select'))`), 'the Text to speech box with its voice', 15000));
     await js(`(() => { const n = document.querySelector('.st-typed .spoken-box-text'); if (!n) return 0; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(n, ${JSON.stringify(WORDS)}); n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
@@ -109,6 +137,7 @@ export async function verifyRealVoice(h, { dir }) {
   } catch (err) {
     check('real voice: the checks ran to their end', false, err?.stack || String(err));
   } finally {
+    if (real) ipcMain._invokeHandlers.set(say, real);
     if (kept && js) await restoreSetup(js, kept).catch(() => {});
     letGoOfStudioWindows();
   }

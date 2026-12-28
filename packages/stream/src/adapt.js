@@ -11,7 +11,8 @@
 //    seconds pile up.
 //  - A line that stalls and comes back lowers it a quarter for each stall, and
 //    not below half: a smaller picture does not mend a stall, but it is made up
-//    sooner. Waiting that is only the making up of a stall lowers nothing.
+//    sooner. Waiting that is only the making up of a stall lowers nothing, nor do
+//    pictures let go then to make room for the sound: they are the stall's.
 //
 // When every destination has kept up for a while, it goes
 // back up a tenth at a time, never above what was asked for. One encoder feeds
@@ -69,7 +70,7 @@ export class BitrateGovernor {
   }
 
   /**
-   * One look at the destinations: [{ dropped, queued, stalls, stalled, held, carriedKbps }],
+   * One look at the destinations: [{ dropped, queued, stalls, stalled, held, behind, carriedKbps }],
    * each as LineQueue.look() says it. Answers the bitrate to encode at now.
    * `soundKbps` is what the sound is sent at; with `hold` nothing goes up, as the sound comes first.
    */
@@ -78,15 +79,16 @@ export class BitrateGovernor {
     let calm = true;
     let slow = false;
     const floor = this.atLast ? this.last : this.floor;
-    for (const { dropped = 0, queued = 0, stalls = 0, stalled = false, held = 1, carriedKbps = null } of destinations) {
+    for (const { dropped = 0, queued = 0, stalls = 0, stalled = false, held = 1, behind = false, carriedKbps = null } of destinations) {
       if (stalls) {
         calm = false;
         next = Math.min(next, Math.max(floor, this.target * 0.5, this.kbps * 0.75));
       } else if (dropped > 0 || queued > 0.25) {
         calm = false;
         // Held up by the line and not by the pace, and moving all the while: what it
-        // carried is what it can carry. A look with a stall in it says nothing of that.
-        if (stalled || (held < 0.5 && !dropped)) continue;
+        // carried is what it can carry. A look with a stall in it says nothing of that,
+        // nor do pictures let go while a stall is made up at the pace.
+        if (stalled || (held < 0.5 && (!dropped || behind))) continue;
         slow = true;
         next = Math.min(next, carriedKbps == null || held < 0.5 ? this.kbps * 0.75 : carriedKbps * 0.85 - soundKbps);
       }

@@ -169,7 +169,7 @@ export const STUDIO_CSS = `
 /* The Live panel's bar. */
 .st-livebar { flex: none; border-bottom: 1px solid var(--line-soft); background: var(--chrome, var(--surface)); }
 .st-live-rate { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.st-flip-slot:empty { display: none; }
+.st-flip-slot:empty:not([data-kept]) { display: none; }
 .st-take { flex: none; align-self: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .st-take-btn { min-width: 96px; justify-content: center; height: 44px; font-size: 14px; }
 .st-act.primary { background: var(--accent-fill, #2f6fec); border-color: var(--accent-fill, #2f6fec); color: #fff; }
@@ -230,8 +230,9 @@ export const STUDIO_CSS = `
 .st-percent { display: flex; align-items: center; gap: 4px; }
 .st-percent input { flex: 1; min-width: 0; }
 .st-unit { color: var(--ink-3); font-size: 12px; }
-.st-props .st-bar { display: flex; flex-direction: column; align-items: stretch; gap: 12px; min-height: 0; }
-.st-props .st-bar .rw-input { width: 100%; }
+/* No wrapping here: a column that wraps is as wide as its longest line, and a web address or a line to read pushed the controls out of view (B271). */
+.st-props .st-bar { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; min-height: 0; }
+.st-props .st-bar :is(.rw-input, .rw-select) { width: 100%; min-width: 0; }
 .st-props .st-level { width: 100%; }
 .st-shapes { width: 100%; }
 .st-shapes button { flex: 1; padding: 0 4px; }
@@ -243,7 +244,7 @@ export const STUDIO_CSS = `
 .st-band { flex: none; padding: 6px 16px; font-size: 12.5px; font-weight: 600; color: #fff; }
 .st-band.live { background: #d93a40; }
 .st-band.rec { background: #2a2d33; }
-.st-band.saved { display: flex; align-items: center; gap: 10px; padding: 5px 12px 5px 16px; font-weight: 500; color: var(--ink); background: var(--accent-fill); border-bottom: 1px solid var(--accent-line); }
+.st-band.saved { display: flex; align-items: center; gap: 10px; padding: 5px 12px 5px 16px; font-weight: 500; color: var(--ink); background: var(--wash-strong); border-bottom: 1px solid var(--accent-line); }
 .st-band-close { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: var(--r-2); background: transparent; color: var(--ink-2); cursor: pointer; }
 .st-band-close:hover { background: var(--hover); color: var(--ink); }
 .st-mirror { position: absolute; inset-block-start: 10px; inset-inline-end: 10px; width: 200px; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 2px #d93a40, 0 8px 20px rgba(0,0,0,0.4); background: #000; pointer-events: none; }
@@ -289,6 +290,7 @@ export const STUDIO_CSS = `
 .st-saved-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .st-saved-text { min-width: 0; }
 .st-saved-kicker { color: var(--good, #2bb673); font-size: 12px; font-weight: 700; }
+.st-saved-kicker.bad, .st-saved-meta.st-bad { color: var(--bad, #d93a40); }
 .st-saved-name { font-size: 15px; }
 .st-saved-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .st-shot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; border-radius: var(--r-2); background: var(--surface); border: 1px solid var(--line-soft); box-shadow: var(--shadow-1); color: var(--ink); max-width: 100%; }

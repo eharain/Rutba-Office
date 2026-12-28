@@ -37,6 +37,9 @@ export const PROMPTER_CSS = `
 .rec-prompter { flex: none; border-radius: 10px; background: #0d0f14; color: #fff; overflow: hidden; display: flex; flex-direction: column; margin-bottom: 8px; border: 1px solid rgba(255,255,255,0.08); }
 .rec-prompter-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; color: rgba(255,255,255,0.75); border-bottom: 1px solid rgba(255,255,255,0.08); }
 .rec-prompter-head b { color: #fff; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The bar is dark in both themes, so its button has the bar's ink and not the theme's (B288). */
+.rec-prompter-head .rec-prompter-edit { flex: none; color: #fff; }
+.rec-prompter-head .rec-prompter-edit:hover:not(:disabled) { background: rgba(255,255,255,0.1); }
 .rec-prompter-speed { flex: none; background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.12); }
 .rec-prompter-speed button { flex: none; min-width: 54px; padding: 2px 10px; font-size: 11.5px; color: rgba(255,255,255,0.72); }
 .rec-prompter-speed button:hover:not(:disabled):not(.on) { background: rgba(255,255,255,0.1); color: #fff; }

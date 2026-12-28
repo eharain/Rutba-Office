@@ -97,6 +97,58 @@ test('a live stream given no pictures is written down once, and when they come a
   }
 });
 
+test('the pictures made beside those asked for are written after a minute, again only when the share moves, and at the end with those dropped', async () => {
+  const notes = [];
+  const pubs = [];
+  const b = new Broadcast({ video: { width: 1280, height: 720, fps: 30, kbps: 4500 }, makePublisher: (o) => { const p = new FakePublisher(o); pubs.push(p); return p; }, onNote: (what, more) => notes.push({ what, ...more }), tickMs: 1e6 });
+  b.add({ id: 'a', name: 'A', url: '', key: 'k' });
+  await wait(5);
+  const realNow = Date.now;
+  let at = realNow();
+  Date.now = () => at;
+  const seconds = (n, pictures) => {
+    for (let i = 0; i < n; i += 1) {
+      at += 1000;
+      for (let k = 0; k < pictures; k += 1) b.send({ kind: 'video', data: new Uint8Array([1]), timestamp: i * 1000 });
+      b.tick();
+    }
+  };
+  try {
+    b.tick();
+    seconds(120, 30);
+    assert.deepEqual(notes.filter((n) => n.what === 'pictures made'), [{ what: 'pictures made', shape: 'wide', made: 30, asked: 30, seconds: 60, dropped: 0 }]);
+    pubs[0].dropped = 7;
+    seconds(120, 15);
+    const slow = notes.filter((n) => n.what === 'pictures made').at(-1);
+    assert.equal(slow.made, 15);
+    assert.equal(slow.asked, 30);
+    assert.equal(slow.dropped, 7);
+  } finally {
+    b.close('ended');
+    Date.now = realNow;
+  }
+  const all = notes.find((n) => n.what === 'pictures in all');
+  assert.equal(all.seconds, 240);
+  assert.equal(all.asked, 30);
+  assert.equal(all.made, 22.5);
+  assert.equal(all.dropped, 7);
+  assert.equal(notes.at(-1).what, 'closed');
+});
+
+test('a sound turned on or off is written by its kind and place, and only in words known here', async () => {
+  const { live, lines } = service();
+  const id = live.saveDestination({ platform: 'custom', name: 'Family channel', url: 'rtmp://live.example.test/app', key: 'secret-key-aaaa' }).at(-1).id;
+  const said = () => lines.filter((l) => l.what === 'sound').map(({ at, what, ...more }) => more);
+  live.send({ kind: 'sounds', turns: [{ of: 'all', state: 'on' }] });
+  assert.deepEqual(said(), [], 'nothing with no broadcast open');
+  await live.start({ ids: [id], video: { width: 1280, height: 720, fps: 30, kbps: 4500 } }, { once() {} });
+  live.send({ kind: 'sounds', turns: [{ of: 'all', state: 'on' }, { of: 'microphone', n: 1, state: 'muted', was: 'on', name: 'My headset' }, { of: 'My headset', n: 1, state: 'on' }, { of: 'computer', n: 1, state: 'secret-key-aaaa' }, null] });
+  live.send({ kind: 'sounds', turns: 'My headset' });
+  live.stop();
+  assert.deepEqual(said(), [{ of: 'all', state: 'on' }, { of: 'microphone', n: 1, state: 'muted', was: 'on' }]);
+  assert.ok(!/headset|secret/.test(JSON.stringify(lines)));
+});
+
 test('a note that throws never stops a broadcast', async () => {
   const b = new Broadcast({ makePublisher: (o) => new FakePublisher(o), onNote: () => { throw new Error('disk full'); } });
   b.add({ id: 'a', name: 'A', url: '', key: 'k' });

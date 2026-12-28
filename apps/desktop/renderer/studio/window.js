@@ -1308,12 +1308,14 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       const done = await recorderNow().stop();
       const cues = spokenRef.current.takeCues(done.seconds);
       if (done.failed && into) toast(t('studio.window.writing-stopped-reason', { reason: done.failed }), { tone: 'bad', ms: 10000 });
+      // Which file it is, when it is not the only one.
+      if (done.unplayable.length) toast(`${done.unplayable.map((file) => basename(file)).join(', ')}: ${t('pictures.file-could-not')}`, { tone: 'bad', ms: 10000 });
       if (into && await handOver(done, pointer, cues)) return;
       // Kept apart with no file of the whole: the first take stands for it on the card.
       const shown = done.path ? done : { ...done, path: done.takes[0]?.path || '', written: done.takes.reduce((n, k) => n + (k.written || 0), 0) };
       setSaved({ ...shown, thumb, ...(cues.length && done.takes?.length ? { spoken: cues } : {}) });
       if (done.failed) toast(t('studio.window.writing-stopped-reason', { reason: done.failed }), { tone: 'bad', ms: 10000 });
-      else toast(t('common.saved-name', { name: basename(shown.path) }), { tone: 'good', ms: 5000 });
+      else if (!done.unplayable.length) toast(t('common.saved-name', { name: basename(shown.path) }), { tone: 'good', ms: 5000 });
     } catch (err) {
       toast(err?.message || String(err), { tone: 'bad', ms: 8000 });
     } finally {
@@ -1485,7 +1487,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
   const kbps = isLive ? liveKit.liveBitrate(settings.size, settings.fps) : 0;
 
   // The bar on top of the Live panel runs the broadcast; here a copy is kept as it goes.
-  const barPhase = useCallback((p, since, trial = null) => {
+  const barPhase = useCallback((p, since, trial = null, pictures = null) => {
     setLivePhase(p);
     setTrying(Boolean(trial) && p !== 'off');
     if (trial) {
@@ -1499,7 +1501,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
     if (p === 'off') { setWentOut(false); setLiveStatus([]); }
     // The end card says how long it was out, whether a copy was kept or not. One that never went out has no card.
     if (p === 'starting') { wasOut.current = null; setSaved(null); setEnded(null); }
-    if (p === 'off' && wasOut.current != null) { setEnded({ seconds: (Date.now() - wasOut.current) / 1000 }); wasOut.current = null; }
+    if (p === 'off' && wasOut.current != null) { setEnded({ seconds: (Date.now() - wasOut.current) / 1000, pictures }); wasOut.current = null; }
     if (since) setLiveSince(since);
     if (p === 'live' && settingsRef.current.liveCopy && !copyBarred.current && phaseRef.current === 'setup') { liveRecord.current = true; setPhase('starting'); begin(); }
     if (p === 'off' && liveRecord.current) { liveRecord.current = false; stopRef.current?.(); }
@@ -1856,7 +1858,7 @@ export function StudioWindow({ app, shell, boot = null, kind = 'recorder', live:
       {airNow ? `${t('common.live')} ${clock(liveFor)} · ` : trying ? `${t('studio.trying-nobody-see')} · ` : ''}
       {auto === 'follow' ? `${t('studio.window.following-the')} · ` : auto === 'rotate' ? `${t('studio.window.new-shot-every', { n: stack.rotate.every })} · ` : ''}
       {isLive && airName ? `${airNow ? t('studio.window.on-air-name', { name: airName }) : t('studio.window.showing-name', { name: airName })} · ` : ''}
-      {recording ? `${recWord} · ${clock(elapsed)}` : saved ? t('common.saved-name', { name: basename(saved.path) }) : t('common.ready')}
+      {recording ? `${recWord} · ${clock(elapsed)}` : saved ? (saved.unplayable?.includes(saved.path) ? `${basename(saved.path)}: ${t('pictures.file-could-not')}` : t('common.saved-name', { name: basename(saved.path) })) : t('common.ready')}
       {camerasShown > 1 ? ` · ${t('studio.window.n-cameras', { n: camerasShown })}` : ''}
       {diskNote && !recording ? ` · ${diskNote}` : ''}
     </span>

@@ -19,7 +19,7 @@ import { SceneStrip, PickRow } from './scene-strip.js';
 import { BottomBar } from './bottom-bar.js';
 import { clock, PictureStrip } from './shared.js';
 import { noCopyText } from './guests.js';
-import { FlipStrip } from './flip-strip.js';
+import { FlipSlot } from './flip-strip.js';
 import { SpokenStrip, TypedSpeech } from './spoken-run.js';
 import { useSceneRoom } from './scene-room.js';
 import { EndCard } from './end-card.js';
@@ -97,7 +97,7 @@ function LiveRoom({ s }) {
           </div>
         </div>
         {/* The strip that flips a web page sits here, under On air. */}
-        <div className="st-flip-slot"><FlipStrip stack={s.airStack} web={s.media.web} /></div>
+        <FlipSlot stack={s.airStack} web={s.media.web} />
         <div className="st-under-frame">
           <SpokenStrip s={s} />
           <TypedSpeech s={s} />

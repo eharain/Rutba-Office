@@ -12,6 +12,10 @@
 // The voice goes to the output only, never to the speakers: a microphone
 // beside them would record it a second time. The output's meter shows it.
 //
+// Each line is made once and kept until its words, voice or speed change
+// (made-lines.js, S94), so Read again costs nothing on the air, and a title's
+// lines can be made ready before Go live.
+//
 // While recording, each line's time from the recording's start is kept, so a
 // Recorder opened from Video hands them over with its takes and they land on
 // Video's timeline line by line (placeSpokenCues).
@@ -37,6 +41,7 @@ import { noVoiceText, useAddedVoices, voiceOrFirst, makeLine, useLinePlayer, Add
 import { wait, sayLine } from './say-line.js';
 import { lineIndexAt } from '../read-aloud/start.js';
 import { ReadAgainChoice, againText } from './read-again.js';
+import { MadeLines } from './made-lines.js';
 
 /**
  * The reading of a title's lines.
@@ -69,6 +74,42 @@ export function useSpokenRun({ shell, media, itemNow, clock }) {
   // Typed words read as a title would be: their choices may change while they are said.
   const itemOf = useCallback((id) => (id === TYPED_LINE ? { id: TYPED_LINE, on: true, lines: typedRef.current.text, spoken: typedRef.current } : itemNow(id)), [itemNow]);
 
+  // The lines made so far (S94), for as long as the window is open.
+  const shellRef = useRef(shell);
+  shellRef.current = shell;
+  const madeRef = useRef(null);
+  if (!madeRef.current) madeRef.current = new MadeLines({ make: (line) => makeLine(shellRef.current, line) });
+  const made = madeRef.current;
+  /** A line as its voice is asked for it, or null with no voice. */
+  const lineIn = useCallback((it, text) => {
+    const voice = voiceOrFirst(voicesRef.current, it?.spoken?.voice);
+    return voice ? { text, voice: voice.id, speed: it.spoken?.speed || 1, language: voice.language } : null;
+  }, []);
+  const soundOf = useCallback(async (it, text) => {
+    const line = lineIn(it, text);
+    if (!line) throw new Error(noVoiceText());
+    return made.get(line);
+  }, [lineIn, made]);
+
+  // A title's lines made before they are read: which title, and the line being made.
+  const [ahead, setAhead] = useState(null);
+  const aheadToken = useRef(0);
+  // The line being made is let finish, and is kept.
+  const stopAhead = useCallback(() => { aheadToken.current += 1; setAhead(null); }, []);
+  const makeAhead = useCallback(async (itemId) => {
+    const mine = (aheadToken.current += 1);
+    const alive = () => aheadToken.current === mine;
+    const it = itemOf(itemId);
+    const lines = linesOf(it?.lines);
+    try {
+      if (!lineIn(it, '')) throw new Error(noVoiceText());
+      await made.ahead(lines.map((text) => lineIn(it, text)), { alive, onLine: (i) => setAhead({ itemId, index: i, count: lines.length }) });
+    } finally {
+      if (alive()) setAhead(null);
+    }
+  }, [itemOf, lineIn, made]);
+  useEffect(() => () => { aheadToken.current += 1; }, []);
+
   /** The line being read ends at `end` (seconds from the recording's start, null when not recording): its cue is kept. */
   const closeLine = useCallback((end) => log.end(end), [log]);
 
@@ -85,6 +126,8 @@ export function useSpokenRun({ shell, media, itemNow, clock }) {
 
   const start = useCallback(async (itemId, { from = 0 } = {}) => {
     stop();
+    // The reading makes what is left itself, a line ahead of the voice: two askers would only wait on each other.
+    stopAhead();
     const mine = (token.current += 1);
     const alive = () => token.current === mine;
     const first = itemOf(itemId);
@@ -95,15 +138,13 @@ export function useSpokenRun({ shell, media, itemNow, clock }) {
     const lengths = [];
     const make = (i) => {
       const it = itemOf(itemId) || first;
-      const voice = voiceOrFirst(voicesRef.current, it.spoken?.voice);
       // Shown only needs no voice, and makes none: the line stays up for its reading time.
       // Typed in by the typewriter, it stays long enough to type at the standard speed and be read.
       if (it.spoken?.play === false) {
         const seconds = itemId === TYPED_LINE ? typedShownSeconds(lines[i], { speed: it.spoken?.speed || 1, typewriter: it.spoken?.typewriter === true }) : readingSeconds(lines[i], { speed: it.spoken?.speed || 1 });
         return Promise.resolve({ samples: new Float32Array(0), rate: 24000, seconds });
       }
-      if (!voice) return Promise.reject(new Error(noVoiceText()));
-      return makeLine(shell, { text: lines[i], voice: voice.id, speed: it.spoken?.speed || 1, language: voice.language });
+      return soundOf(it, lines[i]);
     };
     setState({ itemId, index: from, count: lines.length, lengths: [], lines, making: true });
     let next = make(from);
@@ -146,7 +187,7 @@ export function useSpokenRun({ shell, media, itemNow, clock }) {
       setState({ itemId: null, index: -1, count: 0, lengths, lines: [], making: false });
     }
     return true;
-  }, [stop, itemOf, shell, media, clock, closeLine, log]);
+  }, [stop, stopAhead, itemOf, soundOf, media, clock, closeLine, log]);
 
   useEffect(() => () => { token.current += 1; media.stopSpeaking?.(); }, [media]);
 
@@ -173,6 +214,13 @@ export function useSpokenRun({ shell, media, itemNow, clock }) {
     state,
     start,
     stop,
+    /** One line's sound, made or kept: a title and the words of the line. */
+    soundOf,
+    /** A title's lines made before they are read; which line is being made, or null; and how many are ready. */
+    makeAhead,
+    stopAhead,
+    ahead,
+    readyOf: (item) => (lineIn(item, '') ? made.ready(linesOf(item.lines).map((text) => lineIn(item, text))) : 0),
     /** The words typed to say, { text, show, play, voice, speed }, and a change to them. */
     typed,
     changeTyped,
@@ -223,7 +271,7 @@ export function SpokenTitleProps({ s, item, Field }) {
     if (player.playing === i) { player.stop(); return; }
     try {
       setHearing(true);
-      const out = await makeLine(s.shell, { text: lines[i], voice: voice.id, speed: sp.speed || 1, language: voice.language });
+      const out = await run.soundOf(item, lines[i]);
       setHearing(false);
       await player.play(i, out);
     } catch (err) {
@@ -249,6 +297,7 @@ export function SpokenTitleProps({ s, item, Field }) {
           {sp.play !== false && (s.airStack || s.stack)?.sound !== 'on' ? <p className="st-col-note st-spoken-quiet">{t('studio.spoken-run.sound-not-voice')}</p> : null}
           {!item.on && sp.show !== false ? <p className="st-col-note">{t('studio.spoken-run.title-not-frame')}</p> : null}
           <ReadButton s={s} item={item} from={fromSelected} />
+          <MakeReady s={s} item={item} />
         </>
       ) : null}
     </section>
@@ -271,6 +320,31 @@ function ReadButton({ s, item, compact = false, from = () => 0 }) {
     );
   }
   return <Button icon="play" label={compact ? '' : t('studio.spoken-run.read-the-lines')} className="st-spoken-read" disabled={!linesOf(item.lines).length} title={t('studio.spoken-run.each-line-read')} onClick={go} />;
+}
+
+/**
+ * A title's lines made ready before they are read (S94), so a slow computer
+ * makes no voice on the air: the button, the line being made with Stop, or how
+ * many are ready. Lines shown only have no voice to make.
+ */
+function MakeReady({ s, item, compact = false }) {
+  const run = s.spoken;
+  const count = linesOf(item.lines).length;
+  if (!count || item.spoken?.play === false || run.state.itemId === item.id) return null;
+  if (run.ahead?.itemId === item.id) {
+    const now = t('studio.spoken-run.making-line-n', { n: run.ahead.index + 1, count });
+    return <Button ghost icon="stop" label={compact ? '' : now} className="st-spoken-ready-stop" title={compact ? now : t('common.stop')} onClick={run.stopAhead} />;
+  }
+  const ready = run.readyOf(item);
+  const said = t('studio.spoken-run.n-count-lines', { n: ready, count });
+  if (ready === count) return <span className="st-spoken-ready" data-ready={ready}>{said}</span>;
+  const go = () => run.makeAhead(item.id).catch((err) => s.toast?.(t('common.lines-could-not', { reason: err?.message || String(err) }), { tone: 'bad', ms: 8000 }));
+  return (
+    <>
+      <Button ghost icon="clock" label={compact ? '' : t('studio.spoken-run.make-lines-ready')} className="st-spoken-make" title={compact ? t('studio.spoken-run.make-lines-ready') : t('studio.spoken-run.makes-voice-every')} onClick={go} />
+      {ready ? <span className="st-spoken-ready" data-ready={ready}>{said}</span> : null}
+    </>
+  );
 }
 
 /**
@@ -299,6 +373,7 @@ export function SpokenStrip({ s }) {
         return (
           <span key={it.id} className={`st-spoken-title${reading ? ' on' : ''}`}>
             <ReadButton s={s} item={it} compact />
+            <MakeReady s={s} item={it} compact />
             <span className="st-spoken-name">{it.label || it.text || t('common.title')}</span>
             <span className="st-spoken-now" dir="auto">
               {reading ? `${run.state.index + 1}/${run.state.count} ${lines[run.state.index] || ''}` : [tn(lines.length, 'base.documents.count-line'), s.isLive ? againText(it) : ''].filter(Boolean).join(' · ')}
@@ -383,6 +458,7 @@ export const STUDIO_SPOKEN_CSS = `
 .st-spoken-title { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
 .st-spoken-title.on .st-spoken-now { color: var(--ink-1, inherit); font-weight: 600; }
 .st-spoken-name { font-weight: 600; }
+.st-spoken-ready { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
 .st-spoken-now { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-typed { padding: 4px 8px; font-size: 12px; color: var(--ink-2); max-width: 560px; }
 .st-typed-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }

@@ -42,11 +42,18 @@ export function trialLines(r) {
   ];
 }
 
+/** What went out of a broadcast that ended (B273): the pictures a second made of those asked for, and those dropped after that. */
+export function broadcastLines({ made, asked, dropped }) {
+  return [t('studio.end-card.made-asked-pictures', { made: Math.round(made), asked: Math.round(asked) }), t('studio.end-card.pictures-dropped-n', { n: dropped })];
+}
+
 /** What was just saved, or the broadcast or trial that just ended, over the picture. */
 export function EndCard({ s }) {
   const { saved, ended } = s;
   const tried = ended?.tried;
   const file = saved?.path || '';
+  // Kept, but no player opens it (B265): never said to be saved.
+  const bad = Boolean(file && saved.unplayable?.includes(file));
   const again = <Button icon="refresh" label={t('studio.end-card.again')} className="st-again" data-tip={t('studio.end-card.back-picture-ready')} onClick={s.clearEnd} />;
   return (
     <div className="st-end" dir={typeof document === 'undefined' ? undefined : document.documentElement.dir || undefined}>
@@ -54,7 +61,7 @@ export function EndCard({ s }) {
         <div className="st-saved-top">
           {file ? <div className="st-saved-pic">{saved.thumb ? <img src={saved.thumb} alt="" /> : <Icon name="video" size={24} />}</div> : null}
           <div className="st-saved-text">
-            <div className="st-saved-kicker">{tried ? t('studio.end-card.trial-ended') : ended ? t('studio.end-card.broadcast-ended') : t('studio.record-panel.saved')}{ended ? ` · ${spokenLength(ended.seconds)}` : ''}</div>
+            <div className={`st-saved-kicker${bad && !ended ? ' bad' : ''}`}>{tried ? t('studio.end-card.trial-ended') : ended ? t('studio.end-card.broadcast-ended') : bad ? t('pictures.file-could-not') : t('studio.record-panel.saved')}{ended ? ` · ${spokenLength(ended.seconds)}` : ''}</div>
             {file ? (
               <>
                 <div className="st-saved-name" data-tip={file}>{basename(file)}</div>
@@ -62,6 +69,8 @@ export function EndCard({ s }) {
               </>
             ) : tried ? <div className="st-saved-meta st-tried" data-held={tried.held ? '1' : '0'} data-sound={tried.sound}>{trialLines(tried).map((line) => <p key={line}>{line}</p>)}</div>
               : <div className="st-saved-meta">{t('studio.end-card.no-copy-kept')}</div>}
+            {ended && bad ? <div className="st-saved-meta st-bad">{t('pictures.file-could-not')}</div> : null}
+            {ended?.pictures ? <div className="st-saved-meta st-went" data-made={Math.round(ended.pictures.made)} data-asked={Math.round(ended.pictures.asked)} data-dropped={ended.pictures.dropped}>{broadcastLines(ended.pictures).join(' · ')}</div> : null}
           </div>
         </div>
         <div className="st-saved-btns">

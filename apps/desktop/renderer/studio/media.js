@@ -423,6 +423,7 @@ export class StudioMedia {
   async syncSounds(stack) {
     const ctx = this.audio();
     this.mode = stack.sound;
+    this.asked = stack.sounds;
     // A line being spoken follows the Sound switch as the sounds do.
     if (this.speaking) {
       try { this.speaking.gain.disconnect(this.out); } catch { /* not joined */ }
@@ -516,6 +517,17 @@ export class StudioMedia {
     if (n.opening) return 'opening';
     // 'held': open, and out of the mix while guests are heard here.
     return this.shut(n) ? 'held' : 'live';
+  }
+
+  /** Every sound of the setup as it is now, for the live log: { mode, sounds: [{ kind, state }] } (@rutba/stream/sound-turns). */
+  soundsNow() {
+    const state = (s) => {
+      if (!s.live) return 'off';
+      if (s.muted) return 'muted';
+      const at = this.soundState(s.id);
+      return at === 'live' ? 'on' : at;
+    };
+    return { mode: this.mode || 'off', sounds: (this.asked || []).map((s) => ({ kind: s.kind, state: state(s) })) };
   }
 
   soundError(id) { return this.sounds.get(id)?.error || null; }

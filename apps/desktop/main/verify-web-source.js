@@ -287,12 +287,27 @@ export async function verifyWebSource({ open, check, until, wait, errorsIn }) {
     const marked = await js(`[...document.querySelectorAll('.st-web-row')].map((r) => r.dataset.silent).join()`);
     await js(`(() => { const n = document.querySelector('.st-web-turn'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(n, 'scene'); n.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
     await capture('web-list-properties.png');
+    const wide = await js(`(() => { const b = document.querySelector('.st-props .st-col-body'); return { has: b.clientWidth, needs: b.scrollWidth }; })()`);
+    check('web source: everything in Properties is in view for a page with a long address, with nothing to slide sideways to', wide.has > 0 && wide.needs <= wide.has, JSON.stringify(wide));
     await wait(300);
+    const scenesAt = () => js(`Math.round(document.querySelector('.st-scenes-area').getBoundingClientRect().top)`);
+    await toPanel('main', 'live');
+    await until(() => js(`Boolean(document.querySelector('.st-flip'))`), 'the strip', 5000).catch(() => {});
+    await wait(300);
+    const withPage = await scenesAt();
+    await toPanel('setup', 'setup');
     await click('.st-src .st-eye');
+    await toPanel('main', 'live');
     await wait(1600);
+    const without = { strip: await js(`Boolean(document.querySelector('.st-flip'))`), at: await scenesAt() };
+    await toPanel('setup', 'setup');
     await click('.st-src .st-eye');
     // The strip that says where the list stands is on the Live panel.
     await toPanel('main', 'live');
+    await wait(300);
+    const again = await scenesAt();
+    check('web source: the scenes and the controls stay where they are as a web page goes off the picture and comes back',
+      withPage > 0 && !without.strip && without.at === withPage && again === withPage, JSON.stringify({ withPage, without, again }));
     const byItself = await ok(until(async () => (await shownColour()) === 0 && isPlace(await place(), 3), 'the next one as the source came back', 8000));
     check('web source: the list is in Properties with the silent address marked, and a source set to go on each time it comes on air shows the next when it is back',
       listed && marked === '0,1,0' && byItself, JSON.stringify({ listed, marked, byItself, place: await place(), colour: await shownColour() }));

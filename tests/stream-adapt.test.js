@@ -144,3 +144,15 @@ test('live sound: a second picture in trouble keeps it down, one line only stopp
   for (let t = 0; t < 60000; t += 2000) one.tick([low], t);
   assert.deepEqual([one.kbps, one.lowered], [128, false]);
 });
+
+test('live bitrate: pictures let go to make room for the sound after a stop lower nothing more, and are no calm either (S82)', () => {
+  const g = new BitrateGovernor({ target: 4000, recoverMs: 10000 });
+  g.tick([{ dropped: 5, queued: 0.9, stalls: 1, stalled: true, held: 1, behind: true, carriedKbps: 300 }], 2000);
+  const after = g.kbps;
+  assert.equal(after, 3000);
+  const makingUp = { dropped: 20, queued: 0.9, stalls: 0, stalled: false, held: 0.2, behind: true, carriedKbps: 5000 };
+  for (let t = 4000; t <= 20000; t += 2000) assert.equal(g.tick([makingUp], t), after, 'neither down nor up');
+  assert.equal(g.tick([{ ...makingUp, behind: false }], 22000), 2250, 'let go with no stop behind it: the line is slow');
+  g.tick([{ ...makingUp, held: 0.9, carriedKbps: 1500 }], 24000);
+  assert.ok(g.kbps < 2250, 'held by the line itself: lowered, stop or no stop');
+});

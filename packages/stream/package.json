@@ -14,6 +14,8 @@
     "./adapt": "./src/adapt.js",
     "./sending": "./src/sending.js",
     "./upload": "./src/upload.js",
+    "./pictures": "./src/pictures.js",
+    "./sound-turns": "./src/sound-turns.js",
     "./broadcast": "./src/broadcast.js",
     "./bar": "./src/bar.js",
     "./notices": "./src/notices.js",
