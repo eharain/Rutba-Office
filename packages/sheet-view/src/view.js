@@ -1796,9 +1796,9 @@ export class SheetView {
       // Page Layout → Themes: the theme the workbook wears now, for the galleries to tick.
       design: this.workbookDesign(),
       // The Normal style's face, which a cell with no font of its own is
-      // written in — once the workbook wears a theme of its own (the rule
-      // charts follow); otherwise the window's own face, as ever.
-      defaultFont: palette ? (this.styles.byStyleIndex[0]?.font?.family ?? this.workbookDesign().fonts.minor) : null,
+      // written in, once the workbook wears colours or fonts other than
+      // Office's; otherwise the window's own face, as ever.
+      defaultFont: palette || this._ownFonts() ? (this.styles.byStyleIndex[0]?.font?.family ?? this.workbookDesign().fonts.minor) : null,
       // Every drawing on the sheet, seen or not, in drawing order — what the
       // Selection Pane lists (front first, as Excel's does).
       objects: (this.drawings.get(this.activeSheet) ?? []).map((d) => ({
@@ -7750,6 +7750,12 @@ export class SheetView {
     const d = this.workbookDesign();
     if (!d.exists || /^Office/i.test(d.colorName || d.name || '')) return null;
     return [1, 2, 3, 4, 5, 6].map((n) => '#' + String(d.colors['accent' + n]).toLowerCase());
+  }
+
+  /** Whether the theme's fonts are other than Office's: a pair picked here under Fonts, or a file's own. */
+  _ownFonts() {
+    const d = this.workbookDesign();
+    return d.exists && Boolean(d.fontName) && !/^Office/i.test(d.fontName);
   }
 
   /**
