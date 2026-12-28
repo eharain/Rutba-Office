@@ -61,6 +61,24 @@ export function canvasMeasure(doc = globalThis.document) {
 }
 
 /**
+ * Told each time the faces this page can draw may have changed: one of its own
+ * has loaded (a font pack's, a moment after it is first asked for), or the
+ * window is come back to, from adding a font to the computer perhaps (B290).
+ * @param {() => void} tell
+ * @param {{ fonts?: EventTarget, win?: EventTarget }} [where]  the page's FontFaceSet and window
+ * @returns {() => void} stops it
+ */
+export function onFacesChanged(tell, { fonts = globalThis.document?.fonts, win = globalThis.window } = {}) {
+  const said = () => tell();
+  fonts?.addEventListener?.('loadingdone', said);
+  win?.addEventListener?.('focus', said);
+  return () => {
+    fonts?.removeEventListener?.('loadingdone', said);
+    win?.removeEventListener?.('focus', said);
+  };
+}
+
+/**
  * Load the faces a project names, so a canvas draws them: resolves with those
  * that loaded. A face this computer lacks is no error; it is left out.
  * @param {string[]} families

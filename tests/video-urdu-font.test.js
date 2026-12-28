@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import '../packages/studio/src/toolset.js';
 import { buildPlan, paintFrame, isNastaliq, lineGapOf } from '../packages/studio/src/index.js';
 import { emptyProject, planPatches } from '../packages/studio/src/project.js';
-import { NASTALIQ, TEXT_FONTS, familiesIn, fontHere, loadFamilies } from '../apps/desktop/renderer/apps/video/fonts.js';
+import { NASTALIQ, TEXT_FONTS, familiesIn, fontHere, loadFamilies, onFacesChanged } from '../apps/desktop/renderer/apps/video/fonts.js';
 import { windowFaces, windowFonts, fontSlots } from '../packages/office-shell/src/electron/language-fonts.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,6 +73,28 @@ test('whether this computer has a face: drawn in it, the words measure other tha
   let asked = '';
   fontHere(NASTALIQ, (font, text) => { asked = text; return 1; });
   assert.match(asked, /[ےڈ]/, 'Nastaliq is tried on the Urdu letters only it draws in its style');
+});
+
+test('a face that arrives while its line says it is not here is told of: loaded by the page, or added to the computer while another window had the focus (B290)', () => {
+  const fonts = new EventTarget();
+  const win = new EventTarget();
+  let told = 0;
+  const stop = onFacesChanged(() => { told += 1; }, { fonts, win });
+  assert.equal(told, 0, 'nothing has changed yet');
+  fonts.dispatchEvent(new Event('loadingdone'));
+  assert.equal(told, 1);
+  win.dispatchEvent(new Event('focus'));
+  assert.equal(told, 2);
+  stop();
+  fonts.dispatchEvent(new Event('loadingdone'));
+  win.dispatchEvent(new Event('focus'));
+  assert.equal(told, 2, 'no longer told once the properties are closed');
+  // A page with neither is no error.
+  onFacesChanged(() => {}, { fonts: null, win: null })();
+  // The Font row looks again each time.
+  const row = read('apps/desktop/renderer/apps/video/inspector.js');
+  assert.match(row, /onFacesChanged\(\(\) => setFaces/);
+  assert.match(row, /fontHere\(family, canvasMeasure\(\)\), \[family, faces\]/);
 });
 
 test('the faces a project names are loaded before drawing; one this computer lacks is no error', async () => {
