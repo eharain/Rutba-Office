@@ -8,6 +8,8 @@
 // else or run out of the pane, and no button's words may wrap: the date and
 // buttons take a second row, and the address is cut with dots, whole on hover.
 // With room to spare they stay on one row.
+//
+// An attachment whose encoding is damaged says so beside its name (B292).
 // Run alone with RUTBA_VERIFY_ONLY=mail-header.
 
 import fs from 'node:fs';
@@ -84,6 +86,17 @@ export async function verifyMailHeader(h) {
     `Message-ID: <header-${stamp}-2@example.org>`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', 'One o\'clock?', '',
   ].join('\r\n');
 
+  // Two finished blocks of base64 joined: read whole, and said to be damaged (B292).
+  const DAMAGED = `Header: joined file ${stamp}`;
+  const joined = [
+    'From: Pat <pat@example.com>', 'To: You <you@example.com>', `Subject: ${DAMAGED}`, `Date: ${new Date(stamp - 120000).toUTCString()}`,
+    `Message-ID: <header-${stamp}-3@example.org>`, 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="h"', '',
+    '--h', 'Content-Type: text/plain', '', 'The file is attached.',
+    '--h', 'Content-Type: text/plain', 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; filename="joined-${stamp}.txt"`, '',
+    Buffer.alloc(100, 'a').toString('base64') + Buffer.alloc(200, 'b').toString('base64'),
+    '--h--', '',
+  ].join('\r\n');
+
   let win = null;
   let other = null;
   let size = null;
@@ -96,6 +109,7 @@ export async function verifyMailHeader(h) {
     const mail = (method, args) => js(`window.rutbaOffice.mail.${method}(${JSON.stringify(args)})`);
     await mail('deliverTest', { accountId, folder: 'Inbox', raw: short });
     await mail('deliverTest', { accountId, folder: 'Inbox', raw: long });
+    await mail('deliverTest', { accountId, folder: 'Inbox', raw: joined });
     const folders = await mail('folders', { accountId });
     const inbox = folders.find((f) => /^inbox$/i.test(f.name || f.path))?.name || 'Inbox';
     const openInbox = () => js(`(() => { const f = ((list) => list.find((n) => ${labelKeyed(inbox, { start: true })}(n)) || list.find((n) => n.textContent.trim().startsWith(${JSON.stringify(inbox)})))([...document.querySelectorAll('[title="${inbox}"]')]); f?.click(); return 1; })()`);
@@ -112,6 +126,18 @@ export async function verifyMailHeader(h) {
       await wait(700);
       return js(MEASURE);
     };
+
+    // A damaged attachment says so beside its name, in the reading pane and among all the attachments; a whole one does not (B292).
+    await read(DAMAGED);
+    const mark = `((n) => n ? { words: n.textContent.replace(/^[^\\p{L}]+/u, ''), name: n.closest('button').querySelector('.name').textContent, size: n.closest('button').textContent.includes('300') } : null)`;
+    const marked = await js(`${mark}(document.querySelector('.ml-reader .ml-attachment .damaged'))`);
+    await shot(win, 'attachment-damaged');
+    await read(LONG);
+    const unmarked = await js(`Boolean(document.querySelector('.ml-reader .ml-attachment')) && !document.querySelector('.ml-reader .ml-attachment .damaged')`);
+    const files = await mail('files', { accountId, query: String(stamp) });
+    const listed = (files?.rows || []).filter((f) => f.filename === `joined-${stamp}.txt`).map((f) => ({ size: f.size, damaged: f.damaged }));
+    check('mail header: a damaged attachment is read as far as it can be and says that it is damaged beside its name, and a whole one says nothing (B292)',
+      Boolean(marked?.words) && marked.size && marked.name === `joined-${stamp}.txt` && unmarked && listed.length === 1 && listed[0].size === 300 && listed[0].damaged === true, told({ marked, unmarked, listed }));
 
     await read(LONG);
     const least = win.getMinimumSize();

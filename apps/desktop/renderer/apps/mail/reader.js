@@ -171,6 +171,7 @@ export default function Reader({
                   <Icon name="attach" size={14} />
                   <span className="name" dir="auto">{a.filename}</span>
                   <span className="size">{formatBytes(a.size)}</span>
+                  {a.damaged ? <span className="damaged">{t('locker.damaged')}</span> : null}
                 </button>
               );
             })}

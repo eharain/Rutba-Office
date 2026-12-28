@@ -11,7 +11,7 @@
 
 import { readZip } from '@rutba/ooxml/zip';
 import { parse, first, all, textOf } from '@rutba/office-formats/xml';
-import { decodeBase64, stripHtml } from './mime.js';
+import { readBase64, stripHtml } from './mime.js';
 import { ZipFile } from './zip-file.js';
 
 const dec = new TextDecoder('utf-8', { fatal: false });
@@ -50,7 +50,8 @@ export function messageFrom(el, { withBytes = true } = {}) {
   const body = text(el, 'OPFMessageCopyBody');
   const attachments = all(el, 'messageAttachment').map((a, i) => {
     const b64 = withBytes ? textOf(a).trim() : '';
-    const bytes = b64 ? decodeBase64(b64) : null;
+    const read = b64 ? readBase64(b64) : null;
+    const bytes = read?.bytes ?? null;
     return {
       filename: a.attrs.OPFAttachmentName || `attachment-${i + 1}`,
       type: a.attrs.OPFAttachmentContentType || 'application/octet-stream',
@@ -58,6 +59,7 @@ export function messageFrom(el, { withBytes = true } = {}) {
       size: Number(a.attrs.OPFAttachmentContentLength || bytes?.length || 0),
       inline: Boolean(a.attrs.OPFAttachmentContentID),
       bytes,
+      ...(read?.damaged ? { damaged: true } : {}),
     };
   });
 

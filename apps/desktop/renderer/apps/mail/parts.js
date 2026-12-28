@@ -719,6 +719,7 @@ export const CSS = `
 }
 .ml-attachment:hover { border-color: var(--accent-line); background: var(--selected); }
 .ml-attachment .size { color: var(--ink-3); font-size: 11px; white-space: nowrap; }
+.ml-attachment .damaged, .ml-card .damaged { color: var(--warn, #b26a00); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .ml-attachments .ml-attachment { max-width: 100%; white-space: nowrap; }
 .ml-attachments .ml-attachment .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ml-body { flex: 1; min-height: 0; }

@@ -3315,6 +3315,7 @@ export default {
   "inspect.reinspect": "Reinspect",
   "inspect.review-inspection": "Review the inspection results.",
   "inspect.some-removed-content": "Some removed content cannot be put back with Undo. Save a copy first if you may want it again.",
+  "locker.damaged": "Damaged",
   "mail.100-message-own": "100% \u2014 the message at its own size",
   "mail.accounts-bulk.accounts-file": "Accounts from a file",
   "mail.accounts-bulk.add-count": ["Add {count} account","Add {count} accounts"],

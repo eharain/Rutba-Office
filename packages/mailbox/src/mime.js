@@ -94,18 +94,90 @@ function decodeCharset(bytes, charset) {
   }
 }
 
-export function decodeBase64(text) {
-  const clean = String(text).replace(/[^A-Za-z0-9+/=]/g, '');
-  const pad = clean.length % 4;
-  const padded = pad ? clean + '='.repeat(4 - pad) : clean;
-  try {
-    const bin = typeof atob === 'function' ? atob(padded) : Buffer.from(padded, 'base64').toString('latin1');
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  } catch {
-    return new Uint8Array(0);
+/** The bytes of base64 letters alone: no padding, and never one letter over a group of four. */
+function lettersToBytes(letters) {
+  const bin = typeof atob === 'function' ? atob(letters) : Buffer.from(letters, 'base64').toString('latin1');
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** The letters without the one left over when it is alone: it holds six bits, less than a byte. */
+const wholeLetters = (letters) => (letters.length % 4 === 1 ? letters.slice(0, -1) : letters);
+
+/** The commonest length of some lines, the last one left out unless it is the only one. */
+function usualLength(lines) {
+  const counts = new Map();
+  for (const line of lines.length > 1 ? lines.slice(0, -1) : lines) counts.set(line.length, (counts.get(line.length) || 0) + 1);
+  let best = 0;
+  let most = 0;
+  for (const [length, n] of counts) if (n > most) [best, most] = [length, n];
+  return best;
+}
+
+/**
+ * Base64 read as far as it can be, and whether it is damaged.
+ *
+ * Characters outside the alphabet are passed over and a missing ending is
+ * allowed, as the standard has it and as senders write it. Two things mean
+ * damage. One is an ending (`=`) with more after it, as when two finished
+ * blocks were joined: each block is read on its own. The other is a block
+ * that does not come out even because a line inside it is the wrong length:
+ * the letters over on that line are left out, so that every line after it is
+ * still read from its own start.
+ * @returns {{ bytes: Uint8Array, damaged: boolean }}
+ */
+export function readBase64(text) {
+  const given = String(text);
+  const clean = given.replace(/[^A-Za-z0-9+/=]/g, '');
+  const letters = clean.replace(/=+$/, '');
+  if (!letters) return { bytes: new Uint8Array(0), damaged: /\S/.test(given) };
+  // The usual case, read at once: one block that comes out even.
+  if (clean.length % 4 === 0 && letters.length % 4 !== 1 && !letters.includes('=')) return { bytes: lettersToBytes(letters), damaged: false };
+
+  // Each block as its lines' letters: a block ends at its padding.
+  const blocks = [];
+  let block = { lines: [], pads: 0 };
+  for (const line of given.split(/[\r\n]+/)) {
+    for (const piece of line.replace(/[^A-Za-z0-9+/=]/g, '').match(/[^=]+|=+/g) || []) {
+      if (piece[0] === '=') {
+        block.pads += piece.length;
+        continue;
+      }
+      if (block.pads) {
+        blocks.push(block);
+        block = { lines: [], pads: 0 };
+      }
+      block.lines.push(piece);
+    }
   }
+  blocks.push(block);
+
+  let damaged = blocks.length > 1;
+  const out = [];
+  for (const { lines, pads } of blocks) {
+    const whole = lines.join('');
+    const even = (whole.length + pads) % 4 === 0;
+    const odd = !even && usualLength(lines) % 4 === 0 && lines.some((line, i) => i < lines.length - 1 && line.length % 4 !== 0);
+    if (odd) {
+      damaged = true;
+      lines.forEach((line, i) => out.push(lettersToBytes(i < lines.length - 1 ? line.slice(0, line.length - (line.length % 4)) : wholeLetters(line))));
+      continue;
+    }
+    if (whole.length % 4 === 1) damaged = true;
+    out.push(lettersToBytes(wholeLetters(whole)));
+  }
+  const bytes = new Uint8Array(out.reduce((n, b) => n + b.length, 0));
+  let at = 0;
+  for (const b of out) {
+    bytes.set(b, at);
+    at += b.length;
+  }
+  return { bytes, damaged };
+}
+
+export function decodeBase64(text) {
+  return readBase64(text).bytes;
 }
 
 export function decodeQuotedPrintable(text) {
@@ -311,7 +383,11 @@ function parsePart(bytes, depth = 0, light = false) {
     node.light = /base64/i.test(encoding) ? Math.floor((body.length * 3) / 4) : body.length;
     return node;
   }
-  node.bytes = decodeBody(body, encoding);
+  if (encoding.toLowerCase().trim() === 'base64') {
+    const read = readBase64(latin1.decode(body));
+    node.bytes = read.bytes;
+    if (read.damaged) node.damaged = true;
+  } else node.bytes = decodeBody(body, encoding);
   if (node.type.startsWith('text/')) node.text = decodeCharset(node.bytes, node.charset || 'utf-8');
   return node;
 }
@@ -340,6 +416,8 @@ function collectAttachments(node, out = []) {
       contentId: node.contentId,
       inline: node.disposition === 'inline' || (!!node.contentId && node.disposition !== 'attachment'),
       bytes: node.bytes,
+      // Its encoding is damaged: what could be read is here, and Mail says so beside its name.
+      ...(node.damaged ? { damaged: true } : {}),
     });
   }
   for (const c of node.children) collectAttachments(c, out);

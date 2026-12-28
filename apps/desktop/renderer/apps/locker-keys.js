@@ -36,7 +36,6 @@ export const LOCKER_KEYS = {
   "locker.copy-files-now-kept-offices": "A copy of these files as they are now, kept in Office's own folder on this computer, so nothing is lost while you get to know the Locker. It is not locked with your Locker password: anyone who signs in to this user account can restore it.",
   "locker.copy-files-now-kept-offices-own": "A copy of these files as they are now, kept in Office's own folder on this computer, so nothing is lost while you get to know the Locker. It is not locked with your Locker password: anyone who signs in to this Windows account can restore it.",
   "locker.current-one-two": "The current one and the two before it",
-  "locker.damaged": "Damaged",
   "locker.delete-plain-copy": "Delete the plain copy",
   "locker.delete-this": "Delete this version…",
   "locker.delete-version-name": "Delete this version of {name}?",
