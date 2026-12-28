@@ -1,18 +1,18 @@
 {
   "id": "lang-en",
-  "version": "2.31.1",
+  "version": "2.32.0",
   "revision": 1,
   "from": null,
   "signatureChecked": true,
   "envelope": {
-    "sha512": "5JKiLtkW5fsOV5PfrswAsRzIhBPkxrQ54S3FtVNmv+xXzy0vvxpwa1qo6fAOYUbySQLWfidr1Q4KBZKuGKWFqw=="
+    "sha512": "kzDaB7pkI4fIy5lS4vUHZn6DokpECR1LQd05q2cVbI0KqWalZPcSNwXoVFWZtyzqLt+3M6l3yu9rdjqN7PnKeg=="
   },
   "files": {
     "LICENSE.txt": {
       "sha512": "lZv7fPP4yk2KjfLYdj7ic0gTKl7smGQrcot+JDqzvEFnA4g8yEKoKj1ed9XREPlJvDJbllaiJNmL3HJtMZJtHA=="
     },
     "manifest.json": {
-      "sha512": "F6S7r3I+pNmbu56nC9pmxtxjTDNyb8gVrh4ldgFrqfQA3aAEka20AGMgiE4a+umaw3xXgU/JBg8AEWzr94SQOg=="
+      "sha512": "UTrThJpgwsAKRBA8nDSSj3aoJ04HnUFQUr+M/AuxLjveH2El2w3Jl/+z8C03aBZ8qDrw8ggtly2JoAnIupY25w=="
     },
     "messages.json": {
       "sha512": "KmQ8aPNZFA/NLCoO4DQrO2TIvZ0SWt3LotbHDcDT2FVR7QvtF3x5TkccBI4lSz6vQGEvKxcOQPCFtzfJUsoCmA=="
