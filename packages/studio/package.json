@@ -14,6 +14,7 @@
     "./shape-path": "./src/shape-path.js",
     "./svg-write": "./src/svg-write.js",
     "./svg-read": "./src/svg-read.js",
+    "./svg-colour": "./src/svg-colour.js",
     "./resolve": "./src/resolve.js",
     "./doc": "./src/doc.js",
     "./project": "./src/project.js",

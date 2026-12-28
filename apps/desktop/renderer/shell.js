@@ -303,6 +303,32 @@ export function useAppMenu({ shell, appKey, onNew, onOpen, newItems = [], save, 
 }
 
 /**
+ * Tell the shell which file this window holds, as it changes: opened, saved
+ * under another name, saved for the first time, or closed for a new one. A
+ * window with no file yet says nothing, so the file it was opened on, still
+ * loading, finds it all the same.
+ */
+export function useWindowFile(shell, file) {
+  const told = useRef(null);
+  useEffect(() => {
+    const now = file || null;
+    if (now === told.current) return;
+    told.current = now;
+    shell.win.setFile({ file: now }).catch(() => {});
+  }, [shell, file]);
+}
+
+/** Before a file is saved under a name that was not its own: refused where another window holds a file of that name. */
+export async function askFileFree(shell, file) {
+  try {
+    await shell.win.setFile({ file, check: true });
+  } catch (err) {
+    // The online version keeps no list of windows.
+    if (err.code !== 'desktop-only') throw err;
+  }
+}
+
+/**
  * Do not let unsaved work close.
  *
  * The window tells the backend whether it is holding changes; the backend

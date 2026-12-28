@@ -25,7 +25,7 @@ import {
 } from '@rutba/office-ui';
 import { megapixels, aspectName } from '@rutba/imaging/probe';
 import { timecode } from '@rutba/media/timeline';
-import { AppFrame, useAppMenu, pickOpen, useFileDrop } from '../shell.js';
+import { AppFrame, useAppMenu, useWindowFile, pickOpen, useFileDrop } from '../shell.js';
 import {
   VIEWABLE, FAMILIES, SORTS, RATED, TILE_SIZES, kindOf, arrange, countByFamily, foldersOf, searchTree,
   fitColumns, gridWindow, stripWindow, stripCentre, neighbours, fileUrl, thumbUrl,
@@ -80,6 +80,7 @@ export default function Pictures({ app, shell, boot }) {
   const [folder, setFolder] = useState(null);
   const [entries, setEntries] = useState([]);
   const [current, setCurrent] = useState(null);
+  useWindowFile(shell, current);
   const [details, setDetails] = useState(null);
   const [query, setQuery] = useState('');
   const [family, setFamily] = useState('all');

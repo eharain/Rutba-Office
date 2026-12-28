@@ -650,7 +650,8 @@ ${link}
     /** Anything for the introducer: a contact request, presence, a call's set-up. */
     send: (msg) => {
       if (!msg || typeof msg.type !== 'string' || msg.type === 'hello') throw new Error('That is not something Talk sends.');
-      if (msg.type === 'presence') settings.set(PRESENCE_KEY, msg.presence);
+      // Told at once, so the status menu stays on what was picked; it is said in the hello too, if this does not go now.
+      if (msg.type === 'presence') { settings.set(PRESENCE_KEY, msg.presence); tell(); }
       send(msg);
       // A call turned away because another is on is a missed one: the count every window shows changes.
       if (conversations.sending(msg)) tell();

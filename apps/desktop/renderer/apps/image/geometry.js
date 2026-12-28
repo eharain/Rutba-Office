@@ -5,6 +5,18 @@
 // middle), snapping to other objects and to the picture's edges, and finding
 // which mark is under the pointer.
 
+import { readColour } from '@rutba/studio/svg-colour';
+
+/**
+ * A colour as a colour box shows it: six hex digits. The box has no see-through
+ * colours and shows black for one, so it is given the colour without its
+ * see-through part; `fallback` for one that is not there at all or not read.
+ */
+export function plainColour(value, fallback = '#ffffff') {
+  const read = readColour(value);
+  return read && read.alpha > 0 ? read.hex : fallback;
+}
+
 /** The line types every mark and shape outline can take, in the order they are offered. */
 export const DASHES = ['solid', 'dash', 'dot', 'dashdot'];
 /** The ends a line can have: round, or square (cut off flat where the line ends). */

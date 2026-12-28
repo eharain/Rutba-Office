@@ -21,6 +21,12 @@ import { besidePlace } from './beside.js';
 
 const isMac = process.platform === 'darwin';
 
+/** Whether two paths name one file; on Windows the case of the letters does not count. */
+const sameFile = (a, b) => {
+  const [x, y] = [path.resolve(a), path.resolve(b)];
+  return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
+};
+
 /** Default geometry per app — a mail client and a picture viewer want different rooms. */
 const GEOMETRY = {
   home: { width: 1280, height: 840, minWidth: 900, minHeight: 560 },
@@ -341,9 +347,9 @@ export function createWindowManager({ stores, preloadPath, iconPath, appIcons = 
    * focus beats duplicate. Another app's window on the same file is not it;
    * Pictures' Edit opens the picture it shows in Image.
    */
-  function findByFile(file, appKey = null) {
+  function findByFile(file, appKey = null, { not = null } = {}) {
     for (const [id, m] of meta) {
-      if (m.file && (!appKey || m.app === appKey) && path.resolve(m.file) === path.resolve(file)) {
+      if (id !== not && m.file && (!appKey || m.app === appKey) && sameFile(m.file, file)) {
         const w = BrowserWindow.fromId(id);
         if (w && !w.isDestroyed()) return w;
       }
@@ -377,9 +383,21 @@ export function createWindowManager({ stores, preloadPath, iconPath, appIcons = 
     return create({ app: appKey, file, query, besideId });
   }
 
+  /**
+   * The file a window holds now, told by the window: after a Save As, the first
+   * save of a new file, or another file opened in the same window. Known by the
+   * file it was opened on alone, the window came forward for the old file, which
+   * then could not be opened, and the new one opened a second time (B275).
+   */
   function setFile(win, file) {
     const m = meta.get(win.id);
-    if (m) m.file = file;
+    if (m) m.file = file ? path.normalize(file) : null;
+  }
+
+  /** Whether another window of the same app holds this file: saving over it there would lose one window's work to the other's. */
+  function heldByAnother(win, file) {
+    const m = meta.get(win.id);
+    return Boolean(m && file && findByFile(file, m.app, { not: win.id }));
   }
 
   /** The renderer tells us whether this window is holding unsaved work. */
@@ -624,5 +642,5 @@ export function createWindowManager({ stores, preloadPath, iconPath, appIcons = 
     });
   });
 
-  return { create, open, findByFile, findByApp, setFile, setDirty, forceClose, infoFor, all, encodePath, GEOMETRY, arrange, listFor, focusById, hideWindow, unhide, displaysFor, fullscreen, isOwnWindow };
+  return { create, open, findByFile, findByApp, setFile, heldByAnother, setDirty, forceClose, infoFor, all, encodePath, GEOMETRY, arrange, listFor, focusById, hideWindow, unhide, displaysFor, fullscreen, isOwnWindow };
 }

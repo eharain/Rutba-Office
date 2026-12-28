@@ -92,7 +92,7 @@ export function layerAt(plan, x, y, isLocked) {
 /** The patch a corner drag by `k` writes for a layer of any kind, before any turn is allowed for. */
 function resizedUpright(plan, layer, start, kind, k) {
   if (layer.type === 'wordart') return { ...wordArtResize(layer, k) };
-  if (layer.type === 'text' || layer.type === 'image' || layer.type === 'qr') return resizePatch(measure(), plan, layer, kind, k);
+  if (layer.type === 'text' || layer.type === 'image' || layer.type === 'qr') return resizePatch(measure(), plan, layer, kind, k, { free: true });
   return resizeCentred({ width: plan.W, height: plan.H }, layer, start, kind, k);
 }
 
@@ -116,7 +116,7 @@ function resizedFromMiddle(plan, layer, b, kind, k) {
   const cx = b.x + b.w / 2;
   const cy = b.y + b.h / 2;
   if (layer.type === 'image' || layer.type === 'qr') {
-    const patch = resizePatch(measure(), plan, layer, kind, k);
+    const patch = resizePatch(measure(), plan, layer, kind, k, { free: true });
     if (!patch || patch.fw == null) return patch;
     const was = layer.fw ?? (layer.w ? layer.w / plan.W : patch.fw);
     const s = was ? patch.fw / was : 1;

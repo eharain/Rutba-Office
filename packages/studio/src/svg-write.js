@@ -131,7 +131,7 @@ function pathData(steps, dx, dy) {
             const p = (t) => [cx + rx * Math.cos(t), cy + ry * Math.sin(t)];
             const end = isWhole(from, to) ? from + TAU : to;
             const [sx, sy] = p(from);
-            out.push(`${at ? 'L' : 'M'}${xy(sx, sy)}`);
+            if (!at || at[0] !== sx || at[1] !== sy) out.push(`${at ? 'L' : 'M'}${xy(sx, sy)}`);
             // An SVG arc cannot be a whole turn, and half a turn is where its two ways round are told apart least well: thirds.
             const parts = Math.max(1, Math.ceil((end - from) / (TAU / 3) - 1e-9));
             for (let i = 1; i <= parts; i++) {

@@ -5,6 +5,8 @@
 // layout for Excel to refresh. Then the Filters area shows (All) and one
 // item, the pane's own Refresh recounts an edited figure, a new pivot under
 // a long list is scrolled to with its pane open, and its dates go by month.
+// Last, Refresh All on a workbook with a running total from Excel refreshes the
+// other pivots, on every sheet, and names the one it left alone (B278).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -159,6 +161,41 @@ export async function verifySheetPivotFields(h, { dir }) {
     check('worksheets: a date field in a pivot can be shown by month, Jan to Mar in calendar order',
       monthBox === 'clicked' && months, JSON.stringify({ monthBox, A64: await cell2('A64'), A65: await cell2('A65'), A66: await cell2('A66'), A67: await cell2('A67'), B67: await cell2('B67') }));
     await wait(50);
+
+    // Run shows a running total, which is left as Excel has it; Sales beside it and Other on the second sheet are refreshed.
+    const three = path.join(dir, 'pivot-refresh-all.xlsx');
+    const book = SheetView.open(buildXlsx({ sheets: [{ name: 'Data', rows: [['Region', 'Qty'], ['North', 4], ['South', 6]] }, { name: 'Two', rows: [['x']] }] }));
+    for (const [name, sheet, col] of [['Sales', 'Data', 4], ['Run', 'Data', 8], ['Other', 'Two', 4]]) {
+      book.selectSheet(sheet);
+      book.createPivot({ name, source: 'Data!A1:B3', target: { sheet, row: 0, col }, rowFields: ['Region'], dataFields: [{ field: 'Qty', subtotal: 'sum' }] });
+    }
+    book.selectSheet('Data');
+    const wb = Workbook.open(book.save());
+    const part = book.pivots().find((p) => p.name === 'Run').part;
+    wb.pkg.write_(part, wb.pkg.text(part).replace(/<dataField\b[^>]*?\/>/, () => '<dataField name="Running Qty" fld="1" showDataAs="runTotal" baseField="0" baseItem="0" baseItem2="0"/>'));
+    fs.writeFileSync(three, wb.save());
+    const win3 = await open('sheets', three);
+    const js3 = (code) => win3.webContents.executeJavaScript(code);
+    const cell3 = (ref) => js3(`(document.querySelector('.sh-cell[data-ref="${ref}"]')?.textContent || '').trim()`);
+    await until(async () => (await cell3('F4')) === '10', 'the three pivots', 8000);
+    await js3(`window.__told = []; new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.textContent) window.__told.push(n.textContent); }).observe(document.body, { childList: true, subtree: true }), 1`);
+    const session3 = sessionFor('sheet');
+    doc.apply({ id: session3.id, ops: [{ op: 'setCell', row: 1, col: 1, value: '40' }] });
+    await wait(300);
+    await js3(`((list) => list.find((t) => ${labelKeyed('Data')}(t)) || list.find((t) => t.textContent.trim() === 'Data'))([...document.querySelectorAll('.rw-tab')])?.click(), 1`);
+    const all = `((list) => list.find((b) => ${labelKeyed('Refresh All')}(b)) || list.find((b) => b.textContent.trim() === 'Refresh All'))([...document.querySelectorAll('.rw-ribbon .rw-btn')])`;
+    const there = await until(() => js3(`Boolean(${all})`), 'Refresh All', 5000).then(() => true).catch(() => false);
+    await js3(`${all}?.click(), 1`);
+    const why = '"Run" cannot be refreshed here: it shows a value as "runTotal", which this editor cannot compute';
+    const named = await until(() => js3(`window.__told.some((s) => s.includes(${JSON.stringify(why)}))`), 'the pivot left alone named', 6000).then(() => true).catch(() => false);
+    await wait(600);
+    await win3.webContents.capturePage().then((img) => { if (process.env.RUTBA_VERIFY_CAPTURE) fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, 'sheet-pivot-refresh-all.png'), img.toPNG()); });
+    const claimed = await js3(`window.__told.some((s) => /Refreshed|sheets\\.refreshed/.test(s))`);
+    const after = { Sales: await cell3('F4'), Run: await cell3('J4') };
+    await js3(`[...document.querySelectorAll('.sh-tab')].find((n) => n.textContent.trim() === 'Two')?.click(), 1`);
+    after.Other = await until(async () => (await cell3('F4')) === '46', 'the pivot on the second sheet', 6000).then(() => '46').catch(() => cell3('F4'));
+    check('worksheets: Refresh All refreshes the pivots of every sheet, names the one it left alone with the reason, and does not say Refreshed',
+      there && named && !claimed && after.Sales === '46' && after.Run === '10' && after.Other === '46', JSON.stringify({ there, named, claimed, after, told: (await js3('window.__told')).slice(-3).map((s) => s.slice(0, 200)) }));
   } catch (err) {
     check('worksheets: the PivotTable Fields checks ran', false, err.message);
   }

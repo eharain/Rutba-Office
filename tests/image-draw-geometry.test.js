@@ -5,14 +5,36 @@
 // mark under the pointer, and a mark moved, sized and finished.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   DASHES, CAPS, HEADS, canvasCap, dashPattern, smoothPoints, controlThrough, curveMiddle, curvePoints, headPoints,
   HANDLES, boxHandles, resizeBox, outerBox, snapLines, boxLines, handleLines, nudgeOf, toSegment, markPath, markHit,
-  FREE_BOX_TYPES, boxFractions, snapMove, placedBox, placedTextBox, shapeOutline, outlineStroke, ZOOM_LEVELS, zoomStep, viewScale, scrollToKeep, skewCorners,
+  FREE_BOX_TYPES, boxFractions, snapMove, placedBox, placedTextBox, shapeOutline, outlineStroke, ZOOM_LEVELS, zoomStep, viewScale, scrollToKeep, skewCorners, plainColour,
 } from '../apps/desktop/renderer/apps/image/geometry.js';
 import {
   TOOLS, HEAD_TOOLS, markBox, markIsSomething, movedMark, fittedMark, snapAngle, newMark, markHandles, dragHandle, finishedMark,
 } from '../apps/desktop/renderer/apps/image/mark-edit.js';
+
+test('B262: a colour box is given a see-through colour as six digits, never one it shows as black', () => {
+  assert.equal(plainColour('rgba(224, 64, 32, 0.4)'), '#e04020');
+  assert.equal(plainColour('#2056c880'), '#2056c8');
+  assert.equal(plainColour('#2056C8'), '#2056c8');
+  assert.equal(plainColour('rgba(0, 0, 0, 0.5)'), '#000000', 'black itself stays black');
+  for (const none of [null, '', 'transparent', 'rgba(1, 2, 3, 0)', 'nonsense']) assert.equal(plainColour(none, '#111111'), '#111111', String(none));
+  // What the shape keeps is not changed by being shown.
+  assert.equal(shapeOutline({ color: 'rgba(224, 64, 32, 0.4)', width: 0.01 }, 600).colour, 'rgba(224, 64, 32, 0.4)');
+  const panel = readFileSync(new URL('../apps/desktop/renderer/apps/image/layers-panel.js', import.meta.url), 'utf8');
+  const boxes = [...panel.matchAll(/<input type="color" value=\{([^}]*)\}/g)].map((m) => m[1]);
+  assert.ok(boxes.length >= 2);
+  for (const value of boxes) assert.match(value, /^plainColour\(/, value);
+});
+
+test('B262: the tip on Export names SVG', () => {
+  const image = readFileSync(new URL('../apps/desktop/renderer/apps/image.js', import.meta.url), 'utf8');
+  assert.match(image, /icon="export" label=\{t\('common\.export'\)\} title=\{`\$\{t\('image\.export-png-jpeg'\)\}\\n\$\{t\('image\.formats\.svg-keeps-shapes'\)\}`\}/);
+  const css = readFileSync(new URL('../packages/office-ui/src/theme.css', import.meta.url), 'utf8');
+  assert.match(css, /\.rw-tip \{[^}]*white-space: pre-line/, 'and it is on a line of its own');
+});
 
 const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
 const nearPoint = (p, q, tol = 1e-6) => near(p.x, q.x, tol) && near(p.y, q.y, tol);

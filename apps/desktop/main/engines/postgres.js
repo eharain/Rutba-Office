@@ -3,7 +3,7 @@
 // designs and records, and writes each change to it at once.
 
 import pg from 'pg';
-import { tlsOptions, certificateProblem } from './tls.js';
+import { tlsOptions, certificateProblem, noEncryptionProblem } from './tls.js';
 
 const q = (name) => `"${String(name).replace(/"/g, '""')}"`;
 
@@ -63,6 +63,7 @@ export async function connect({ host, port = 5432, database, user, ssl = false, 
   } catch (err) {
     const m = String(err.message || err);
     if (ssl && certificateProblem(err, host)) throw new Error(certificateProblem(err, host));
+    if (ssl && noEncryptionProblem(err, host)) throw new Error(noEncryptionProblem(err, host));
     if (/password authentication failed|no password supplied/i.test(m)) throw new Error('The engine did not take that account and password.');
     if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout/i.test(m)) throw new Error(`The engine at ${host}:${port} could not be reached.`);
     if (/does not exist/i.test(m)) throw new Error(`There is no database called ${database} there.`);

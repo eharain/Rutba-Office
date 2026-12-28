@@ -17,6 +17,16 @@ export function certificateProblem(err, host) {
   return `The certificate of ${host} could not be checked, so nothing was sent to it. If this is your own server with its own certificate, turn on "Accept a certificate that cannot be checked" for this link.`;
 }
 
+/**
+ * A server that offers no encrypted connection, where the link asks for one:
+ * the driver's own words name the server's side only, so this says what to
+ * do, or null if it was something else (B289).
+ */
+export function noEncryptionProblem(err, host) {
+  if (err?.code !== 'HANDSHAKE_NO_SSL_SUPPORT' && !/server does not support (secure|SSL) connection/i.test(String(err?.message || err))) return null;
+  return `${host} does not offer an encrypted connection, so nothing was sent to it. Turn encryption on at the server. If you trust the network between here and there, you can turn off "An encrypted connection (SSL)" instead, where the link is made, or under Password on a table already linked.`;
+}
+
 /** Is this address the computer Office itself runs on? Nobody on a network stands between the two. */
 export const sameComputer = (host) => /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$/i.test(String(host ?? '').trim());
 

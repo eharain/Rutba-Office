@@ -415,4 +415,91 @@ export async function verifyImageTools(h, { dir }) {
   check('image tools: no errors in the window of the other tools', errs2.length === 0, errs2.slice(0, 3).join(' | '));
   more.destroy();
   // The first window stays: destroying the last window quits the app under the checks.
+  await verifyDrawing(h, { root });
+}
+
+/** The Pencil's options bar (B281), the bend of a Curve (B286) and a layer larger than its canvas (B287), by the mouse and the keys. */
+async function verifyDrawing({ open, check, until, wait, errorsIn }, { root }) {
+  const file = path.join(root, 'drawing.png');
+  fs.writeFileSync(file, toolsPicture().toPNG());
+  const win = await open('image', file);
+  const d = imageDriver(win, { until, wait });
+  const k = toolsDriver(d, { until, wait });
+  const { js } = d;
+  await until(async () => (await d.result()) === `${W}x${H}` && (await js(`Number(document.querySelector('.im-canvas')?.dataset.drawn || 0)`)) > 0, 'the picture on the canvas', 15000);
+
+  const bar = () => js(`((b) => ({ tool: b?.dataset.tool || '', note: b?.querySelector('.im-opt-note')?.textContent || '', name: b?.querySelector('.im-options-tool')?.textContent || '' }))(document.querySelector('.im-options'))`);
+  const before = await bar();
+  await js(`document.querySelector('.im-tool[data-tool-id="pencil"]')?.click(), 1`);
+  await until(() => js(`Boolean(document.querySelector('.im-draw.tool-pencil'))`), 'the Pencil on the picture', 4000).catch(() => {});
+  const pencil = await bar();
+  await d.capture('image-tools-15-pencil.png');
+  check('image tools: with the Pencil in hand the options bar speaks of the Pencil, not of Move',
+    before.tool === 'move' && pencil.tool === 'pencil' && /^Pencil/.test(pencil.name) && /^Pencil:/.test(pencil.note), JSON.stringify({ before, pencil }));
+
+  // A press where the mouse is, on whatever stands there, dragged to `to` and let go.
+  const mouse = (from, to = from) => js(`(() => {
+    const r = document.querySelector('.im-draw').getBoundingClientRect();
+    const at = ([x, y]) => ({ clientX: r.left + x * r.width / ${W}, clientY: r.top + y * r.height / ${H}, button: 0, buttons: 1, bubbles: true, cancelable: true, view: window });
+    const a = at(${JSON.stringify(from)});
+    const el = document.elementFromPoint(a.clientX, a.clientY);
+    el.dispatchEvent(new MouseEvent('mousedown', a));
+    if (${JSON.stringify(String(from) !== String(to))}) window.dispatchEvent(new MouseEvent('mousemove', at(${JSON.stringify(to)})));
+    window.dispatchEvent(new MouseEvent('mouseup', at(${JSON.stringify(to)})));
+    return el.className;
+  })()`);
+  const grips = () => js(`(() => {
+    const r = document.querySelector('.im-draw')?.getBoundingClientRect();
+    return Object.fromEntries([...document.querySelectorAll('.im-draw .im-handle')].map((n) => { const b = n.getBoundingClientRect(); return [n.dataset.handle, [Math.round((b.left + b.width / 2 - r.left) * ${W} / r.width), Math.round((b.top + b.height / 2 - r.top) * ${H} / r.height)]]; }));
+  })()`);
+  const by = (a, b, tol = 3) => Boolean(a && b) && Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - b[1]) <= tol;
+  await js(`document.querySelector('.rw-btn[data-tool="curve"]')?.click(), 1`);
+  await until(() => js(`Boolean(document.querySelector('.im-draw.tool-curve'))`), 'the Curve', 4000).catch(() => {});
+  await mouse([100, 100], [400, 300]);
+  await until(async () => Boolean((await grips()).c), 'the line with its handles', 3000).catch(() => {});
+  const straight = await grips();
+  await mouse([330, 140]);
+  await until(async () => by((await grips()).c, [330, 140]), 'the bend', 3000).catch(() => {});
+  const bent = await grips();
+  await d.capture('image-tools-16-curve-bent.png');
+  await mouse([200, 250]);
+  const kept = await until(() => js(`!document.querySelector('.im-draw .im-draft')`), 'the curve kept', 3000).then(() => true).catch(() => false);
+  check('image tools: a click inside the box round a line drawn with the Curve bends it to there and leaves its ends; once more, and it is finished',
+    by(straight.c, [250, 200]) && by(bent.c, [330, 140]) && by(bent.a, straight.a) && by(bent.b, straight.b) && kept, JSON.stringify({ straight, bent, kept }));
+
+  // Copy to Layer makes a layer as large as the canvas; its corner is pulled out, then a width typed past the canvas.
+  await k.tool('marquee');
+  await k.gesture([[60, 60], [200, 200], [300, 300]]);
+  await until(() => js(`Boolean(document.querySelector('[data-role="copy-to-layer"]:not(:disabled)'))`), 'Copy to layer', 5000).catch(() => {});
+  await js(`document.querySelector('[data-role="copy-to-layer"]')?.click(), 1`);
+  await k.tool('move');
+  const width = () => js(`Number(document.querySelector('[data-role="opt-box-w"]')?.value || 0)`);
+  await until(async () => (await width()) === W, 'the layer\'s width', 5000).catch(() => {});
+  const whole = await width();
+  await js(`(() => {
+    const s = document.querySelector('.im-stage-layers');
+    const g = s.querySelector('[data-grip="se"]').getBoundingClientRect();
+    const at = (by) => ({ clientX: g.left + g.width / 2 + by, clientY: g.top + g.height / 2 + by * ${H / W}, button: 0, buttons: 1, bubbles: true, cancelable: true, view: window });
+    s.dispatchEvent(new MouseEvent('mousedown', at(0)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(20)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(40)));
+    window.dispatchEvent(new MouseEvent('mouseup', at(40)));
+    return 1;
+  })()`);
+  await until(async () => (await width()) !== whole, 'the corner pulled out', 3000).catch(() => {});
+  const pulled = await width();
+  const type = async (n) => {
+    await js(`((el) => { el.focus(); el.value = '${n}'; el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return 1; })(document.querySelector('[data-role="opt-box-w"]'))`);
+    await until(async () => (await width()) !== pulled, 'the width typed', 3000).catch(() => {});
+    await wait(200);
+    return width();
+  };
+  const larger = await type(1020);
+  await d.capture('image-tools-17-layer-past-canvas.png');
+  check('image tools: a layer made by Copy to Layer, as large as the canvas, grows when its corner is pulled outwards and takes a width typed past the canvas',
+    whole === W && pulled > W && Math.abs(larger - 1020) <= 1, JSON.stringify({ whole, pulled, larger }));
+
+  const errs = await errorsIn(win);
+  check('image tools: no errors in the window of the drawing checks', errs.length === 0, errs.slice(0, 3).join(' | '));
+  win.destroy();
 }

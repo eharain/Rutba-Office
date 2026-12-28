@@ -7,21 +7,38 @@
 // RUTBA_VERIFY_ONLY=base-engine-link.
 
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { Base } from '@rutba/database';
 
 const set = (sel, value) => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); return 1; })()`;
 
-/** A link made without encryption, its server out of reach: Password asks for both, and what is chosen is kept. No engine needed. */
+/** The first words of a MySQL 8 server with encryption turned off; it hangs up on whatever comes back. */
+async function plainMysql() {
+  const body = Buffer.concat([
+    Buffer.from([10]), Buffer.from('8.0.36\0'), Buffer.from([1, 0, 0, 0]), Buffer.from('abcdefgh\0'), Buffer.from([0xff, 0xf7]),
+    Buffer.from([0xff, 2, 0]), Buffer.from([0xff, 0xc1]), Buffer.from([21]), Buffer.alloc(10), Buffer.from('ijklmnopqrst\0'), Buffer.from('mysql_native_password\0'),
+  ]);
+  const server = net.createServer((socket) => {
+    socket.on('error', () => {});
+    socket.once('data', () => socket.destroy());
+    socket.write(Buffer.concat([Buffer.from([body.length & 255, body.length >> 8, 0, 0]), body]));
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  return { port: server.address().port, close: () => server.close() };
+}
+
+/** A link made without encryption, its server letting nobody in: Password asks for both, and what is chosen is kept. No engine needed. */
 async function verifySignInAgain({ open, check, until }, { dir }) {
   const file = path.join(dir, 'Sign in again.rbase');
   const settings = () => { const x = Base.open(file); try { return x.links()[0].settings; } finally { x.close(); } };
+  const server = await plainMysql();
   try {
     for (const s of ['', '-wal', '-shm']) fs.rmSync(file + s, { force: true });
     const b = Base.open(file);
-    // Port 9 of this computer: nothing answers there.
-    const link = b.saveLink({ name: 'Till', engine: 'mysql', settings: { host: '127.0.0.1', port: 9, database: 'shop', user: 'reader', ssl: false } });
+    // A server that lets nobody in, and has no encryption.
+    const link = b.saveLink({ name: 'Till', engine: 'mysql', settings: { host: '127.0.0.1', port: server.port, database: 'shop', user: 'reader', ssl: false } });
     b.linkTable({ table: 'Sales', link, remote: { schema: 'shop', name: 'sales' }, key: 'id', fields: [{ name: 'id', type: 'integer' }, { name: 'item', type: 'text' }], mode: 'copy' });
     b.close();
     const win = await open('base', file);
@@ -44,10 +61,33 @@ async function verifySignInAgain({ open, check, until }, { dir }) {
     await until(() => js(`!document.querySelector('.bs-link-password-go')`), 'the panel closed', 15000);
     const kept = settings();
     check('base: a linked table that cannot be read offers Password, which also turns on the encrypted connection of a link made without it, and the link keeps that with everything else as it was',
-      before.ssl === false && !before.certificate && kept.ssl === true && kept.sslAnyCertificate === true && kept.host === '127.0.0.1' && kept.port === 9 && kept.database === 'shop' && kept.user === 'reader',
+      before.ssl === false && !before.certificate && kept.ssl === true && kept.sslAnyCertificate === true && kept.host === '127.0.0.1' && kept.port === server.port && kept.database === 'shop' && kept.user === 'reader',
       JSON.stringify({ before, kept }));
+
+    // Still out of reach, with SSL on and a password kept: Password is still there, and SSL can be turned off from it (B276).
+    const again = await until(() => js(`Boolean(document.querySelector('[data-linked="Sales"].bad .bs-linked-password'))`), 'Password again', 5000).then(() => true).catch(() => false);
+    const said = await js(`document.querySelector('[data-linked="Sales"].bad')?.textContent || ''`);
+    if (process.env.RUTBA_VERIFY_CAPTURE) {
+      await new Promise((r) => { setTimeout(r, 500); });
+      fs.writeFileSync(path.join(process.env.RUTBA_VERIFY_CAPTURE, 'base-no-encryption.png'), (await win.webContents.capturePage()).toPNG());
+    }
+    check('base: asked for SSL by its link, a server without it is named on the bar with what to do, not in the driver\'s own words (B289)',
+      /127\.0\.0\.1 does not offer an encrypted connection/.test(said) && !/secure connection/.test(said), said);
+    if (again) {
+      await js(`document.querySelector('.bs-linked-password').click(), 1`);
+      await until(() => js(`document.querySelector('.bs-link-again-ssl input')?.checked === true`), 'the password panel, with SSL on', 5000);
+      await js(`document.querySelector('.bs-link-again-ssl input').click(), 1`);
+      await js(set('.bs-link-password-input', 'not-a-real-one'));
+      await until(() => js(`!document.querySelector('.bs-link-password-go').disabled`), 'Connect', 5000);
+      await js(`document.querySelector('.bs-link-password-go').click(), 1`);
+      await until(() => js(`!document.querySelector('.bs-link-password-go')`), 'the panel closed', 15000);
+    }
+    check('base: with SSL on and a password kept, a linked table that still cannot be read keeps its Password button, and SSL is turned off from there',
+      again && settings().ssl === false, JSON.stringify({ again, kept: settings() }));
   } catch (err) {
     check('base: Password on a linked table turns on its encrypted connection', false, err?.message || String(err));
+  } finally {
+    server.close();
   }
 }
 

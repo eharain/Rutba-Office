@@ -87,6 +87,9 @@ export function newMark(tool, p, style, id = Date.now()) {
   return mark;
 }
 
+/** Whether the next press with the Curve tool bends the line just drawn: until it has a bend, by a press or by its middle handle. */
+export const bendsNext = (m, tool) => Boolean(m && m.shape === 'curve' && tool === 'curve' && m.from == null && !m.bent && !m.ctrl);
+
 /** The handles a mark being edited shows: its ends and bend for a line, eight round its box for the rest. */
 export function markHandles(m) {
   if (m.shape === 'text') return [];

@@ -31,7 +31,7 @@ import { boxCorners, dragCorner, straighten as straightenQuad, isConvexQuad } fr
 import { paintMaskSurface, layerBounds } from '@rutba/studio/host';
 import { rectSelection, ellipseSelection, polygonSelection, combineSelection, invertSelection, selectAll as wholeSelection, selectionBounds, isEmptySelection, packSelection, unpackSelection } from '@rutba/imaging/select';
 import { cloneOffset } from '@rutba/imaging/paint';
-import { AppFrame, useAppMenu, pickOpen, useFileDrop, useDirtyGuard } from '../shell.js';
+import { AppFrame, useAppMenu, pickOpen, useFileDrop, useDirtyGuard, useWindowFile, askFileFree } from '../shell.js';
 import { drawBase, drawMarks, MARK_FONTS } from './image/draw.js';
 import { DASHES, HEADS, markHit, FREE_BOX_TYPES, boxFractions, zoomStep, viewScale, scrollToKeep, skewCorners } from './image/geometry.js';
 import { openOff, pixelsOff, toolOff } from '../imaging/work.js';
@@ -127,6 +127,12 @@ const TOOL_INFO = {
   arrow: { label: t('common.arrow'), icon: 'mkArrow', tip: t('image.arrow-drag-tail') },
   text: { label: t('common.text'), icon: 'mkText', tip: t('image.text-click-starts') },
   picker: { label: t('image.pick-colour'), icon: 'eyedropper', tip: t('image.pick-colour-click') },
+};
+
+/** The tool that marks the picture, as the options bar names it, or null when none is in hand. */
+const drawInHand = (tool) => {
+  if (tool === 'redeye') return { id: tool, label: t('image.red-eye'), icon: 'eye', tip: t('image.click-each-red') };
+  return tool && TOOL_INFO[tool] ? { id: tool, ...TOOL_INFO[tool] } : null;
 };
 
 const DASH_NAMES = { solid: t('slides.solid'), dash: t('word.ribbon.dashed'), dot: t('word.ribbon.dotted'), dashdot: t('image.dash-and-dot') };
@@ -2036,6 +2042,7 @@ export default function ImageTool({ app, shell, boot }) {
   const saveProjectTo = useCallback(async (target) => {
     commitDraft();
     try {
+      if (target !== projectPath) await askFileFree(shell, target);
       const base = target === projectPath ? projectVersion.current : null;
       const saved = { doc: layeredRef.current, work: workRef.current };
       const bytes = await projectBytes();
@@ -2165,6 +2172,7 @@ export default function ImageTool({ app, shell, boot }) {
 
   const quickEdited = ops.length > 0 || !isIdentity([{ op: OPS.adjust, ...adjust }]) || !isNeutral(pixels);
   const unsaved = layered ? projectDirty : quickEdited && kept !== work;
+  useWindowFile(shell, projectPath || path);
   useDirtyGuard({
     shell,
     dirty: unsaved,
@@ -2504,7 +2512,7 @@ export default function ImageTool({ app, shell, boot }) {
                 </Rows>
               </>
             )}
-            <Button tall icon="export" label={t('common.export')} title={t('image.export-png-jpeg')} disabled={!hasResult} onClick={() => exportPicture()} />
+            <Button tall icon="export" label={t('common.export')} title={`${t('image.export-png-jpeg')}\n${t('image.formats.svg-keeps-shapes')}`} disabled={!hasResult} onClick={() => exportPicture()} />
             <Button tall icon="print" label={t('common.print')} title={readying ? t('image.getting-picture-ready') : t('image.print-picture-now')} disabled={!hasResult} busy={readying} onClick={startPrint} data-role="print" />
           </Group>
           {paging.pages > 1 && path && !editFor ? (
@@ -2974,6 +2982,7 @@ export default function ImageTool({ app, shell, boot }) {
             ) : (
               <OptionsBar
                 tool={ptool}
+                draw={drawInHand(tool)}
                 options={toolOpts}
                 onOptions={opt}
                 act={{
@@ -3456,6 +3465,7 @@ const CSS = `
   border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(0,0,0,0.35); }
 .im-draft { position: absolute; border: 1px dashed var(--accent); border-radius: 2px; cursor: move;
   box-shadow: 0 0 0 1px rgba(255,255,255,0.7); }
+.im-draft[data-bends] { cursor: crosshair; }
 .im-draft.text { border-style: solid; background: rgba(255,255,255,0.08); cursor: default; padding: 0; display: flex; }
 .im-text-grip { position: absolute; left: -9px; top: -9px; width: 14px; height: 14px; border-radius: 50%;
   background: var(--accent); border: 2px solid #fff; cursor: move; box-shadow: var(--shadow-1); }

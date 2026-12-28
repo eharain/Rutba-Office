@@ -1,7 +1,10 @@
 // An Image project saved as an SVG (S91), in a real window: the dialog says
 // which layers stay shapes, which go in as a picture and which are left out,
 // and the file agrees with it; drawn by the browser, the file looks like the
-// PNG of the same project; and one shape can be saved alone.
+// PNG of the same project; and one shape can be saved alone. Then three small
+// things about how shapes look (B262): no line joins the two outlines of a ring,
+// a price tag or a gear, the panel shows a see-through colour as that colour,
+// and Export's tip names SVG.
 //
 // Run alone with RUTBA_VERIFY_ONLY=image-svg.
 
@@ -12,6 +15,7 @@ import { writeRimg } from '@rutba/studio/rimg';
 import { boxRings } from '@rutba/studio/freeform';
 import { imageDriver } from './verify-image-layers.js';
 import { toolsDriver, toolsPicture } from './verify-image-tools.js';
+import { labelKeyed } from './verify-keys.js';
 
 const W = 600;
 const H = 400;
@@ -32,6 +36,52 @@ function project() {
       { id: 'away', type: 'shape', geometry: 'rect', label: 'Away', fx: 0.5, fy: 0.5, fw: 0.9, fh: 0.9, visible: false },
     ],
   };
+}
+
+/** A ring, a price tag and a gear with an outline, and a box whose colours can be seen through. */
+function looks() {
+  const doc = emptyImage(SIZE);
+  const own = (id, geometry, fx, fy, fw, fh, more) => ({ id, type: 'shape', geometry, label: id, fx, fy, fw, fh, shadow: false, fill: { kind: 'solid', color: '#ffe000' }, stroke: { color: '#c000c0', width: 0.01 }, ...more });
+  return {
+    ...doc,
+    patches: [
+      own('paper', 'rect', 0.5, 0.5, 1, 1, { fill: { kind: 'solid', color: '#ffffff' }, stroke: null }),
+      own('ring', 'ring', 0.2, 0.3, 0.3, 0.45),
+      own('tag', 'tag', 0.7, 0.3, 0.4, 0.4),
+      own('gear', 'gear', 0.2, 0.77, 0.27, 0.4),
+      own('glass', 'rect', 0.7, 0.75, 0.3, 0.3, { fill: { kind: 'solid', color: 'rgba(32, 86, 200, 0.5)' }, stroke: { color: 'rgba(224, 64, 32, 0.4)', width: 0.02 } }),
+    ],
+  };
+}
+
+async function verifyLooks({ open, check, until, wait, errorsIn }, { root }) {
+  const file = path.join(root, 'looks.rimg');
+  fs.writeFileSync(file, writeRimg(looks(), {}));
+  const win = await open('image', file);
+  const d = imageDriver(win, { until, wait });
+  await until(async () => (await d.result()) === `${W}x${H}` && (await d.js(`Number(document.querySelector('.im-canvas')?.dataset.drawn || 0)`)) > 0, 'the shapes on the canvas', 15000);
+  await d.settled('the shapes drawn');
+  // Any of the outline's colour where only the fill should be, on the way from the outer outline to the inner one.
+  const outlined = (x, y) => d.js(`(() => { const c = document.querySelector('.im-canvas'); const k = c.width / ${W}; const p = c.getContext('2d', { willReadFrequently: true }).getImageData(Math.round((${x} - 4) * k), Math.round((${y} - 4) * k), Math.round(8 * k), Math.round(8 * k)).data; let n = 0; for (let i = 0; i < p.length; i += 4) if (p[i + 1] < 120 && p[i + 2] > 60) n += 1; return { n, middle: [...p.slice(p.length / 2, p.length / 2 + 3)] }; })()`);
+  const yellow = ({ n, middle }) => n === 0 && middle[0] > 200 && middle[1] > 180 && middle[2] < 60;
+  // The ring's line ran level from its right edge; the tag's from its top left corner to the eyelet; the gear's from its first tooth to the bore.
+  const at = { ring: await outlined(120 + 90 * 0.8, 120), tag: await outlined(420 - 72.6, 120 - 40), gear: await outlined(120 + 5, 308 - 40) };
+  await d.capture('image-shapes-outlined.png');
+  check('image shapes: an outlined ring, price tag and gear have no line between their two outlines', yellow(at.ring) && yellow(at.tag) && yellow(at.gear), JSON.stringify(at));
+
+  await d.pickRow('glass');
+  await until(() => d.js(`Boolean(document.querySelector('[data-role="shape-outline-colour"]'))`), 'the shape in the panel', 5000).catch(() => {});
+  const shown = await d.js(`({ outline: document.querySelector('[data-role="shape-outline-colour"]')?.value, fill: document.querySelector('[data-prop="colour"] input[type="color"]')?.value, chip: getComputedStyle(document.querySelector('.im-layer[data-layer="glass"] .im-layer-block')).backgroundColor })`);
+  await d.capture('image-see-through-colours.png');
+  check('image layers: a see-through colour is shown as that colour, not as black', shown.outline === '#e04020' && shown.fill === '#2056c8' && shown.chip === 'rgb(32, 86, 200)', JSON.stringify(shown));
+
+  await d.tab('Home');
+  await wait(300);
+  const tip = await d.js(`(((list) => list.find((b) => ${labelKeyed('Export')}(b)) || list.find((b) => b.textContent.trim() === 'Export'))([...document.querySelectorAll('.rw-ribbon .rw-btn')]))?.dataset.tip || ''`);
+  check('image: the tip on Export names SVG with the other kinds', /PNG|export-png-jpeg/.test(tip) && /SVG|svg-keeps-shapes/.test(tip), JSON.stringify(tip));
+  const errs = await errorsIn(win);
+  check('image shapes: no errors in the window', errs.length === 0, errs.slice(0, 3).join(' | '));
+  win.close();
 }
 
 /**
@@ -136,4 +186,5 @@ export async function verifyImageSvg(h, { dir }) {
 
   const errs = await errorsIn(win);
   check('image svg: no errors in the window', errs.length === 0, errs.slice(0, 3).join(' | '));
+  await verifyLooks(h, { root });
 }

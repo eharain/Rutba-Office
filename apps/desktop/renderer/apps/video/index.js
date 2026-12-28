@@ -48,7 +48,7 @@ import { SpokenLines, SayDialog, VIDEO_SPOKEN_CSS } from './spoken.js';
 import { placeSpokenCues, soundedTakes } from '@rutba/studio/spoken';
 import { SPOKEN_CSS } from '../../spoken/voices.js';
 import { useRecorderWindow } from '../../recording/open-recorder.js';
-import { AppFrame, useAppMenu, useDirtyGuard, useFileDrop } from '../../shell.js';
+import { AppFrame, useAppMenu, useDirtyGuard, useWindowFile, askFileFree, useFileDrop } from '../../shell.js';
 import { MediaLibrary, mediaKind, MEDIA_EXTENSIONS, seekTo } from './media.js';
 import Timeline, { transitionName, transitionIcon } from './timeline.js';
 import Stage from './stage.js';
@@ -1081,6 +1081,7 @@ function VideoEditor({ app, shell, boot }) {
 
   const saveTo = useCallback(async (target) => {
     try {
+      if (target !== path) await askFileFree(shell, target);
       const stayed = online ? await keepSources(docRef.current, target, (from, to) => fileMoved({ from, to })) : [];
       const bytes = writeRvid(docRef.current, { projectPath: target });
       const written = await shell.fs.write({ path: target, bytes });
@@ -1096,7 +1097,7 @@ function VideoEditor({ app, shell, boot }) {
       toast(t('common.project-could-not', { reason: err.message }), { tone: 'bad', ms: 8000 });
       return false;
     }
-  }, [shell, fileMoved, toast]);
+  }, [shell, path, fileMoved, toast]);
 
   const saveAs = useCallback(async () => {
     const target = await shell.dialog.save({
@@ -1110,6 +1111,7 @@ function VideoEditor({ app, shell, boot }) {
 
   const save = useCallback(() => (path ? saveTo(path) : saveAs()), [path, saveTo, saveAs]);
 
+  useWindowFile(shell, path);
   useDirtyGuard({ shell, dirty, name: path ? basename(path) : t('video.untitled-video'), onSave: save });
 
   // Opened on a file, or on recovered work.

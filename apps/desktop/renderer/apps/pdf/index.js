@@ -55,7 +55,7 @@ import {
   basename, dirname, formatBytes, t, tn,
 } from '@rutba/office-ui';
 import { findAll } from '@rutba/editing/find';
-import { AppFrame, useAppMenu, useDirtyGuard, useFileDrop } from '../../shell.js';
+import { AppFrame, useAppMenu, useDirtyGuard, useWindowFile, askFileFree, useFileDrop } from '../../shell.js';
 import { usePasswordGate } from '../../protect.js';
 import { openDocument, pageText } from '../../pdfjs.js';
 import { PrintDialog } from '../../print.js';
@@ -1060,6 +1060,7 @@ export default function PdfApp({ app, shell, boot }) {
     if (guardLocked('save')) return false;
     setBusy(t('common.saving'));
     try {
+      if (target !== path) await askFileFree(shell, target);
       if (!(await settled())) return false;
       const list = pagesRef.current;
       const last = writing.current;
@@ -1085,7 +1086,7 @@ export default function PdfApp({ app, shell, boot }) {
     } finally {
       setBusy(null);
     }
-  }, [guardLocked, writeTo, settled, shell, toast]);
+  }, [guardLocked, writeTo, settled, shell, toast, path]);
 
   const saveAs = useCallback(async () => {
     if (!pagesRef.current.length || guardLocked('save')) return false;
@@ -1539,6 +1540,7 @@ export default function PdfApp({ app, shell, boot }) {
     else for (const f of pdfs) shell.win.create({ app: 'pdf', file: f });
   }, [openPdf, shell]));
 
+  useWindowFile(shell, path);
   useDirtyGuard({ shell, dirty: hasDoc && dirty, name: name || t('common.untitled'), onSave: save });
 
   const copied = useRef({ at: 0, pages: null });

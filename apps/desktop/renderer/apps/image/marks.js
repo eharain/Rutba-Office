@@ -12,7 +12,7 @@ import React, { useEffect, useRef } from 'react';
 import { t } from '@rutba/office-ui';
 import { markFont } from './draw.js';
 import { controlThrough, nudgeOf } from './geometry.js';
-import { markBox, markIsSomething, movedMark, snapAngle, newMark, markHandles, dragHandle, finishedMark, isStroke, isBar } from './mark-edit.js';
+import { markBox, markIsSomething, movedMark, snapAngle, newMark, markHandles, dragHandle, finishedMark, isStroke, isBar, bendsNext } from './mark-edit.js';
 
 export { TOOLS, LINE_TOOLS, HEAD_TOOLS, markBox, markIsSomething, movedMark, fittedMark, snapAngle, newMark, markHandles, dragHandle, finishedMark } from './mark-edit.js';
 
@@ -71,6 +71,8 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
     window.addEventListener('mouseup', up);
   };
 
+  const bends = bendsNext(draft, tool);
+
   const withPressure = (p) => (pressure.current != null ? { ...p, p: Math.max(0.05, Math.min(1, pressure.current)) } : p);
 
   const down = (e) => {
@@ -98,7 +100,7 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
       return;
     }
     // A curve's second press bends it: the curve then passes through the pointer half way along.
-    if (draft && draft.shape === 'curve' && tool === 'curve' && !draft.bent && draft.from == null) {
+    if (bends) {
       const a = { x: draft.x1, y: draft.y1 };
       const b = { x: draft.x2, y: draft.y2 };
       let mark = { ...draft, bent: true, ctrl: controlThrough(a, b, p) };
@@ -150,17 +152,22 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
   };
 
   // The frame of the mark being edited: drag it to move, its handles to reshape.
-  // Shift keeps its shape, Alt sizes it from the middle.
+  // Shift keeps its shape, Alt sizes it from the middle. A plain click on the
+  // frame of a curve that has its bend finishes it, as the tool's tip says.
   const grab = (e, handle) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     const start = at(e);
     const from = draft;
+    const finishes = handle === 'move' && tool === 'curve' && from.shape === 'curve' && from.from == null;
+    let moved = false;
     follow((ev) => {
       const q = at(ev);
+      if (Math.hypot(q.x - start.x, q.y - start.y) * scale >= 3) moved = true;
+      if (finishes && !moved) return;
       onDraft(dragHandle(from, handle, q.x - start.x, q.y - start.y, { keep: ev.shiftKey, centre: ev.altKey }));
-    });
+    }, () => { if (finishes && !moved) onCommit(); });
   };
 
   const px = (v) => `${v * scale}px`;
@@ -174,7 +181,9 @@ export function DrawLayer({ tool, draft, onDraft, onCommit, scale, style, onSpot
         <div
           className="im-draft"
           style={{ left: px(b.x - pad), top: px(b.y - pad), width: px(b.width + pad * 2), height: px(b.height + pad * 2) }}
-          onMouseDown={(e) => grab(e, 'move')}
+          // A line waiting for its bend lets the press through to the layer, which bends it (B286).
+          onMouseDown={bends ? undefined : (e) => grab(e, 'move')}
+          data-bends={bends || undefined}
           data-shape={draft.shape}
           data-kept={draft.from != null ? 'true' : undefined}
         />

@@ -7,7 +7,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Icon, Input, Select, Content, Empty, Dialog, Spinner, useToast, useMenu, t, tn } from '@rutba/office-ui';
-import { AppFrame, useAppMenu, useDirtyGuard, pickOpen, useFileDrop } from '../shell.js';
+import { AppFrame, useAppMenu, useDirtyGuard, useWindowFile, askFileFree, pickOpen, useFileDrop } from '../shell.js';
 import { BASE_CSS } from './base/css.js';
 import { QueryDesigner, SqlView, QUERY_CSS } from './base/queries.js';
 import { FormView, FORM_CSS } from './base/forms.js';
@@ -508,6 +508,7 @@ function Relationships({ shell, db, onChanged, toast }) {
 export default function Databases({ app, shell, boot }) {
   const toast = useToast();
   const [db, setDb] = useState(null);
+  useWindowFile(shell, db?.file);
   const [table, setTable] = useState(null);
   const [view, setView] = useState('data'); // data | design | relations | sql | query | form | report
   // The query, form or report open: its name, or null for a new query.
@@ -572,7 +573,9 @@ export default function Databases({ app, shell, boot }) {
     const file = await shell.dialog.save({ title: t('base.new-database'), defaultPath: `${t('common.database')}.rbase`, filters: [{ name: t('base.rutba-database-rbase'), extensions: ['rbase'] }] });
     if (!file) return;
     try {
-      const s = await shell.base.create({ file: /\.rbase$/i.test(file) ? file : `${file}.rbase` });
+      const to = /\.rbase$/i.test(file) ? file : `${file}.rbase`;
+      await askFileFree(shell, to);
+      const s = await shell.base.create({ file: to });
       show(s);
       setView('data');
       shell.app.addRecent({ path: s.file, app: 'base' }).catch(() => {});
@@ -586,7 +589,9 @@ export default function Databases({ app, shell, boot }) {
     if (!file) return;
     setBusy(true);
     try {
-      const s = await shell.base.createFromTemplate({ file: /\.rbase$/i.test(file) ? file : `${file}.rbase`, template: tpl.id });
+      const to = /\.rbase$/i.test(file) ? file : `${file}.rbase`;
+      await askFileFree(shell, to);
+      const s = await shell.base.createFromTemplate({ file: to, template: tpl.id });
       show(s);
       setView('data');
       shell.app.addRecent({ path: s.file, app: 'base' }).catch(() => {});
@@ -603,7 +608,9 @@ export default function Databases({ app, shell, boot }) {
     if (!file) return;
     setBusy(true);
     try {
-      const s = await shell.base.createFromSample({ file: /\.rbase$/i.test(file) ? file : `${file}.rbase`, sample: sample.id, withData });
+      const to = /\.rbase$/i.test(file) ? file : `${file}.rbase`;
+      await askFileFree(shell, to);
+      const s = await shell.base.createFromSample({ file: to, sample: sample.id, withData });
       show(s);
       setView('data');
       shell.app.addRecent({ path: s.file, app: 'base' }).catch(() => {});
@@ -664,7 +671,9 @@ export default function Databases({ app, shell, boot }) {
     const file = await shell.dialog.save({ title: t('common.save-as'), defaultPath: `${db.name}.rbase`, filters: [{ name: t('base.rutba-database-rbase'), extensions: ['rbase'] }] });
     if (!file) return;
     try {
-      const s = await shell.base.saveAs({ id: db.id, file: /\.rbase$/i.test(file) ? file : `${file}.rbase` });
+      const to = /\.rbase$/i.test(file) ? file : `${file}.rbase`;
+      await askFileFree(shell, to);
+      const s = await shell.base.saveAs({ id: db.id, file: to });
       show(s);
       // Another program's database made a Data Files copy (A2.20): what could not come with it, said.
       if (s.copied) {

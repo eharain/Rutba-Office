@@ -15,6 +15,7 @@ export const TALK_CSS = `
 .tk-people { display: grid; gap: 4px; padding: 6px 8px; }
 .tk-section h3 { margin: 10px 6px 6px; font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-3); }
 .tk-section-head { display: flex; align-items: center; justify-content: space-between; }
+.rw-select.tk-presence { flex: none; height: 26px; padding: 0 6px; font-size: 12px; font-weight: 400; }
 .tk-contact, .tk-request { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border-radius: var(--r-2); border: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .tk-contact:hover { background: var(--wash); }
 .tk-contact.on { background: var(--wash-strong); box-shadow: inset 3px 0 0 var(--accent); }

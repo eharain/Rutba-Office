@@ -7,8 +7,9 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
-import { tlsOptions, certificateProblem, sameComputer, keyProblem } from '../apps/desktop/main/engines/tls.js';
+import { tlsOptions, certificateProblem, noEncryptionProblem, sameComputer, keyProblem } from '../apps/desktop/main/engines/tls.js';
 import { connect } from '../apps/desktop/main/engines/postgres.js';
+import { connect as connectMysql } from '../apps/desktop/main/engines/mysql.js';
 import { makeIdentities } from './fixtures/smime-keys.js';
 
 test('the options: checked by default, unchecked only when asked, nothing when not encrypted', () => {
@@ -72,4 +73,41 @@ test('a MySQL server that would give its key over a plain connection: the words 
   // The code is the driver's own word: a later driver that calls it something else fails here.
   const driver = path.join(import.meta.dirname, '..', 'node_modules', 'mysql2', 'lib', 'auth_plugins');
   assert.ok(fs.readdirSync(driver).some((f) => fs.readFileSync(path.join(driver, f), 'utf8').includes('PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED')));
+});
+
+/** A server that answers with `first` as it is reached, or once it is spoken to, and keeps what it was sent. */
+async function plainServer({ greeting = null, answer = null }) {
+  const heard = [];
+  const server = net.createServer((socket) => {
+    socket.on('error', () => {});
+    socket.on('data', (d) => { heard.push(d); if (answer && heard.length === 1) socket.write(answer); });
+    if (greeting) socket.write(greeting);
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  return { port: server.address().port, heard: () => Buffer.concat(heard).toString('latin1'), close: () => server.close() };
+}
+
+/** The first words of a MySQL 8 server with encryption turned off: its SSL flag (0x0800) is not set. */
+function mysqlGreeting() {
+  const body = Buffer.concat([
+    Buffer.from([10]), Buffer.from('8.0.36\0'), Buffer.from([1, 0, 0, 0]), Buffer.from('abcdefgh\0'), Buffer.from([0xff, 0xf7]),
+    Buffer.from([0xff, 2, 0]), Buffer.from([0xff, 0xc1]), Buffer.from([21]), Buffer.alloc(10), Buffer.from('ijklmnopqrst\0'), Buffer.from('mysql_native_password\0'),
+  ]);
+  return Buffer.concat([Buffer.from([body.length & 255, body.length >> 8, 0, 0]), body]);
+}
+
+test('a server with no encryption, asked for it: the words say what to do, not the driver\'s own (B289)', async () => {
+  for (const [name, link, speaks] of [['mysql', connectMysql, { greeting: mysqlGreeting() }], ['postgres', connect, { answer: 'N' }]]) {
+    const server = await plainServer(speaks);
+    try {
+      await assert.rejects(() => link({ host: '127.0.0.1', port: server.port, database: 'x', user: 'someone', ssl: true }, 'a password'), (err) => {
+        assert.match(err.message, /^127\.0\.0\.1 does not offer an encrypted connection, so nothing was sent to it\..*turn off "An encrypted connection \(SSL\)".*under Password/, name);
+        return true;
+      });
+      assert.doesNotMatch(server.heard(), /someone|a password/, `${name}: neither the account nor the password went to it`);
+    } finally {
+      server.close();
+    }
+  }
+  assert.equal(noEncryptionProblem({ code: 'ECONNREFUSED', message: 'connect ECONNREFUSED' }, 'db.local'), null);
 });
